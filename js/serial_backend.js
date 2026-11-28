@@ -30,6 +30,7 @@ import mspDeduplicationQueue from './msp/mspDeduplicationQueue';
 import store from './store';
 import cliTab from '../tabs/cli';
 import javascriptProgrammingTab from '../tabs/javascript_programming';
+import { servoWizardRunPending } from '../tabs/servoWizard';
 
 var SerialBackend = (function () {
 
@@ -352,7 +353,12 @@ var SerialBackend = (function () {
 
                 defaultsDialog.init().then( () => {
 
-                    if (privateScope.reopenTab) {
+                    if (servoWizardRunPending()) {
+                        // An interrupted servo wizard run may have left the servos without
+                        // stick control in RAM; the mixer tab resumes and restores it
+                        GUI.log(i18n.getMessage('servoWizardInterruptedOnConnect'));
+                        $(`#tabs ul.mode-connected .tab_mixer a`).trigger('click');
+                    } else if (privateScope.reopenTab) {
                         privateScope.reopenTab.trigger('click');
                     } else {
                         $(`#tabs ul.mode-connected .tab_setup a`).trigger('click');

@@ -1,0 +1,667 @@
+'use strict';
+
+/*
+ * Servo wizard generator: turns a description of a fixed-wing build
+ * (wing segments, tail, options) into
+ *   - the list of control surfaces with their servo mixer rules,
+ *   - layout data for the clickable aircraft avatar,
+ *   - a limit check against the firmware (servos, rules, outputs, SBUS),
+ * and, once the user has identified every servo in the wizard, into the
+ * final servo mixer rules and per-servo configuration.
+ *
+ * Pure module: no DOM, no MSP, no i18n. The UI turns `role`, `side` and
+ * `segment` into translated labels.
+ *
+ * Sign convention (measured in SITL, INAV maintenance-10.x):
+ *   STABILIZED_ROLL  > 0  = roll right
+ *   STABILIZED_PITCH > 0  = pitch down (stick forward)
+ *   STABILIZED_YAW   < 0  = yaw right (rcCommand[YAW] is negated, fc_core.c:451)
+ * Every rule weight below is written so that a positive mix value means the
+ * surface's canonical positive direction:
+ *   kind 'flap'  (ailerons, flaps, elevator, V-tail panels): +1 = trailing edge up
+ *   kind 'side'  (rudder):                                   +1 = trailing edge right
+ *   kind 'ext'   (spoilers, gear, motor mast):               +1 = extended
+ *   kind 'tilt' / 'pan' / 'roll' (gimbal):                   +1 = up / right / right
+ *   kind 'free'  (user named channels):                      +1 = follows the RC channel
+ * The wizard measures per servo in which direction the surface moves for a
+ * raw output above middle; the servo rate sign is that measured direction.
+ */
+
+// Mixer input sources, src/main/flight/servos.h:27-86
+const SW_INPUT = {
+    STABILIZED_ROLL: 0,
+    STABILIZED_PITCH: 1,
+    STABILIZED_YAW: 2,
+    RC_CH5: 8,
+    GIMBAL_PITCH: 12,
+    GIMBAL_ROLL: 13,
+    FEATURE_FLAPS: 14,
+    RC_CH9: 15,
+    STABILIZED_ROLL_PLUS: 23,
+    STABILIZED_ROLL_MINUS: 24,
+    HEADTRACKER_PAN: 39,
+    HEADTRACKER_TILT: 40,
+    HEADTRACKER_ROLL: 41,
+    RC_CH17: 42,
+};
+
+// Permanent box id of ARM (fc_msp_box.c:60)
+const BOX_ARM = 0;
+
+const SW_LIMITS = {
+    MAX_SERVOS: 18,          // MAX_SUPPORTED_SERVOS, src/main/flight/servos.h:23
+    MAX_RULES: 36,           // MAX_SERVO_RULES per mixer profile, servos.h:150, mixer_profile.h:35
+    SBUS_PROPORTIONAL: 16,   // channels 0..15; 16 and 17 are digital (on/off), io/servo_sbus.c:93-114
+    RC_CHANNEL_MIN: 5,
+    RC_CHANNEL_MAX: 24,      // INPUT_RC_CH24 = 49
+};
+
+// Starting weights. Elevator butterfly compensation and the exact throws are
+// tuned per model later; these only have to point the right way.
+const SW_WEIGHTS = {
+    FLAP_ROLL: 30,           // flaps follow the ailerons (full span aileron)
+    FLAP_BUTTERFLY: -100,    // flaps down
+    AILERON_BUTTERFLY: 0.8,  // x segment factor, ailerons up
+    CAMBER_FLAP: 50,         // camber channel high = speed = flaps up
+    AILERON_CAMBER: 0.5,     // x segment factor
+    ELEVATOR_BUTTERFLY: -10, // placeholder, to be set on the real model
+    VTAIL_BUTTERFLY: -5,     // placeholder, to be set on the real model
+};
+
+const DIFFERENTIAL = { RULES: 'rules', ENDPOINTS: 'endpoints' };
+const TAIL = { CONVENTIONAL: 'conventional', VTAIL: 'vtail' };
+const SPOILER = { NONE: 'none', WING: 'wing', CENTER: 'center' };
+const DRIVE = { NONE: 'none', NOSE: 'nose', MAST: 'mast', EDF: 'edf' };
+const GIMBAL_SOURCE = { HEADTRACKER: 'headtracker', STABILIZE: 'stabilize', RC: 'rc' };
+
+// RC channels the wizard hands out automatically. CH1-4 are the sticks,
+// CH5 is usually the arm switch.
+const AUTO_CHANNEL_START = 6;
+
+function defaultBuild() {
+    return {
+        ailerons: 1,                    // segments per wing, 0..4
+        aileronFactors: [100],          // % per segment, inboard -> outboard
+        differential: DIFFERENTIAL.RULES,
+        differentialRatio: 0.6,         // down throw / up throw
+        flaps: 0,                       // per wing, 0..2
+        butterfly: true,                // only effective with flaps
+        camberFlaps: true,              // only effective with flaps
+        camberAilerons: false,
+        spoilers: SPOILER.NONE,
+        tail: TAIL.CONVENTIONAL,
+        drive: DRIVE.NOSE,
+        gear: false,
+        motorLock: true,                // only effective with a motor mast or retractable EDF
+        gimbal: { axes: 0, source: GIMBAL_SOURCE.HEADTRACKER },
+        free: [],                       // [{ name, channel? }]
+        channels: {},                   // spoiler, gear, mast, camber, gimbalTilt, gimbalPan, gimbalRoll
+    };
+}
+
+// RC channel number (5..24) -> mixer input source, servos.h:35-38, :42-49, :69-76
+function rcChannelInput(channel) {
+    if (channel >= 5 && channel <= 8) {
+        return SW_INPUT.RC_CH5 + channel - 5;
+    }
+    if (channel >= 9 && channel <= 16) {
+        return SW_INPUT.RC_CH9 + channel - 9;
+    }
+    if (channel >= 17 && channel <= 24) {
+        return SW_INPUT.RC_CH17 + channel - 17;
+    }
+    return null;
+}
+
+function clampInt(value, min, max, fallback) {
+    const n = Number.isFinite(+value) ? Math.round(+value) : fallback;
+    return Math.min(max, Math.max(min, n));
+}
+
+function oneOf(value, values, fallback) {
+    return Object.values(values).includes(value) ? value : fallback;
+}
+
+// Fill defaults, clamp ranges, hand out RC channels. Never throws.
+function normalizeBuild(input) {
+    const d = defaultBuild();
+    const b = Object.assign({}, d, input || {});
+
+    b.ailerons = clampInt(b.ailerons, 0, 4, d.ailerons);
+    const factors = Array.isArray(b.aileronFactors) ? b.aileronFactors : [];
+    b.aileronFactors = [];
+    for (let i = 0; i < b.ailerons; i++) {
+        b.aileronFactors.push(clampInt(factors[i], 10, 100, 100));
+    }
+    b.differential = oneOf(b.differential, DIFFERENTIAL, d.differential);
+    b.differentialRatio = Math.min(1, Math.max(0, Number.isFinite(+b.differentialRatio) ? +b.differentialRatio : d.differentialRatio));
+    b.flaps = clampInt(b.flaps, 0, 2, d.flaps);
+    b.butterfly = !!b.butterfly && b.flaps > 0;
+    b.camberFlaps = !!b.camberFlaps && b.flaps > 0;
+    b.camberAilerons = !!b.camberAilerons && b.ailerons > 0;
+    b.spoilers = oneOf(b.spoilers, SPOILER, d.spoilers);
+    b.tail = oneOf(b.tail, TAIL, d.tail);
+    b.drive = oneOf(b.drive, DRIVE, d.drive);
+    b.gear = !!b.gear;
+    b.motorLock = !!b.motorLock && (b.drive === DRIVE.MAST || b.drive === DRIVE.EDF);
+
+    const g = Object.assign({}, d.gimbal, b.gimbal || {});
+    g.axes = [0, 2, 3].includes(+g.axes) ? +g.axes : 0;
+    g.source = oneOf(g.source, GIMBAL_SOURCE, d.gimbal.source);
+    b.gimbal = g;
+
+    b.free = (Array.isArray(b.free) ? b.free : [])
+        .map((f) => (typeof f === 'string' ? { name: f } : Object.assign({}, f)))
+        .map((f) => ({ name: String(f.name || '').trim(), channel: f.channel }));
+
+    // Which functions need an RC channel
+    const needs = [];
+    if (b.spoilers !== SPOILER.NONE) needs.push('spoiler');
+    if (b.camberFlaps || b.camberAilerons) needs.push('camber');
+    if (b.gear) needs.push('gear');
+    if (b.drive === DRIVE.MAST || b.drive === DRIVE.EDF) needs.push('mast');
+    if (b.gimbal.axes > 0) {
+        for (const axis of gimbalAxes(b.gimbal)) {
+            if (gimbalAxisInput(b.gimbal.source, axis) === null) needs.push(gimbalChannelKey(axis));
+        }
+    }
+
+    const given = Object.assign({}, b.channels || {});
+    const channels = {};
+    const taken = new Set();
+    for (const key of needs) {
+        if (given[key] !== undefined && given[key] !== null) {
+            channels[key] = +given[key];
+            taken.add(+given[key]);
+        }
+    }
+    b.free.forEach((f) => { if (f.channel !== undefined && f.channel !== null) taken.add(+f.channel); });
+
+    let next = AUTO_CHANNEL_START;
+    const nextFree = () => {
+        while (taken.has(next)) next++;
+        taken.add(next);
+        return next;
+    };
+    for (const key of needs) {
+        if (channels[key] === undefined) channels[key] = nextFree();
+    }
+    b.free.forEach((f) => {
+        f.channel = (f.channel === undefined || f.channel === null) ? nextFree() : +f.channel;
+    });
+    b.channels = channels;
+    return b;
+}
+
+function gimbalAxes(gimbal) {
+    if (gimbal.axes === 3) return ['tilt', 'pan', 'roll'];
+    if (gimbal.axes === 2) return gimbal.source === GIMBAL_SOURCE.STABILIZE ? ['tilt', 'roll'] : ['tilt', 'pan'];
+    return [];
+}
+
+function gimbalChannelKey(axis) {
+    return 'gimbal' + axis.charAt(0).toUpperCase() + axis.slice(1);
+}
+
+// Input source for a gimbal axis, or null if it runs from an RC channel.
+function gimbalAxisInput(source, axis) {
+    if (source === GIMBAL_SOURCE.HEADTRACKER) {
+        return { tilt: SW_INPUT.HEADTRACKER_TILT, pan: SW_INPUT.HEADTRACKER_PAN, roll: SW_INPUT.HEADTRACKER_ROLL }[axis];
+    }
+    if (source === GIMBAL_SOURCE.STABILIZE) {
+        // servos.c:707-708; there is no attitude input for pan
+        return { tilt: SW_INPUT.GIMBAL_PITCH, roll: SW_INPUT.GIMBAL_ROLL }[axis] ?? null;
+    }
+    return null;
+}
+
+/*
+ * Wing layout for the avatar: span fractions along one half wing,
+ * 0 = root, 1 = tip. Flaps inboard, aileron segments outboard.
+ */
+function wingLayout(b) {
+    const flapEnd = b.flaps > 0 ? 0.42 : 0.30;
+    const flaps = [];
+    for (let i = 0; i < b.flaps; i++) {
+        const w = (flapEnd - 0.04) / b.flaps;
+        flaps.push([0.04 + i * w, 0.04 + (i + 1) * w]);
+    }
+    const ailerons = [];
+    for (let i = 0; i < b.ailerons; i++) {
+        const w = (0.97 - flapEnd) / b.ailerons;
+        ailerons.push([flapEnd + i * w, flapEnd + (i + 1) * w]);
+    }
+    return { flaps, ailerons, spoiler: [0.25, 0.55] };
+}
+
+function round(v) {
+    return Math.round(v);
+}
+
+/*
+ * Build -> surfaces. Each surface:
+ *   { id, role, kind, side ('L'|'R'|null), segment (1-based|null),
+ *     rules: [{ input, weight }], avatar: { zone, span? }, signVerified, name? }
+ * Order: wing (left then right, inboard to outboard), spoilers, tail,
+ * options. This order is also the order of the provisional servo numbers.
+ */
+function buildSurfaces(build) {
+    const b = normalizeBuild(build);
+    const layout = wingLayout(b);
+    const surfaces = [];
+    const add = (s) => surfaces.push(Object.assign({ side: null, segment: null, signVerified: true }, s));
+
+    for (const side of ['L', 'R']) {
+        const sg = side === 'R' ? 1 : -1; // roll right: right trailing edge up
+        for (let i = 1; i <= b.flaps; i++) {
+            const rules = [{ input: SW_INPUT.STABILIZED_ROLL, weight: sg * SW_WEIGHTS.FLAP_ROLL }];
+            if (b.butterfly) rules.push({ input: SW_INPUT.FEATURE_FLAPS, weight: SW_WEIGHTS.FLAP_BUTTERFLY });
+            if (b.camberFlaps) rules.push({ input: rcChannelInput(b.channels.camber), weight: SW_WEIGHTS.CAMBER_FLAP });
+            add({ id: `flap${i}${side}`, role: 'flap', kind: 'flap', side, segment: i, rules,
+                avatar: { zone: 'wing', span: layout.flaps[i - 1] } });
+        }
+        for (let i = 1; i <= b.ailerons; i++) {
+            const f = b.aileronFactors[i - 1];
+            const rules = [];
+            if (b.differential === DIFFERENTIAL.RULES) {
+                // Up-going side gets the full throw, down-going side the reduced one.
+                // ROLL_PLUS carries roll >= 0, ROLL_MINUS roll <= 0 (signed), servos.c:677-678.
+                const upInput = side === 'R' ? SW_INPUT.STABILIZED_ROLL_PLUS : SW_INPUT.STABILIZED_ROLL_MINUS;
+                const downInput = side === 'R' ? SW_INPUT.STABILIZED_ROLL_MINUS : SW_INPUT.STABILIZED_ROLL_PLUS;
+                rules.push({ input: upInput, weight: sg * f });
+                rules.push({ input: downInput, weight: sg * Math.max(1, round(f * b.differentialRatio)) });
+            } else {
+                rules.push({ input: SW_INPUT.STABILIZED_ROLL, weight: sg * f });
+            }
+            if (b.butterfly) rules.push({ input: SW_INPUT.FEATURE_FLAPS, weight: Math.max(1, round(f * SW_WEIGHTS.AILERON_BUTTERFLY)) });
+            if (b.camberAilerons) rules.push({ input: rcChannelInput(b.channels.camber), weight: Math.max(1, round(f * SW_WEIGHTS.AILERON_CAMBER)) });
+            add({ id: `aileron${i}${side}`, role: 'aileron', kind: 'flap', side, segment: i, rules,
+                avatar: { zone: 'wing', span: layout.ailerons[i - 1] }, factor: f });
+        }
+        if (b.spoilers === SPOILER.WING) {
+            add({ id: `spoiler${side}`, role: 'spoiler', kind: 'ext', side,
+                rules: [{ input: rcChannelInput(b.channels.spoiler), weight: 100 }],
+                avatar: { zone: 'wingTop', span: layout.spoiler } });
+        }
+    }
+    if (b.spoilers === SPOILER.CENTER) {
+        add({ id: 'spoiler', role: 'spoiler', kind: 'ext',
+            rules: [{ input: rcChannelInput(b.channels.spoiler), weight: 100 }],
+            avatar: { zone: 'fuselageTop' } });
+    }
+
+    if (b.tail === TAIL.VTAIL) {
+        for (const side of ['L', 'R']) {
+            // pitch down: both panels down; yaw right: right panel down, left up (seen from behind)
+            const rules = [
+                { input: SW_INPUT.STABILIZED_PITCH, weight: -50 },
+                { input: SW_INPUT.STABILIZED_YAW, weight: side === 'R' ? 50 : -50 },
+            ];
+            if (b.butterfly) rules.push({ input: SW_INPUT.FEATURE_FLAPS, weight: SW_WEIGHTS.VTAIL_BUTTERFLY });
+            add({ id: `vtail${side}`, role: 'vtail', kind: 'flap', side, rules, avatar: { zone: 'tail' } });
+        }
+    } else {
+        const rules = [{ input: SW_INPUT.STABILIZED_PITCH, weight: -100 }];
+        if (b.butterfly) rules.push({ input: SW_INPUT.FEATURE_FLAPS, weight: SW_WEIGHTS.ELEVATOR_BUTTERFLY });
+        add({ id: 'elevator', role: 'elevator', kind: 'flap', rules, avatar: { zone: 'tail' } });
+        add({ id: 'rudder', role: 'rudder', kind: 'side',
+            rules: [{ input: SW_INPUT.STABILIZED_YAW, weight: -100 }], avatar: { zone: 'fin' } });
+    }
+
+    if (b.gear) {
+        add({ id: 'gear', role: 'gear', kind: 'ext',
+            rules: [{ input: rcChannelInput(b.channels.gear), weight: 100 }], avatar: { zone: 'fuselageBottom' } });
+    }
+    if (b.drive === DRIVE.MAST || b.drive === DRIVE.EDF) {
+        add({ id: 'mast', role: b.drive === DRIVE.EDF ? 'edfMast' : 'motorMast', kind: 'ext',
+            rules: [{ input: rcChannelInput(b.channels.mast), weight: 100 }], avatar: { zone: 'fuselageTop' } });
+    }
+    for (const axis of gimbalAxes(b.gimbal)) {
+        const fixed = gimbalAxisInput(b.gimbal.source, axis);
+        const input = fixed !== null ? fixed : rcChannelInput(b.channels[gimbalChannelKey(axis)]);
+        // Direction of the attitude and head tracker inputs is not verified yet (bench).
+        add({ id: `gimbal${axis}`, role: 'gimbal', kind: axis, segment: null,
+            rules: [{ input, weight: 100 }], avatar: { zone: 'cockpit' }, signVerified: fixed === null });
+    }
+    b.free.forEach((f, i) => {
+        add({ id: `free${i + 1}`, role: 'free', kind: 'free', name: f.name,
+            rules: [{ input: rcChannelInput(f.channel), weight: 100 }], avatar: { zone: 'extra', index: i } });
+    });
+
+    return { build: b, surfaces };
+}
+
+/*
+ * Full generation with limit check.
+ * opts.servoOutputs: PWM outputs available for servos (from MSP2_INAV_OUTPUT_MAPPING),
+ *                    undefined = not known yet, no output check
+ * opts.sbus:         SBUS servo output allowed (servo_protocol SBUS_PWM)
+ * opts.modeRanges:   used mode ranges [{ channel (RC channel 5..), permanentId, name }]
+ * opts.throttleIdle: setting throttle_idle in percent, undefined = not known
+ * Returns { build, surfaces, servoCount, ruleCount, outputs, problems, ok }.
+ * problems: [{ code, severity: 'error'|'warning', ...details }]
+ */
+function generate(build, opts = {}) {
+    const { build: b, surfaces } = buildSurfaces(build);
+    const servoCount = surfaces.length;
+    const ruleCount = surfaces.reduce((n, s) => n + s.rules.length, 0);
+    const problems = [];
+
+    // RC channels
+    const used = {};
+    const noteChannel = (ch, what) => {
+        if (!(ch >= SW_LIMITS.RC_CHANNEL_MIN && ch <= SW_LIMITS.RC_CHANNEL_MAX) || !Number.isInteger(ch)) {
+            problems.push({ code: 'CHANNEL_INVALID', severity: 'error', function: what, channel: ch });
+            return;
+        }
+        (used[ch] = used[ch] || []).push(what);
+    };
+    Object.entries(b.channels).forEach(([key, ch]) => noteChannel(ch, key));
+    b.free.forEach((f, i) => noteChannel(f.channel, `free${i + 1}`));
+    Object.entries(used).forEach(([ch, list]) => {
+        if (list.length > 1) problems.push({ code: 'CHANNEL_SHARED', severity: 'warning', channel: +ch, functions: list });
+    });
+    b.free.forEach((f, i) => {
+        if (!f.name) problems.push({ code: 'FREE_CHANNEL_UNNAMED', severity: 'warning', index: i + 1 });
+    });
+    // Option channels that also switch a mode (S7). A gear switch on the ARM channel
+    // would arm the motor: error. Any other mode: warning, it may be intended (e.g. FLAPERON).
+    const modeSeen = {};
+    (opts.modeRanges || []).forEach((m) => {
+        const list = used[m.channel];
+        const key = `${m.channel}/${m.permanentId}`;
+        if (!list || modeSeen[key]) return;
+        modeSeen[key] = true;
+        const arms = m.permanentId === BOX_ARM;
+        problems.push({ code: arms ? 'CHANNEL_ARMS' : 'CHANNEL_USED_BY_MODE', severity: arms ? 'error' : 'warning',
+            channel: m.channel, mode: m.name, functions: list });
+    });
+
+    if (servoCount > SW_LIMITS.MAX_SERVOS) {
+        problems.push({ code: 'TOO_MANY_SERVOS', severity: 'error', count: servoCount, limit: SW_LIMITS.MAX_SERVOS });
+    }
+    if (ruleCount > SW_LIMITS.MAX_RULES) {
+        const p = { code: 'TOO_MANY_RULES', severity: 'error', count: ruleCount, limit: SW_LIMITS.MAX_RULES, suggestions: [] };
+        if (b.differential === DIFFERENTIAL.RULES && b.ailerons > 0) {
+            const saved = 2 * b.ailerons;
+            p.suggestions.push({ code: 'USE_ENDPOINT_DIFFERENTIAL', saves: saved, fits: ruleCount - saved <= SW_LIMITS.MAX_RULES });
+        }
+        if (b.gimbal.axes > 0) p.suggestions.push({ code: 'GIMBAL_OFF_FC', saves: b.gimbal.axes });
+        problems.push(p);
+    }
+
+    const outputs = { pwm: servoCount, sbus: 0, missing: 0 };
+    if (Number.isInteger(opts.servoOutputs)) {
+        outputs.pwm = Math.min(servoCount, Math.max(0, opts.servoOutputs));
+        const rest = servoCount - outputs.pwm;
+        if (rest > 0 && opts.sbus) {
+            outputs.sbus = rest;
+        } else {
+            outputs.missing = rest;
+        }
+        if (outputs.missing > 0) {
+            problems.push({ code: 'NOT_ENOUGH_OUTPUTS', severity: 'error', missing: outputs.missing, sbusPossible: !opts.sbus });
+        }
+    }
+    if (opts.sbus && servoCount > SW_LIMITS.SBUS_PROPORTIONAL) {
+        // SBUS channel = servo position; positions 16 and 17 are on/off only
+        problems.push({ code: 'SBUS_DIGITAL_ONLY', severity: 'warning',
+            positions: Array.from({ length: servoCount - SW_LIMITS.SBUS_PROPORTIONAL }, (_, i) => SW_LIMITS.SBUS_PROPORTIONAL + i + 1) });
+    }
+
+    // A rule with weight 0 ends the firmware's rule list (servos.c:170). Must never happen.
+    surfaces.forEach((s) => s.rules.forEach((r) => {
+        if (!r.weight || r.input === null || r.input === undefined) {
+            problems.push({ code: 'INTERNAL_BAD_RULE', severity: 'error', surface: s.id });
+        }
+    }));
+
+    // Motor lock holds throttle at idle only. In failsafe and autonomous modes the motor is not
+    // stopped with the stick low (mixer.c getMotorStatus), so with throttle_idle above 0 a
+    // retracted prop would turn at idle. throttle_idle = 0 makes idle equal min_command.
+    if (b.motorLock && opts.throttleIdle > 0) {
+        problems.push({ code: 'MOTOR_LOCK_IDLE', severity: 'warning', count: opts.throttleIdle });
+    }
+
+    return { build: b, surfaces, servoCount, ruleCount, outputs, problems, ok: !problems.some((p) => p.severity === 'error') };
+}
+
+/*
+ * Provisional mixer for the identification step: one placeholder rule per
+ * servo, contiguous servo numbers firstServo..firstServo+count-1, so that the
+ * firmware creates exactly `count` servo outputs after save and reboot
+ * (servos.c:159-183, :213-216). Weight must not be 0 (servos.c:170). The input
+ * FEATURE_FLAPS only acts while FLAPERON mode is on, so a left-over
+ * provisional mixer does not move anything in normal flight.
+ */
+function provisionalMixer(count, firstServo = 1) {
+    const rules = [];
+    for (let i = 0; i < count; i++) {
+        rules.push({ target: firstServo + i, input: SW_INPUT.FEATURE_FLAPS, rate: 1, speed: 0 });
+    }
+    return rules;
+}
+
+/*
+ * Check the wizard's identification.
+ * assignment: array indexed by servo position (0 = firstServo) of
+ *             { surface: id, measured: +1|-1 } or null ("nothing moved").
+ */
+function checkAssignment(surfaces, assignment) {
+    const problems = [];
+    const seen = {};
+    assignment.forEach((a, pos) => {
+        if (!a) return;
+        if (!surfaces.some((s) => s.id === a.surface)) {
+            problems.push({ code: 'UNKNOWN_SURFACE', severity: 'error', position: pos, surface: a.surface });
+            return;
+        }
+        if (a.measured !== 1 && a.measured !== -1) {
+            problems.push({ code: 'NO_DIRECTION', severity: 'error', position: pos, surface: a.surface });
+        }
+        (seen[a.surface] = seen[a.surface] || []).push(pos);
+    });
+    Object.entries(seen).forEach(([id, positions]) => {
+        if (positions.length > 1) problems.push({ code: 'DUPLICATE_SURFACE', severity: 'error', surface: id, positions });
+    });
+    surfaces.forEach((s) => {
+        if (!seen[s.id]) problems.push({ code: 'SURFACE_MISSING', severity: 'error', surface: s.id });
+    });
+    assignment.forEach((a, pos) => {
+        if (!a) problems.push({ code: 'OUTPUT_UNUSED', severity: 'warning', position: pos });
+    });
+    return problems;
+}
+
+/*
+ * Final mixer from a complete identification.
+ * opts.firstServo:   number of the first servo (default 1)
+ * opts.servoConfig:  current servo config by servo number { min, max, middle }
+ *                    (default 1000/2000/1500)
+ * Returns { rules: [{ target, input, rate, speed }], servos: [{ index, min, max, middle, rate }], problems }.
+ * Nothing is returned if the identification has errors.
+ */
+function buildMixer(generated, assignment, opts = {}) {
+    const firstServo = opts.firstServo ?? 1;
+    const problems = checkAssignment(generated.surfaces, assignment);
+    if (problems.some((p) => p.severity === 'error')) {
+        return { rules: [], servos: [], problems };
+    }
+    const byId = Object.fromEntries(generated.surfaces.map((s) => [s.id, s]));
+    const b = generated.build;
+    const rules = [];
+    const servos = [];
+    assignment.forEach((a, pos) => {
+        const index = firstServo + pos;
+        const cfg = Object.assign({ min: 1000, max: 2000, middle: 1500 }, (opts.servoConfig || {})[index] || {});
+        if (!a) {
+            servos.push({ index, min: cfg.min, max: cfg.max, middle: cfg.middle, rate: 100 });
+            return;
+        }
+        const s = byId[a.surface];
+        s.rules.forEach((r) => rules.push({ target: index, input: r.input, rate: r.weight, speed: 0 }));
+        let { min, max } = cfg;
+        if (s.role === 'aileron') {
+            // Ailerons start symmetric, so a second wizard run does not shrink them twice.
+            const span = Math.max(cfg.middle - cfg.min, cfg.max - cfg.middle);
+            min = cfg.middle - span;
+            max = cfg.middle + span;
+            if (b.differential === DIFFERENTIAL.ENDPOINTS) {
+                // Output above middle moves the surface in the measured direction.
+                // Up is the full throw, down is reduced by the differential ratio (servos.c:155-156).
+                if (a.measured === 1) {
+                    min = round(cfg.middle - span * b.differentialRatio);
+                } else {
+                    max = round(cfg.middle + span * b.differentialRatio);
+                }
+            }
+        }
+        servos.push({ index, min, max, middle: cfg.middle, rate: 100 * a.measured });
+    });
+    return { rules, servos, problems };
+}
+
+// Logic condition operations and operand types, src/main/programming/logic_condition.h:34-81, :100-108
+const LC = {
+    OP_GREATER_THAN: 2,
+    OP_NOT: 12,
+    OP_OVERRIDE_THROTTLE: 29,
+    OP_DELAY: 48,
+    OPERAND_VALUE: 0,
+    OPERAND_RC_CHANNEL: 1,      // 1-based channel number, logic_condition.c:1117-1121
+    OPERAND_LC: 4,
+};
+
+const MOTOR_LOCK = { THRESHOLD_US: 1700, DELAY_MS: 2000, COUNT: 4 };
+
+function isFreeLogicCondition(c) {
+    return !c.enabled && !c.operation && !c.operandAValue && !c.operandBValue;
+}
+
+/*
+ * Motor lock for a motor mast or retractable EDF: throttle is held at idle
+ * until the mast channel has been above 1700 us for 2 s.
+ *   A: mast channel > 1700
+ *   B: DELAY(A, 2000 ms)                 true once A has held for 2 s (logic_condition.c:203-219)
+ *   C: NOT(B)
+ *   D: OVERRIDE_THROTTLE(0), active on C  clamped to throttle idle (mixer.c:752-755)
+ * Limitation: the override clamps to idle, it cannot stop the motor. With
+ * throttle_idle > 0 the motor turns at idle while the mast is in, unless the
+ * throttle stick is low (motor stop). A real stop needs firmware.
+ * existing: array of { enabled, activatorId, operation, operandAType, operandAValue,
+ *           operandBType, operandBValue, flags } by LC index.
+ * Returns { conditions: [{ index, ...fields }], problems }.
+ */
+function motorLockConditions(build, existing) {
+    const b = normalizeBuild(build);
+    if (!b.motorLock) return { conditions: [], problems: [] };
+    const free = [];
+    existing.forEach((c, i) => { if (free.length < MOTOR_LOCK.COUNT && isFreeLogicCondition(c)) free.push(i); });
+    if (free.length < MOTOR_LOCK.COUNT) {
+        return { conditions: [], problems: [{ code: 'NO_FREE_LOGIC_CONDITIONS', severity: 'error', needed: MOTOR_LOCK.COUNT, free: free.length }] };
+    }
+    const [a, bIdx, c, d] = free;
+    const lc = (index, activatorId, operation, aType, aValue, bType, bValue) =>
+        ({ index, enabled: 1, activatorId, operation, operandAType: aType, operandAValue: aValue, operandBType: bType, operandBValue: bValue, flags: 0 });
+    return {
+        conditions: [
+            lc(a, -1, LC.OP_GREATER_THAN, LC.OPERAND_RC_CHANNEL, b.channels.mast, LC.OPERAND_VALUE, MOTOR_LOCK.THRESHOLD_US),
+            lc(bIdx, -1, LC.OP_DELAY, LC.OPERAND_LC, a, LC.OPERAND_VALUE, MOTOR_LOCK.DELAY_MS),
+            lc(c, -1, LC.OP_NOT, LC.OPERAND_LC, bIdx, LC.OPERAND_VALUE, 0),
+            lc(d, c, LC.OP_OVERRIDE_THROTTLE, LC.OPERAND_VALUE, 0, LC.OPERAND_VALUE, 0),
+        ],
+        problems: [],
+    };
+}
+
+const EMPTY_LOGIC_CONDITION = { enabled: 0, activatorId: -1, operation: 0, operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 };
+
+function sameLogicCondition(a, b) {
+    return !!a && !!b && !!a.enabled === !!b.enabled && a.activatorId === b.activatorId && a.operation === b.operation
+        && a.operandAType === b.operandAType && a.operandAValue === b.operandAValue
+        && a.operandBType === b.operandBType && a.operandBValue === b.operandBValue;
+}
+
+/*
+ * Motor lock with memory of the previous wizard run.
+ * previous: the conditions the wizard wrote last time (kept in the configurator store).
+ * If they are still unchanged on the FC, their slots are reused; if the motor lock is
+ * now off (or needs fewer slots), they are cleared. Slots the user changed since are
+ * never touched.
+ * Returns { conditions, clears, problems }; clears are EMPTY conditions with an index.
+ */
+function planMotorLock(build, existing, previous) {
+    const prevValid = Array.isArray(previous) && previous.length > 0
+        && previous.every((p) => sameLogicCondition(existing[p.index], p));
+    const ex = existing.map((c) => ({ ...c }));
+    if (prevValid) previous.forEach((p) => { ex[p.index] = { ...EMPTY_LOGIC_CONDITION }; });
+    const r = motorLockConditions(build, ex);
+    if (r.problems.length) return { conditions: [], clears: [], problems: r.problems };
+    const clears = prevValid
+        ? previous.filter((p) => !r.conditions.some((c) => c.index === p.index)).map((p) => ({ index: p.index, ...EMPTY_LOGIC_CONDITION }))
+        : [];
+    return { conditions: r.conditions, clears, problems: [] };
+}
+
+/*
+ * Control checks for the last wizard page: stick and switch positions as
+ * mixer input values (+1 = full), and per surface the expected direction.
+ */
+function controlChecks(generated) {
+    const b = generated.build;
+    const camber = b.channels.camber !== undefined ? rcChannelInput(b.channels.camber) : null;
+    const ch = (key) => (b.channels[key] !== undefined ? rcChannelInput(b.channels[key]) : null);
+    const list = [
+        { id: 'rollRight', inputs: { [SW_INPUT.STABILIZED_ROLL]: 1, [SW_INPUT.STABILIZED_ROLL_PLUS]: 1 } },
+        { id: 'rollLeft', inputs: { [SW_INPUT.STABILIZED_ROLL]: -1, [SW_INPUT.STABILIZED_ROLL_MINUS]: -1 } },
+        { id: 'pitchDown', inputs: { [SW_INPUT.STABILIZED_PITCH]: 1 } },
+        { id: 'yawRight', inputs: { [SW_INPUT.STABILIZED_YAW]: -1 } }, // fc_core.c:451
+        { id: 'butterfly', inputs: { [SW_INPUT.FEATURE_FLAPS]: 1 } },
+    ];
+    if (camber !== null) {
+        list.push({ id: 'camberSpeed', inputs: { [camber]: 1 } });
+        list.push({ id: 'camberThermal', inputs: { [camber]: -1 } });
+    }
+    for (const key of ['spoiler', 'gear', 'mast']) {
+        if (ch(key) !== null) list.push({ id: key, inputs: { [ch(key)]: 1 } });
+    }
+    return list
+        .map((c) => Object.assign(c, { expected: expectedDeflection(generated.surfaces, c.inputs) }))
+        .filter((c) => Object.keys(c.expected).length > 0);
+}
+
+// Per surface: sign of the mix for the given inputs (+1/-1), surfaces at rest omitted.
+function expectedDeflection(surfaces, inputs) {
+    const out = {};
+    surfaces.forEach((s) => {
+        const v = s.rules.reduce((sum, r) => sum + r.weight * (inputs[r.input] || 0), 0);
+        if (v) out[s.id] = Math.sign(v);
+    });
+    return out;
+}
+
+export {
+    SW_INPUT,
+    SW_LIMITS,
+    SW_WEIGHTS,
+    LC,
+    MOTOR_LOCK,
+    DIFFERENTIAL,
+    TAIL,
+    SPOILER,
+    DRIVE,
+    GIMBAL_SOURCE,
+    defaultBuild,
+    normalizeBuild,
+    rcChannelInput,
+    buildSurfaces,
+    generate,
+    provisionalMixer,
+    checkAssignment,
+    buildMixer,
+    controlChecks,
+    expectedDeflection,
+    motorLockConditions,
+    planMotorLock,
+    EMPTY_LOGIC_CONDITION,
+};

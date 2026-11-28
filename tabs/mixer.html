@@ -77,6 +77,17 @@
                         </div>
                     </div>
                 </div>
+                <div class="platform-type gui_box grey is-hidden" id="servo-wizard-gui_box">
+                    <div class="gui_box_titlebar">
+                        <div class="spacer_box_title" data-i18n="servoWizardTitle"></div>
+                    </div>
+                    <div class="spacer_box">
+                        <p data-i18n="servoWizardBoxText"></p>
+                        <div class="btn default_btn narrow green">
+                            <a id="servo-wizard-button" href="#" data-i18n="servoWizardOpen"></a>
+                        </div>
+                    </div>
+                </div>
                 <div class="platform-type gui_box grey" id="mixer-wizard-gui_box" is-hidden>
                     <div class="gui_box_titlebar">
                         <div class="spacer_box_title" data-i18n="mixerWizard"></div>
@@ -213,6 +224,9 @@
         <div class="modal__content">
             <div class="modal__text"><p class="servo-target-warning-text"></p></div>
         </div>
+    </div>
+    <div id="servoWizardContent" class="is-hidden">
+        <div class="modal__content servo-wizard"></div>
     </div>
     <div id="mixerWizardContent" class="is-hidden">
         <div class="modal__content">

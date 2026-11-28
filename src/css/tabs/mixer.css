@@ -267,3 +267,210 @@
     margin-top: 1em;
     text-align: center;
 }
+
+/* Servo Wizard (fixed wing) */
+.servo-wizard {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6em;
+}
+
+.servo-wizard-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3em;
+}
+
+.servo-wizard-step {
+    padding: 0.2em 0.6em;
+    border-radius: 3px;
+    background: var(--subtleAccent, #e4e4e4);
+    opacity: 0.7;
+}
+
+.servo-wizard-step.is-active {
+    background: var(--accent, #37a8db);
+    color: #fff;
+    opacity: 1;
+}
+
+.servo-wizard-step.is-done {
+    opacity: 1;
+}
+
+.servo-wizard-columns {
+    display: flex;
+    gap: 1em;
+    align-items: flex-start;
+}
+
+.servo-wizard-form {
+    flex: 0 1 28em;
+}
+
+.servo-wizard-form fieldset {
+    margin-bottom: 0.5em;
+}
+
+.servo-wizard-side {
+    flex: 1 1 24em;
+    min-width: 20em;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4em;
+}
+
+.servo-wizard-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.6em;
+    margin: 0.2em 0;
+}
+
+.servo-wizard-check {
+    justify-content: flex-start;
+}
+
+.servo-wizard-factor {
+    width: 4em;
+}
+
+.servo-wizard-avatar-box {
+    flex: 1 1 auto;
+    min-width: 20em;
+    background: #fff;
+    border-radius: 4px;
+}
+
+.servo-wizard-avatar {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.servo-wizard-avatar-box.is-clickable .servo-wizard-surface {
+    cursor: pointer;
+}
+
+.servo-wizard-surface rect {
+    stroke: transparent;
+    stroke-width: 2;
+}
+
+.servo-wizard-avatar-box.is-clickable .servo-wizard-surface:hover rect {
+    stroke: #333;
+}
+
+.servo-wizard-surface.is-selected rect {
+    stroke: #000;
+    stroke-width: 3;
+}
+
+.servo-wizard-surface.is-assigned rect {
+    opacity: 0.45;
+}
+
+.servo-wizard-surface.is-moving rect {
+    stroke: #000;
+}
+
+.servo-wizard-surface-label {
+    font-size: 11px;
+    fill: #000;
+    pointer-events: none;
+}
+
+.servo-wizard-surface-arrow {
+    font-size: 14px;
+    fill: #000;
+    pointer-events: none;
+}
+
+.servo-wizard-budget {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 0.2em 1em;
+}
+
+.servo-wizard-budget .is-ok,
+.servo-wizard-ok {
+    color: #1b9e1b;
+}
+
+.servo-wizard-budget .is-bad,
+.servo-wizard-error {
+    color: #d40000;
+}
+
+.servo-wizard-warning {
+    color: #b36b00;
+}
+
+.servo-wizard-note {
+    opacity: 0.8;
+    font-size: 0.9em;
+}
+
+.servo-wizard-progress {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25em;
+}
+
+.servo-wizard-progress-step {
+    min-width: 1.8em;
+    text-align: center;
+    padding: 0.15em 0.3em;
+    border-radius: 3px;
+    background: #e4e4e4;
+    cursor: pointer;
+}
+
+.servo-wizard-progress-step.is-active {
+    background: #37a8db;
+    color: #fff;
+}
+
+.servo-wizard-progress-step.is-done {
+    background: #9fd89f;
+}
+
+.servo-wizard-dirs,
+.servo-wizard-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5em;
+}
+
+.servo-wizard-buttons .is-disabled,
+.servo-wizard-dirs .is-disabled {
+    opacity: 0.4;
+    pointer-events: none;
+}
+
+.servo-wizard-outputs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3em 1em;
+}
+
+.servo-wizard-table {
+    border-collapse: collapse;
+}
+
+.servo-wizard-table td,
+.servo-wizard-table th {
+    padding: 0.15em 0.6em;
+    border-bottom: 1px solid #ddd;
+    text-align: left;
+}
+
+.tab-mixer .mixerPreview.has-servo-wizard-preview {
+    max-width: none !important;
+}
+
+.servo-wizard-preview .servo-wizard-avatar {
+    width: 100%;
+    max-width: 22em;
+}

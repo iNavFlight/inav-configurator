@@ -15,6 +15,7 @@ import ServoMixRule from './../js/servoMixRule';
 import { getServoTargetWarning } from './../js/servoMixerTargetWarning';
 import MotorMixRule from './../js/motorMixRule';
 import BitHelper from './../js/bitHelper';
+import servoWizard from './servoWizard';
 
 const mixerTab = {};
 
@@ -202,6 +203,16 @@ mixerTab.initialize = function (callback, scrollPosition) {
             $(this).css("font-weight", "");
             $(this).css("color", "");
         });
+
+        // Build drawn by the servo wizard, with its servo numbers, in place of the preset image
+        mixerPreview.find('.servo-wizard-preview').remove();
+        const wizardSvg = FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE ? servoWizard.previewSvg() : null;
+        mixerPreview.toggleClass('has-servo-wizard-preview', !!wizardSvg);
+        mixerPreview.find('img').toggleClass('is-hidden', !!wizardSvg);
+        if (wizardSvg) {
+            mixerPreview.append(`<div class="servo-wizard-preview">${wizardSvg}</div>`);
+            return;
+        }
 
         if (FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE) {
             if (outputMap != null && currentMixerPreset.hasOwnProperty('imageOutputsNumbers')) {
@@ -661,6 +672,8 @@ mixerTab.initialize = function (callback, scrollPosition) {
             content: $('#mixerWizardContent')
         });
 
+        servoWizard.init({ reboot: reboot });
+
         // SVG arm-tip positions (200×200 viewbox px) keyed by preset image name.
         // Index i corresponds to motorMixer[i] — the physical arm for that mixer slot.
         // Coordinates match the motor numbering shown in resources/motor_order/*.svg.
@@ -997,6 +1010,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
 
             updateRefreshButtonStatus();
             updateMotorDirection();
+            servoWizard.updateVisibility();
         });
 
         if (FC.MIXER_CONFIG.appliedMixerPreset > -1) {
@@ -1142,6 +1156,8 @@ mixerTab.initialize = function (callback, scrollPosition) {
             .catch((error) => console.error('Settings load failed, motor direction not updated:', error));
 
         GUI.content_ready(callback);
+
+        servoWizard.resume();
     }
 
     function updateRefreshButtonStatus() {
@@ -1166,6 +1182,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
 };
 
 mixerTab.cleanup = function (callback) {
+    servoWizard.cleanup();
     //delete modal;
     //delete motorWizardModal;
     $('.jBox-wrapper').remove();
