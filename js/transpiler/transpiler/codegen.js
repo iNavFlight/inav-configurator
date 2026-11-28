@@ -966,7 +966,7 @@ class INAVCodeGenerator {
       '%': OPERATION.MODULUS
     };
 
-    return ops[operator] || OPERATION.ADD;
+    return ops[operator]; // undefined for anything else: callers report it, never guess
   }
     /**
      * Get override operation for target

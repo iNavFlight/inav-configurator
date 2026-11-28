@@ -210,7 +210,12 @@ class ActionGenerator {
    */
   generateOverride(target, value, activatorId) {
     const operation = this.getOverrideOperation(target);
-    const valueOperand = this.getOperand(value);
+    // The firmware enables DISABLE_GPS_FIX when operand A > 0, so `disableGpsFix = (x) > 0`
+    // (as the decompiler writes it) is operand A = x, with no comparison LC of its own
+    const isPositiveTest = (v) => v?.type === 'BinaryExpression' && v.operator === '>' && v.right === 0;
+    const valueOperand = operation === OPERATION.DISABLE_GPS_FIX && isPositiveTest(value)
+      ? this.getOperand(value.left)
+      : this.getOperand(value);
 
     // Normalize target (strip 'inav.' prefix if present for consistent matching)
     const normalizedTarget = target.startsWith('inav.') ? target.substring(5) : target;

@@ -11,6 +11,8 @@
 
 import { OPERATION, OPERAND_TYPE } from './inav_constants.js';
 
+const COMPARISON_OPERATORS = ['===', '==', '!==', '!=', '<', '>', '<=', '>='];
+
 /**
  * Helper class for generating expression logic
  */
@@ -301,11 +303,24 @@ class ExpressionGenerator {
    * @private
    */
   generateBinary(expr, activatorId) {
-    // Handle arithmetic: a + b, a - b, etc.
+    // A comparison used as a value is a condition LC, whose value is 1 or 0
+    if (COMPARISON_OPERATORS.includes(expr.operator)) {
+      return { type: OPERAND_TYPE.LC, value: this.conditionGenerator.generate(expr, activatorId ?? -1) };
+    }
+
+    const op = this.getArithmeticOperation(expr.operator);
+    if (op === undefined) {
+      this.errorHandler.addError(
+        `Unsupported operator '${expr.operator}'. Use +, -, *, /, % or a comparison (===, !==, <, >, <=, >=)`,
+        expr,
+        'unsupported_operator'
+      );
+      return { type: OPERAND_TYPE.VALUE, value: 0 };
+    }
+
+    // Arithmetic: a + b, a - b, etc.
     const left = this.getOperand(this.arrowHelper.extractIdentifier(expr.left) || expr.left, activatorId);
     const right = this.getOperand(this.arrowHelper.extractIdentifier(expr.right) || expr.right, activatorId);
-    const op = this.getArithmeticOperation(expr.operator);
-
     return { type: OPERAND_TYPE.LC, value: this.pushLogicCommand(op, left, right, activatorId) };
   }
 }
