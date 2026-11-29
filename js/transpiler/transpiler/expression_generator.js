@@ -73,67 +73,38 @@ class ExpressionGenerator {
   }
 
   /**
-   * Generate conditional (ternary) expression as value
-   * Patterns:
-   *   cond ? val : 0   → val with cond as activator
-   *   a ? b : c        → general ternary using ADD to combine
+   * Generate conditional (ternary) expression as value.
+   * An inactive LC has the value 0, so each branch is a value LC gated by its condition:
+   *   cond ? val : 0   ->  ADD(val, 0) [activator cond]
+   *   cond ? a : b     ->  ADD(a, 0) [cond] + ADD(b, 0) [NOT cond]
+   * The branch value is wrapped even when it is already an LC, as that LC may be shared
+   * (a const, a cached comparison) and not gated by this condition.
    * @private
    */
   generateConditional(expr, activatorId) {
     const { test, consequent, alternate } = expr;
+    const condLcIndex = this.conditionGenerator.generate(test, activatorId ?? -1);
+    const gatedValue = (node, gate) => this.pushLogicCommand(OPERATION.ADD,
+      this.getOperand(node, gate), { type: OPERAND_TYPE.VALUE, value: 0 }, gate);
 
-    // Pattern: cond ? val : 0 → val with cond as activator
+    const consequentLcIndex = gatedValue(consequent, condLcIndex);
     if (alternate === 0 || (alternate.type === 'Literal' && alternate.value === 0)) {
-      // Generate the condition using conditionGenerator
-      const condLcIndex = this.conditionGenerator.generate(test, activatorId);
-
-      // Generate the value with the condition as activator
-      return this.generate(consequent, condLcIndex);
+      return { type: OPERAND_TYPE.LC, value: consequentLcIndex };
     }
 
-    // General ternary: a ? b : c
-    // Implemented as:
-    //   LC_COND: test condition
-    //   LC_CONS: consequent value with LC_COND as activator (value when true, 0 when false)
-    //   LC_NOT:  NOT(LC_COND)
-    //   LC_ALT:  alternate value with LC_NOT as activator (value when false, 0 when true)
-    //   LC_RES:  ADD(LC_CONS, LC_ALT) - combines (one is always 0)
-    const condLcIndex = this.conditionGenerator.generate(test, activatorId);
-
-    // Generate consequent value with condition as activator
-    const consequentOperand = this.generate(consequent, condLcIndex);
-    const consequentLcIndex = consequentOperand.type === OPERAND_TYPE.LC
-      ? consequentOperand.value
-      : this.pushLogicCommand(OPERATION.SET,
-          { type: OPERAND_TYPE.VALUE, value: 0 },
-          consequentOperand,
-          condLcIndex
-        );
-
-    // Generate NOT(condition)
     const notCondLcIndex = this.pushLogicCommand(OPERATION.NOT,
       { type: OPERAND_TYPE.LC, value: condLcIndex },
       { type: OPERAND_TYPE.VALUE, value: 0 },
       activatorId
     );
+    const alternateLcIndex = gatedValue(alternate, notCondLcIndex);
 
-    // Generate alternate value with NOT(condition) as activator
-    const alternateOperand = this.generate(alternate, notCondLcIndex);
-    const alternateLcIndex = alternateOperand.type === OPERAND_TYPE.LC
-      ? alternateOperand.value
-      : this.pushLogicCommand(OPERATION.SET,
-          { type: OPERAND_TYPE.VALUE, value: 0 },
-          alternateOperand,
-          notCondLcIndex
-        );
-
-    // Combine with ADD - exactly one will be non-zero
+    // Exactly one branch is active, the other is 0
     const resultLcIndex = this.pushLogicCommand(OPERATION.ADD,
       { type: OPERAND_TYPE.LC, value: consequentLcIndex },
       { type: OPERAND_TYPE.LC, value: alternateLcIndex },
       activatorId
     );
-
     return { type: OPERAND_TYPE.LC, value: resultLcIndex };
   }
 

@@ -74,6 +74,72 @@ describe('comparison as a value', () => {
     }
 });
 
+describe('comparison as a function argument (raw parser nodes)', () => {
+    test('Math.min(gvar[2] < 3, 5)', () => {
+        const lcs = toLcs(compile('inav.gvar[0] = Math.min(inav.gvar[2] < 3, 5);'));
+        assert.deepEqual(fields(lcs[0]), [-1, LOWER_THAN, GVAR, 2, VALUE, 3]);
+        assert.deepEqual(fields(lcs[1]), [-1, 43, LC, 0, VALUE, 5]); // MIN
+        assert.deepEqual(fields(lcs[2]), [-1, GVAR_SET, VALUE, 0, LC, 1]);
+    });
+
+    test('Math.max of two comparisons, with a flight operand', () => {
+        const lcs = toLcs(compile('inav.gvar[0] = Math.max(inav.flight.homeDistance > 3, inav.gvar[1] > 1);'));
+        assert.deepEqual(fields(lcs[0]), [-1, GREATER_THAN, 2, 1, VALUE, 3]);
+        assert.deepEqual(fields(lcs[1]), [-1, GREATER_THAN, GVAR, 1, VALUE, 1]);
+        assert.deepEqual(fields(lcs[2]), [-1, 44, LC, 0, LC, 1]); // MAX
+    });
+
+    test('inside an if, the action keeps its activator', () => {
+        const lcs = toLcs(compile('if (inav.rc[1].high) { inav.gvar[0] = Math.min(inav.gvar[2] < 3, 5); }'));
+        const set = lcs.find(l => l.operation === GVAR_SET);
+        assert.equal(lcs[set.activatorId].operandAType, RC);
+        assert.equal(lcs[lcs[set.operandBValue].operandAValue].operation, LOWER_THAN);
+    });
+});
+
+describe('value ternary: each branch is a value gated by its condition (inactive LC = 0)', () => {
+    // [consequent gated by cond, alternate gated by NOT cond, sum, set]
+    const assertTernary = (lcs, condFields, a, b) => {
+        assert.deepEqual(fields(lcs[0]), condFields);
+        assert.deepEqual(fields(lcs[1]), [0, ADD, VALUE, a, VALUE, 0]);
+        assert.deepEqual(fields(lcs[2]), [-1, NOT, LC, 0, VALUE, 0]);
+        assert.deepEqual(fields(lcs[3]), [2, ADD, VALUE, b, VALUE, 0]);
+        assert.deepEqual(fields(lcs[4]), [-1, ADD, LC, 1, LC, 3]);
+        assert.deepEqual(fields(lcs[5]), [-1, GVAR_SET, VALUE, 0, LC, 4]);
+    };
+
+    test('comparison test', () => {
+        assertTernary(toLcs(compile('inav.gvar[0] = inav.gvar[2] < 3 ? 10 : 20;')), [-1, LOWER_THAN, GVAR, 2, VALUE, 3], 10, 20);
+    });
+
+    test('boolean flight test', () => {
+        assertTernary(toLcs(compile('inav.gvar[0] = inav.flight.isArmed ? 100 : 50;')), [-1, EQUAL, 2, 17, VALUE, 1], 100, 50);
+    });
+
+    test('cond ? 1 : 0 keeps the 1 (was a constant 0)', () => {
+        const lcs = toLcs(compile('inav.gvar[0] = inav.gvar[2] === 3 ? 1 : 0;'));
+        assert.deepEqual(lcs.map(fields), [[-1, EQUAL, GVAR, 2, VALUE, 3], [0, ADD, VALUE, 1, VALUE, 0], [-1, GVAR_SET, VALUE, 0, LC, 1]]);
+    });
+
+    test('an LC branch value is gated too', () => {
+        const lcs = toLcs(compile('if (inav.rc[1].high) { inav.gvar[0] = inav.gvar[2] < 3 ? inav.gvar[1] + 1 : 0; }'));
+        const set = lcs.find(l => l.operation === GVAR_SET);
+        assert.equal(set.activatorId, 0);
+        const gated = lcs[set.operandBValue];
+        assert.equal(lcs[gated.activatorId].operation, LOWER_THAN);
+    });
+});
+
+describe('a gvar test is truthy for any non-zero value', () => {
+    for (const code of ['if (inav.gvar[1]) { inav.gvar[0] = 1; }', 'inav.gvar[0] = inav.gvar[1] ? 100 : 0;']) {
+        test(code, () => {
+            const lcs = toLcs(compile(code));
+            assert.deepEqual(fields(lcs[0]), [-1, EQUAL, GVAR, 1, VALUE, 0]);
+            assert.deepEqual(fields(lcs[1]), [-1, NOT, LC, 0, VALUE, 0]);
+        });
+    }
+});
+
 describe('disableGpsFix with a non-constant operand', () => {
     test('(x) > 0 compiles to operand A = x, as the firmware tests > 0 itself', () => {
         const lcs = toLcs(compile('inav.override.disableGpsFix = (inav.gvar[2]) > 0;'));
