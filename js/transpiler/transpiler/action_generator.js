@@ -155,7 +155,12 @@ class ActionGenerator {
     }
 
     // Fall back to compute + set for other operations
-    const resultId = this.pushLogicCommand(this.getArithmeticOperation(op), left, right, activatorId);
+    const arithmetic = this.getArithmeticOperation(op);
+    if (arithmetic === undefined) {
+      this.errorHandler.addError(`Unsupported operator '${op}'. Use +, -, *, / or %`, null, 'unsupported_operator');
+      return;
+    }
+    const resultId = this.pushLogicCommand(arithmetic, left, right, activatorId);
     this.pushLogicCommand(OPERATION.GVAR_SET, gvar.indexOperand, { type: OPERAND_TYPE.LC, value: resultId }, activatorId);
   }
 

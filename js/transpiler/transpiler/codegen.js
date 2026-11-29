@@ -836,6 +836,13 @@ class INAVCodeGenerator {
         // Recursively process the string value
         return this.getOperand(value.value, activatorId);
       }
+      if (value.type === 'MemberExpression') {
+        // Raw parser node (object/property), e.g. inside a call argument or a ternary test
+        const name = this.arrowHelper.extractIdentifier(value);
+        if (typeof name === 'string' && name) return this.getOperand(name, activatorId);
+        this.errorHandler.addError('Unsupported member expression', value, 'unknown_operand');
+        return { type: OPERAND_TYPE.VALUE, value: 0 };
+      }
       if (value.type === 'Identifier' && (value.name || value.value)) {
         // Recursively process the identifier name
         return this.getOperand(value.name || value.value, activatorId);

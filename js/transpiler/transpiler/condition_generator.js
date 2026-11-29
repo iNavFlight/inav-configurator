@@ -10,6 +10,7 @@
 'use strict';
 
 import { OPERATION, OPERAND_TYPE } from './inav_constants.js';
+import { extractIdentifier, extractValue } from './expression_utils.js';
 
 /**
  * Helper class for generating condition logic
@@ -622,6 +623,10 @@ class ConditionGenerator {
    * @private
    */
   generateMember(condition, activatorId) {
+    // A raw parser node (object/property, no value), e.g. the test of a value ternary
+    if (condition.value === undefined && condition.object) {
+      condition = { ...condition, value: extractIdentifier(condition, extractValue) };
+    }
     // RC channel LOW/MID/HIGH state detection: rc[1].low, rc[2].mid, rc[3].high
     // Also handles namespaced version: inav.rc[1].low, inav.rc[2].mid, inav.rc[3].high
     if (typeof condition.value === 'string' && (condition.value.startsWith('rc[') || condition.value.startsWith('inav.rc['))) {
@@ -645,7 +650,7 @@ class ConditionGenerator {
     }
 
     const operand = this.getOperand(condition.value);
-    const valueStr = typeof condition.value === 'string' ? condition.value : '';
+    const valueStr = typeof condition.value === 'string' ? condition.value.replace(/^inav\./, '') : '';
 
     // gvar truthy: use != 0 to handle any non-zero value (compiled as NOT(gvar === 0))
     if (valueStr.startsWith('gvar[')) {
