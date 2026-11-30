@@ -248,11 +248,6 @@ class INAVCodeGenerator {
     return true;
   }
 
-  /**
-   * Activator of an LC generated so far (-1 = none)
-   * @param {number} lcIndex
-   * @returns {number}
-   */
   getLcActivator(lcIndex) {
     return this.lcActivators[lcIndex] ?? -1;
   }
@@ -384,17 +379,10 @@ class INAVCodeGenerator {
     this.generateBody(stmt.body, activatorId);
   }
 
-  /**
-   * Generate conditional (top-level if statement)
-   */
   generateConditional(stmt) {
     this.generateIf(stmt, -1);
   }
 
-  /**
-   * Generate the statements of a body (if/else branch or event handler) gated by activatorId.
-   * Every handler goes through here so an if inside any body is gated the same way.
-   */
   generateBody(items, activatorId) {
     for (const item of items) {
       if (item.type === 'EventHandler') {
@@ -413,8 +401,6 @@ class INAVCodeGenerator {
   }
 
   /**
-   * Generate an if (or the else branch of one) gated by activatorId.
-   *
    * An else branch is NOT of the LC its if computed, never a re-evaluation of the condition:
    * the then-branch runs first and may change what the condition reads (gvar[0] > 3 then
    * gvar[0] = 0), and re-evaluating it would run both branches in the same cycle.
@@ -942,7 +928,6 @@ class INAVCodeGenerator {
       return this.generateExpression(value, activatorId);
     }
 
-    // An unsupported construct the parser could not represent
     this.errorHandler.addError(
       'Unsupported value expression. Supported: numbers, inav.* values, + - * / %, comparisons, Math.*, mapInput/mapOutput and cond ? a : b',
       null,

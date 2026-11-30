@@ -179,8 +179,6 @@ class JavaScriptParser {
       this.addWarning('error', 'Unsupported if condition', node.loc ? node.loc.start.line : 0);
       return results;
     }
-    // The else branch is gated by NOT of this if's condition LC (codegen), so it never re-evaluates
-    // the condition after the then-branch ran
     const ifId = this.nextIfId++;
     results.push({
       type: 'EventHandler',
