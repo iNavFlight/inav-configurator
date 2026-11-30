@@ -121,11 +121,7 @@ class ArrowFunctionHelper {
     };
   }
 
-  /**
-   * A statement in an event handler or nested block that compiles to nothing is an error,
-   * not a silent drop (an empty statement is fine)
-   * @private
-   */
+  /** @private */
   reportUnsupportedStatement(stmt) {
     if (stmt.type === 'EmptyStatement') return;
     this.codegen.errorHandler.addError(

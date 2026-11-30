@@ -129,7 +129,7 @@ class ConditionGenerator {
    */
   generate(condition, activatorId) {
     if (!condition) {
-      // Returning the next LC index here would make the caller reference an unrelated LC
+      // The error fails the compile, so the returned index is never used
       this.errorHandler.addError('Missing or unsupported condition', null, 'unsupported_condition');
       return this.getLcIndex();
     }

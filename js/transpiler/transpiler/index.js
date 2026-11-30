@@ -25,10 +25,8 @@ class Transpiler {
   }
 
   /**
-   * Give each compile its own parser, analyzer, optimizer and code generator.
-   * The tab reuses one Transpiler (lint on every edit, then transpile on save), and
-   * state left over from an earlier compile, such as a cached const operand, pointed at
-   * LC indices of that earlier program.
+   * The tab reuses one Transpiler (lint on every edit, then transpile on save). State left
+   * from an earlier compile, such as a cached const operand, would point at that program's LCs.
    * @private
    */
   resetPipeline() {
