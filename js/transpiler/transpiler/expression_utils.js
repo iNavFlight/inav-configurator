@@ -218,4 +218,4 @@ function createExtractionHelpers(options = {}) {
   };
 }
 
-export { extractValue, extractIdentifier, buildAssignment, isBooleanExpression, createExtractionHelpers };
+export { extractValue, extractIdentifier, buildAssignment, isBooleanExpression, createExtractionHelpers, COMPARISON_OPS };
