@@ -745,17 +745,13 @@ class JavaScriptParser {
       const arithmeticOps = ['+', '-', '*', '/', '%'];
 
       if (arithmeticOps.includes(operator)) {
-        // For complex expressions (CallExpression, etc.), preserve the full AST node
-        // rather than trying to extract just an identifier string
-        const leftValue = rightExpr.left.type === 'CallExpression'
-          ? rightExpr.left  // Preserve full AST for function calls
-          : this.extractIdentifier(rightExpr.left);
-
+        // Both sides go through extractValue so a nested expression (a * 3 - 5) keeps its
+        // node; extractIdentifier returned '' for it and failed with "Unknown operand ''"
         return {
           type: 'Assignment',
           target,
           operation: operator,
-          left: leftValue,
+          left: this.extractValue(rightExpr.left),
           right: this.extractValue(rightExpr.right),
           loc,
           range

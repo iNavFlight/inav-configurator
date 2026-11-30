@@ -64,6 +64,30 @@ describe('valid code that used to hit a fallback compiles correctly', () => {
         assert.deepEqual(fields(r), [[15, 5, 1, 0, 5], [45, 0, 0, 4, 0]]);
     });
 
+    // The left side of `target = a op b` used to lose a nested expression ("Unknown operand ''")
+    for (const [name, code, expected] of [
+        ['nested arithmetic on the left', 'inav.gvar[3] = inav.gvar[2] * 3 - 5;',
+            [[16, 5, 2, 0, 3], [15, 4, 0, 0, 5], [18, 0, 3, 4, 1]]],
+        ['nested arithmetic on the right', 'inav.gvar[3] = 5 + inav.gvar[2] * 3;',
+            [[16, 5, 2, 0, 3], [14, 0, 5, 4, 0], [18, 0, 3, 4, 1]]],
+        ['a + b + c', 'inav.gvar[3] = inav.gvar[2] + inav.gvar[1] + 1;',
+            [[14, 5, 2, 5, 1], [14, 4, 0, 0, 1], [18, 0, 3, 4, 1]]],
+        ['x + 1 + 2 on the same gvar is not an increment by 1', 'inav.gvar[1] = inav.gvar[1] + 1 + 2;',
+            [[14, 5, 1, 0, 1], [14, 4, 0, 0, 2], [18, 0, 1, 4, 1]]],
+        ['comparison on the left', 'inav.gvar[3] = (inav.gvar[2] < 3) + 1;',
+            [[3, 5, 2, 0, 3], [14, 4, 0, 0, 1], [18, 0, 3, 4, 1]]],
+        ['Math call on the left', 'inav.gvar[3] = Math.min(inav.gvar[1], 5) + 2;',
+            [[43, 5, 1, 0, 5], [14, 4, 0, 0, 2], [18, 0, 3, 4, 1]]],
+        ['override = nested arithmetic', 'inav.override.throttle = inav.gvar[2] * 3 - 5;',
+            [[16, 5, 2, 0, 3], [15, 4, 0, 0, 5], [29, 4, 1, 0, 0]]],
+    ]) {
+        test(name, () => {
+            const r = transpile(code);
+            assert.ok(r.success, r.error);
+            assert.deepEqual(fields(r), expected);
+        });
+    }
+
     test('negative constant as a Math argument', () => {
         const r = transpile('inav.gvar[0] = Math.max(-300, inav.gvar[1]);');
         assert.deepEqual(fields(r), [[44, 0, -300, 5, 1], [18, 0, 0, 4, 0]]);
