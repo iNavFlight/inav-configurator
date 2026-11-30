@@ -10,7 +10,7 @@
 
 import * as acorn from 'acorn';
 import { VariableHandler } from './variable_handler.js';
-import { extractValue as sharedExtractValue, extractIdentifier as sharedExtractIdentifier } from './expression_utils.js';
+import { extractValue as sharedExtractValue, extractIdentifier as sharedExtractIdentifier, buildAssignment } from './expression_utils.js';
 
 /**
  * JavaScript Parser for INAV subset
@@ -719,7 +719,7 @@ class JavaScriptParser {
     const rightExpr = expr.right;
 
     // Check if right side is sticky({on: ..., off: ...}) or inav.events.sticky({on: ..., off: ...}) call
-    if (rightExpr.type === 'CallExpression' && rightExpr.callee) {
+    if (expr.operator === '=' && rightExpr.type === 'CallExpression' && rightExpr.callee) {
       const isStickyCall =
         (rightExpr.callee.type === 'Identifier' && rightExpr.callee.name === 'sticky') ||
         (rightExpr.callee.type === 'MemberExpression' &&
@@ -739,34 +739,7 @@ class JavaScriptParser {
       }
     }
 
-    // Check if right side is binary expression (could be arithmetic or comparison)
-    if (rightExpr.type === 'BinaryExpression') {
-      const operator = rightExpr.operator;
-      const arithmeticOps = ['+', '-', '*', '/', '%'];
-
-      if (arithmeticOps.includes(operator)) {
-        // Both sides go through extractValue so a nested expression (a * 3 - 5) keeps its
-        // node; extractIdentifier returned '' for it and failed with "Unknown operand ''"
-        return {
-          type: 'Assignment',
-          target,
-          operation: operator,
-          left: this.extractValue(rightExpr.left),
-          right: this.extractValue(rightExpr.right),
-          loc,
-          range
-        };
-      }
-    }
-
-    // Simple assignment
-    return {
-      type: 'Assignment',
-      target,
-      value: this.extractValue(rightExpr),
-      loc,
-      range
-    };
+    return buildAssignment(expr, loc, range, (e) => this.extractIdentifier(e), (e) => this.extractValue(e));
   }
 
   /**

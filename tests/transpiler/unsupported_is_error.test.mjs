@@ -23,7 +23,8 @@ describe('unsupported code is an error, not a silent 0 or a dropped statement', 
         'switch in an else body': 'if (inav.rc[1].high) { inav.gvar[0] = 1; } else { switch (1) {} }',
         'cond && action statement': 'inav.gvar[2] < 3 && (inav.gvar[0] = 1);',
         'function declaration': 'function f() {}\ninav.gvar[0] = 1;',
-        'loop in an event handler body': 'inav.events.edge(() => inav.rc[1].high, { duration: 0 }, () => { inav.gvar[0] = 1; for (;;) {} });',
+        'compound operator with no INAV operation': 'inav.gvar[0] <<= 2;',
+        'loop in an event handler body':'inav.events.edge(() => inav.rc[1].high, { duration: 0 }, () => { inav.gvar[0] = 1; for (;;) {} });',
     };
     for (const [name, code] of Object.entries(cases)) {
         test(name, () => {
@@ -80,6 +81,35 @@ describe('valid code that used to hit a fallback compiles correctly', () => {
             [[43, 5, 1, 0, 5], [14, 4, 0, 0, 2], [18, 0, 3, 4, 1]]],
         ['override = nested arithmetic', 'inav.override.throttle = inav.gvar[2] * 3 - 5;',
             [[16, 5, 2, 0, 3], [15, 4, 0, 0, 5], [29, 4, 1, 0, 0]]],
+    ]) {
+        test(name, () => {
+            const r = transpile(code);
+            assert.ok(r.success, r.error);
+            assert.deepEqual(fields(r), expected);
+        });
+    }
+
+    // `a op= b` used to compile to `a = b`
+    const edge = (body, cond = 'inav.rc[1].high') =>
+        `inav.events.edge(() => ${cond}, { duration: 0 }, () => { ${body} });`;
+    for (const [name, code, expected] of [
+        ['gvar +=', 'inav.gvar[0] += 2;', [[19, 0, 0, 0, 2]]],
+        ['gvar -= in an if body', 'if (inav.rc[1].high) { inav.gvar[0] -= 2; }', [[6, 1, 1, 0, 0], [20, 0, 0, 0, 2]]],
+        ['gvar *=', 'inav.gvar[0] *= 3;', [[16, 5, 0, 0, 3], [18, 0, 0, 4, 0]]],
+        ['gvar /=', 'inav.gvar[0] /= 2;', [[17, 5, 0, 0, 2], [18, 0, 0, 4, 0]]],
+        ['gvar %=', 'inav.gvar[0] %= 3;', [[40, 5, 0, 0, 3], [18, 0, 0, 4, 0]]],
+        ['gvar += expression', 'inav.gvar[0] += inav.gvar[1] * 2;', [[16, 5, 1, 0, 2], [19, 0, 0, 4, 0]]],
+        ['rc +=', 'inav.rc[5] += 100;', [[14, 1, 5, 0, 100], [38, 0, 5, 4, 0]]],
+        // Event handler bodies and conditions used their own transforms, which lost
+        // nested arithmetic and Math calls, and also ignored the compound operator
+        ['+= in an event handler body', edge('inav.gvar[3] += 2;'),
+            [[6, 1, 1, 0, 0], [47, 4, 0, 0, 0], [19, 0, 3, 0, 2]]],
+        ['nested arithmetic in an event handler body', edge('inav.gvar[3] = inav.gvar[2] * 3 - 5;'),
+            [[6, 1, 1, 0, 0], [47, 4, 0, 0, 0], [16, 5, 2, 0, 3], [15, 4, 2, 0, 5], [18, 0, 3, 4, 3]]],
+        ['Math call in an event handler body', edge('inav.gvar[3] = Math.min(inav.gvar[2], 5) + 1;'),
+            [[6, 1, 1, 0, 0], [47, 4, 0, 0, 0], [43, 5, 2, 0, 5], [14, 4, 2, 0, 1], [18, 0, 3, 4, 3]]],
+        ['arithmetic in an event condition', edge('inav.gvar[3] = 1;', 'inav.gvar[1] * 2 > 5'),
+            [[16, 5, 1, 0, 2], [2, 4, 0, 0, 5], [47, 4, 1, 0, 0], [18, 0, 3, 0, 1]]],
     ]) {
         test(name, () => {
             const r = transpile(code);

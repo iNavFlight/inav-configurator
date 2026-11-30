@@ -124,9 +124,11 @@ function extractValue(expr, options = {}) {
     return extractValue(newExpr, options);
   }
 
-  // Handle call expressions (e.g., Math.min, Math.max) - parser-specific
-  if (expr.type === 'CallExpression' && options.onCallExpression) {
-    return options.onCallExpression(expr);
+  // Call expressions (Math.min, Math.max, ...) stay nodes for codegen
+  if (expr.type === 'CallExpression') {
+    return options.onCallExpression
+      ? options.onCallExpression(expr)
+      : { type: 'CallExpression', callee: expr.callee, arguments: expr.arguments };
   }
 
   // Handle ternary expressions: a ? b : c
@@ -140,6 +142,43 @@ function extractValue(expr, options = {}) {
   }
 
   return null;
+}
+
+const ARITHMETIC_OPS = ['+', '-', '*', '/', '%'];
+
+/**
+ * Build the Assignment node for `target = value`, shared by top-level code, if bodies
+ * (parser) and event handler bodies (arrow helper) so they accept the same values.
+ *
+ * `a op= b` is `a = a op b`. The operator used to be ignored, so `gvar[0] += 2` compiled
+ * to `gvar[0] = 2`. An operator INAV has no operation for (e.g. `<<=`) reaches codegen as
+ * that binary operator and is reported there.
+ *
+ * `target = a op b` keeps operation/left/right so codegen can emit GVAR_INC/GVAR_DEC.
+ *
+ * @param {Object} expr - Acorn AssignmentExpression
+ * @param {Function} extractIdentifierFn
+ * @param {Function} extractValueFn
+ */
+function buildAssignment(expr, loc, range, extractIdentifierFn, extractValueFn) {
+  const right = expr.operator === '='
+    ? expr.right
+    : { type: 'BinaryExpression', operator: expr.operator.slice(0, -1), left: expr.left, right: expr.right };
+  const target = extractIdentifierFn(expr.left);
+
+  if (right.type === 'BinaryExpression' && ARITHMETIC_OPS.includes(right.operator)) {
+    return {
+      type: 'Assignment',
+      target,
+      operation: right.operator,
+      left: extractValueFn(right.left),
+      right: extractValueFn(right.right),
+      loc,
+      range
+    };
+  }
+
+  return { type: 'Assignment', target, value: extractValueFn(right), loc, range };
 }
 
 /**
@@ -161,4 +200,4 @@ function createExtractionHelpers(options = {}) {
   };
 }
 
-export { extractValue, extractIdentifier, createExtractionHelpers };
+export { extractValue, extractIdentifier, buildAssignment, createExtractionHelpers };
