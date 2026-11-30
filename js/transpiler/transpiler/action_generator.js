@@ -44,7 +44,11 @@ class ActionGenerator {
     if (!action || action.type !== 'Assignment') return;
 
     const target = action.target;
-    const value = action.value;
+    // The parser splits `target = a op b` into operation/left/right (gvar uses it for
+    // INC/DEC); for any other target it is just the value expression
+    const value = action.operation
+      ? { type: 'BinaryExpression', operator: action.operation, left: action.left, right: action.right }
+      : action.value;
 
     // Normalize target (strip 'inav.' prefix if present for internal checks)
     const normalizedTarget = target.startsWith('inav.') ? target.substring(5) : target;

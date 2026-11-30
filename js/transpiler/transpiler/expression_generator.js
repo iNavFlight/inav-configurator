@@ -45,6 +45,7 @@ class ExpressionGenerator {
    */
   generate(expr, activatorId) {
     if (!expr || !expr.type) {
+      this.errorHandler.addError('Unsupported value expression', expr || null, 'unsupported_expression');
       return { type: OPERAND_TYPE.VALUE, value: 0 };
     }
 
@@ -62,6 +63,20 @@ class ExpressionGenerator {
         return this.getOperand(expr, activatorId);
       case 'ConditionalExpression':
         return this.generateConditional(expr, activatorId);
+      case 'UnaryExpression': {
+        // A negative constant, e.g. a raw -300 in a call argument
+        const arg = expr.argument;
+        const n = typeof arg === 'number' ? arg : (arg?.type === 'Literal' && typeof arg.value === 'number' ? arg.value : undefined);
+        if (expr.operator === '-' && n !== undefined) {
+          return { type: OPERAND_TYPE.VALUE, value: -n };
+        }
+        this.errorHandler.addError(
+          `Unary '${expr.operator}' is not supported on a non-constant value${expr.operator === '-' ? '. Write 0 - x' : ''}`,
+          expr,
+          'unsupported_expression'
+        );
+        return { type: OPERAND_TYPE.VALUE, value: 0 };
+      }
       default:
         this.errorHandler.addError(
           `Unsupported expression type: ${expr.type}. Use arithmetic operators (+, -, *, /) or supported functions`,
