@@ -10,7 +10,7 @@
 'use strict';
 
 import { OPERATION, OPERAND_TYPE } from './inav_constants.js';
-import { extractIdentifier, extractValue, isBooleanExpression } from './expression_utils.js';
+import { extractIdentifier, extractValue, isBooleanExpression, COMPARISON_OPS } from './expression_utils.js';
 
 /**
  * Helper class for generating condition logic
@@ -30,6 +30,7 @@ class ConditionGenerator {
     this.validateFunctionArgs = context.validateFunctionArgs;
     this.errorHandler = context.errorHandler;
     this.getLcIndex = context.getLcIndex;
+    this.getLcActivator = context.getLcActivator;
     this.latchVariables = context.latchVariables; // Map variable name -> LC index for sticky/timer
     this.context = context; // Store context for dynamic variableHandler access
     // Shared let/const value cache in codegen (see INAVCodeGenerator.keepBindingsBeforeGvarWrite)
@@ -128,6 +129,25 @@ class ConditionGenerator {
    * @returns {number} The LC index of the final condition result
    */
   generate(condition, activatorId) {
+    return this.gate(this.compile(condition, activatorId), activatorId);
+  }
+
+  /**
+   * An LC that is shared (a let/const, a sticky latch, a cached condition) may not be gated by
+   * activatorId, and would then be true where the activator is false.
+   * @private
+   */
+  gate(lcIndex, activatorId) {
+    if (activatorId === -1 || lcIndex >= this.getLcIndex()) return lcIndex;
+    for (let lc = lcIndex; lc !== -1; lc = this.getLcActivator(lc)) {
+      if (lc === activatorId) return lcIndex;
+    }
+    return this.pushLogicCommand(OPERATION.AND,
+      { type: OPERAND_TYPE.LC, value: lcIndex }, { type: OPERAND_TYPE.VALUE, value: 1 }, activatorId);
+  }
+
+  /** @private */
+  compile(condition, activatorId) {
     if (!condition) {
       // The error fails the compile, so the returned index is never used
       this.errorHandler.addError('Missing or unsupported condition', null, 'unsupported_condition');
@@ -194,8 +214,7 @@ class ConditionGenerator {
         const compiled = hasSideEffects ? null : this.getBindingOperand?.(varName);
         if (compiled) {
           if (compiled.type === OPERAND_TYPE.LC) return compiled.value;
-          const isZero = this.pushLogicCommand(OPERATION.EQUAL, compiled, { type: OPERAND_TYPE.VALUE, value: 0 }, activatorId);
-          return this.pushLogicCommand(OPERATION.NOT, { type: OPERAND_TYPE.LC, value: isZero }, { type: OPERAND_TYPE.VALUE, value: 0 }, activatorId);
+          return this.generateNonzero(compiled, activatorId);
         }
 
         const cacheKey = this.getCacheKey('let_var', varName, targetActivator);
@@ -328,6 +347,10 @@ class ConditionGenerator {
           right: { type: 'Literal', value: constValue + 1 }
         }, activatorId);
       }
+    }
+
+    if (!COMPARISON_OPS.includes(operator)) {
+      return this.generateNonzero(this.getOperand(condition, activatorId), activatorId);
     }
 
     const left = this.getOperand(condition.left);
@@ -740,10 +763,9 @@ class ConditionGenerator {
       funcName = condition.callee.property?.name;
     }
 
-    // If not a helper function call, unknown function
+    // A value call (Math.min, ...) is true when nonzero; getOperand reports one it cannot compile
     if (!funcName) {
-      this.errorHandler.addError('Unknown function call');
-      return this.getLcIndex();
+      return this.generateNonzero(this.getOperand(condition, activatorId), activatorId);
     }
 
     // Handle xor(a, b) - Exclusive OR
@@ -945,7 +967,13 @@ class ConditionGenerator {
       '<': OPERATION.LOWER_THAN
     };
 
-    return ops[operator] || OPERATION.EQUAL;
+    return ops[operator];
+  }
+
+  /** @private */
+  generateNonzero(operand, activatorId) {
+    const isZero = this.pushLogicCommand(OPERATION.EQUAL, operand, { type: OPERAND_TYPE.VALUE, value: 0 }, activatorId);
+    return this.pushLogicCommand(OPERATION.NOT, { type: OPERAND_TYPE.LC, value: isZero }, { type: OPERAND_TYPE.VALUE, value: 0 }, activatorId);
   }
 }
 

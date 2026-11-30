@@ -60,6 +60,7 @@ class Decompiler {
       decompileOperand: this.decompileOperand.bind(this),
       getVarNameForGvar: this.getVarNameForGvar.bind(this),
       addWarning: this.addWarning.bind(this),
+      isBooleanOperation: this.isBooleanOperation.bind(this),
       getHoistedVarCounters: () => this.hoistedVarCounters  // Shared counter for unique hoisted var names
     };
 
@@ -428,6 +429,8 @@ class Decompiler {
     const roots = conditions.filter(lc => {
       if (lc._gap) return true;  // Keep gap markers for visual separation
       if (lc.activatorId !== -1) return false;
+      // Its readers use the latch variable this declares
+      if (referencedStickyLCs.has(lc.index)) return true;
 
       // Check if this LC has children (other LCs using it as activator)
       const hasChildren = conditions.some(c => !c._gap && c.activatorId === lc.index);
@@ -484,6 +487,7 @@ class Decompiler {
       // (no children, not an action, could be read by Global Functions or other features)
       if (!hasChildren &&
           !this.isActionOperation(rootLc.operation) &&
+          !this.referencedStickyLCs.has(rootLc.index) &&
           this.couldBeExternallyReferenced(rootLc.operation)) {
         const condStr = this.decompileCondition(rootLc, conditions);
         codeBlocks.push(`if (${condStr}) { /* LC ${rootLc.index}: for external reference */ }`);
@@ -622,8 +626,9 @@ class Decompiler {
       for (const child of node.children) {
         lines.push(this.decompileTree(child, allConditions, indent));
       }
-    } else if (this.isBooleanOperation(node.lc.operation)) {
-      // This is a boolean condition - create if block
+    } else if (this.isBooleanOperation(node.lc.operation) || node.children.length > 0) {
+      // A boolean condition, or a value that gates its children (the firmware runs an LC when
+      // its activator's value is nonzero, which is the value's JS truthiness)
       // Check if this LC was hoisted to a variable - if so, use the variable name
       const hoistedVarName = this.hoistingManager?.getHoistedVarName(node.lc.index);
       const condition = hoistedVarName || this.decompileCondition(node.lc, allConditions);

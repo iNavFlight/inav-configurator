@@ -58,6 +58,7 @@ class ConditionDecompiler {
   constructor(context) {
     this.decompileOperand = context.decompileOperand;
     this.addWarning = context.addWarning;
+    this.isBooleanOperation = context.isBooleanOperation;
   }
 
   /**
@@ -75,6 +76,13 @@ class ConditionDecompiler {
     const unaryHandler = SIMPLE_UNARY_OPS[lc.operation];
     if (unaryHandler) {
       return unaryHandler(left);
+    }
+
+    // `x && 1` is x when x is 0/1 (the compiler gates a shared condition this way)
+    if (lc.operation === OPERATION.AND && lc.operandBType === OPERAND_TYPE.VALUE && lc.operandBValue !== 0 &&
+        lc.operandAType === OPERAND_TYPE.LC &&
+        this.isBooleanOperation?.(allConditions?.find(c => c.index === lc.operandAValue)?.operation)) {
+      return left;
     }
 
     // Check simple binary operations (template string with left and right)
