@@ -78,11 +78,12 @@ class ConditionDecompiler {
       return unaryHandler(left);
     }
 
-    // `x && 1` is x when x is 0/1 (the compiler gates a shared condition this way)
-    if (lc.operation === OPERATION.AND && lc.operandBType === OPERAND_TYPE.VALUE && lc.operandBValue !== 0 &&
-        lc.operandAType === OPERAND_TYPE.LC &&
-        this.isBooleanOperation?.(allConditions?.find(c => c.index === lc.operandAValue)?.operation)) {
-      return left;
+    // AND with a nonzero constant is x's truthiness as 0/1: the compiler gates a shared condition
+    // and tests a value for nonzero this way. JS `x && 1` would not compile as a value.
+    if (lc.operation === OPERATION.AND && lc.operandBType === OPERAND_TYPE.VALUE && lc.operandBValue !== 0) {
+      const isBoolean = lc.operandAType === OPERAND_TYPE.LC &&
+        this.isBooleanOperation?.(allConditions?.find(c => c.index === lc.operandAValue)?.operation);
+      return isBoolean ? left : `${left} !== 0`;
     }
 
     // Check simple binary operations (template string with left and right)

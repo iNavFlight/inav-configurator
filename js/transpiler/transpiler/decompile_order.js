@@ -22,8 +22,8 @@ export function indexLcs(conditions) {
 
 function operandReads(type, value, byIndex, seen, reads) {
   if (type === OPERAND_TYPE.GVAR) reads.add(`g${value}`);
-  else if (type === OPERAND_TYPE.RC) reads.add('rc');
-  else if (type === OPERAND_TYPE.LC) addReads(byIndex.get(value), byIndex, seen, reads);
+  else if (type === OPERAND_TYPE.RC_CHANNEL) reads.add('rc');
+  else if (type === OPERAND_TYPE.LC && byIndex) addReads(byIndex.get(value), byIndex, seen, reads);
 }
 
 function addReads(lc, byIndex, seen, reads) {
@@ -46,6 +46,65 @@ export function readsOf(lc, byIndex) {
   const reads = new Set();
   addReads(lc, byIndex, new Set(), reads);
   return reads;
+}
+
+/** The gvars and rc channels an LC's own operands read, not through other LCs */
+function directReads(lc) {
+  const reads = new Set();
+  const target = GVAR_WRITE_OPS.includes(lc.operation) && lc.operandAType === OPERAND_TYPE.VALUE;
+  if (!target) operandReads(lc.operandAType, lc.operandAValue, null, null, reads);
+  operandReads(lc.operandBType, lc.operandBValue, null, null, reads);
+  return reads;
+}
+
+/**
+ * Activators known to be true where code gated by `activatorId` runs. An activator with a higher
+ * index than the LC it gates holds the previous cycle's value, so the chain stops there.
+ * @returns {Set<number>}
+ */
+export function activatorChain(activatorId, byIndex) {
+  const chain = new Set();
+  for (let index = activatorId; index !== -1 && byIndex.has(index);) {
+    chain.add(index);
+    const next = byIndex.get(index).activatorId;
+    if (next >= index) break;
+    index = next;
+  }
+  return chain;
+}
+
+/**
+ * The LCs whose expressions are evaluated where `lc` is inlined: lc, the LCs it reads, and each
+ * activator not known true there (rendered as `activator ? value : 0`).
+ * @param {Set<number>} context - activators known true at the reading site
+ * @param {function(number): boolean} isNamed - LCs read by a variable name instead of inlined
+ * @returns {{inlined: Array<Object>, named: Array<Object>}}
+ */
+export function inlinedLcs(lc, byIndex, context, isNamed) {
+  const inlined = [];
+  const named = [];
+  const seen = new Set();
+  const visit = (index) => {
+    const x = byIndex.get(index);
+    if (!x || seen.has(index)) return;
+    seen.add(index);
+    if (index !== lc.index && isNamed(index)) { named.push(x); return; }
+    inlined.push(x);
+    if (x.operandAType === OPERAND_TYPE.LC) visit(x.operandAValue);
+    if (x.operandBType === OPERAND_TYPE.LC) visit(x.operandBValue);
+    if (x.activatorId !== -1 && !(context.has(x.activatorId) && x.activatorId < x.index)) visit(x.activatorId);
+  };
+  visit(lc.index);
+  return { inlined, named };
+}
+
+/** Whether an inlined LC evaluated at `at` reads a value written after the firmware evaluated it */
+export function isStaleAt(inlined, at, byIndex) {
+  return inlined.some(x => {
+    const lo = Math.min(x.index, at);
+    const hi = Math.max(x.index, at);
+    return overlaps(writesBetween(lo, hi, byIndex), directReads(x));
+  });
 }
 
 /**

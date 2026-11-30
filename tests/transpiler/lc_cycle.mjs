@@ -29,8 +29,11 @@ export function runCycle(commands, gvars, inputs = {}) {
     };
     const ops = {
         0: () => 1, 1: (a, b) => +(a === b), 2: (a, b) => +(a > b), 3: (a, b) => +(a < b),
-        6: (a) => +(a > 1666), 7: (a, b) => +(a && b), 8: (a, b) => +(a || b), 12: (a) => +!a,
+        4: (a) => +(a < 1333), 5: (a) => +(a >= 1333 && a <= 1666), 6: (a) => +(a > 1666),
+        7: (a, b) => +(a && b), 8: (a, b) => +(a || b), 9: (a, b) => +(a !== b),
+        10: (a, b) => +!(a && b), 11: (a, b) => +!(a || b), 12: (a) => +!a,
         14: (a, b) => a + b, 15: (a, b) => a - b, 16: (a, b) => a * b,
+        43: (a, b) => Math.min(a, b), 44: (a, b) => Math.max(a, b),
         18: (a, b) => { g[a] = b; return b; },
         19: (a, b) => { g[a] += b; return g[a]; },
         20: (a, b) => { g[a] -= b; return g[a]; },
