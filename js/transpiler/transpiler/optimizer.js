@@ -296,9 +296,6 @@ class Optimizer {
           this.stats.deadCodeRemoved++;
           continue; // Skip this statement
         }
-
-        // An always-true condition is kept: removing it (condition = null) made codegen skip the
-        // whole if, so `if (true) { ... }` compiled to nothing
       }
 
       // Remove empty event handlers ONLY if they have no useful condition

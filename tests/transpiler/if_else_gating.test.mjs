@@ -8,39 +8,13 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { Transpiler } from '../../js/transpiler/transpiler/index.js';
 import { Decompiler } from '../../js/transpiler/transpiler/decompiler.js';
+import { runCycle, toLcs } from './lc_cycle.mjs';
 
 const transpile = (code) => {
     const r = new Transpiler().transpile(code);
     assert.ok(r.success, r.error);
     return r.commands;
 };
-
-const toLcs = (commands) => commands.map(c => {
-    const f = c.trim().split(/\s+/).slice(1).map(Number);
-    return { index: f[0], enabled: f[1], activatorId: f[2], operation: f[3], operandAType: f[4],
-        operandAValue: f[5], operandBType: f[6], operandBValue: f[7], flags: f[8] };
-});
-
-// One firmware cycle (logicConditionProcess in index order) for the operations these programs use
-function runCycle(commands, gvars, inputs = {}) {
-    const g = [...gvars];
-    const value = [];
-    const operand = (type, v) => type === 0 ? v : type === 4 ? (value[v] ?? 0) : type === 5 ? g[v]
-        : type === 1 ? (inputs.rc?.[v] ?? 1500) : type === 2 ? (inputs.flight?.[v] ?? 0) : NaN;
-    for (const lc of toLcs(commands)) {
-        const active = lc.enabled && (lc.activatorId === -1 || value[lc.activatorId]);
-        if (!active) { value[lc.index] = 0; continue; }
-        const a = operand(lc.operandAType, lc.operandAValue);
-        const b = operand(lc.operandBType, lc.operandBValue);
-        const ops = {
-            0: () => 1, 1: () => +(a === b), 2: () => +(a > b), 3: () => +(a < b), 6: () => +(a > 1666),
-            12: () => +!a, 18: () => { g[a] = b; return b; },
-        };
-        assert.ok(ops[lc.operation], `operation ${lc.operation} not modelled`);
-        value[lc.index] = ops[lc.operation]();
-    }
-    return g;
-}
 
 describe('if/else runs exactly one branch', () => {
     test('then-branch changing what the condition reads does not also run the else', () => {

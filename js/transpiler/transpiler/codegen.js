@@ -15,6 +15,7 @@ import { ConditionGenerator } from './condition_generator.js';
 import { ExpressionGenerator } from './expression_generator.js';
 import { ActionGenerator } from './action_generator.js';
 import { buildForwardMapping } from './api_mapping_utility.js';
+import { isBooleanExpression } from './expression_utils.js';
 
 import {
   OPERAND_TYPE,
@@ -94,6 +95,9 @@ class INAVCodeGenerator {
       get variableHandler() { return self.variableHandler; },
       getLcIndex: () => this.lcIndex,
       getLcActivator: (lcIndex) => this.getLcActivator(lcIndex),
+      beforeGvarWrite: (index) => this.keepBindingsBeforeGvarWrite(index),
+      getBindingOperand: (name) => this.constOperandCache.get(`${name}:-1`),
+      setBindingOperand: (name, operand) => this.constOperandCache.set(`${name}:-1`, operand),
       latchVariables: this.latchVariables  // Share latch map with condition generator
     };
 
@@ -124,6 +128,7 @@ class INAVCodeGenerator {
     this.commands = [];
     this.lcActivators = [];
     this.ifConditionLcs.clear();
+    this.declaredBindings = []; // let/const names in the order their declarations were reached
     this.lastStatementEndLine = 0;  // Track for blank line gap detection
     this.errorHandler.reset(); // Clear any previous errors
     this.conditionGenerator.reset(); // Clear condition cache for CSE
@@ -181,8 +186,10 @@ class INAVCodeGenerator {
           this.generateStickyAssignment(stmt);
           break;
         case 'LetDeclaration':
+          this.declaredBindings.push(stmt.name);
+          break;
         case 'VarDeclaration':
-          // Skip - declarations handled separately
+          // Skip - initialized at program start (generateVarInitialization)
           break;
         default:
           this.errorHandler.addError(
@@ -434,12 +441,12 @@ class INAVCodeGenerator {
     if (ifLc !== undefined) {
       conditionId = this.pushNot(ifLc, activatorId);
     } else if (stmt.reuseCondition?.conditionLcIndex !== undefined && activatorId === -1) {
-      // CSE (optimizer): the same top-level condition was computed earlier and nothing it reads changed
+      // CSE (optimizer): same top-level condition, and nothing it reads was written since
       conditionId = stmt.invertReuse
         ? this.pushNot(stmt.reuseCondition.conditionLcIndex, -1)
         : stmt.reuseCondition.conditionLcIndex;
     } else {
-      // Also an else whose if was removed as always false: its own condition is then constant
+      // Also an else whose if the optimizer removed as always false
       conditionId = this.generateCondition(stmt.condition, activatorId);
     }
 
@@ -753,15 +760,75 @@ class INAVCodeGenerator {
       this.generateStickyAssignment(action, activatorId);
       return;
     }
-    if (action?.type === 'LetDeclaration' || action?.type === 'VarDeclaration') {
-      return; // let/const/var bindings are compiled through variableHandler
+    if (action?.type === 'LetDeclaration') {
+      this.declaredBindings.push(action.name);
+      return;
+    }
+    if (action?.type === 'VarDeclaration') {
+      return; // initialized at program start (generateVarInitialization)
     }
     if (action?.type !== 'Assignment') {
-      // An unknown body item used to be ignored, dropping it from the program
       this.errorHandler.addError(`Unsupported statement (${action?.type}) in a body`, action, 'unsupported_statement');
       return;
     }
     this.actionGenerator.generate(action, activatorId);
+  }
+
+  /**
+   * A let/const has the value of its declaration, but is compiled where it is first used. So
+   * before an LC that writes gvar[index], every binding declared so far that reads that gvar is
+   * pinned to an LC evaluated here, before the write.
+   * @param {number|null} index - gvar being written, null when the index is not a literal
+   */
+  keepBindingsBeforeGvarWrite(index) {
+    for (const name of this.declaredBindings) {
+      if (!this.bindingReadsGvar(name, index, new Set())) continue;
+      const keys = [...this.constOperandCache.keys()].filter(k => k.startsWith(`${name}:`));
+      if (keys.length === 0) {
+        const ast = this.variableHandler.resolveVariable(name)?.ast;
+        // One with side effects is compiled per use site (activator), so it cannot be pinned here
+        if (ast && !this.conditionGenerator.expressionHasSideEffects(ast)) {
+          // Same path a first use would take (a boolean one may be && / || / ! that only the
+          // condition generator compiles); both leave the value in constOperandCache
+          if (isBooleanExpression(ast)) {
+            this.conditionGenerator.generate({ type: 'Identifier', name }, -1);
+          } else {
+            this.getOperand(name, -1);
+          }
+          keys.push(`${name}:-1`);
+        }
+      }
+      for (const key of keys) {
+        const operand = this.constOperandCache.get(key);
+        if (operand?.type !== OPERAND_TYPE.GVAR) continue; // an LC (or constant) already holds its value
+        const activatorId = Number(key.slice(name.length + 1));
+        const lcIndex = this.pushLogicCommand(OPERATION.ADD, operand, { type: OPERAND_TYPE.VALUE, value: 0 }, activatorId);
+        this.constOperandCache.set(key, { type: OPERAND_TYPE.LC, value: lcIndex });
+      }
+    }
+  }
+
+  /**
+   * Whether a let/const (directly or through other bindings and var gvars) may read gvar[index].
+   * Conservative: any gvar read counts when index is null or the read index is not a literal.
+   * @private
+   */
+  bindingReadsGvar(name, index, seen) {
+    if (seen.has(name)) return false;
+    seen.add(name);
+    const resolution = this.variableHandler?.resolveVariable(name);
+    if (!resolution) return false;
+    if (resolution.type === 'var_gvar') {
+      return index === null || resolution.gvarRef === `gvar[${index}]`;
+    }
+    const text = JSON.stringify(resolution.ast ?? null);
+    const reads = [...text.matchAll(/gvar\[([^\]]*)\]|"name":"gvar"/g)];
+    if (reads.some(m => index === null || m[1] === undefined || m[1] === String(index) || !/^\d+$/.test(m[1]))) {
+      return true;
+    }
+    return [...text.matchAll(/"(?:name|value)":"([A-Za-z_$][\w$]*)"|"([A-Za-z_$][\w$]*)"/g)]
+      .map(m => m[1] || m[2])
+      .some(ref => ref !== name && this.variableHandler.isVariable(ref) && this.bindingReadsGvar(ref, index, seen));
   }
 
   /**
@@ -856,7 +923,7 @@ class INAVCodeGenerator {
       }
 
       // The mapping also holds write-only overrides and functions, which have an
-      // operation but no operand; returning those emitted `undefined` (read as 0 by the FC)
+      // operation but no operand
       const mapped = this.operandMapping[lookupValue] || this.operandMapping[value];
       if (mapped) {
         if (typeof mapped.type === 'number' && typeof mapped.value === 'number') return mapped;
@@ -881,8 +948,7 @@ class INAVCodeGenerator {
       return this.generateExpression(value, activatorId);
     }
 
-    // Nothing compiled to a value (an unsupported construct the parser could not represent).
-    // Never substitute 0 silently: the loaded program would differ from the code.
+    // An unsupported construct the parser could not represent
     this.errorHandler.addError(
       'Unsupported value expression. Supported: numbers, inav.* values, + - * / %, comparisons, Math.*, mapInput/mapOutput and cond ? a : b',
       null,

@@ -664,8 +664,7 @@ class Decompiler {
         // Track this LC for line mapping (we'll calculate actual line numbers after boilerplate is added)
         this._tempLcLines.push({ lcIndex: node.lc.index, lineContent: ifLine });
 
-        // In LC order: the firmware runs them in that order (printing actions first moved an
-        // action ahead of a nested if whose condition reads what the action writes)
+        // In LC order, the order the firmware runs them
         lines.push(...this.renderSiblings(bodyNodes, allConditions, indent + 1));
 
         // If body is empty, add comment with LC number for external reference
@@ -689,7 +688,7 @@ class Decompiler {
   /**
    * Render sibling nodes (same activator) in LC order. A sibling that is the else branch of
    * the if rendered just before it becomes that if's `else`, so recompiling reads the if's
-   * own LC instead of evaluating the condition again after the then-branch ran.
+   * own LC rather than evaluating the condition after the then-branch ran.
    * @returns {string[]} code of each rendered statement
    */
   renderSiblings(nodes, allConditions, indent) {

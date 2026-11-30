@@ -10,7 +10,7 @@
 'use strict';
 
 import { OPERATION, OPERAND_TYPE } from './inav_constants.js';
-import { extractIdentifier, extractValue } from './expression_utils.js';
+import { extractIdentifier, extractValue, isBooleanExpression } from './expression_utils.js';
 
 /**
  * Helper class for generating condition logic
@@ -32,6 +32,9 @@ class ConditionGenerator {
     this.getLcIndex = context.getLcIndex;
     this.latchVariables = context.latchVariables; // Map variable name -> LC index for sticky/timer
     this.context = context; // Store context for dynamic variableHandler access
+    // Shared let/const value cache in codegen (see INAVCodeGenerator.keepBindingsBeforeGvarWrite)
+    this.getBindingOperand = context.getBindingOperand;
+    this.setBindingOperand = context.setBindingOperand;
 
     // Cache for generated conditions (CSE - Common Subexpression Elimination)
     // Maps condition key -> LC index
@@ -186,6 +189,15 @@ class ConditionGenerator {
         const hasSideEffects = this.expressionHasSideEffects(resolution.ast);
         const targetActivator = hasSideEffects ? activatorId : -1;
 
+        // Test the value codegen already compiled (or pinned before a gvar write); evaluating
+        // the expression here could read a gvar written since the declaration
+        const compiled = hasSideEffects ? null : this.getBindingOperand?.(varName);
+        if (compiled) {
+          if (compiled.type === OPERAND_TYPE.LC) return compiled.value;
+          const isZero = this.pushLogicCommand(OPERATION.EQUAL, compiled, { type: OPERAND_TYPE.VALUE, value: 0 }, activatorId);
+          return this.pushLogicCommand(OPERATION.NOT, { type: OPERAND_TYPE.LC, value: isZero }, { type: OPERAND_TYPE.VALUE, value: 0 }, activatorId);
+        }
+
         const cacheKey = this.getCacheKey('let_var', varName, targetActivator);
         if (this.conditionCache.has(cacheKey)) {
           return this.conditionCache.get(cacheKey);
@@ -194,6 +206,10 @@ class ConditionGenerator {
         // Generate with appropriate activator and cache the result
         const resultId = this.generate(resolution.ast, targetActivator);
         this.conditionCache.set(cacheKey, resultId);
+        // A boolean binding's condition LC is also its value (0/1), so value reads share it
+        if (!hasSideEffects && isBooleanExpression(resolution.ast)) {
+          this.setBindingOperand?.(varName, { type: OPERAND_TYPE.LC, value: resultId });
+        }
 
         // Track LC index for this let variable (for variable map)
         if (this.variableHandler && this.variableHandler.setLetVariableLCIndex) {
@@ -693,7 +709,7 @@ class ConditionGenerator {
    * @private
    */
   generateLiteral(condition, activatorId) {
-    // A constant condition is its JS truthiness (only `true` counted as true, so `if (1)` never ran)
+    // A constant condition is its JS truthiness
     if (condition.value) {
       return this.pushLogicCommand(OPERATION.TRUE,
         { type: OPERAND_TYPE.VALUE, value: 0 },
