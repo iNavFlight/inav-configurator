@@ -16,7 +16,7 @@ const transpile = (code) => {
 
 const RC_LOW = { rc: { 1: 1000, 2: 1000 } };
 const RC_HIGH = { rc: { 1: 2000, 2: 2000 } };
-const GVARS = [[0, 0, 0, 0], [5, 0, 1, 0], [2, 3, 0, 7]];
+const GVARS = [[0, 0, 0, 0], [5, 0, 1, 0], [2, 3, 0, 7], [4, 2, 3, 3]];
 
 /** Run both programs on every gvar/rc combination and compare */
 function assertSameBehaviour(lcs) {
@@ -50,6 +50,18 @@ describe('decompile -> compile does the same thing', () => {
         ['if/else whose then-branch writes the condition gvar', 'if (inav.gvar[0] > 3) { inav.gvar[0] = 0; } else { inav.gvar[1] = 1; }'],
         ['nested if/else', 'if (inav.rc[1].high) { if (inav.gvar[0] > 3) { inav.gvar[0] = 0; } else { inav.gvar[1] = 1; } }'],
         ['arithmetic condition', 'if (inav.gvar[0] - 2) { inav.gvar[1] = 1; }'],
+        ['nested if/else on an arithmetic condition whose then-branch writes its gvar',
+            'if (inav.rc[2].low) { if (inav.gvar[0] - 1) { inav.gvar[0] = 1; } else { inav.gvar[1] = 1; } }'],
+        ['arithmetic condition under && with nested if/else',
+            'if (inav.rc[1].high && (inav.gvar[0] - 2)) {\n  inav.gvar[1] = 1;\n  if (inav.gvar[1] < 3) { inav.gvar[2] = inav.gvar[1] + 1; } else { inav.gvar[3] = inav.gvar[1] * 2; }\n  inav.gvar[2] = inav.gvar[3] * 3;\n}'],
+        ['value in an if body whose enclosing condition gvar is written earlier in the body',
+            'inav.gvar[2] = inav.gvar[2];\nif (inav.gvar[1] > 1) {\n  if (inav.rc[1].high) { inav.gvar[0] = 0; inav.gvar[0] = inav.gvar[0] * 3; }\n  if (inav.rc[1].high) { inav.gvar[1] = 1; inav.gvar[1] = inav.gvar[2] * 2; } else { inav.gvar[3] = 2; }\n}'],
+        ['value in a nested if body after a write to the outer condition gvar',
+            'inav.gvar[0] += 1;\nif (inav.gvar[0] > 3) {\n  inav.gvar[0] = 1;\n  if (inav.gvar[3] === 3) { inav.gvar[0] = inav.gvar[2] * 2; }\n}'],
+        ['nested if/else on Math.min', 'if (inav.gvar[1] === 0) {\n  if (Math.min(inav.gvar[0], 1)) { inav.gvar[1] = inav.gvar[0] * 3; inav.gvar[1] = 1; } else { inav.gvar[3] += 2; }\n}'],
+        ['nested if/else on ||', 'if (inav.gvar[1] === 0) {\n  if (inav.gvar[0] > 1 || inav.rc[1].high) { inav.gvar[1] = 5; } else { inav.gvar[2] = 1; }\n}'],
+        ['const read in a nested if under an else, after a write to its gvar',
+            'const c0 = inav.gvar[0] + 1;\nif (inav.gvar[2] > 1) { inav.gvar[1] = 2; } else {\n  inav.gvar[3] = 1;\n  if (inav.gvar[3] < 3) { inav.gvar[0] = c0; inav.gvar[0] = c0; } else { inav.gvar[1] = 5; }\n}'],
     ]) {
         test(name, () => assertSameBehaviour(transpile(code)));
     }
@@ -58,6 +70,14 @@ describe('decompile -> compile does the same thing', () => {
         const decompiled = new Decompiler().decompile(toLcs(transpile('const b = inav.gvar[0] + 1; inav.gvar[0] = 0; inav.gvar[1] = b;')), null).code;
         assert.ok(decompiled.indexOf('const cond1 = ') < decompiled.indexOf('inav.gvar[0] = 0'), decompiled);
         assert.match(decompiled, /inav\.gvar\[1\] = cond1;/);
+    });
+
+    test('a value tested for nonzero is one LC, and its else is an else', () => {
+        const lcs = transpile('if (inav.gvar[0] - 2) { inav.gvar[1] = 1; } else { inav.gvar[2] = 1; }');
+        assert.equal(lcs.length, 5, lcs.join('\n'));
+        const decompiled = new Decompiler().decompile(toLcs(lcs), null).code;
+        assert.match(decompiled, /inav\.gvar\[1\] = 1;\n\s*\} else \{\n\s*inav\.gvar\[2\] = 1;/, decompiled);
+        assert.doesNotMatch(decompiled, /external reference/, decompiled);
     });
 
     test('a shared condition body runs after the statements between', () => {

@@ -972,8 +972,7 @@ class ConditionGenerator {
 
   /** @private */
   generateNonzero(operand, activatorId) {
-    const isZero = this.pushLogicCommand(OPERATION.EQUAL, operand, { type: OPERAND_TYPE.VALUE, value: 0 }, activatorId);
-    return this.pushLogicCommand(OPERATION.NOT, { type: OPERAND_TYPE.LC, value: isZero }, { type: OPERAND_TYPE.VALUE, value: 0 }, activatorId);
+    return this.pushLogicCommand(OPERATION.AND, operand, { type: OPERAND_TYPE.VALUE, value: 1 }, activatorId);
   }
 }
 

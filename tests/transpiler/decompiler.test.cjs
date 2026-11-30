@@ -213,9 +213,9 @@ describe('Decompiler', () => {
     test('should decompile logical operators', () => {
       const andLC = {
         operation: 7, // AND
-        operandAType: 0,
-        operandAValue: 1,
-        operandBType: 0,
+        operandAType: 5, // GVAR
+        operandAValue: 0,
+        operandBType: 5,
         operandBValue: 1
       };
 
