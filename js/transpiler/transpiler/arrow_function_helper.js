@@ -89,6 +89,8 @@ class ArrowFunctionHelper {
       else if (stmt.type === 'IfStatement') {
         const ifAction = this.transformIfStatement(stmt);
         if (ifAction) actions.push(ifAction);
+      } else {
+        this.reportUnsupportedStatement(stmt);
       }
     }
 
@@ -120,6 +122,20 @@ class ArrowFunctionHelper {
   }
 
   /**
+   * A statement in an event handler or nested block that compiles to nothing is an error,
+   * not a silent drop (an empty statement is fine)
+   * @private
+   */
+  reportUnsupportedStatement(stmt) {
+    if (stmt.type === 'EmptyStatement') return;
+    this.codegen.errorHandler.addError(
+      `Unsupported statement (${stmt.type}) in a block. Supported: assignments and if/else`,
+      stmt,
+      'unsupported_statement'
+    );
+  }
+
+  /**
    * Extract actions from a block statement
    */
   extractBlockActions(block) {
@@ -141,6 +157,8 @@ class ArrowFunctionHelper {
       } else if (stmt.type === 'IfStatement') {
         const ifAction = this.transformIfStatement(stmt);
         if (ifAction) actions.push(ifAction);
+      } else {
+        this.reportUnsupportedStatement(stmt);
       }
     }
     return actions;

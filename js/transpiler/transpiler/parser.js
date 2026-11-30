@@ -36,6 +36,7 @@ class JavaScriptParser {
    * @returns {Object} Simple AST with statements and warnings
    */
   parse(code) {
+    this.source = code;
     this.warnings = [];
     this.variableHandler = new VariableHandler();  // Fresh handler for each parse
 
@@ -89,7 +90,34 @@ class JavaScriptParser {
    */
   transformNode(node) {
     if (!node) return null;
+    return this.requireCompiled(node, () => this.transformTopLevelNode(node));
+  }
 
+  /**
+   * A statement that compiles to nothing is an error, unless it is meant to be a no-op
+   * (an import, an empty statement, `const { ... } = inav`) or its transform already
+   * reported an error. Dropping it silently would load a program that differs from the code.
+   * @private
+   */
+  requireCompiled(node, transform) {
+    const warningsBefore = this.warnings.length;
+    const result = transform();
+    if (result) return result;
+    const isNoOp = node.type === 'ImportDeclaration' || node.type === 'EmptyStatement' ||
+      (node.type === 'VariableDeclaration' && node.declarations.every(d =>
+        d.id?.type === 'ObjectPattern' && d.init?.type === 'Identifier' && d.init.name === 'inav'));
+    const reported = this.warnings.slice(warningsBefore).some(w => w.type === 'error');
+    if (!isNoOp && !reported) {
+      const text = (this.source || '').slice(node.start, node.end).split('\n')[0].slice(0, 60);
+      this.addWarning('error',
+        `Unsupported statement '${text}'. Supported: if/else, assignments to inav.gvar/inav.rc/inav.override, const/let/var, and inav.events.* calls`,
+        node.loc ? node.loc.start.line : 0);
+    }
+    return result;
+  }
+
+  /** @private */
+  transformTopLevelNode(node) {
     switch (node.type) {
       case 'VariableDeclaration':
         return this.transformVariableDeclaration(node);
@@ -661,6 +689,11 @@ class JavaScriptParser {
    */
   transformBodyStatement(stmt) {
     if (!stmt) return null;
+    return this.requireCompiled(stmt, () => this.transformBodyNode(stmt));
+  }
+
+  /** @private */
+  transformBodyNode(stmt) {
 
     if (stmt.type === 'ExpressionStatement') {
       const expr = stmt.expression;

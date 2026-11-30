@@ -928,6 +928,13 @@ class INAVCodeGenerator {
       return this.generateExpression(value, activatorId);
     }
 
+    // Nothing compiled to a value (an unsupported construct the parser could not represent).
+    // Never substitute 0 silently: the loaded program would differ from the code.
+    this.errorHandler.addError(
+      'Unsupported value expression. Supported: numbers, inav.* values, + - * / %, comparisons, Math.*, mapInput/mapOutput and cond ? a : b',
+      null,
+      'unsupported_expression'
+    );
     return { type: OPERAND_TYPE.VALUE, value: 0 };
   }
 

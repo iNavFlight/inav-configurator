@@ -125,7 +125,11 @@ class ConditionGenerator {
    * @returns {number} The LC index of the final condition result
    */
   generate(condition, activatorId) {
-    if (!condition) return this.getLcIndex();
+    if (!condition) {
+      // Returning the next LC index here would make the caller reference an unrelated LC
+      this.errorHandler.addError('Missing or unsupported condition', null, 'unsupported_condition');
+      return this.getLcIndex();
+    }
 
     switch (condition.type) {
       case 'BinaryExpression':

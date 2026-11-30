@@ -81,7 +81,8 @@ function extractValue(expr, options = {}) {
   if (expr.type === 'UnaryExpression' && expr.operator === '-') {
     // Handle negative numbers
     const val = extractValue(expr.argument, options);
-    return typeof val === 'number' ? -val : val;
+    // Only a constant folds; anything else stays a node so codegen reports it (it used to lose the sign)
+    return typeof val === 'number' ? -val : { type: 'UnaryExpression', operator: '-', argument: val };
   }
 
   // Handle binary expressions: (50 * 28), ((50 * 28) - flight.airSpeed)
