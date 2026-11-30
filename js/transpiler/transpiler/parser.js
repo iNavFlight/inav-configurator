@@ -97,7 +97,7 @@ class JavaScriptParser {
   /**
    * A statement that compiles to nothing is an error, unless it is meant to be a no-op
    * (an import, an empty statement, `const { ... } = inav`) or its transform already
-   * reported an error. Dropping it silently would load a program that differs from the code.
+   * reported an error.
    * @private
    */
   requireCompiled(node, transform) {
@@ -176,7 +176,6 @@ class JavaScriptParser {
     //   if (condition) { // Condition can be read by logicCondition[N] }
     // and we need to handle this round-trip correctly.
     if (!condition) {
-      // The whole if (and its else) would be dropped
       this.addWarning('error', 'Unsupported if condition', node.loc ? node.loc.start.line : 0);
       return results;
     }
@@ -210,8 +209,7 @@ class JavaScriptParser {
           }
         }
       } else if (node.alternate.type === 'IfStatement') {
-        // else if (b) is else { if (b) }: it runs only when this condition is false. It used to
-        // be a sibling, so a final else ran whenever b was false, even when this if had run.
+        // else if (b) is else { if (b) }
         elseBody.push(...this.transformIfStatement(node.alternate));
       } else {
         // Single statement

@@ -33,6 +33,8 @@ class ActionGenerator {
     this.errorHandler = context.errorHandler;
     this.variableHandler = context.variableHandler;
     this.conditionGenerator = context.conditionGenerator;
+    // Called before an LC that writes gvar[index] (null = any gvar) is emitted
+    this.beforeGvarWrite = context.beforeGvarWrite || (() => {});
   }
 
   /**
@@ -91,6 +93,7 @@ class ActionGenerator {
   generateGvarAssignment(action, activatorId) {
     const gvar = this.resolveGvarTarget(action.target);
     if (!gvar) return;
+    this.beforeGvarWrite(gvar.isLiteral ? gvar.index : null);
 
     // Invalidate CSE cache for expressions referencing this gvar.
     // After gvar[N] is mutated, a cached condition like "gvar[N] < 2" must be re-evaluated.
@@ -263,6 +266,7 @@ class ActionGenerator {
       // Resolve to gvar[N] and generate gvar assignment
       const gvarRef = resolution.gvarRef;
       const index = parseInt(gvarRef.match(/\d+/)[0]);
+      this.beforeGvarWrite(index);
 
       // Invalidate CSE cache for expressions referencing this gvar
       if (this.conditionGenerator) {

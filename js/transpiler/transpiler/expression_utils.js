@@ -81,7 +81,7 @@ function extractValue(expr, options = {}) {
   if (expr.type === 'UnaryExpression' && expr.operator === '-') {
     // Handle negative numbers
     const val = extractValue(expr.argument, options);
-    // Only a constant folds; anything else stays a node so codegen reports it (it used to lose the sign)
+    // Only a constant folds; anything else stays a node for codegen
     return typeof val === 'number' ? -val : { type: 'UnaryExpression', operator: '-', argument: val };
   }
 
@@ -145,14 +145,32 @@ function extractValue(expr, options = {}) {
 }
 
 const ARITHMETIC_OPS = ['+', '-', '*', '/', '%'];
+const COMPARISON_OPS = ['===', '==', '!==', '!=', '<', '>', '<=', '>='];
+
+/**
+ * Whether an expression's JS value is a boolean, so the 0/1 result of compiling it as a
+ * condition is also its value. A number used as a condition is not: its condition LC is
+ * 0/1 but its value is the number.
+ * @param {Object|string|number} expr - parser expression (node, identifier string or literal)
+ */
+function isBooleanExpression(expr) {
+  if (!expr || typeof expr !== 'object') return typeof expr === 'boolean';
+  switch (expr.type) {
+    case 'Literal': return typeof expr.value === 'boolean';
+    case 'LogicalExpression': return true;
+    case 'UnaryExpression': return expr.operator === '!';
+    case 'BinaryExpression': return COMPARISON_OPS.includes(expr.operator);
+    case 'MemberExpression': return /\.(high|low|mid)$/.test(expr.value ?? '');
+    default: return false;
+  }
+}
 
 /**
  * Build the Assignment node for `target = value`, shared by top-level code, if bodies
  * (parser) and event handler bodies (arrow helper) so they accept the same values.
  *
- * `a op= b` is `a = a op b`. The operator used to be ignored, so `gvar[0] += 2` compiled
- * to `gvar[0] = 2`. An operator INAV has no operation for (e.g. `<<=`) reaches codegen as
- * that binary operator and is reported there.
+ * `a op= b` is `a = a op b`. An operator INAV has no operation for (e.g. `<<=`) reaches
+ * codegen as that binary operator and is reported there.
  *
  * `target = a op b` keeps operation/left/right so codegen can emit GVAR_INC/GVAR_DEC.
  *
@@ -200,4 +218,4 @@ function createExtractionHelpers(options = {}) {
   };
 }
 
-export { extractValue, extractIdentifier, buildAssignment, createExtractionHelpers };
+export { extractValue, extractIdentifier, buildAssignment, isBooleanExpression, createExtractionHelpers };
