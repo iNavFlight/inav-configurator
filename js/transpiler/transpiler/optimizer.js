@@ -95,7 +95,8 @@ class Optimizer {
 
     for (const statement of ast.statements) {
       // Step 1: Process condition (may reuse from cache or add to cache)
-      if (statement.type === 'EventHandler' && statement.condition) {
+      // An else branch is NOT of its own if's LC (codegen); it neither reuses nor offers a condition
+      if (statement.type === 'EventHandler' && statement.condition && statement.elseOf === undefined) {
         const condition = statement.condition;
 
         // Check if this is an inverted condition
@@ -296,11 +297,8 @@ class Optimizer {
           continue; // Skip this statement
         }
 
-        // Simplify always-true conditions
-        if (this.isAlwaysTrue(statement.condition)) {
-          statement.condition = null; // Remove condition (always executes)
-          this.stats.deadCodeRemoved++;
-        }
+        // An always-true condition is kept: removing it (condition = null) made codegen skip the
+        // whole if, so `if (true) { ... }` compiled to nothing
       }
 
       // Remove empty event handlers ONLY if they have no useful condition

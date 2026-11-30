@@ -456,17 +456,28 @@ class Decompiler {
     }
 
     // Build and decompile tree for each root
+    let previousIf = null; // root if rendered last, for its else branch (see renderSiblings)
     for (const rootLc of roots) {
       // Gap markers insert extra blank line for visual separation
       if (rootLc._gap) {
         if (codeBlocks.length > 0) {
           codeBlocks.push('');  // Empty string becomes extra blank line when joined
         }
+        previousIf = null;
         continue;
       }
       if (processed.has(rootLc.index)) continue;
 
       const tree = this.buildConditionTree(rootLc, conditions, processed);
+
+      if (previousIf && this.isElseOf(rootLc, previousIf.lc)) {
+        const elseBody = this.renderSiblings(tree.children, conditions, 1);
+        codeBlocks[previousIf.at] = codeBlocks[previousIf.at].replace(/\}$/, '} else {') +
+          elseBody.map(code => '\n' + code).join('') + '\n}';
+        previousIf = null;
+        continue;
+      }
+      previousIf = null;
       const hasChildren = conditions.some(c => c.activatorId === rootLc.index);
 
       // Check if this is a standalone condition that could be externally referenced
@@ -477,12 +488,16 @@ class Decompiler {
         const condStr = this.decompileCondition(rootLc, conditions);
         codeBlocks.push(`if (${condStr}) { /* LC ${rootLc.index}: for external reference */ }`);
         processed.add(rootLc.index);
+        previousIf = { lc: rootLc, at: codeBlocks.length - 1 };
         continue;
       }
 
       const code = this.decompileTree(tree, conditions, 0);
       if (code && code.trim()) {
         codeBlocks.push(code);
+        if (this.isBooleanOperation(rootLc.operation) && !this.detectSpecialPatternForNode(tree, conditions) && /\}$/.test(code)) {
+          previousIf = { lc: rootLc, at: codeBlocks.length - 1 };
+        }
       }
     }
 
@@ -569,14 +584,7 @@ class Decompiler {
     const pattern = this.detectSpecialPatternForNode(node, allConditions);
 
     if (pattern) {
-      // Collect children code
-      const childCodes = [];
-      for (const child of node.children) {
-        const childCode = this.decompileTree(child, allConditions, indent + 1);
-        if (childCode && childCode.trim()) {
-          childCodes.push(childCode);
-        }
-      }
+      const childCodes = this.renderSiblings(node.children, allConditions, indent + 1);
 
       // Render pattern - stickys use variable + if style, others use callback style
       if (pattern.type === 'sticky') {
@@ -632,10 +640,6 @@ class Decompiler {
         lines.push(indentStr + `  /* LC ${node.lc.index}: for external reference */`);
         lines.push(indentStr + '}');
       } else {
-        // Separate children into: actions, boolean conditions (same level), nested conditions
-        const actions = [];
-        const nestedConditions = [];
-
         // Find LC indices consumed by STICKY/EDGE/DELAY siblings (their operands)
         const consumedBySpecial = new Set();
         for (const child of node.children) {
@@ -650,17 +654,8 @@ class Decompiler {
           }
         }
 
-        for (const child of node.children) {
-          // Skip conditions that are consumed as operands by STICKY/EDGE/DELAY siblings
-          if (consumedBySpecial.has(child.lc.index)) {
-            continue;
-          }
-          if (this.isActionOperation(child.lc.operation)) {
-            actions.push(child);
-          } else {
-            nestedConditions.push(child);
-          }
-        }
+        // Skip conditions that are consumed as operands by STICKY/EDGE/DELAY siblings
+        const bodyNodes = node.children.filter(child => !consumedBySpecial.has(child.lc.index));
 
         // Build if statement
         const ifLine = indentStr + `if (${condition}) {`;
@@ -669,18 +664,12 @@ class Decompiler {
         // Track this LC for line mapping (we'll calculate actual line numbers after boilerplate is added)
         this._tempLcLines.push({ lcIndex: node.lc.index, lineContent: ifLine });
 
-        // First, output any actions at this level
-        for (const actionNode of actions) {
-          lines.push(this.decompileTree(actionNode, allConditions, indent + 1));
-        }
-
-        // Then, output nested conditions
-        for (const nestedNode of nestedConditions) {
-          lines.push(this.decompileTree(nestedNode, allConditions, indent + 1));
-        }
+        // In LC order: the firmware runs them in that order (printing actions first moved an
+        // action ahead of a nested if whose condition reads what the action writes)
+        lines.push(...this.renderSiblings(bodyNodes, allConditions, indent + 1));
 
         // If body is empty, add comment with LC number for external reference
-        if (actions.length === 0 && nestedConditions.length === 0) {
+        if (bodyNodes.length === 0) {
           lines.push(indentStr + `  /* LC ${node.lc.index}: for external reference */`);
         }
 
@@ -695,6 +684,45 @@ class Decompiler {
     }
 
     return lines.filter(l => l).join('\n');
+  }
+
+  /**
+   * Render sibling nodes (same activator) in LC order. A sibling that is the else branch of
+   * the if rendered just before it becomes that if's `else`, so recompiling reads the if's
+   * own LC instead of evaluating the condition again after the then-branch ran.
+   * @returns {string[]} code of each rendered statement
+   */
+  renderSiblings(nodes, allConditions, indent) {
+    const codes = [];
+    let previousIf = null; // { node, at } of the if rendered last at this level
+    for (const node of nodes) {
+      if (previousIf && this.isElseOf(node.lc, previousIf.node.lc)) {
+        const elseBody = this.renderSiblings(node.children, allConditions, indent + 1);
+        const indentStr = '  '.repeat(indent);
+        codes[previousIf.at] = codes[previousIf.at].replace(/\}$/, '} else {') +
+          elseBody.map(code => '\n' + code).join('') + '\n' + indentStr + '}';
+        previousIf = null;
+        continue;
+      }
+      const code = this.decompileTree(node, allConditions, indent);
+      if (!code || !code.trim()) continue;
+      codes.push(code);
+      const isPlainIf = this.isBooleanOperation(node.lc.operation) &&
+        !this.detectSpecialPatternForNode(node, allConditions) && /\}$/.test(code);
+      previousIf = isPlainIf ? { node, at: codes.length - 1 } : null;
+    }
+    return codes;
+  }
+
+  /**
+   * The compiler emits else as NOT(LC of the if's condition) under the same activator
+   * @param {Object} lc - candidate else LC
+   * @param {Object} ifLc - condition LC of the preceding if
+   */
+  isElseOf(lc, ifLc) {
+    return lc.operation === OPERATION.NOT &&
+      lc.operandAType === OPERAND_TYPE.LC && lc.operandAValue === ifLc.index &&
+      lc.activatorId === ifLc.activatorId && lc.index > ifLc.index;
   }
 
   /**
