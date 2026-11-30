@@ -30,6 +30,18 @@ describe('let/const keeps its declaration-time value across a gvar write', () =>
     }
 });
 
+describe('var', () => {
+    // var is backed by the first free gvar from the top (gvar[7] here)
+    for (const [name, code, before, after] of [
+        ['initialized where it is declared', 'inav.gvar[0] = 5; var x = inav.gvar[0]; inav.gvar[1] = x;', [2, 0, 0, 0, 0, 0, 0, 0], [5, 5, 0, 0, 0, 0, 0, 5]],
+        ['declared in an if body: initialized only when the if runs', 'if (inav.gvar[2] > 0) { var x = 7; } inav.gvar[1] = x;', [0, 0, 0, 0, 0, 0, 0, 4], [0, 4, 0, 0, 0, 0, 0, 4]],
+        ['reassigned', 'var x = 3; if (inav.gvar[2] > 0) { x = x * 2; } inav.gvar[1] = x;', [0, 0, 1, 0, 0, 0, 0, 0], [0, 6, 1, 0, 0, 0, 0, 6]],
+        ['const read of a var keeps its value', 'var x = 3; const k = x; x = 9; inav.gvar[1] = k;', [0, 0, 0, 0, 0, 0, 0, 0], [0, 3, 0, 0, 0, 0, 0, 9]],
+    ]) {
+        test(name, () => assert.deepEqual(runCycle(transpile(code), before), after));
+    }
+});
+
 describe('no extra LC when nothing the binding reads is written', () => {
     test('a different gvar is written', () => {
         assert.deepEqual(transpile('const k = inav.gvar[0] + 1; inav.gvar[2] = 5; inav.gvar[1] = k;'), [

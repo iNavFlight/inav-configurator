@@ -104,17 +104,12 @@ class INAVCodeGenerator {
     this.conditionGenerator = new ConditionGenerator(context);
 
     // ExpressionGenerator needs conditionGenerator for ternary expressions
-    const exprContext = {
-      ...context,
-      conditionGenerator: this.conditionGenerator
-    };
+    // Object.create keeps the variableHandler getter live (a spread would copy its current null)
+    const exprContext = Object.assign(Object.create(context), { conditionGenerator: this.conditionGenerator });
     this.expressionGenerator = new ExpressionGenerator(exprContext);
 
     // ActionGenerator needs conditionGenerator for CSE cache invalidation on mutation
-    const actionContext = {
-      ...context,
-      conditionGenerator: this.conditionGenerator
-    };
+    const actionContext = Object.assign(Object.create(context), { conditionGenerator: this.conditionGenerator });
     this.actionGenerator = new ActionGenerator(actionContext);
   }
 
@@ -128,7 +123,7 @@ class INAVCodeGenerator {
     this.commands = [];
     this.lcActivators = [];
     this.ifConditionLcs.clear();
-    this.declaredBindings = []; // let/const names in the order their declarations were reached
+    this.declaredBindings = [];
     this.lastStatementEndLine = 0;  // Track for blank line gap detection
     this.errorHandler.reset(); // Clear any previous errors
     this.conditionGenerator.reset(); // Clear condition cache for CSE
@@ -136,14 +131,6 @@ class INAVCodeGenerator {
 
     if (!ast || !ast.statements) {
       throw new Error('Invalid AST');
-    }
-
-    // Generate var initializations at program start
-    if (this.variableHandler) {
-      const varInits = this.variableHandler.getVarInitializations();
-      for (const init of varInits) {
-        this.generateVarInitialization(init);
-      }
     }
 
     for (const stmt of ast.statements) {
@@ -189,7 +176,7 @@ class INAVCodeGenerator {
           this.declaredBindings.push(stmt.name);
           break;
         case 'VarDeclaration':
-          // Skip - initialized at program start (generateVarInitialization)
+          this.generateVarInitialization(stmt, -1);
           break;
         default:
           this.errorHandler.addError(
@@ -204,18 +191,16 @@ class INAVCodeGenerator {
     }
   }
 
-  /**
-   * Generate initialization for var variable
-   */
-  generateVarInitialization(init) {
-    // Generate gvar initialization at program start
-    const valueOperand = this.getOperand(init.initExpr, -1);
-
-    // Use GVAR_SET to initialize the variable
-    this.commands.push(
-      `logic ${this.lcIndex} 1 -1 ${OPERATION.GVAR_SET} ${OPERAND_TYPE.VALUE} ${init.gvarIndex} ${valueOperand.type} ${valueOperand.value} 0`
+  generateVarInitialization(decl, activatorId) {
+    const init = this.variableHandler?.getVarInitializations().find(v => v.name === decl.name);
+    if (!init) return; // var x; without a value
+    this.keepBindingsBeforeGvarWrite(init.gvarIndex);
+    this.conditionGenerator.invalidateCacheForVariable(`gvar[${init.gvarIndex}]`);
+    this.pushLogicCommand(OPERATION.GVAR_SET,
+      { type: OPERAND_TYPE.VALUE, value: init.gvarIndex },
+      this.getOperand(init.initExpr, activatorId),
+      activatorId
     );
-    this.lcIndex++;
   }
 
   /**
@@ -455,7 +440,6 @@ class INAVCodeGenerator {
     this.generateBody(stmt.body, conditionId);
   }
 
-  /** NOT(LC lcIndex), gated by activatorId */
   pushNot(lcIndex, activatorId) {
     return this.pushLogicCommand(OPERATION.NOT,
       { type: OPERAND_TYPE.LC, value: lcIndex },
@@ -765,7 +749,8 @@ class INAVCodeGenerator {
       return;
     }
     if (action?.type === 'VarDeclaration') {
-      return; // initialized at program start (generateVarInitialization)
+      this.generateVarInitialization(action, activatorId);
+      return;
     }
     if (action?.type !== 'Assignment') {
       this.errorHandler.addError(`Unsupported statement (${action?.type}) in a body`, action, 'unsupported_statement');
@@ -1114,7 +1099,7 @@ class INAVCodeGenerator {
         return String(ast.value);
 
       case 'Identifier':
-        return ast.name;
+        return ast.name ?? ast.value;
 
       case 'MemberExpression':
         if (ast.value) {
