@@ -918,14 +918,17 @@ class INAVCodeGenerator {
         }
       }
 
-      // Check in operand mapping
-      if (this.operandMapping[lookupValue]) {
-        return this.operandMapping[lookupValue];
-      }
-
-      // Try with original value (for backward compat during transition)
-      if (this.operandMapping[value]) {
-        return this.operandMapping[value];
+      // The mapping also holds write-only overrides and functions, which have an
+      // operation but no operand; returning those emitted `undefined` (read as 0 by the FC)
+      const mapped = this.operandMapping[lookupValue] || this.operandMapping[value];
+      if (mapped) {
+        if (typeof mapped.type === 'number' && typeof mapped.value === 'number') return mapped;
+        this.errorHandler.addError(
+          `'${value}' cannot be read as a value. Overrides are write-only and functions must be called`,
+          null,
+          'not_readable'
+        );
+        return { type: OPERAND_TYPE.VALUE, value: 0 };
       }
 
       this.errorHandler.addError(
