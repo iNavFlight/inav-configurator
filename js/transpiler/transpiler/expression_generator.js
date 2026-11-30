@@ -35,6 +35,7 @@ class ExpressionGenerator {
     this.errorHandler = context.errorHandler;
     this.arrowHelper = context.arrowHelper;
     this.conditionGenerator = context.conditionGenerator;
+    this.getLcActivator = context.getLcActivator;
   }
 
   /**
@@ -92,15 +93,18 @@ class ExpressionGenerator {
    * An inactive LC has the value 0, so each branch is a value LC gated by its condition:
    *   cond ? val : 0   ->  ADD(val, 0) [activator cond]
    *   cond ? a : b     ->  ADD(a, 0) [cond] + ADD(b, 0) [NOT cond]
-   * The branch value is wrapped even when it is already an LC, as that LC may be shared
-   * (a const, a cached comparison) and not gated by this condition.
+   * A branch value that is already an LC with this condition as its activator is used as is;
+   * any other LC (a const, a cached comparison) is wrapped, as it is not gated by the condition.
    * @private
    */
   generateConditional(expr, activatorId) {
     const { test, consequent, alternate } = expr;
     const condLcIndex = this.conditionGenerator.generate(test, activatorId ?? -1);
-    const gatedValue = (node, gate) => this.pushLogicCommand(OPERATION.ADD,
-      this.getOperand(node, gate), { type: OPERAND_TYPE.VALUE, value: 0 }, gate);
+    const gatedValue = (node, gate) => {
+      const operand = this.getOperand(node, gate);
+      if (operand.type === OPERAND_TYPE.LC && this.getLcActivator(operand.value) === gate) return operand.value;
+      return this.pushLogicCommand(OPERATION.ADD, operand, { type: OPERAND_TYPE.VALUE, value: 0 }, gate);
+    };
 
     const consequentLcIndex = gatedValue(consequent, condLcIndex);
     if (alternate === 0 || (alternate.type === 'Literal' && alternate.value === 0)) {

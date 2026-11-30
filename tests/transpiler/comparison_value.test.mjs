@@ -121,6 +121,23 @@ describe('value ternary: each branch is a value gated by its condition (inactive
         assert.deepEqual(lcs.map(fields), [[-1, EQUAL, GVAR, 2, VALUE, 3], [0, ADD, VALUE, 1, VALUE, 0], [-1, GVAR_SET, VALUE, 0, LC, 1]]);
     });
 
+    test('a shared const branch value is wrapped in an LC gated by the condition', () => {
+        const lcs = toLcs(compile('const k = inav.gvar[1] + 1;\ninav.gvar[0] = inav.gvar[2] < 3 ? k : 0;'));
+        assert.deepEqual(lcs.map(fields), [
+            [-1, LOWER_THAN, GVAR, 2, VALUE, 3],
+            [-1, ADD, GVAR, 1, VALUE, 1],      // k: not gated by the condition
+            [0, ADD, LC, 1, VALUE, 0],         // k, gated by the condition
+            [-1, GVAR_SET, VALUE, 0, LC, 2]]);
+    });
+
+    test('a branch LC already gated by the condition is not wrapped again', () => {
+        const lcs = toLcs(compile('inav.gvar[0] = inav.gvar[2] < 3 ? inav.gvar[1] + 1 : 0;'));
+        assert.deepEqual(lcs.map(fields), [
+            [-1, LOWER_THAN, GVAR, 2, VALUE, 3],
+            [0, ADD, GVAR, 1, VALUE, 1],
+            [-1, GVAR_SET, VALUE, 0, LC, 1]]);
+    });
+
     test('an LC branch value is gated too', () => {
         const lcs = toLcs(compile('if (inav.rc[1].high) { inav.gvar[0] = inav.gvar[2] < 3 ? inav.gvar[1] + 1 : 0; }'));
         const set = lcs.find(l => l.operation === GVAR_SET);

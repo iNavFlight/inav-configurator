@@ -68,6 +68,7 @@ class INAVCodeGenerator {
   constructor(variableHandler = null) {
     this.lcIndex = 0; // Current logic condition index
     this.commands = [];
+    this.lcActivators = []; // LC index -> activator LC index (-1 = none)
     this.lcToLineMapping = {}; // Map LC index -> source line number for highlighting
     this.currentSourceLine = null; // Current source line being processed (for line tracking)
     this.lineOffset = 0; // Line offset from auto-added imports (set by transpiler)
@@ -91,6 +92,7 @@ class INAVCodeGenerator {
       arrowHelper: this.arrowHelper,
       get variableHandler() { return self.variableHandler; },
       getLcIndex: () => this.lcIndex,
+      getLcActivator: (lcIndex) => this.getLcActivator(lcIndex),
       latchVariables: this.latchVariables  // Share latch map with condition generator
     };
 
@@ -119,6 +121,7 @@ class INAVCodeGenerator {
   generate(ast) {
     this.lcIndex = 0;
     this.commands = [];
+    this.lcActivators = [];
     this.lastStatementEndLine = 0;  // Track for blank line gap detection
     this.errorHandler.reset(); // Clear any previous errors
     this.conditionGenerator.reset(); // Clear condition cache for CSE
@@ -252,6 +255,15 @@ class INAVCodeGenerator {
   }
 
   /**
+   * Activator of an LC generated so far (-1 = none)
+   * @param {number} lcIndex
+   * @returns {number}
+   */
+  getLcActivator(lcIndex) {
+    return this.lcActivators[lcIndex] ?? -1;
+  }
+
+  /**
    * Push a logic command and increment index
    * @param {number} operation - Operation code
    * @param {Object} operandA - {type, value}
@@ -271,6 +283,7 @@ class INAVCodeGenerator {
       this.lcToLineMapping[lcIndex] = this.currentSourceLine;
     }
 
+    this.lcActivators[lcIndex] = activatorId;
     this.lcIndex++;
     return lcIndex;
   }
