@@ -38,6 +38,7 @@ class JavaScriptParser {
   parse(code) {
     this.source = code;
     this.warnings = [];
+    this.nextIfId = 0;
     this.variableHandler = new VariableHandler();  // Fresh handler for each parse
 
     try {
@@ -174,17 +175,24 @@ class JavaScriptParser {
     // that other logic conditions can reference. The decompiler generates:
     //   if (condition) { // Condition can be read by logicCondition[N] }
     // and we need to handle this round-trip correctly.
-    if (condition) {
-      results.push({
-        type: 'EventHandler',
-        handler: 'ifthen',
-        condition,
-        body: thenBody,  // May be empty, that's OK
-        loc: node.loc,
-        range: node.range,
-        comment: 'Generated from if statement'
-      });
+    if (!condition) {
+      // The whole if (and its else) would be dropped
+      this.addWarning('error', 'Unsupported if condition', node.loc ? node.loc.start.line : 0);
+      return results;
     }
+    // The else branch is gated by NOT of this if's condition LC (codegen), so it never re-evaluates
+    // the condition after the then-branch ran
+    const ifId = this.nextIfId++;
+    results.push({
+      type: 'EventHandler',
+      handler: 'ifthen',
+      condition,
+      ifId,
+      body: thenBody,  // May be empty, that's OK
+      loc: node.loc,
+      range: node.range,
+      comment: 'Generated from if statement'
+    });
 
     // Handle else block
     if (node.alternate) {
@@ -202,9 +210,9 @@ class JavaScriptParser {
           }
         }
       } else if (node.alternate.type === 'IfStatement') {
-        // else if - recursively transform
-        const elseIfResult = this.transformIfStatement(node.alternate);
-        return [...results, ...elseIfResult];
+        // else if (b) is else { if (b) }: it runs only when this condition is false. It used to
+        // be a sibling, so a final else ran whenever b was false, even when this if had run.
+        elseBody.push(...this.transformIfStatement(node.alternate));
       } else {
         // Single statement
         const transformed = this.transformBodyStatement(node.alternate);
@@ -225,6 +233,7 @@ class JavaScriptParser {
           type: 'EventHandler',
           handler: 'ifthen',
           condition: this.invertCondition(condition),
+          elseOf: ifId,
           body: elseBody,
           loc: node.alternate.loc,
           range: node.alternate.range,

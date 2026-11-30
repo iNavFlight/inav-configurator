@@ -693,8 +693,8 @@ class ConditionGenerator {
    * @private
    */
   generateLiteral(condition, activatorId) {
-    // Literal true/false
-    if (condition.value === true) {
+    // A constant condition is its JS truthiness (only `true` counted as true, so `if (1)` never ran)
+    if (condition.value) {
       return this.pushLogicCommand(OPERATION.TRUE,
         { type: OPERAND_TYPE.VALUE, value: 0 },
         { type: OPERAND_TYPE.VALUE, value: 0 },

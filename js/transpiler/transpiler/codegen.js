@@ -78,6 +78,7 @@ class INAVCodeGenerator {
     this.variableHandler = variableHandler;
     this.latchVariables = new Map(); // Map variable name -> LC index for sticky assignments
     this.constOperandCache = new Map(); // Cache operands for const variables (varName, activatorId) -> operand
+    this.ifConditionLcs = new Map(); // parser ifId -> LC of that if's condition, for its else branch
 
     // Initialize helper generators
     // Note: variableHandler uses a getter because it's set after construction
@@ -122,6 +123,7 @@ class INAVCodeGenerator {
     this.lcIndex = 0;
     this.commands = [];
     this.lcActivators = [];
+    this.ifConditionLcs.clear();
     this.lastStatementEndLine = 0;  // Track for blank line gap detection
     this.errorHandler.reset(); // Clear any previous errors
     this.conditionGenerator.reset(); // Clear condition cache for CSE
@@ -372,9 +374,7 @@ class INAVCodeGenerator {
     );
 
     // Generate body actions with EDGE as activator
-    for (const action of stmt.body) {
-      this.generateAction(action, edgeId);
-    }
+    this.generateBody(stmt.body, edgeId);
   }
 
 
@@ -389,78 +389,72 @@ class INAVCodeGenerator {
     );
 
     // Generate body actions
-    for (const action of stmt.body) {
-      this.generateAction(action, activatorId);
-    }
+    this.generateBody(stmt.body, activatorId);
   }
 
   /**
-   * Generate conditional (if statement)
+   * Generate conditional (top-level if statement)
    */
   generateConditional(stmt) {
-    if (!stmt.condition) return;
+    this.generateIf(stmt, -1);
+  }
 
-    let conditionId;
-
-    // Check if we should reuse an existing condition (CSE optimization)
-    if (stmt.reuseCondition) {
-      // Find the LC index of the reused condition
-      conditionId = stmt.reuseCondition.conditionLcIndex;
-
-      if (conditionId === undefined) {
-        // Fallback: generate new condition if reuse fails
-        conditionId = this.generateCondition(stmt.condition, -1);
-        stmt.conditionLcIndex = conditionId;
-      } else {
-        // If we need to invert the condition, generate a NOT operation
-        if (stmt.invertReuse) {
-          conditionId = this.pushLogicCommand(OPERATION.NOT,
-            { type: OPERAND_TYPE.LC, value: conditionId },
-            { type: OPERAND_TYPE.VALUE, value: 0 }
-          );
+  /**
+   * Generate the statements of a body (if/else branch or event handler) gated by activatorId.
+   * Every handler goes through here so an if inside any body is gated the same way.
+   */
+  generateBody(items, activatorId) {
+    for (const item of items) {
+      if (item.type === 'EventHandler') {
+        this.generateIf(item, activatorId);
+      } else if (item.type === 'IfStatement') {
+        // From an event handler body (arrow_function_helper): else is nested, else-if included
+        const conditionId = this.generateCondition(item.condition, activatorId);
+        this.generateBody(item.consequent, conditionId);
+        if (item.alternate.length > 0) {
+          this.generateBody(item.alternate, this.pushNot(conditionId, activatorId));
         }
-      }
-    } else {
-      // Generate new condition logic condition
-      conditionId = this.generateCondition(stmt.condition, -1);
-
-      // Store the LC index for potential reuse by other statements
-      stmt.conditionLcIndex = conditionId;
-    }
-
-    // Generate body actions
-    for (const action of stmt.body) {
-      if (action.type === 'EventHandler') {
-        // Nested if statement - recursively generate with current condition as parent
-        this.generateNestedConditional(action, conditionId);
       } else {
-        this.generateAction(action, conditionId);
+        this.generateAction(item, activatorId);
       }
     }
   }
 
   /**
-   * Generate nested conditional (nested if inside if body)
-   * The parent condition becomes the activator for the nested condition
+   * Generate an if (or the else branch of one) gated by activatorId.
+   *
+   * An else branch is NOT of the LC its if computed, never a re-evaluation of the condition:
+   * the then-branch runs first and may change what the condition reads (gvar[0] > 3 then
+   * gvar[0] = 0), and re-evaluating it would run both branches in the same cycle.
    */
-  generateNestedConditional(stmt, parentActivatorId) {
-    if (!stmt.condition) return;
+  generateIf(stmt, activatorId) {
+    let conditionId;
+    const ifLc = stmt.elseOf !== undefined ? this.ifConditionLcs.get(stmt.elseOf) : undefined;
 
-    // Generate the nested condition with parent as activator
-    const conditionId = this.generateCondition(stmt.condition, parentActivatorId);
-
-    // Store the LC index for potential reuse
-    stmt.conditionLcIndex = conditionId;
-
-    // Generate body actions with nested condition as activator
-    for (const action of stmt.body) {
-      if (action.type === 'EventHandler') {
-        // Further nesting - recurse
-        this.generateNestedConditional(action, conditionId);
-      } else {
-        this.generateAction(action, conditionId);
-      }
+    if (ifLc !== undefined) {
+      conditionId = this.pushNot(ifLc, activatorId);
+    } else if (stmt.reuseCondition?.conditionLcIndex !== undefined && activatorId === -1) {
+      // CSE (optimizer): the same top-level condition was computed earlier and nothing it reads changed
+      conditionId = stmt.invertReuse
+        ? this.pushNot(stmt.reuseCondition.conditionLcIndex, -1)
+        : stmt.reuseCondition.conditionLcIndex;
+    } else {
+      // Also an else whose if was removed as always false: its own condition is then constant
+      conditionId = this.generateCondition(stmt.condition, activatorId);
     }
+
+    stmt.conditionLcIndex = conditionId;
+    if (stmt.ifId !== undefined) this.ifConditionLcs.set(stmt.ifId, conditionId);
+    this.generateBody(stmt.body, conditionId);
+  }
+
+  /** NOT(LC lcIndex), gated by activatorId */
+  pushNot(lcIndex, activatorId) {
+    return this.pushLogicCommand(OPERATION.NOT,
+      { type: OPERAND_TYPE.LC, value: lcIndex },
+      { type: OPERAND_TYPE.VALUE, value: 0 },
+      activatorId
+    );
   }
 
 
@@ -497,9 +491,7 @@ class INAVCodeGenerator {
     );
 
     // Generate actions
-    for (const action of actions) {
-      this.generateAction(action, edgeId);
-    }
+    this.generateBody(actions, edgeId);
   }
 
   /**
@@ -536,9 +528,7 @@ class INAVCodeGenerator {
     );
 
     // Generate actions
-    for (const action of actions) {
-      this.generateAction(action, stickyId);
-    }
+    this.generateBody(actions, stickyId);
   }
 
   /**
@@ -639,55 +629,7 @@ class INAVCodeGenerator {
       { type: OPERAND_TYPE.VALUE, value: duration }
     );
 
-    // Generate actions (can include if statements)
-    for (const action of actions) {
-      if (action.type === 'IfStatement') {
-        // Convert IfStatement to EventHandlers and generate each
-        const handlers = this.convertIfToEventHandlers(action, delayId);
-        for (const handler of handlers) {
-          this.generateEventHandler(handler);
-        }
-      } else {
-        this.generateAction(action, delayId);
-      }
-    }
-  }
-
-  /**
-   * Convert IfStatement from arrow helper to EventHandler format
-   * Returns array of EventHandlers (one for if, one for else if present)
-   */
-  convertIfToEventHandlers(ifStmt, activatorId) {
-    const handlers = [];
-
-    // Create EventHandler for if block
-    handlers.push({
-      type: 'EventHandler',
-      handler: 'ifthen',
-      condition: ifStmt.condition,
-      body: ifStmt.consequent,
-      activatorId  // Parent activator (delay LC)
-    });
-
-    // Create EventHandler for else block if present
-    if (ifStmt.alternate && ifStmt.alternate.length > 0) {
-      // Invert the condition for else block
-      const invertedCondition = {
-        type: 'UnaryExpression',
-        operator: '!',
-        argument: ifStmt.condition
-      };
-
-      handlers.push({
-        type: 'EventHandler',
-        handler: 'ifthen',
-        condition: invertedCondition,
-        body: ifStmt.alternate,
-        activatorId
-      });
-    }
-
-    return handlers;
+    this.generateBody(actions, delayId);
   }
 
   /**
@@ -731,9 +673,7 @@ class INAVCodeGenerator {
     );
 
     // Generate actions
-    for (const action of actions) {
-      this.generateAction(action, timerId);
-    }
+    this.generateBody(actions, timerId);
   }
 
   /**
@@ -791,9 +731,7 @@ class INAVCodeGenerator {
     );
 
     // Generate actions
-    for (const action of actions) {
-      this.generateAction(action, deltaId);
-    }
+    this.generateBody(actions, deltaId);
   }
 
   /**
@@ -822,6 +760,14 @@ class INAVCodeGenerator {
         this.getOperand(action.pin),   // operandB = pin (0=LED, 1=USER1, ...)
         activatorId
       );
+      return;
+    }
+    if (action?.type === 'LetDeclaration' || action?.type === 'VarDeclaration') {
+      return; // let/const/var bindings are compiled through variableHandler
+    }
+    if (action?.type !== 'Assignment') {
+      // An unknown body item used to be ignored, dropping it from the program
+      this.errorHandler.addError(`Unsupported statement (${action?.type}) in a body`, action, 'unsupported_statement');
       return;
     }
     this.actionGenerator.generate(action, activatorId);
