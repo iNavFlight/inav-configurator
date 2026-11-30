@@ -31,10 +31,14 @@ class ActionGenerator {
     this.getArithmeticOperation = context.getArithmeticOperation;
     this.getOverrideOperation = context.getOverrideOperation;
     this.errorHandler = context.errorHandler;
-    this.variableHandler = context.variableHandler;
+    this.context = context;
     this.conditionGenerator = context.conditionGenerator;
     // Called before an LC that writes gvar[index] (null = any gvar) is emitted
     this.beforeGvarWrite = context.beforeGvarWrite || (() => {});
+  }
+
+  get variableHandler() {
+    return this.context.variableHandler;
   }
 
   /**
