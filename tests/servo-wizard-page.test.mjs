@@ -301,3 +301,29 @@ describe('reboot and hidden view (SITL findings 01.12.)', () => {
         assert.match(fn('hideView'), /\.addClass\('is-hidden'\)\.removeClass\('is-working'\)/);
     });
 });
+
+describe('SonarCloud findings on PR 2862 (01.12.)', () => {
+    const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
+    const mixer = readFileSync(new URL('../tabs/mixer.js', import.meta.url), 'utf8');
+    const backend = readFileSync(new URL('../js/serial_backend.js', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../tabs/mixer.html', import.meta.url), 'utf8');
+
+    test('async calls that are not awaited end with .catch (S9383)', () => {
+        // guarded, open, resume and leaveSequence as plain statements without await or .catch
+        const floating = tab.split('\n').filter((l) =>
+            /^\s*(if \(.*\)\s*|else\s+)?(guarded|open|servoWizard\.resume|leaveSequence)\(/.test(l)
+            && !/\.catch\(|await /.test(l) && !/^\s*(async )?function /.test(l));
+        // leaveSequence spans several lines; its closing line is checked below
+        assert.deepEqual(floating.filter((l) => !/leaveSequence\(\{$/.test(l.trim())), []);
+        assert.match(tab, /timeoutMs: LEAVE_TIMEOUT_MS,\n\s*\}\)\.catch\(logError\);/);
+        assert.match(tab, /waitIdle\(MSP_TIMEOUT_MS \+ 500\)\.then\([\s\S]*?\}\)\.catch\(logError\);/);
+        assert.match(mixer, /servoWizard\.resume\(\)\.catch\(/);
+        assert.match(backend, /update\.firmwareVersion\(\);\n\s*\}\)\.catch\(/);
+    });
+
+    test('wizard anchors carry fallback text (S6827)', () => {
+        for (const key of ['servoWizardOpen', 'servoWizardBackToMixer', 'servoWizardViewDefault', 'servoWizardViewTop', 'servoWizardViewRear']) {
+            assert.doesNotMatch(html, new RegExp(`data-i18n="${key}"></a>`), key);
+        }
+    });
+});

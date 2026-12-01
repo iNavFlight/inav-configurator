@@ -59,6 +59,8 @@ import { createServoWizardViewer } from './../js/servoWizardViewer';
 const STORE_RUN = 'servoWizardRun';
 const STORE_BUILDS = 'servoWizardBuilds';
 const ARMED_BIT = 2;                 // js/gui.js:183
+// Calls that are not awaited handle their own errors; anything that still escapes is logged.
+const logError = (e) => console.error('servo wizard', e);
 const SERVO_PROTOCOL_SBUS = ['SBUS', 'SBUS_PWM'];
 // A request the queue gave up on never calls back (js/serial_queue.js:145-166)
 const MSP_TIMEOUT_MS = 5000;
@@ -890,15 +892,15 @@ function setBusy(busy) {
 function userAction(fn) {
     if (W.working || W.leaving || W.queued) return;
     if (!W.busy) {
-        guarded(fn);
+        guarded(fn).catch(logError);
         return;
     }
     const page = W.page;
     W.queued = true;
     waitIdle(MSP_TIMEOUT_MS + 500).then(() => {
         W.queued = false;
-        if (!W.busy && !W.working && !W.leaving && W.page === page) guarded(fn);
-    });
+        if (!W.busy && !W.working && !W.leaving && W.page === page) guarded(fn).catch(logError);
+    }).catch(logError);
 }
 
 async function guarded(fn) {
@@ -1343,8 +1345,8 @@ const servoWizard = {
         $('#servo-wizard-button').off('click').on('click', (e) => {
             e.preventDefault();
             // A pending run of this FC is continued or restored, never replaced by a new backup
-            if (servoWizardRunPending()) servoWizard.resume();
-            else open('build');
+            if (servoWizardRunPending()) servoWizard.resume().catch(logError);
+            else open('build').catch(logError);
         });
         bindView();
         servoWizard.updateVisibility();
@@ -1394,7 +1396,7 @@ const servoWizard = {
             // mixer in RAM is not known either (connection lost while it was written), so
             // leaving restores the backup there too.
             W.ramDirty = run.phase === 'control' || (plan.page === 'interrupted' && !!W.backup);
-            open(page);
+            open(page).catch(logError);
         } catch (e) {
             console.error('servo wizard', e);
             GUI.log(t('servoWizardErrorGeneric', [e && e.message ? e.message : String(e)]));
@@ -1461,7 +1463,7 @@ const servoWizard = {
                 if (callback) callback();
             },
             timeoutMs: LEAVE_TIMEOUT_MS,
-        });
+        }).catch(logError);
     },
 };
 

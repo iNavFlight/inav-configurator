@@ -1158,7 +1158,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
 
         GUI.content_ready(callback);
 
-        servoWizard.resume();
+        servoWizard.resume().catch((error) => console.error('servo wizard resume failed:', error));
     }
 
     function updateRefreshButtonStatus() {

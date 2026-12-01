@@ -369,7 +369,7 @@ var SerialBackend = (function () {
                     }
 
                     update.firmwareVersion();
-                });
+                }).catch((error) => console.error('Defaults dialog init failed:', error));
             });
         });
     });
