@@ -95,6 +95,7 @@ const W = {
     no3d: false,
     loading: false,
     leaving: false,      // cleanup() restores the FC before a tab change or disconnect
+    rebootDue: false,    // an action asked for a reboot; it follows once the action is over
     page: 'build',
     build: null,
     gen: null,
@@ -721,7 +722,8 @@ function disposeViewer() {
 function hideView() {
     W.shown = false;
     disposeViewer();
-    $('#servo-wizard-view').addClass('is-hidden');
+    // render() skips a hidden view, so the working state is cleared here
+    $('#servo-wizard-view').addClass('is-hidden').removeClass('is-working');
     $('#servo-wizard-view .servo-wizard-stage').empty();
     $('.tab-mixer').removeClass('servo-wizard-active');
     // The wizard replaced FC.SERVO_RULES; the mixer table must show and edit the new objects
@@ -861,6 +863,10 @@ async function guarded(fn) {
         setBusy(false);
         W.working = false;
         render();
+        if (W.rebootDue) {
+            W.rebootDue = false;
+            rebootFc();
+        }
     }
 }
 
@@ -937,9 +943,15 @@ function setMixerConfigForBuild() {
 
 // Reboot through the mixer tab. Not while cleanup() is leaving the tab: then the
 // tab change or disconnect goes on and the user is told the reboot is still due.
+// Inside an action it waits for the action's end (guarded): the reboot runs the tab's
+// cleanup(), which would otherwise see the action as busy and announce a restore.
 function rebootFc() {
     if (W.leaving) {
         GUI.log(t('servoWizardRebootPending'));
+        return;
+    }
+    if (W.working) {
+        W.rebootDue = true;
         return;
     }
     W.ctx.reboot();
@@ -1249,6 +1261,7 @@ const servoWizard = {
         W.viewer = null;
         W.no3d = false;
         W.leaving = false;
+        W.rebootDue = false;
         resetRun();
         $('#servo-wizard-button').off('click').on('click', (e) => {
             e.preventDefault();

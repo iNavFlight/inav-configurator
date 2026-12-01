@@ -282,3 +282,22 @@ describe('wiring of the disconnect and the mixer tab', () => {
         assert.doesNotMatch(html, /servoWizardContent/);
     });
 });
+
+describe('reboot and hidden view (SITL findings 01.12.)', () => {
+    const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
+    const fn = (name) => tab.match(new RegExp(`(?:async )?function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`))[0];
+
+    test('a reboot asked for inside an action waits until the action is over', () => {
+        // Otherwise the tab cleanup of the reboot sees the action as busy and logs a restore that never happens
+        assert.match(fn('rebootFc'), /if \(W\.working\) \{\s*W\.rebootDue = true;\s*return;\s*\}\s*W\.ctx\.reboot\(\);/);
+        const guarded = fn('guarded');
+        const finallyPart = guarded.slice(guarded.indexOf('finally'));
+        assert.ok(finallyPart.indexOf('W.working = false') < finallyPart.indexOf('rebootFc()'), 'reboot after working is cleared');
+        assert.ok(finallyPart.indexOf('setBusy(false)') < finallyPart.indexOf('rebootFc()'), 'reboot after busy is cleared');
+        assert.match(finallyPart, /if \(W\.rebootDue\) \{\s*W\.rebootDue = false;\s*rebootFc\(\);/);
+    });
+
+    test('hiding the view clears its working state (render skips a hidden view)', () => {
+        assert.match(fn('hideView'), /\.addClass\('is-hidden'\)\.removeClass\('is-working'\)/);
+    });
+});
