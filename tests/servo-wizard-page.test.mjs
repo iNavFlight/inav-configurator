@@ -1,0 +1,284 @@
+#!/usr/bin/env node
+/**
+ * Servo wizard page (W4b): pure helpers of js/servoWizardUi.js.
+ * Expected CLI lines are written by hand from the INAV CLI formats
+ * (inav maintenance-10.x, src/main/fc/cli.c):
+ *   smix  "smix %d %d %d %d %d %d"            printServoMix, :2365; parser cliServoMix :2426-2446
+ *   servo "servo %u %d %d %d %d"              printServo, :2265;    parser cliServo :2333-2353
+ *   logic "logic %d %d %d %d %d %d %d %d %d"  printLogic, :2464;    parser processCliLogic :2523-2560
+ *   set   "set %s = "                          :564;                 parser cliSet :4033
+ */
+
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as U from '../js/servoWizardUi.js';
+import * as G from '../js/servoWizardGenerator.js';
+
+// The CLI's own argument checks, copied from cli.c (not from the code under test)
+const MAX_SERVO_RULES = 36;          // servos.h:150
+const MAX_SUPPORTED_SERVOS = 18;     // servos.h:23
+const MAX_LOGIC_CONDITIONS = 64;     // logic_condition.h:29
+const ints = (line, word, n) => {
+    const parts = line.split(' ');
+    assert.equal(parts[0], word, line);
+    assert.equal(parts.length, n + 1, `${line}: ${n} arguments`);
+    return parts.slice(1).map((p) => {
+        assert.match(p, /^-?\d+$/, line);
+        return Number(p);
+    });
+};
+function cliAcceptsSmix(line) {
+    if (line === 'smix reset') return;
+    const [i, target, input, rate, speed, cond] = ints(line, 'smix', 6);
+    assert.ok(i >= 0 && i < MAX_SERVO_RULES, line);
+    assert.ok(target >= 0 && target < MAX_SUPPORTED_SERVOS, line);
+    assert.ok(input >= 0, line);
+    assert.ok(rate >= -1000 && rate <= 1000 && rate !== 0, line); // rate 0 would end the list (cli.c:2368)
+    assert.ok(speed >= 0 && speed <= 255, line);
+    assert.ok(cond >= -1 && cond < MAX_LOGIC_CONDITIONS, line);
+}
+function cliAcceptsServo(line) {
+    const [i, min, max, middle, rate] = ints(line, 'servo', 5);
+    assert.ok(i >= 0 && i < MAX_SUPPORTED_SERVOS, line);
+    assert.ok(min >= 500 && max <= 2500 && min <= max, line);     // SERVO_OUTPUT_MIN/MAX
+    assert.ok(middle >= min && middle <= max, line);
+    assert.ok(rate >= -125 && rate <= 125, line);
+}
+function cliAcceptsLogic(line) {
+    const [i, en, act, op, aT, aV, bT, bV, flags] = ints(line, 'logic', 9);
+    assert.ok(i >= 0 && i < MAX_LOGIC_CONDITIONS, line);
+    assert.ok(en === 0 || en === 1, line);
+    assert.ok(act >= -1 && act < MAX_LOGIC_CONDITIONS, line);
+    assert.ok(op >= 0 && aT >= 0 && bT >= 0, line);
+    assert.ok(Math.abs(aV) <= 1000000 && Math.abs(bV) <= 1000000, line);
+    assert.ok(flags >= 0 && flags <= 255, line);
+}
+
+describe('CLI lines', () => {
+    test('smix: reset, then one line per used rule; the list ends at rate 0', () => {
+        const lines = U.smixLines([
+            { target: 1, input: 0, rate: 100, speed: 0 },
+            { target: 2, input: 0, rate: -100, speed: 10, condition: 3 },
+            { target: 3, input: 1, rate: 0 },
+            { target: 4, input: 1, rate: 50 },
+        ]);
+        assert.deepEqual(lines, ['smix reset', 'smix 0 1 0 100 0 -1', 'smix 1 2 0 -100 10 3']);
+    });
+
+    test('smix of the provisional mixer: FEATURE_FLAPS (14) at weight 1 on servo 1..n', () => {
+        assert.deepEqual(U.smixLines(G.provisionalMixer(3)),
+            ['smix reset', 'smix 0 1 14 1 0 -1', 'smix 1 2 14 1 0 -1', 'smix 2 3 14 1 0 -1']);
+    });
+
+    test('servo: index min max middle rate', () => {
+        assert.deepEqual(U.servoLines([{ index: 1, min: 1000, max: 2000, middle: 1500, rate: -100 },
+            { index: 4, min: 1100, max: 1900, middle: 1520, rate: 100 }]),
+        ['servo 1 1000 2000 1500 -100', 'servo 4 1100 1900 1520 100']);
+    });
+
+    test('logic: index enabled activator operation aType aValue bType bValue flags', () => {
+        const lines = U.logicLines([
+            { index: 5, enabled: 1, activatorId: -1, operation: 2, operandAType: 1, operandAValue: 8, operandBType: 0, operandBValue: 1700, flags: 0 },
+            { index: 8, enabled: 0, activatorId: -1, operation: 0, operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0 },
+        ]);
+        assert.deepEqual(lines, ['logic 5 1 -1 2 1 8 0 1700 0', 'logic 8 0 -1 0 0 0 0 0 0']);
+    });
+
+    test('set lines of the mixer config', () => {
+        assert.deepEqual(U.mixerSetLines(28, true), ['set model_preview_type = 28', 'set has_flaps = ON']);
+        assert.deepEqual(U.mixerSetLines(14, false), ['set model_preview_type = 14', 'set has_flaps = OFF']);
+    });
+
+    test('driving state: rate 0 on every servo of the build, the driven one at its target', () => {
+        const cfg = [
+            { min: 1000, max: 2000, middle: 1500, rate: 100 },
+            { min: 1000, max: 2000, middle: 1500, rate: 100 },
+            { min: 1100, max: 1900, middle: 1480, rate: -100 },
+        ];
+        assert.deepEqual(U.servoLines(U.drivingServos(cfg, [1, 2], { index: 2, us: 1730 })),
+            ['servo 1 1000 2000 1500 0', 'servo 2 1100 1900 1730 0']);
+        assert.deepEqual(U.servoLines(U.drivingServos(cfg, [1, 2, 7], null)),
+            ['servo 1 1000 2000 1500 0', 'servo 2 1100 1900 1480 0'], 'servo without config skipped');
+    });
+
+    test('every line of a full build passes the CLI parser checks', () => {
+        const build = { ailerons: 2, flaps: 1, butterfly: true, spoilers: 'wing', tail: 'vtail', drive: 'mast', motorLock: true,
+            gear: true, gimbal: { axes: 2, source: 'rc' } };
+        const g = G.generate(build);
+        const assignment = g.surfaces.map((s, i) => ({ surface: s.id, measured: i % 2 ? -1 : 1 }));
+        const m = G.buildMixer(g, assignment);
+        assert.equal(m.problems.length, 0);
+        const empty = Array.from({ length: 64 }, () => ({ ...G.EMPTY_LOGIC_CONDITION }));
+        const lc = G.motorLockConditions(build, empty);
+        const lines = [...U.smixLines(m.rules), ...U.servoLines(m.servos), ...U.logicLines(lc.conditions)];
+        assert.equal(lines.filter((l) => l.startsWith('smix ') && l !== 'smix reset').length, g.ruleCount);
+        assert.equal(lines.filter((l) => l.startsWith('logic ')).length, 4);
+        lines.filter((l) => l.startsWith('smix')).forEach(cliAcceptsSmix);
+        lines.filter((l) => l.startsWith('servo ')).forEach(cliAcceptsServo);
+        lines.filter((l) => l.startsWith('logic ')).forEach(cliAcceptsLogic);
+    });
+
+    test('motor lock as CLI: the four conditions of the generator comment', () => {
+        const empty = Array.from({ length: 64 }, () => ({ ...G.EMPTY_LOGIC_CONDITION }));
+        const build = { ailerons: 1, drive: 'mast', motorLock: true, channels: { mast: 9 } };
+        const lines = U.logicLines(G.motorLockConditions(build, empty).conditions);
+        // A: RC9 > 1700; B: DELAY(A, 2000); C: NOT(B); D: OVERRIDE_THROTTLE(0) active on C
+        // operations GREATER_THAN 2, DELAY 48, NOT 12, OVERRIDE_THROTTLE 29; operand RC 1, LC 4 (logic_condition.h)
+        assert.deepEqual(lines, [
+            'logic 0 1 -1 2 1 9 0 1700 0',
+            'logic 1 1 -1 48 4 0 0 2000 0',
+            'logic 2 1 -1 12 4 1 0 0 0',
+            'logic 3 1 2 29 0 0 0 0 0',
+        ]);
+    });
+});
+
+describe('boxes', () => {
+    const states = (page) => U.stepStates(page).map((s) => s.state);
+
+    test('six numbered boxes in the order of the flow', () => {
+        assert.deepEqual(U.stepStates('build').map((s) => `${s.number}.${s.id}`),
+            ['1.build', '2.safety', '3.identify', '4.review', '5.control', '6.apply']);
+    });
+
+    test('before the active box done, after it locked', () => {
+        assert.deepEqual(states('build'), ['active', 'locked', 'locked', 'locked', 'locked', 'locked']);
+        assert.deepEqual(states('identify'), ['done', 'done', 'active', 'locked', 'locked', 'locked']);
+        assert.deepEqual(states('control'), ['done', 'done', 'done', 'done', 'active', 'locked']);
+        assert.deepEqual(states('apply'), ['done', 'done', 'done', 'done', 'done', 'active']);
+    });
+
+    test('the reboot page belongs to the safety box', () => {
+        assert.deepEqual(states('reboot'), ['done', 'active', 'locked', 'locked', 'locked', 'locked']);
+    });
+
+    test('interrupted (and anything unknown): every box locked', () => {
+        assert.deepEqual(states('interrupted'), Array(6).fill('locked'));
+        assert.deepEqual(states(undefined), Array(6).fill('locked'));
+    });
+});
+
+describe('model state', () => {
+    const surfaces = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+
+    test('identified surfaces carry their servo number, the others none', () => {
+        assert.deepEqual(U.surfaceLabels(surfaces, [{ surface: 'b' }, null, { surface: 'a' }]), { a: '3', b: '1', c: null });
+        assert.deepEqual(U.surfaceLabels(surfaces, [{ surface: 'x' }]), { a: null, b: null, c: null }, 'unknown surface ignored');
+        assert.deepEqual(U.surfaceLabels(surfaces, [{ surface: 'c' }], 0), { a: null, b: null, c: '0' }, 'first servo 0');
+        assert.deepEqual(U.surfaceLabels(surfaces, undefined), { a: null, b: null, c: null });
+    });
+
+    test('control check: expected direction scaled, surfaces at rest at 0', () => {
+        assert.deepEqual(U.checkDeflections(surfaces, { a: 1, b: -1 }, 0.7), { a: 0.7, b: -0.7, c: 0 });
+        assert.deepEqual(U.checkDeflections(surfaces, undefined), { a: 0, b: 0, c: 0 });
+    });
+
+    test('problem surfaces once each, problems without a surface skipped', () => {
+        assert.deepEqual(U.problemSurfaces([{ surface: 'a' }, { surface: 'a', code: 'X' }, { position: 2 }, { surface: 'c' }]), ['a', 'c']);
+        assert.deepEqual(U.problemSurfaces(undefined), []);
+    });
+});
+
+describe('leaving the page', () => {
+    test('nothing in RAM: no hold, nothing to restore', () => {
+        assert.deepEqual(U.leavePlan({ busy: false, applied: false, sessionActive: false, ramDirty: false }),
+            { hold: false, restoreSession: false, restoreBackup: false });
+    });
+
+    test('driving state: hold and restore the session', () => {
+        assert.deepEqual(U.leavePlan({ busy: false, applied: false, sessionActive: true, ramDirty: false }),
+            { hold: true, restoreSession: true, restoreBackup: false });
+    });
+
+    test('final mixer in RAM: hold and restore the backup', () => {
+        assert.deepEqual(U.leavePlan({ busy: false, applied: false, sessionActive: false, ramDirty: true }),
+            { hold: true, restoreSession: false, restoreBackup: true });
+    });
+
+    test('an action still talking to the FC: hold (its writes may follow), restore decided afterwards', () => {
+        assert.deepEqual(U.leavePlan({ busy: true, applied: false, sessionActive: false, ramDirty: false }),
+            { hold: true, restoreSession: false, restoreBackup: false });
+    });
+
+    test('applied: nothing to undo', () => {
+        assert.deepEqual(U.leavePlan({ busy: false, applied: true, sessionActive: true, ramDirty: true }),
+            { hold: false, restoreSession: false, restoreBackup: false });
+    });
+
+    const recorder = (overrides = {}) => {
+        const log = [];
+        const deps = {
+            connected: true, hold: true, timeoutMs: 1000,
+            begin: () => log.push('begin'),
+            waitIdle: async () => { log.push('idle'); },
+            undo: async () => { log.push('undo'); },
+            end: () => log.push('end'),
+            done: () => log.push('done'),
+            onError: (e) => log.push(`error:${e.message}`),
+            ...overrides,
+        };
+        return { log, deps };
+    };
+
+    test('held: lock, wait, undo, unlock, then the tab change / disconnect goes on', async () => {
+        const { log, deps } = recorder();
+        assert.equal(await U.leaveSequence(deps), 'restored');
+        assert.deepEqual(log, ['begin', 'idle', 'undo', 'end', 'done']);
+    });
+
+    test('nothing held: done at once, synchronously, no lock', () => {
+        const { log, deps } = recorder({ hold: false });
+        U.leaveSequence(deps);
+        assert.deepEqual(log, ['done']);
+    });
+
+    test('no connection: done at once, no restore attempt', () => {
+        const { log, deps } = recorder({ connected: false });
+        U.leaveSequence(deps);
+        assert.deepEqual(log, ['done']);
+    });
+
+    test('failed restore: reported, unlocked, and the tab change / disconnect still goes on', async () => {
+        const { log, deps } = recorder({ undo: async () => { log.push('undo'); throw new Error('No answer'); } });
+        assert.equal(await U.leaveSequence(deps), 'failed');
+        assert.deepEqual(log, ['begin', 'idle', 'undo', 'error:No answer', 'end', 'done']);
+    });
+
+    test('restore that never answers: given up after the timeout, unlocked, done', async () => {
+        const { log, deps } = recorder({ timeoutMs: 20, undo: () => new Promise(() => {}) });
+        assert.equal(await U.leaveSequence(deps), 'failed');
+        assert.deepEqual(log, ['begin', 'idle', 'error:TIMEOUT', 'end', 'done']);
+    });
+
+    test('the undo waits until the running action has finished', async () => {
+        let busy = true;
+        const { log, deps } = recorder({
+            waitIdle: () => new Promise((r) => setTimeout(() => { busy = false; log.push('idle'); r(); }, 10)),
+            undo: async () => { log.push(busy ? 'undo-while-busy' : 'undo'); },
+        });
+        await U.leaveSequence(deps);
+        assert.deepEqual(log, ['begin', 'idle', 'undo', 'end', 'done']);
+    });
+});
+
+describe('wiring of the disconnect and the mixer tab', () => {
+    const backend = readFileSync(new URL('../js/serial_backend.js', import.meta.url), 'utf8');
+    const mixer = readFileSync(new URL('../tabs/mixer.js', import.meta.url), 'utf8');
+
+    test('disconnect waits for the cleanup while the active tab holds the connection', () => {
+        assert.match(backend, /GUI\.active_tab\.holdsConnection\(\)/);
+        assert.match(backend, /if \(CONFIGURATOR\.cliActive \|\| tabHoldsConnection\) \{\s*GUI\.tab_switch_cleanup\(finishDisconnect\);/);
+    });
+
+    test('mixer tab: holdsConnection from the wizard, callback only after the wizard cleanup', () => {
+        assert.match(mixer, /mixerTab\.holdsConnection = \(\) => servoWizard\.holdsConnection\(\);/);
+        assert.match(mixer, /servoWizard\.cleanup\(function \(\) \{[\s\S]*?if \(callback\) callback\(\);\s*\}\);/);
+    });
+
+    test('the motor wizard image stays in the mixer tab', () => {
+        const html = readFileSync(new URL('../tabs/mixer.html', import.meta.url), 'utf8');
+        assert.match(html, /id="motor-mixer-preview-img"/);
+        assert.doesNotMatch(html, /servoWizardContent/);
+    });
+});

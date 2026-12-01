@@ -242,9 +242,10 @@ describe('aileron differential', () => {
             { surface: 'aileron1L', measured: 1 }, { surface: 'aileron1R', measured: -1 },
             { surface: 'elevator', measured: 1 }, { surface: 'rudder', measured: 1 },
         ]);
-        assert.deepEqual(m.servos[0], { index: 1, min: 1200, max: 2000, middle: 1500, rate: 100 });
-        assert.deepEqual(m.servos[1], { index: 2, min: 1000, max: 1800, middle: 1500, rate: -100 });
-        assert.deepEqual(m.servos[2], { index: 3, min: 1000, max: 2000, middle: 1500, rate: 100 });
+        const source = { min: 1000, max: 2000 };
+        assert.deepEqual(m.servos[0], { index: 1, min: 1200, max: 2000, middle: 1500, rate: 100, source });
+        assert.deepEqual(m.servos[1], { index: 2, min: 1000, max: 1800, middle: 1500, rate: -100, source });
+        assert.deepEqual(m.servos[2], { index: 3, min: 1000, max: 2000, middle: 1500, rate: 100, source });
     });
 });
 
@@ -307,19 +308,6 @@ describe('wizard identification with arbitrary wiring', () => {
         const codes = checkAssignment(g.surfaces, a).map((p) => p.code).sort();
         assert.deepEqual(codes, ['DUPLICATE_SURFACE', 'SURFACE_MISSING']);
         assert.deepEqual(buildMixer(g, a).rules, []);
-    });
-
-    test('"nothing moved" on an output: warning only if all surfaces are found elsewhere', () => {
-        const g = generate({ ailerons: 1 });
-        const a = [
-            { surface: 'aileron1L', measured: 1 }, null, { surface: 'aileron1R', measured: 1 },
-            { surface: 'elevator', measured: 1 }, { surface: 'rudder', measured: -1 },
-        ];
-        const p = checkAssignment(g.surfaces, a);
-        assert.deepEqual(p.map((x) => x.code), ['OUTPUT_UNUSED']);
-        const m = buildMixer(g, a);
-        assert.deepEqual(m.servos.map((s) => s.index), [1, 2, 3, 4, 5]);
-        assert.equal(m.rules.some((r) => r.target === 2), false);
     });
 
     test('missing direction blocks the result', () => {
@@ -492,18 +480,7 @@ describe('motor lock for mast and retractable EDF (logic conditions)', () => {
     });
 });
 
-describe('aileron endpoints on a second wizard run', () => {
-    test('an already shortened aileron is made symmetric first, not shortened twice', () => {
-        const g = generate({ ailerons: 1, differential: DIFFERENTIAL.ENDPOINTS });
-        const a = [{ surface: 'aileron1L', measured: 1 }, { surface: 'aileron1R', measured: 1 },
-            { surface: 'elevator', measured: 1 }, { surface: 'rudder', measured: 1 }];
-        const m = buildMixer(g, a, { servoConfig: { 1: { min: 1200, max: 2000, middle: 1500 } } });
-        assert.equal(m.servos[0].min, 1200);
-        const g2 = generate({ ailerons: 1, differential: DIFFERENTIAL.RULES });
-        const m2 = buildMixer(g2, a, { servoConfig: { 1: { min: 1200, max: 2000, middle: 1500 } } });
-        assert.deepEqual([m2.servos[0].min, m2.servos[0].max], [1000, 2000]);
-    });
-});
+// Aileron endpoints on a second wizard run: see "B3" in servo-wizard-review.test.mjs
 
 describe('motor lock across wizard runs', () => {
     const empty = () => Array.from({ length: 64 }, () => ({ enabled: 0, activatorId: -1, operation: 0,

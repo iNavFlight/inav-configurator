@@ -99,7 +99,7 @@ describe('S2: connection lost in the middle of a run', () => {
 
     test('FC power cycled (RAM equals the backup): nothing to restore, run offered again', () => {
         const p = resumePlan({ run: run('identify'), fcKey: 'SITL-1', rules: provisional, servoConfig: backupCfg });
-        assert.deepEqual(p, { page: 'interrupted', restoreServoConfig: false, warnProvisional: false });
+        assert.deepEqual(p, { page: 'interrupted', restoreServoConfig: false, restoreLogicConditions: [], warnProvisional: false });
     });
 
     test('after the provisional reboot the run continues on the safety page', () => {
@@ -116,7 +116,7 @@ describe('S2: connection lost in the middle of a run', () => {
 
     test('run of another FC is ignored; a provisional mixer without a run only warns', () => {
         const p = resumePlan({ run: run('identify'), fcKey: 'OTHER', rules: provisional, servoConfig: wizardRam() });
-        assert.deepEqual(p, { page: null, restoreServoConfig: false, warnProvisional: true });
+        assert.deepEqual(p, { page: null, restoreServoConfig: false, restoreLogicConditions: [], warnProvisional: true });
         assert.equal(resumePlan({ run: null, fcKey: 'X', rules: [], servoConfig: [] }).warnProvisional, false);
     });
 
@@ -128,7 +128,7 @@ describe('S2: connection lost in the middle of a run', () => {
         assert.equal(fc.calls.filter((c) => c[0] === 'write').length, 0);
     });
 
-    test('leftover means every servo at rate 0, a single servo with rate 0 is a valid setup', () => {
+    test('leftover means servo 1 and 2 at rate 0, a single servo with rate 0 is a valid setup', () => {
         assert.equal(isLeftover(backupCfg.map((c) => ({ ...c, rate: 0 }))), true);
         assert.equal(isLeftover(backupCfg.map((c, i) => ({ ...c, rate: i === 4 ? 0 : c.rate }))), false);
         assert.equal(isLeftover([]), false);
@@ -144,14 +144,16 @@ describe('S2: connection lost in the middle of a run', () => {
 describe('S3: servo with a narrow max', () => {
     // Also covered: "S3: narrow max is respected" (servo-wizard-session.test.mjs).
 
-    test('max below the drive value and min above it are both respected', async () => {
+    test('max closer than 250 us is respected, and so is min when it goes down', async () => {
         const fc = fakeFc();
         fc.cfg[1] = { min: 1200, max: 1600, middle: 1400, rate: 100 };
         fc.cfg[2] = { min: 1800, max: 2100, middle: 1900, rate: 100 };
-        const s = new ServoWizardSession(fc.io, { count: 2 });
+        fc.cfg[3] = { min: 1700, max: 1950, middle: 1900, rate: 100 };
+        const s = new ServoWizardSession(fc.io, { count: 3 });
         await s.begin();
         assert.equal((await s.drive(0)).us, 1600);
-        assert.equal((await s.drive(1)).us, 1800);
+        assert.equal((await s.drive(1)).us, 2100);
+        assert.deepEqual(await s.drive(2), { index: 3, us: 1700, sign: -1 });
     });
 });
 

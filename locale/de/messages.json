@@ -6951,7 +6951,7 @@
         "message": "Headtracker"
     },
     "servoWizardGimbalStabilize": {
-        "message": "Fluglage (stabilisiert)"
+        "message": "Fluglage (stabilisiert, CAMSTAB-Modus)"
     },
     "servoWizardGimbalRc": {
         "message": "RC-Kanälen"
@@ -7062,13 +7062,13 @@
         "message": "Zurück"
     },
     "servoWizardRebootIntro": {
-        "message": "Der FC legt seine Servo-Ausgänge und den FLAPERON-Modus nur beim Start an. Der Wizard schreibt einen vorläufigen Mischer für $1 Servos, speichert ihn und startet den FC neu. Nach dem Wiederverbinden geht es weiter. Der bisherige Mischer bleibt als Sicherung erhalten."
+        "message": "Der FC legt seine Servo-Ausgänge und den FLAPERON-Modus nur beim Start an. Der Wizard schreibt einen vorläufigen Mischer für $1 Servos, speichert ihn, startet den FC neu und macht nach dem Wiederverbinden weiter. Ab dann folgt keine Fläche den Knüppeln, auch nicht nach dem Stromlos-Machen, bis der Wizard fertig ist oder du „Abbrechen und wiederherstellen“ wählst. Der bisherige Mischer bleibt als Sicherung erhalten."
     },
     "servoWizardWriteProvisional": {
         "message": "Vorläufigen Mischer schreiben und neu starten"
     },
     "servoWizardSafetyIntro": {
-        "message": "Jeder Servo-Ausgang wird der Reihe nach auf 1750 µs gefahren. Vor dem Start:"
+        "message": "Jeder Servo-Ausgang wird der Reihe nach 250 µs aus der Mitte gefahren, weniger, wenn ein Endpunkt näher liegt. Vor dem Start:"
     },
     "servoWizardSafetyProp": {
         "message": "Propeller ab, der Motor kann nicht anlaufen"
@@ -7089,10 +7089,10 @@
         "message": "Abbrechen und wiederherstellen"
     },
     "servoWizardIdentifyPrompt": {
-        "message": "Servo $1 (Ausgang $2) von $3 steht auf 1750 µs. Klicke die Fläche an, die sich bewegt hat."
+        "message": "Servo $1 (Ausgang $2) von $3 ist aus der Mitte gefahren. Klicke die Fläche an, die sich bewegt hat."
     },
     "servoWizardClickSurface": {
-        "message": "Klicke am Flugzeug die Fläche an, die sich bewegt hat."
+        "message": "Klicke im Modell die Fläche an, die sich bewegt hat."
     },
     "servoWizardWhichDirection": {
         "message": "In welche Richtung hat sich $1 bewegt?"
@@ -7184,8 +7184,8 @@
     "servoWizardSurface": {
         "message": "Fläche"
     },
-    "servoWizardAt1750": {
-        "message": "bei 1750 µs"
+    "servoWizardMoved": {
+        "message": "Bewegung"
     },
     "servoWizardServoRate": {
         "message": "Servo"
@@ -7195,9 +7195,6 @@
     },
     "servoWizardReversed": {
         "message": "umgekehrt"
-    },
-    "servoWizardUnused": {
-        "message": "frei"
     },
     "servoWizardReviewBlocked": {
         "message": "Weiter geht es nicht:"
@@ -7212,7 +7209,7 @@
         "message": "Weiter: Kontrolle mit der Funke"
     },
     "servoWizardControlIntro": {
-        "message": "Der neue Mischer ist im RAM aktiv. Bewege jeden Knüppel und Schalter an der Funke und vergleiche mit dem Flugzeug: Die Pfeile zeigen, wohin sich jede Fläche bewegen muss. Bestätige jede Funktion."
+        "message": "Der neue Mischer ist im RAM aktiv. Bewege jeden Knüppel und Schalter an der Funke und vergleiche mit dem Flugzeug: Das Modell zeigt, wohin sich jede Fläche bewegen muss. Bestätige jede Funktion."
     },
     "servoWizardCheck_rollRight": {
         "message": "Querruderknüppel rechts"
@@ -7268,11 +7265,11 @@
     "servoWizardResume": {
         "message": "Fortsetzen"
     },
-    "servoWizardLeftover": {
-        "message": "Alle Servos haben Rate 0: Der Flugcontroller hat noch den Zustand eines abgebrochenen Servo-Wizard-Laufs. Einmal stromlos machen oder „Abbrechen und wiederherstellen“ wählen, dann neu starten."
+    "servoWizardProblem_LEFTOVER": {
+        "message": "Servo 1 und 2 haben Rate 0: Der Flugcontroller hat vermutlich noch den Fahrzustand eines abgebrochenen Servo-Wizard-Laufs. Einmal stromlos machen, dann neu starten. Ist Rate 0 gewollt, erst im Outputs-Tab eine andere Rate setzen."
     },
     "servoWizardRamRestored": {
-        "message": "Servo-Wizard: Der Flugcontroller war noch im Zustand des abgebrochenen Laufs. Servo-Einstellungen wiederhergestellt (RAM), die Knüppel wirken wieder."
+        "message": "Servo-Wizard: Servo-Einstellungen wiederhergestellt (RAM)."
     },
     "servoWizardInterruptedOnConnect": {
         "message": "Servo-Wizard: Für diesen Flugcontroller gibt es einen abgebrochenen Lauf. Der Mixer-Tab öffnet sich zum Fortsetzen oder Wiederherstellen."
@@ -7284,7 +7281,7 @@
         "message": "Der FC wurde scharf geschaltet. Der Wizard hat angehalten und die Servo-Einstellungen wiederhergestellt."
     },
     "servoWizardRestoreMismatch": {
-        "message": "Die wiederhergestellten Servo-Einstellungen lesen sich nicht identisch zurück. FC vor dem Fliegen stromlos machen."
+        "message": "Die Wiederherstellung liest sich nicht identisch zurück ($1). „Abbrechen und wiederherstellen“ erneut versuchen; nicht fliegen, bevor es klappt."
     },
     "servoWizardRestored": {
         "message": "Servo-Wizard: bisheriger Mischer wiederhergestellt."
@@ -7300,5 +7297,140 @@
     },
     "servoWizardApplyLogicCleared": {
         "message": "Logic Conditions der bisherigen Motorsperre freigegeben: $1"
+    },
+    "servoWizardSafetyProvisional": {
+        "message": "Der vorläufige Mischer ist auf dem FC gespeichert: Keine Fläche folgt den Knüppeln, auch nicht nach dem Stromlos-Machen, der Motor aber schon. „Abbrechen und wiederherstellen“ holt den bisherigen Mischer zurück. Reißt die Verbindung ab, neu verbinden: Der Wizard bietet Fortsetzen oder Wiederherstellen an."
+    },
+    "servoWizardProvisionalStillSaved": {
+        "message": "Der vorläufige Mischer ist noch gespeichert: Keine Fläche folgt den Knüppeln, bis der Wizard fertig ist oder „Abbrechen und wiederherstellen“ gewählt wird."
+    },
+    "servoWizardProblem_NOT_AIRPLANE": {
+        "message": "Der FC ist nicht als Flugzeug gespeichert. Im Mixer-Tab die Plattform Flugzeug wählen, speichern und neu starten, dann den Wizard wieder öffnen."
+    },
+    "servoWizardProblem_THROTTLE_ON_SERVO": {
+        "message": "Servo $3 hat eine Gas-Regel (Regler an einem Servo-Ausgang). Während des Wizards könnte dieser Ausgang Halbgas oder mehr bekommen: erst die Regel löschen und den Regler abstecken."
+    },
+    "servoWizardProblem_GIMBAL_NEEDS_CAMSTAB": {
+        "message": "Der stabilisierte Gimbal bewegt sich nur bei aktivem CAMSTAB-Modus: im Modes-Tab einen Schalter dafür einrichten."
+    },
+    "servoWizardStatusLost": {
+        "message": "Kein Scharf-Status vom FC. Der Wizard hat angehalten und die Servo-Einstellungen wiederhergestellt."
+    },
+    "servoWizardWatchdogFailed": {
+        "message": "Keine Antwort vom FC, die Servo-Einstellungen ließen sich nicht wiederherstellen. Vor allem anderen stromlos machen."
+    },
+    "servoWizardClosedRestored": {
+        "message": "Servo-Wizard verlassen: Mischer, Servo-Einstellungen und Logic Conditions sind wieder wie vor dem Lauf (RAM)."
+    },
+    "servoWizardCloseRestoreFailed": {
+        "message": "Servo-Wizard verlassen, aber die Wiederherstellung ist fehlgeschlagen ($1). Wizard erneut öffnen und „Abbrechen und wiederherstellen“ wählen oder den FC stromlos machen; vorher nicht fliegen."
+    },
+    "servoWizardLogicRestored": {
+        "message": "Servo-Wizard: Logic Conditions $1 des abgebrochenen Laufs wiederhergestellt (RAM)."
+    },
+    "servoWizardNoBackup": {
+        "message": "Keine Sicherung dieses Laufs gefunden, nichts wiederhergestellt."
+    },
+    "servoWizardPart_mixer": {
+        "message": "Mischer-Einstellungen"
+    },
+    "servoWizardPart_servoRules": {
+        "message": "Servo-Mischer"
+    },
+    "servoWizardPart_servoConfig": {
+        "message": "Servo-Einstellungen"
+    },
+    "servoWizardPart_logicConditions": {
+        "message": "Logic Conditions"
+    },
+    "servoWizardBackToMixer": {
+        "message": "Zurück zum Mixer"
+    },
+    "servoWizardViewDefault": {
+        "message": "Standard"
+    },
+    "servoWizardViewTop": {
+        "message": "Draufsicht"
+    },
+    "servoWizardViewRear": {
+        "message": "Von hinten"
+    },
+    "mixerPreview3dFc": {
+        "message": "Nummern aus dem Mischer des FC"
+    },
+    "mixerPreview3dPreset": {
+        "message": "Nummern aus dem Preset (noch nicht geladen)"
+    },
+    "mixerPreview3dWizard": {
+        "message": "Aufbau aus dem Servo-Wizard"
+    },
+    "servoWizardRebootMissing": {
+        "message": "Der FC wurde seit dem vorläufigen Mischer nicht neu gestartet, oder der Mischer ist nicht mehr auf dem FC. Die Servo-Ausgänge entstehen erst beim Start: zuerst den Mischer schreiben und neu starten."
+    },
+    "servoWizardViewHint": {
+        "message": "Ziehen dreht, Mausrad zoomt, Doppelklick setzt die Ansicht zurück."
+    },
+    "servoWizardNo3d": {
+        "message": "3D-Ansicht nicht verfügbar (WebGL ließ sich nicht starten), dafür die Draufsicht. Dort die Flächen anklicken."
+    },
+    "servoWizardLoading": {
+        "message": "Lese den Flugcontroller …"
+    },
+    "servoWizardLockNote": {
+        "message": "Der FC hat Änderungen dieses Laufs im RAM. Tab-Wechsel oder Trennen stellen zuerst den Stand von vor dem Lauf wieder her."
+    },
+    "servoWizardLeaving": {
+        "message": "Stelle den Stand von vor dem Lauf wieder her …"
+    },
+    "servoWizardLeaveRestoring": {
+        "message": "Servo-Wizard: Stelle zuerst den Stand von vor dem Lauf wieder her, bitte warten."
+    },
+    "servoWizardRebootPending": {
+        "message": "Servo-Wizard: gespeichert, aber der FC wurde nicht neu gestartet. Ausgänge und FLAPERON ändern sich erst nach einem Neustart."
+    },
+    "servoWizardCliPlanned": {
+        "message": "wird in den RAM geschrieben"
+    },
+    "servoWizardCliRam": {
+        "message": "nur RAM, nicht gespeichert"
+    },
+    "servoWizardCliSaved": {
+        "message": "gespeichert, dann Neustart"
+    },
+    "servoWizardModelHintControl": {
+        "message": "Prüfung wählen: Das Modell zeigt, wohin sich die Flächen bewegen müssen."
+    },
+    "servoWizardSummaryBuild": {
+        "message": "$1 Servos, $2 Mischerregeln"
+    },
+    "servoWizardSummarySafety": {
+        "message": "Prop ab und unscharf bestätigt."
+    },
+    "servoWizardSummarySafetyProvisional": {
+        "message": "Vorläufiger Mischer gespeichert, Prop ab und unscharf bestätigt."
+    },
+    "servoWizardSummaryIdentify": {
+        "message": "$1 von $2 Servos zugeordnet"
+    },
+    "servoWizardSummaryControl": {
+        "message": "$1 von $2 Prüfungen bestätigt"
+    },
+    "servoWizardStepInfo_build": {
+        "message": "Flügel, Leitwerk, Antrieb und Optionen."
+    },
+    "servoWizardStepInfo_safety": {
+        "message": "Prop ab, unscharf, Ausgänge sehen."
+    },
+    "servoWizardStepInfo_identify": {
+        "message": "Ein Servo nach dem anderen fährt aus; du klickst Fläche und Richtung."
+    },
+    "servoWizardStepInfo_review": {
+        "message": "Jede Fläche genau einmal, links und rechts getrennt."
+    },
+    "servoWizardStepInfo_control": {
+        "message": "Der neue Mischer im RAM, Kontrolle mit der Funke."
+    },
+    "servoWizardStepInfo_apply": {
+        "message": "Speichern und neu starten."
     }
 }

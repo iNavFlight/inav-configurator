@@ -30,16 +30,18 @@ function fakeFc(n = 18) {
 }
 
 describe('servo wizard session', () => {
-    test('one servo at 1750, all others at middle, sticks without effect', async () => {
+    test('one servo 250 us off middle, the other servos of the run at middle, sticks without effect', async () => {
         const fc = fakeFc();
-        const s = new ServoWizardSession(fc.io);
+        const s = new ServoWizardSession(fc.io, { count: 14 });
         await s.begin();
         fc.stick = 500;
         for (let pos = 0; pos < 14; pos++) {
             const r = await s.drive(pos);
             assert.equal(r.index, pos + 1);
-            for (let i = 0; i < 18; i++) assert.equal(fc.output(i), i === pos + 1 ? 1750 : 1500, `pos ${pos} servo ${i}`);
+            for (let i = 1; i <= 14; i++) assert.equal(fc.output(i), i === pos + 1 ? 1750 : 1500, `pos ${pos} servo ${i}`);
         }
+        // servos outside the run keep their mix (servo 0: rate 100, stick full)
+        assert.equal(fc.output(0), 2000);
     });
 
     test('center and drive again', async () => {

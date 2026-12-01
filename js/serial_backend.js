@@ -274,7 +274,11 @@ var SerialBackend = (function () {
                         timeout.killAll();
                         interval.killAll(['global_data_refresh', 'msp-load-update']);
 
-                        if (CONFIGURATOR.cliActive) {
+                        // The CLI, and a tab that must undo its changes on the FC first (servo
+                        // wizard: RAM state), keep the connection until their cleanup is done
+                        const tabHoldsConnection = GUI.active_tab && typeof GUI.active_tab.holdsConnection === 'function'
+                            && GUI.active_tab.holdsConnection();
+                        if (CONFIGURATOR.cliActive || tabHoldsConnection) {
                             GUI.tab_switch_cleanup(finishDisconnect);
                         } else {
                             GUI.tab_switch_cleanup();

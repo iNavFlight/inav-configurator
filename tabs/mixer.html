@@ -225,8 +225,26 @@
             <div class="modal__text"><p class="servo-target-warning-text"></p></div>
         </div>
     </div>
-    <div id="servoWizardContent" class="is-hidden">
-        <div class="modal__content servo-wizard"></div>
+    <!-- Servo wizard: shown in place of the mixer content (tabs/servoWizard.js) -->
+    <div id="servo-wizard-view" class="content_wrapper servo-wizard-view is-hidden">
+        <div class="servo-wizard-header">
+            <div class="tab_title" data-i18n="servoWizardTitle"></div>
+            <a class="modal__button servo-wizard-leave" data-action="leave" data-i18n="servoWizardBackToMixer"></a>
+        </div>
+        <div class="servo-wizard-layout">
+            <div class="servo-wizard-model">
+                <div class="servo-wizard-stage-box">
+                    <div class="servo-wizard-stage"></div>
+                    <div class="servo-wizard-views">
+                        <a class="is-active" data-view="default" data-i18n="servoWizardViewDefault"></a>
+                        <a data-view="top" data-i18n="servoWizardViewTop"></a>
+                        <a data-view="rear" data-i18n="servoWizardViewRear"></a>
+                    </div>
+                </div>
+                <p class="servo-wizard-model-hint"></p>
+            </div>
+            <div class="servo-wizard-boxes"></div>
+        </div>
     </div>
     <div id="mixerWizardContent" class="is-hidden">
         <div class="modal__content">

@@ -7960,7 +7960,7 @@
         "message": "head tracker"
     },
     "servoWizardGimbalStabilize": {
-        "message": "attitude (stabilized)"
+        "message": "attitude (stabilized, CAMSTAB mode)"
     },
     "servoWizardGimbalRc": {
         "message": "RC channels"
@@ -8071,13 +8071,13 @@
         "message": "Back"
     },
     "servoWizardRebootIntro": {
-        "message": "The flight controller creates its servo outputs and the FLAPERON mode only at boot. The wizard writes a provisional mixer for $1 servos, saves it and reboots. The wizard continues after the reconnect. Your current mixer is kept as a backup."
+        "message": "The flight controller creates its servo outputs and the FLAPERON mode only at boot. The wizard writes a provisional mixer for $1 servos, saves it, reboots and continues after the reconnect. From then on no surface follows the sticks, also after a power cycle, until the wizard finishes or you use \"Abort and restore\". Your current mixer is kept as a backup."
     },
     "servoWizardWriteProvisional": {
         "message": "Write provisional mixer and reboot"
     },
     "servoWizardSafetyIntro": {
-        "message": "Each servo output will be driven to 1750 us in turn. Before you start:"
+        "message": "Each servo output is moved 250 us off its center in turn, less if an endpoint is closer. Before you start:"
     },
     "servoWizardSafetyProp": {
         "message": "Propeller removed, motor cannot start"
@@ -8098,10 +8098,10 @@
         "message": "Abort and restore"
     },
     "servoWizardIdentifyPrompt": {
-        "message": "Servo $1 (output $2) of $3 is at 1750 us. Click the surface that moved."
+        "message": "Servo $1 (output $2) of $3 is moved off center. Click the surface that moved."
     },
     "servoWizardClickSurface": {
-        "message": "Click the surface that moved on the airplane."
+        "message": "Click the surface that moved on the model."
     },
     "servoWizardWhichDirection": {
         "message": "In which direction did $1 move?"
@@ -8193,8 +8193,8 @@
     "servoWizardSurface": {
         "message": "Surface"
     },
-    "servoWizardAt1750": {
-        "message": "at 1750 us"
+    "servoWizardMoved": {
+        "message": "Movement"
     },
     "servoWizardServoRate": {
         "message": "Servo"
@@ -8204,9 +8204,6 @@
     },
     "servoWizardReversed": {
         "message": "reversed"
-    },
-    "servoWizardUnused": {
-        "message": "unused"
     },
     "servoWizardReviewBlocked": {
         "message": "Cannot continue:"
@@ -8221,7 +8218,7 @@
         "message": "Next: check with the radio"
     },
     "servoWizardControlIntro": {
-        "message": "The new mixer is active in RAM. Move each stick and switch on the radio and compare with the airplane: the arrows show where each surface must move. Confirm each function."
+        "message": "The new mixer is active in RAM. Move each stick and switch on the radio and compare with the airplane: the model shows where each surface must move. Confirm each function."
     },
     "servoWizardCheck_rollRight": {
         "message": "Roll stick right"
@@ -8277,11 +8274,11 @@
     "servoWizardResume": {
         "message": "Continue"
     },
-    "servoWizardLeftover": {
-        "message": "Every servo has rate 0: the flight controller still holds the state of an interrupted servo wizard run. Power cycle it, or use \"Abort and restore\", then start again."
+    "servoWizardProblem_LEFTOVER": {
+        "message": "Servo 1 and 2 have rate 0: the flight controller probably still holds the driving state of an interrupted servo wizard run. Power cycle it, then start again. If rate 0 is intended, set another rate in the Outputs tab first."
     },
     "servoWizardRamRestored": {
-        "message": "Servo wizard: the flight controller was still in the state of the interrupted run. Servo settings restored (RAM), the sticks work again."
+        "message": "Servo wizard: servo settings restored (RAM)."
     },
     "servoWizardInterruptedOnConnect": {
         "message": "Servo wizard: an interrupted run was found for this flight controller. Opening the Mixer tab to resume or restore it."
@@ -8293,7 +8290,7 @@
         "message": "The flight controller was armed. The wizard stopped and restored the servo settings."
     },
     "servoWizardRestoreMismatch": {
-        "message": "Restoring the servo settings did not read back identical. Power cycle the flight controller before flying."
+        "message": "The restore did not read back identical ($1). Try \"Abort and restore\" again; do not fly before it succeeds."
     },
     "servoWizardRestored": {
         "message": "Servo wizard: previous mixer restored."
@@ -8309,5 +8306,140 @@
     },
     "servoWizardApplyLogicCleared": {
         "message": "Logic conditions of the previous motor lock cleared: $1"
+    },
+    "servoWizardSafetyProvisional": {
+        "message": "The provisional mixer is saved on the flight controller: no surface follows the sticks, also after a power cycle, but the motor does. \"Abort and restore\" brings your previous mixer back. If the connection drops, reconnect: the wizard offers to continue or restore."
+    },
+    "servoWizardProvisionalStillSaved": {
+        "message": "The provisional mixer is still saved: no surface follows the sticks until the wizard finishes or \"Abort and restore\" is used."
+    },
+    "servoWizardProblem_NOT_AIRPLANE": {
+        "message": "The flight controller is not saved as an airplane. Choose the airplane platform in the Mixer tab, save and reboot, then open the wizard again."
+    },
+    "servoWizardProblem_THROTTLE_ON_SERVO": {
+        "message": "Servo $3 has a throttle rule (ESC on a servo output). During the wizard that output could get half throttle or more: remove the rule and disconnect the ESC first."
+    },
+    "servoWizardProblem_GIMBAL_NEEDS_CAMSTAB": {
+        "message": "The stabilized gimbal only moves while the CAMSTAB mode is on: set a switch for it in the Modes tab."
+    },
+    "servoWizardStatusLost": {
+        "message": "No arming status from the flight controller. The wizard stopped and restored the servo settings."
+    },
+    "servoWizardWatchdogFailed": {
+        "message": "No answer from the flight controller, the servo settings could not be restored. Power cycle it before anything else."
+    },
+    "servoWizardClosedRestored": {
+        "message": "Servo wizard left: mixer, servo settings and logic conditions are back as before the run (RAM)."
+    },
+    "servoWizardCloseRestoreFailed": {
+        "message": "Servo wizard left, but the restore failed ($1). Open the wizard again and use \"Abort and restore\", or power cycle the flight controller; do not fly before."
+    },
+    "servoWizardLogicRestored": {
+        "message": "Servo wizard: logic conditions $1 of the interrupted run restored (RAM)."
+    },
+    "servoWizardNoBackup": {
+        "message": "No backup of this run found, nothing restored."
+    },
+    "servoWizardPart_mixer": {
+        "message": "mixer settings"
+    },
+    "servoWizardPart_servoRules": {
+        "message": "servo mixer"
+    },
+    "servoWizardPart_servoConfig": {
+        "message": "servo settings"
+    },
+    "servoWizardPart_logicConditions": {
+        "message": "logic conditions"
+    },
+    "servoWizardBackToMixer": {
+        "message": "Back to the mixer"
+    },
+    "servoWizardViewDefault": {
+        "message": "Default"
+    },
+    "servoWizardViewTop": {
+        "message": "Top"
+    },
+    "servoWizardViewRear": {
+        "message": "Rear"
+    },
+    "mixerPreview3dFc": {
+        "message": "Numbers from the flight controller's mixer"
+    },
+    "mixerPreview3dPreset": {
+        "message": "Numbers from the preset (not loaded yet)"
+    },
+    "mixerPreview3dWizard": {
+        "message": "Build from the servo wizard"
+    },
+    "servoWizardRebootMissing": {
+        "message": "The flight controller has not been rebooted since the provisional mixer was saved, or that mixer is no longer on it. The servo outputs are only set up at boot, so write the mixer and reboot first."
+    },
+    "servoWizardViewHint": {
+        "message": "Drag to turn, wheel to zoom, double-click resets the view."
+    },
+    "servoWizardNo3d": {
+        "message": "3D view not available (WebGL could not be started), top view instead. Click the surfaces there."
+    },
+    "servoWizardLoading": {
+        "message": "Reading the flight controller …"
+    },
+    "servoWizardLockNote": {
+        "message": "The flight controller holds changes of this run in RAM. Changing tabs or disconnecting first restores the state from before the run."
+    },
+    "servoWizardLeaving": {
+        "message": "Restoring the state from before the run …"
+    },
+    "servoWizardLeaveRestoring": {
+        "message": "Servo wizard: restoring the state from before the run first, please wait."
+    },
+    "servoWizardRebootPending": {
+        "message": "Servo wizard: saved, but the flight controller was not rebooted. Outputs and FLAPERON only change after a reboot."
+    },
+    "servoWizardCliPlanned": {
+        "message": "will be written to RAM"
+    },
+    "servoWizardCliRam": {
+        "message": "RAM only, not saved"
+    },
+    "servoWizardCliSaved": {
+        "message": "saved, then reboot"
+    },
+    "servoWizardModelHintControl": {
+        "message": "Pick a check: the model shows how the surfaces must move."
+    },
+    "servoWizardSummaryBuild": {
+        "message": "$1 servos, $2 mixer rules"
+    },
+    "servoWizardSummarySafety": {
+        "message": "Prop off and disarmed confirmed."
+    },
+    "servoWizardSummarySafetyProvisional": {
+        "message": "Provisional mixer saved, prop off and disarmed confirmed."
+    },
+    "servoWizardSummaryIdentify": {
+        "message": "$1 of $2 servos assigned"
+    },
+    "servoWizardSummaryControl": {
+        "message": "$1 of $2 checks confirmed"
+    },
+    "servoWizardStepInfo_build": {
+        "message": "Wing, tail, drive and options."
+    },
+    "servoWizardStepInfo_safety": {
+        "message": "Prop off, disarmed, outputs shown."
+    },
+    "servoWizardStepInfo_identify": {
+        "message": "One servo after the other moves; you click the surface and its direction."
+    },
+    "servoWizardStepInfo_review": {
+        "message": "Every surface exactly once, left and right apart."
+    },
+    "servoWizardStepInfo_control": {
+        "message": "The new mixer in RAM, checked with the radio."
+    },
+    "servoWizardStepInfo_apply": {
+        "message": "Save and reboot."
     }
 }

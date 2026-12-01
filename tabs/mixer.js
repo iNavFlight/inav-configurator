@@ -16,6 +16,7 @@ import { getServoTargetWarning } from './../js/servoMixerTargetWarning';
 import MotorMixRule from './../js/motorMixRule';
 import BitHelper from './../js/bitHelper';
 import servoWizard from './servoWizard';
+import mixerPreview3d from './../js/mixerPreview3d';
 
 const mixerTab = {};
 
@@ -204,15 +205,15 @@ mixerTab.initialize = function (callback, scrollPosition) {
             $(this).css("color", "");
         });
 
-        // Build drawn by the servo wizard, with its servo numbers, in place of the preset image
-        mixerPreview.find('.servo-wizard-preview').remove();
-        const wizardSvg = FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE ? servoWizard.previewSvg() : null;
-        mixerPreview.toggleClass('has-servo-wizard-preview', !!wizardSvg);
-        mixerPreview.find('img').toggleClass('is-hidden', !!wizardSvg);
-        if (wizardSvg) {
-            mixerPreview.append(`<div class="servo-wizard-preview">${wizardSvg}</div>`);
-            return;
-        }
+        // 3D model in place of the preset image; image and numbers below stay (hidden)
+        mixerPreview3d.update(mixerPreview, {
+            preset: currentMixerPreset,
+            loadedPresetId: loadedMixerPresetID,
+            servoRules: FC.SERVO_RULES.get(),
+            motorRules: FC.MOTOR_RULES.get(),
+            wizard: FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE ? servoWizard.previewBuild() : null,
+            reversed: $('#motor_direction_inverted').is(':checked'),
+        });
 
         if (FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE) {
             if (outputMap != null && currentMixerPreset.hasOwnProperty('imageOutputsNumbers')) {
@@ -672,7 +673,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
             content: $('#mixerWizardContent')
         });
 
-        servoWizard.init({ reboot: reboot });
+        servoWizard.init({ reboot: reboot, refresh: () => { renderServoMixRules(); renderOutputMapping(); } });
 
         // SVG arm-tip positions (200×200 viewbox px) keyed by preset image name.
         // Index i corresponds to motorMixer[i] — the physical arm for that mixer slot.
@@ -1181,12 +1182,17 @@ mixerTab.initialize = function (callback, scrollPosition) {
 
 };
 
+// The servo wizard restores the FC before the tab is left (and the disconnect waits for it)
+mixerTab.holdsConnection = () => servoWizard.holdsConnection();
+
 mixerTab.cleanup = function (callback) {
-    servoWizard.cleanup();
-    //delete modal;
-    //delete motorWizardModal;
-    $('.jBox-wrapper').remove();
-    if (callback) callback();
+    mixerPreview3d.dispose();
+    servoWizard.cleanup(function () {
+        //delete modal;
+        //delete motorWizardModal;
+        $('.jBox-wrapper').remove();
+        if (callback) callback();
+    });
 };
 
 export default mixerTab;

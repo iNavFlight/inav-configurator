@@ -268,56 +268,198 @@
     text-align: center;
 }
 
-/* Servo Wizard (fixed wing) */
-.servo-wizard {
+/* Servo Wizard (fixed wing): a page inside the mixer tab, laid out like the alignment tool */
+.tab-mixer.servo-wizard-active > #mixer-main-content,
+.tab-mixer.servo-wizard-active > .content_toolbar {
+    display: none;
+}
+
+.servo-wizard-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1em;
+}
+
+.servo-wizard-view a[data-action],
+.servo-wizard-view a[data-dir],
+.servo-wizard-view a[data-check],
+.servo-wizard-view a[data-view],
+.servo-wizard-view [data-goto] {
+    cursor: pointer;
+}
+
+.servo-wizard-view .is-disabled,
+.servo-wizard-view.is-working .servo-wizard-boxes a,
+.servo-wizard-view.is-working .servo-wizard-boxes input,
+.servo-wizard-view.is-working .servo-wizard-boxes select {
+    opacity: 0.45;
+    pointer-events: none;
+}
+
+.servo-wizard-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(24em, 2fr);
+    gap: 1em;
+    align-items: start;
+}
+
+/* The model stays in view while the boxes scroll */
+.servo-wizard-model {
+    position: sticky;
+    top: 0;
+}
+
+.servo-wizard-stage-box {
+    position: relative;
+    height: 70vh;
+    min-height: 20em;
+    background-color: #f9f9f9;
+    border: 1px solid #e4e4e4;
+    border-radius: 5px;
+    overflow: hidden;
+}
+
+.servo-wizard-stage {
+    position: absolute;
+    inset: 0;
+}
+
+.servo-wizard-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.servo-wizard-stage .servo-wizard-avatar {
+    height: 100%;
+}
+
+.servo-wizard-views {
+    position: absolute;
+    top: 0.5em;
+    right: 0.5em;
+    display: flex;
+    gap: 0.3em;
+}
+
+.servo-wizard-views.is-hidden {
+    display: none;
+}
+
+.servo-wizard-views a {
+    padding: 0.2em 0.6em;
+    border-radius: 3px;
+    border: 1px solid #37a8db;
+    background: #fff;
+    color: #37a8db;
+}
+
+.servo-wizard-views a.is-active {
+    background: #37a8db;
+    color: #fff;
+}
+
+.servo-wizard-model-hint {
+    margin-top: 0.4em;
+    opacity: 0.8;
+    font-size: 0.9em;
+}
+
+.servo-wizard-boxes {
     display: flex;
     flex-direction: column;
     gap: 0.6em;
 }
 
-.servo-wizard-steps {
+.servo-wizard-boxes .servo-wizard-box {
+    float: none;
+    width: auto;
+    margin: 0;
+}
+
+.servo-wizard-box .spacer_box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4em;
+}
+
+.servo-wizard-box.is-active {
+    border: 1px solid #37a8db;
+}
+
+.servo-wizard-box.is-locked {
+    opacity: 0.55;
+}
+
+.servo-wizard-box-mark {
+    color: #1b9e1b;
+}
+
+.servo-wizard-status {
+    padding: 0.5em 0.8em;
+    border-radius: 4px;
+    background: #fff3cd;
+    color: #7a5600;
+}
+
+.servo-wizard-status.is-leaving {
+    background: #d9eef8;
+    color: #1d5f80;
+}
+
+.servo-wizard-hint {
+    font-weight: bold;
+}
+
+.servo-wizard-cli {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.3em;
+    align-items: baseline;
+    gap: 0 0.5em;
+    margin-top: 0.3em;
+    padding-top: 0.4em;
+    border-top: 1px solid #ddd;
 }
 
-.servo-wizard-step {
-    padding: 0.2em 0.6em;
-    border-radius: 3px;
-    background: var(--subtleAccent, #e4e4e4);
-    opacity: 0.7;
+.servo-wizard-cli-title {
+    font-weight: bold;
 }
 
-.servo-wizard-step.is-active {
-    background: var(--accent, #37a8db);
-    color: #fff;
-    opacity: 1;
+.servo-wizard-cli-note {
+    font-style: italic;
+    opacity: 0.8;
 }
 
-.servo-wizard-step.is-done {
-    opacity: 1;
-}
-
-.servo-wizard-columns {
-    display: flex;
-    gap: 1em;
-    align-items: flex-start;
-}
-
-.servo-wizard-form {
-    flex: 0 1 28em;
+.servo-wizard-cli code {
+    flex: 1 0 100%;
+    max-height: 12em;
+    overflow-y: auto;
+    font-family: monospace;
+    white-space: pre;
 }
 
 .servo-wizard-form fieldset {
     margin-bottom: 0.5em;
 }
 
-.servo-wizard-side {
-    flex: 1 1 24em;
-    min-width: 20em;
+.servo-wizard-checks {
     display: flex;
     flex-direction: column;
-    gap: 0.4em;
+}
+
+@media only screen and (max-width: 1055px) {
+    .servo-wizard-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .servo-wizard-model {
+        position: static;
+    }
+
+    .servo-wizard-stage-box {
+        height: 45vh;
+    }
 }
 
 .servo-wizard-row {
@@ -336,20 +478,13 @@
     width: 4em;
 }
 
-.servo-wizard-avatar-box {
-    flex: 1 1 auto;
-    min-width: 20em;
-    background: #fff;
-    border-radius: 4px;
-}
-
 .servo-wizard-avatar {
     display: block;
     width: 100%;
     height: auto;
 }
 
-.servo-wizard-avatar-box.is-clickable .servo-wizard-surface {
+.servo-wizard-stage.is-clickable .servo-wizard-surface {
     cursor: pointer;
 }
 
@@ -358,7 +493,7 @@
     stroke-width: 2;
 }
 
-.servo-wizard-avatar-box.is-clickable .servo-wizard-surface:hover rect {
+.servo-wizard-stage.is-clickable .servo-wizard-surface:hover rect {
     stroke: #333;
 }
 
@@ -373,6 +508,11 @@
 
 .servo-wizard-surface.is-moving rect {
     stroke: #000;
+}
+
+.servo-wizard-surface.is-error rect {
+    stroke: #d40000;
+    stroke-width: 3;
 }
 
 .servo-wizard-surface-label {
@@ -466,11 +606,35 @@
     text-align: left;
 }
 
-.tab-mixer .mixerPreview.has-servo-wizard-preview {
-    max-width: none !important;
+/* 3D model in place of the preset image (js/mixerPreview3d.js). The image stays in the
+   DOM for the motor wizard, which copies its src. */
+.tab-mixer .mixerPreview.has-3d > img,
+.tab-mixer .mixerPreview.has-3d .motorNumber,
+.tab-mixer .mixerPreview.has-3d .outputImageNumber {
+    display: none !important;
 }
 
-.servo-wizard-preview .servo-wizard-avatar {
+/* The box takes its width from the hidden image otherwise; the inline max-width keeps the image's size */
+.tab-mixer .mixerPreview.has-3d {
     width: 100%;
-    max-width: 22em;
+}
+
+.mixer-preview-3d {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    background-color: #f9f9f9;
+    border: 1px solid #e4e4e4;
+    border-radius: 4px;
+}
+
+.mixer-preview-3d-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.mixer-preview-3d-caption {
+    font-size: 0.85em;
+    opacity: 0.75;
 }

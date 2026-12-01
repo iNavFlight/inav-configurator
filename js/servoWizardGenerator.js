@@ -416,6 +416,11 @@ function generate(build, opts = {}) {
         }
     }));
 
+    // GIMBAL_PITCH / GIMBAL_ROLL are 0 unless the CAMSTAB mode is on (servos.c:706-711)
+    if (b.gimbal.axes > 0 && b.gimbal.source === GIMBAL_SOURCE.STABILIZE) {
+        problems.push({ code: 'GIMBAL_NEEDS_CAMSTAB', severity: 'warning' });
+    }
+
     // Motor lock holds throttle at idle only. In failsafe and autonomous modes the motor is not
     // stopped with the stick low (mixer.c getMotorStatus), so with throttle_idle above 0 a
     // retracted prop would turn at idle. throttle_idle = 0 makes idle equal min_command.
@@ -431,8 +436,9 @@ function generate(build, opts = {}) {
  * servo, contiguous servo numbers firstServo..firstServo+count-1, so that the
  * firmware creates exactly `count` servo outputs after save and reboot
  * (servos.c:159-183, :213-216). Weight must not be 0 (servos.c:170). The input
- * FEATURE_FLAPS only acts while FLAPERON mode is on, so a left-over
- * provisional mixer does not move anything in normal flight.
+ * FEATURE_FLAPS only acts while FLAPERON mode is on (and then by 1 %), so with
+ * this mixer saved no surface follows the sticks: the wizard has to finish or
+ * restore the backup, the UI says so.
  */
 function provisionalMixer(count, firstServo = 1) {
     const rules = [];
@@ -464,13 +470,24 @@ function checkAssignment(surfaces, assignment) {
     Object.entries(seen).forEach(([id, positions]) => {
         if (positions.length > 1) problems.push({ code: 'DUPLICATE_SURFACE', severity: 'error', surface: id, positions });
     });
+    // A servo where "nothing moved" always leaves a surface missing: there are as many
+    // servos as surfaces, so no separate check for unused outputs.
     surfaces.forEach((s) => {
         if (!seen[s.id]) problems.push({ code: 'SURFACE_MISSING', severity: 'error', surface: s.id });
     });
-    assignment.forEach((a, pos) => {
-        if (!a) problems.push({ code: 'OUTPUT_UNUSED', severity: 'warning', position: pos });
-    });
     return problems;
+}
+
+/*
+ * Endpoints the wizard wrote, by servo number, with the limits they were made from.
+ * Kept with the result of an applied run so the next run starts from the same limits.
+ */
+function endpointMemory(servos) {
+    const out = {};
+    servos.forEach((s) => {
+        out[s.index] = { written: { min: s.min, max: s.max, middle: s.middle }, source: { ...s.source } };
+    });
+    return out;
 }
 
 /*
@@ -478,7 +495,9 @@ function checkAssignment(surfaces, assignment) {
  * opts.firstServo:   number of the first servo (default 1)
  * opts.servoConfig:  current servo config by servo number { min, max, middle }
  *                    (default 1000/2000/1500)
- * Returns { rules: [{ target, input, rate, speed }], servos: [{ index, min, max, middle, rate }], problems }.
+ * opts.previous:     endpointMemory() of the last applied run, or null
+ * Returns { rules: [{ target, input, rate, speed }],
+ *           servos: [{ index, min, max, middle, rate, source: { min, max } }], problems }.
  * Nothing is returned if the identification has errors.
  */
 function buildMixer(generated, assignment, opts = {}) {
@@ -494,16 +513,19 @@ function buildMixer(generated, assignment, opts = {}) {
     assignment.forEach((a, pos) => {
         const index = firstServo + pos;
         const cfg = Object.assign({ min: 1000, max: 2000, middle: 1500 }, (opts.servoConfig || {})[index] || {});
-        if (!a) {
-            servos.push({ index, min: cfg.min, max: cfg.max, middle: cfg.middle, rate: 100 });
-            return;
-        }
         const s = byId[a.surface];
         s.rules.forEach((r) => rules.push({ target: index, input: r.input, rate: r.weight, speed: 0 }));
-        let { min, max } = cfg;
+        // Endpoints still exactly as the last run wrote them: start from that run's limits,
+        // so a second run neither shrinks the throw again nor widens it beyond them.
+        // Only ailerons get new endpoints, every other servo keeps its own.
+        const prev = (opts.previous || {})[index];
+        const own = s.role === 'aileron' && prev && prev.written.min === cfg.min && prev.written.max === cfg.max
+            && prev.written.middle === cfg.middle;
+        const source = own ? { min: prev.source.min, max: prev.source.max } : { min: cfg.min, max: cfg.max };
+        let { min, max } = source;
         if (s.role === 'aileron') {
-            // Ailerons start symmetric, so a second wizard run does not shrink them twice.
-            const span = Math.max(cfg.middle - cfg.min, cfg.max - cfg.middle);
+            // Ailerons start symmetric, with the smaller side: never beyond the user's limits.
+            const span = Math.max(0, Math.min(cfg.middle - source.min, source.max - cfg.middle));
             min = cfg.middle - span;
             max = cfg.middle + span;
             if (b.differential === DIFFERENTIAL.ENDPOINTS) {
@@ -516,7 +538,7 @@ function buildMixer(generated, assignment, opts = {}) {
                 }
             }
         }
-        servos.push({ index, min, max, middle: cfg.middle, rate: 100 * a.measured });
+        servos.push({ index, min, max, middle: cfg.middle, rate: 100 * a.measured, source });
     });
     return { rules, servos, problems };
 }
@@ -659,6 +681,7 @@ export {
     provisionalMixer,
     checkAssignment,
     buildMixer,
+    endpointMemory,
     controlChecks,
     expectedDeflection,
     motorLockConditions,
