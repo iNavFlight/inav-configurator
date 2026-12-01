@@ -74,6 +74,36 @@ function logicLines(conditions) {
         + `${c.operandAType} ${c.operandAValue} ${c.operandBType} ${c.operandBValue} ${c.flags || 0}`);
 }
 
+/*
+ * Motor rules the wizard writes (cli.c printMotorMix: "mmix <i> <throttle> <roll> <pitch> <yaw>",
+ * ftoa with 3 decimals). rules: [{ index?, throttle, roll, pitch, yaw }]; a slot with throttle 0
+ * is unused (the motor list ends there, mixer.c computeMotorCount).
+ */
+function mmixLines(rules) {
+    const f = (v) => (+v || 0).toFixed(3);
+    return (rules || []).map((r, i) => `mmix ${r.index ?? i} ${f(r.throttle)} ${f(r.roll)} ${f(r.pitch)} ${f(r.yaw)}`);
+}
+
+/*
+ * Answers to "which way did it move" per surface: [value, i18n key], value in the generator's
+ * convention. One servo for both ailerons (side null): +1 = right trailing edge up, left down.
+ */
+const DIRECTIONS = {
+    flap: [[1, 'servoWizardDirUp'], [-1, 'servoWizardDirDown']],
+    flapPair: [[1, 'servoWizardDirRightUp'], [-1, 'servoWizardDirRightDown']],
+    side: [[1, 'servoWizardDirRight'], [-1, 'servoWizardDirLeft']],
+    ext: [[1, 'servoWizardDirOut'], [-1, 'servoWizardDirIn']],
+    tilt: [[1, 'servoWizardDirUp'], [-1, 'servoWizardDirDown']],
+    pan: [[1, 'servoWizardDirRight'], [-1, 'servoWizardDirLeft']],
+    roll: [[1, 'servoWizardDirRight'], [-1, 'servoWizardDirLeft']],
+    free: [[1, 'servoWizardDirFollows'], [-1, 'servoWizardDirReversed']],
+};
+
+function directionsFor(s) {
+    if (s.kind === 'flap' && s.both) return DIRECTIONS.flapPair;
+    return DIRECTIONS[s.kind] || DIRECTIONS.free;
+}
+
 // Mixer config the wizard writes with MSP2_INAV_SET_MIXER (settings.yaml: model_preview_type, has_flaps)
 function mixerSetLines(preset, hasFlaps) {
     return [`set model_preview_type = ${preset}`, `set has_flaps = ${hasFlaps ? 'ON' : 'OFF'}`];
@@ -209,4 +239,5 @@ async function leaveSequence({ connected, hold, begin, waitIdle, undo, end, done
 export {
     STEPS, PAGE_STEP, stepStates, usedRules, smixLines, servoLines, logicLines, mixerSetLines, drivingServos,
     surfaceLabels, checkDeflections, problemSurfaces, leavePlan, leaveSequence, wizardPreview,
+    mmixLines, DIRECTIONS, directionsFor,
 };

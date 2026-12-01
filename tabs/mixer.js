@@ -673,7 +673,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
             content: $('#mixerWizardContent')
         });
 
-        servoWizard.init({ reboot: reboot, refresh: () => { renderServoMixRules(); renderOutputMapping(); } });
+        servoWizard.init({ reboot: reboot, refresh: () => { renderServoMixRules(); renderMotorMixRules(); renderOutputMapping(); } });
 
         // SVG arm-tip positions (200×200 viewbox px) keyed by preset image name.
         // Index i corresponds to motorMixer[i] — the physical arm for that mixer slot.

@@ -99,7 +99,7 @@ describe('S2: connection lost in the middle of a run', () => {
 
     test('FC power cycled (RAM equals the backup): nothing to restore, run offered again', () => {
         const p = resumePlan({ run: run('identify'), fcKey: 'SITL-1', rules: provisional, servoConfig: backupCfg });
-        assert.deepEqual(p, { page: 'interrupted', restoreServoConfig: false, restoreLogicConditions: [], warnProvisional: false });
+        assert.deepEqual(p, { page: 'interrupted', restoreServoConfig: false, restoreLogicConditions: [], motorSlots: 0, warnProvisional: false });
     });
 
     test('after the provisional reboot the run continues on the safety page', () => {
@@ -116,7 +116,7 @@ describe('S2: connection lost in the middle of a run', () => {
 
     test('run of another FC is ignored; a provisional mixer without a run only warns', () => {
         const p = resumePlan({ run: run('identify'), fcKey: 'OTHER', rules: provisional, servoConfig: wizardRam() });
-        assert.deepEqual(p, { page: null, restoreServoConfig: false, restoreLogicConditions: [], warnProvisional: true });
+        assert.deepEqual(p, { page: null, restoreServoConfig: false, restoreLogicConditions: [], motorSlots: 0, warnProvisional: true });
         assert.equal(resumePlan({ run: null, fcKey: 'X', rules: [], servoConfig: [] }).warnProvisional, false);
     });
 

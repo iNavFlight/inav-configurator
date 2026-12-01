@@ -6905,6 +6905,66 @@
     "servoWizardTailV": {
         "message": "V"
     },
+    "servoWizardTailNoRudder": {
+        "message": "nur Höhenruder (Seitenleitwerk ohne Ruder)"
+    },
+    "servoWizardTailNone": {
+        "message": "keins (Nurflügel)"
+    },
+    "servoWizardAirframe": {
+        "message": "Bauform und Fläche"
+    },
+    "servoWizardDriveLegend": {
+        "message": "Antrieb"
+    },
+    "servoWizardElevons": {
+        "message": "Elevons je Fläche"
+    },
+    "servoWizardAileronSingle": {
+        "message": "1 Servo für beide Querruder"
+    },
+    "servoWizardDiffNone": {
+        "message": "keine"
+    },
+    "servoWizardWingNote": {
+        "message": "Die Elevons mischen Roll und Nick. Klappen, Butterfly und Wölbung gibt es beim Nurflügel im Wizard nicht."
+    },
+    "servoWizardDrivePusher": {
+        "message": "Druckmotor hinten (Pusher)"
+    },
+    "servoWizardDriveTwin": {
+        "message": "zwei Motoren an der Fläche (Differenzialschub)"
+    },
+    "servoWizardTwinNote": {
+        "message": "Der Wizard schreibt zwei Motorregeln mit Differenzialschub über Gieren, wie das INAV-Preset. Motor 1 ist der linke Motor."
+    },
+    "servoWizardMotorRulesChange": {
+        "message": "Der Motormischer ändert sich von $1 auf $2 Motoren. Damit verschieben sich die Servo-Ausgänge, deshalb speichert der Wizard die neuen Motorregeln mit dem vorläufigen Mischer und startet den FC neu, bevor er ein Servo bewegt."
+    },
+    "servoWizardMotorRulesRewrite": {
+        "message": "Der Wizard schreibt die Motorregeln des passenden INAV-Presets (Motor 1 mit positivem Gieren)."
+    },
+    "servoWizardControlTwin": {
+        "message": "Den Differenzialschub kann der Wizard hier nicht prüfen: Die Motoren laufen nur scharfgeschaltet, und der Wizard treibt nie einen Motor an. Prüfe ihn am Bench ohne Propeller: scharfgeschaltet muss Gieren rechts den linken Motor (Motor 1, bei motor_direction_inverted OFF) schneller machen."
+    },
+    "servoWizardApplyMotors": {
+        "message": "Der Motormischer wird mit $1 Motor(en) gespeichert."
+    },
+    "servoWizardDirRightUp": {
+        "message": "rechte Hinterkante hoch, linke runter"
+    },
+    "servoWizardDirRightDown": {
+        "message": "rechte Hinterkante runter, linke hoch"
+    },
+    "servoWizardRole_elevon": {
+        "message": "Elevon"
+    },
+    "servoWizardRole_aileronBoth": {
+        "message": "Querruder (ein Servo)"
+    },
+    "servoWizardPart_motorRules": {
+        "message": "Motormischer"
+    },
     "servoWizardDrive": {
         "message": "Antrieb"
     },
@@ -7062,7 +7122,7 @@
         "message": "Zurück"
     },
     "servoWizardRebootIntro": {
-        "message": "Der FC legt seine Servo-Ausgänge und den FLAPERON-Modus nur beim Start an. Der Wizard schreibt einen vorläufigen Mischer für $1 Servos, speichert ihn, startet den FC neu und macht nach dem Wiederverbinden weiter. Ab dann folgt keine Fläche den Knüppeln, auch nicht nach dem Stromlos-Machen, bis der Wizard fertig ist oder du „Abbrechen und wiederherstellen“ wählst. Der bisherige Mischer bleibt als Sicherung erhalten."
+        "message": "Der FC legt seine Motor- und Servo-Ausgänge und den FLAPERON-Modus nur beim Start an. Der Wizard schreibt einen vorläufigen Mischer für $1 Servos, speichert ihn, startet den FC neu und macht nach dem Wiederverbinden weiter. Ab dann folgt keine Fläche den Knüppeln, auch nicht nach dem Stromlos-Machen, bis der Wizard fertig ist oder du „Abbrechen und wiederherstellen“ wählst. Der bisherige Mischer bleibt als Sicherung erhalten."
     },
     "servoWizardWriteProvisional": {
         "message": "Vorläufigen Mischer schreiben und neu starten"
@@ -7254,7 +7314,10 @@
         "message": "Logic Conditions für die Motorsperre: $1"
     },
     "servoWizardApplyNote": {
-        "message": "Feinabstimmung von Ausschlägen und Endpunkten bleibt im Outputs- und Mixer-Tab. Die Höhenruder-Kompensation beim Butterfly ist ein Startwert; am echten Modell einstellen."
+        "message": "Feinabstimmung von Ausschlägen und Endpunkten bleibt im Outputs- und Mixer-Tab."
+    },
+    "servoWizardApplyNoteButterfly": {
+        "message": "Die Höhenruder-Kompensation beim Butterfly ist ein Startwert; am echten Modell einstellen."
     },
     "servoWizardApply": {
         "message": "Übernehmen, speichern und neu starten"
@@ -7299,7 +7362,7 @@
         "message": "Logic Conditions der bisherigen Motorsperre freigegeben: $1"
     },
     "servoWizardSafetyProvisional": {
-        "message": "Der vorläufige Mischer ist auf dem FC gespeichert: Keine Fläche folgt den Knüppeln, auch nicht nach dem Stromlos-Machen, der Motor aber schon. „Abbrechen und wiederherstellen“ holt den bisherigen Mischer zurück. Reißt die Verbindung ab, neu verbinden: Der Wizard bietet Fortsetzen oder Wiederherstellen an."
+        "message": "Der vorläufige Mischer ist auf dem FC gespeichert: Keine Fläche folgt den Knüppeln, auch nicht nach dem Stromlos-Machen; Motoren folgen weiter dem Gas. „Abbrechen und wiederherstellen“ holt den bisherigen Mischer zurück. Reißt die Verbindung ab, neu verbinden: Der Wizard bietet Fortsetzen oder Wiederherstellen an."
     },
     "servoWizardProvisionalStillSaved": {
         "message": "Der vorläufige Mischer ist noch gespeichert: Keine Fläche folgt den Knüppeln, bis der Wizard fertig ist oder „Abbrechen und wiederherstellen“ gewählt wird."

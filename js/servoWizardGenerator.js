@@ -18,7 +18,9 @@
  *   STABILIZED_YAW   < 0  = yaw right (rcCommand[YAW] is negated, fc_core.c:451)
  * Every rule weight below is written so that a positive mix value means the
  * surface's canonical positive direction:
- *   kind 'flap'  (ailerons, flaps, elevator, V-tail panels): +1 = trailing edge up
+ *   kind 'flap'  (ailerons, elevons, flaps, elevator, V-tail panels): +1 = trailing edge up
+ *                one servo for both ailerons (singleAileron, side null):
+ *                +1 = right trailing edge up, left trailing edge down (= roll right)
  *   kind 'side'  (rudder):                                   +1 = trailing edge right
  *   kind 'ext'   (spoilers, gear, motor mast):               +1 = extended
  *   kind 'tilt' / 'pan' / 'roll' (gimbal):                   +1 = up / right / right
@@ -66,12 +68,15 @@ const SW_WEIGHTS = {
     AILERON_CAMBER: 0.5,     // x segment factor
     ELEVATOR_BUTTERFLY: -10, // placeholder, to be set on the real model
     VTAIL_BUTTERFLY: -5,     // placeholder, to be set on the real model
+    ELEVON: 0.5,             // x segment factor, for roll and for pitch (js/model.js presets 8, 27: 50/50)
 };
 
-const DIFFERENTIAL = { RULES: 'rules', ENDPOINTS: 'endpoints' };
-const TAIL = { CONVENTIONAL: 'conventional', VTAIL: 'vtail' };
+const DIFFERENTIAL = { RULES: 'rules', ENDPOINTS: 'endpoints', NONE: 'none' };
+// NONE: flying wing, the wing surfaces are elevons. NO_RUDDER: elevator only, fin without rudder.
+const TAIL = { CONVENTIONAL: 'conventional', VTAIL: 'vtail', NO_RUDDER: 'noRudder', NONE: 'none' };
 const SPOILER = { NONE: 'none', WING: 'wing', CENTER: 'center' };
-const DRIVE = { NONE: 'none', NOSE: 'nose', MAST: 'mast', EDF: 'edf' };
+// PUSHER: one motor at the back. TWIN: two motors on the wing with differential thrust.
+const DRIVE = { NONE: 'none', NOSE: 'nose', PUSHER: 'pusher', TWIN: 'twin', MAST: 'mast', EDF: 'edf' };
 const GIMBAL_SOURCE = { HEADTRACKER: 'headtracker', STABILIZE: 'stabilize', RC: 'rc' };
 
 // RC channels the wizard hands out automatically. CH1-4 are the sticks,
@@ -80,7 +85,8 @@ const AUTO_CHANNEL_START = 6;
 
 function defaultBuild() {
     return {
-        ailerons: 1,                    // segments per wing, 0..4
+        ailerons: 1,                    // segments per wing, 0..4 (elevons on a flying wing: 1..4)
+        singleAileron: false,           // one servo drives both ailerons (only with 1 segment)
         aileronFactors: [100],          // % per segment, inboard -> outboard
         differential: DIFFERENTIAL.RULES,
         differentialRatio: 0.6,         // down throw / up throw
@@ -127,20 +133,29 @@ function normalizeBuild(input) {
     const d = defaultBuild();
     const b = Object.assign({}, d, input || {});
 
-    b.ailerons = clampInt(b.ailerons, 0, 4, d.ailerons);
+    b.tail = oneOf(b.tail, TAIL, d.tail);
+    const wing = b.tail === TAIL.NONE;
+    // A flying wing needs at least one elevon per side
+    b.ailerons = clampInt(b.ailerons, wing ? 1 : 0, 4, d.ailerons);
+    // One servo for both ailerons: one segment, not on a flying wing (elevons are one per side)
+    b.singleAileron = !!b.singleAileron && !wing && b.ailerons > 0;
+    if (b.singleAileron) b.ailerons = 1;
     const factors = Array.isArray(b.aileronFactors) ? b.aileronFactors : [];
     b.aileronFactors = [];
     for (let i = 0; i < b.ailerons; i++) {
         b.aileronFactors.push(clampInt(factors[i], 10, 100, 100));
     }
     b.differential = oneOf(b.differential, DIFFERENTIAL, d.differential);
+    // Elevons and a single aileron servo have no differential: the elevons also carry pitch,
+    // and one servo cannot move the two ailerons by different amounts.
+    if (wing || b.singleAileron) b.differential = DIFFERENTIAL.NONE;
     b.differentialRatio = Math.min(1, Math.max(0, Number.isFinite(+b.differentialRatio) ? +b.differentialRatio : d.differentialRatio));
-    b.flaps = clampInt(b.flaps, 0, 2, d.flaps);
+    // No flaps, butterfly or camber on a flying wing: the elevons are the only wing surfaces
+    b.flaps = wing ? 0 : clampInt(b.flaps, 0, 2, d.flaps);
     b.butterfly = !!b.butterfly && b.flaps > 0;
     b.camberFlaps = !!b.camberFlaps && b.flaps > 0;
-    b.camberAilerons = !!b.camberAilerons && b.ailerons > 0;
+    b.camberAilerons = !!b.camberAilerons && b.ailerons > 0 && !wing && !b.singleAileron;
     b.spoilers = oneOf(b.spoilers, SPOILER, d.spoilers);
-    b.tail = oneOf(b.tail, TAIL, d.tail);
     b.drive = oneOf(b.drive, DRIVE, d.drive);
     b.gear = !!b.gear;
     b.motorLock = !!b.motorLock && (b.drive === DRIVE.MAST || b.drive === DRIVE.EDF);
@@ -251,8 +266,34 @@ function buildSurfaces(build) {
     const surfaces = [];
     const add = (s) => surfaces.push(Object.assign({ side: null, segment: null, signVerified: true }, s));
 
+    const wing = b.tail === TAIL.NONE;
     for (const side of ['L', 'R']) {
         const sg = side === 'R' ? 1 : -1; // roll right: right trailing edge up
+        if (wing) {
+            // Elevons, js/model.js presets 8 and 27: roll and pitch 50 % each. Pitch down
+            // (stick forward) = trailing edges down on both sides.
+            for (let i = 1; i <= b.ailerons; i++) {
+                const f = b.aileronFactors[i - 1];
+                const w = Math.max(1, round(f * SW_WEIGHTS.ELEVON));
+                add({ id: `elevon${i}${side}`, role: 'elevon', kind: 'flap', side, segment: i,
+                    rules: [{ input: SW_INPUT.STABILIZED_ROLL, weight: sg * w }, { input: SW_INPUT.STABILIZED_PITCH, weight: -w }],
+                    avatar: { zone: 'wing', span: layout.ailerons[i - 1] }, factor: f });
+            }
+            if (b.spoilers === SPOILER.WING) {
+                add({ id: `spoiler${side}`, role: 'spoiler', kind: 'ext', side,
+                    rules: [{ input: rcChannelInput(b.channels.spoiler), weight: 100 }],
+                    avatar: { zone: 'wingTop', span: layout.spoiler } });
+            }
+            continue;
+        }
+        if (b.singleAileron && side === 'L') {
+            // One servo, both ailerons (js/model.js preset 29): +1 = right trailing edge up = roll right.
+            // Listed first, as the left surfaces of the wing.
+            const f = b.aileronFactors[0];
+            const rules = [{ input: SW_INPUT.STABILIZED_ROLL, weight: f }];
+            add({ id: 'aileron', role: 'aileron', kind: 'flap', side: null, segment: null, rules, both: true,
+                avatar: { zone: 'wing', span: layout.ailerons[0], both: true }, factor: f });
+        }
         for (let i = 1; i <= b.flaps; i++) {
             const rules = [{ input: SW_INPUT.STABILIZED_ROLL, weight: sg * SW_WEIGHTS.FLAP_ROLL }];
             if (b.butterfly) rules.push({ input: SW_INPUT.FEATURE_FLAPS, weight: SW_WEIGHTS.FLAP_BUTTERFLY });
@@ -260,7 +301,7 @@ function buildSurfaces(build) {
             add({ id: `flap${i}${side}`, role: 'flap', kind: 'flap', side, segment: i, rules,
                 avatar: { zone: 'wing', span: layout.flaps[i - 1] } });
         }
-        for (let i = 1; i <= b.ailerons; i++) {
+        for (let i = 1; i <= (b.singleAileron ? 0 : b.ailerons); i++) {
             const f = b.aileronFactors[i - 1];
             const rules = [];
             if (b.differential === DIFFERENTIAL.RULES) {
@@ -300,12 +341,15 @@ function buildSurfaces(build) {
             if (b.butterfly) rules.push({ input: SW_INPUT.FEATURE_FLAPS, weight: SW_WEIGHTS.VTAIL_BUTTERFLY });
             add({ id: `vtail${side}`, role: 'vtail', kind: 'flap', side, rules, avatar: { zone: 'tail' } });
         }
-    } else {
+    } else if (b.tail !== TAIL.NONE) {
         const rules = [{ input: SW_INPUT.STABILIZED_PITCH, weight: -100 }];
         if (b.butterfly) rules.push({ input: SW_INPUT.FEATURE_FLAPS, weight: SW_WEIGHTS.ELEVATOR_BUTTERFLY });
         add({ id: 'elevator', role: 'elevator', kind: 'flap', rules, avatar: { zone: 'tail' } });
-        add({ id: 'rudder', role: 'rudder', kind: 'side',
-            rules: [{ input: SW_INPUT.STABILIZED_YAW, weight: -100 }], avatar: { zone: 'fin' } });
+        // NO_RUDDER: fin without rudder (js/model.js preset 30)
+        if (b.tail !== TAIL.NO_RUDDER) {
+            add({ id: 'rudder', role: 'rudder', kind: 'side',
+                rules: [{ input: SW_INPUT.STABILIZED_YAW, weight: -100 }], avatar: { zone: 'fin' } });
+        }
     }
 
     if (b.gear) {
@@ -446,6 +490,85 @@ function provisionalMixer(count, firstServo = 1) {
         rules.push({ target: firstServo + i, input: SW_INPUT.FEATURE_FLAPS, rate: 1, speed: 0 });
     }
     return rules;
+}
+
+/*
+ * Mixer preset the wizard records for a build (appliedMixerPreset, js/model.js). It selects
+ * image and 3D model of the preset; the wizard writes its own rules. "Custom Airplane" (24)
+ * is disabled and legacy, so builds without an exact preset get the closest enabled one.
+ */
+const PRESET = {
+    FLYING_WING: 8, FLYING_WING_TWIN: 27, AIRPLANE: 14, AIRPLANE_TWIN: 26,
+    VTAIL: 28, VTAIL_TWIN: 34, VTAIL_SINGLE_AILERON: 29, NO_RUDDER: 30,
+};
+
+function presetFor(build) {
+    const b = normalizeBuild(build);
+    const twin = b.drive === DRIVE.TWIN;
+    switch (b.tail) {
+        case TAIL.NONE: return twin ? PRESET.FLYING_WING_TWIN : PRESET.FLYING_WING;
+        case TAIL.VTAIL:
+            if (twin) return PRESET.VTAIL_TWIN;
+            return b.singleAileron ? PRESET.VTAIL_SINGLE_AILERON : PRESET.VTAIL;
+        // no "without rudder" preset with two motors: the closest is Airplane with differential thrust
+        case TAIL.NO_RUDDER: return twin ? PRESET.AIRPLANE_TWIN : PRESET.NO_RUDDER;
+        default: return twin ? PRESET.AIRPLANE_TWIN : PRESET.AIRPLANE;
+    }
+}
+
+/*
+ * Motor rules of the build, as in the matching preset (js/model.js motorMixer):
+ *   one motor (nose, pusher, mast, EDF):  throttle 1                       presets 8, 14, 28, 29, 30
+ *   two motors on the wing (TWIN):        throttle 1, yaw +y / -y           presets 27 (y 0.1), 26, 34 (y 0.3)
+ *   no drive:                             null, the wizard leaves the motor rules alone
+ * Motor 1 has the positive yaw weight (as the presets; the 3D model puts it on the left wing).
+ */
+const TWIN_YAW = { WING: 0.1, PLANE: 0.3 };
+
+function motorRulesFor(build) {
+    const b = normalizeBuild(build);
+    if (b.drive === DRIVE.NONE) return null;
+    if (b.drive === DRIVE.TWIN) {
+        const y = b.tail === TAIL.NONE ? TWIN_YAW.WING : TWIN_YAW.PLANE;
+        return [{ throttle: 1, roll: 0, pitch: 0, yaw: y }, { throttle: 1, roll: 0, pitch: 0, yaw: -y }];
+    }
+    return [{ throttle: 1, roll: 0, pitch: 0, yaw: 0 }];
+}
+
+const usedMotorRules = (rules) => {
+    const out = [];
+    for (const r of rules || []) {
+        if (!r.throttle) break; // the firmware's list ends at the first unused motor (mixer.c computeMotorCount)
+        out.push({ throttle: +r.throttle, roll: +r.roll || 0, pitch: +r.pitch || 0, yaw: +r.yaw || 0 });
+    }
+    return out;
+};
+
+/*
+ * What the wizard does with the motor rules of the current mixer profile.
+ * current: the FC's motor rules of this profile [{ throttle, roll, pitch, yaw }] (used ones first).
+ * Rules that already fit the build are kept, so a tuned mix survives a second run:
+ * one motor for a one-motor build, two motors with yaw +/- (motor 1 positive) for TWIN.
+ * Returns { rules: motor rules after the run, write: the wizard writes them,
+ *           slots: motor rule slots it writes (0..slots-1; unused ones get throttle 0) }.
+ */
+function planMotorRules(build, current) {
+    const now = usedMotorRules(current);
+    const want = motorRulesFor(build);
+    const keep = (rules) => ({ rules, write: false, slots: 0 });
+    if (!want) return keep(now);
+    if (want.length === 1 && now.length === 1) return keep(now);
+    if (want.length === 2 && now.length === 2 && now[0].yaw > 0 && now[1].yaw < 0) return keep(now);
+    return { rules: want, write: true, slots: Math.max(now.length, want.length) };
+}
+
+/*
+ * Motor outputs at boot: the firmware counts motor slots used in any mixer profile, from
+ * slot 0 up to the first unused one (mixer.c computeMotorCount); servo outputs follow
+ * after them (pwm_mapping.c). other: motor rules of the other mixer profile.
+ */
+function motorOutputCount(rules, other = []) {
+    return Math.max(usedMotorRules(rules).length, usedMotorRules(other).length);
 }
 
 /*
@@ -687,4 +810,11 @@ export {
     motorLockConditions,
     planMotorLock,
     EMPTY_LOGIC_CONDITION,
+    PRESET,
+    TWIN_YAW,
+    presetFor,
+    motorRulesFor,
+    usedMotorRules,
+    planMotorRules,
+    motorOutputCount,
 };

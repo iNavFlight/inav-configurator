@@ -36,6 +36,8 @@ function escapeXml(text) {
 }
 
 function colorOf(s) {
+    if (s.role === 'elevon') return COLORS['aileron' + s.side];
+    if ((s.role === 'aileron' || s.role === 'flap') && !s.side) return COLORS[s.role + 'R'];
     if (s.role === 'aileron' || s.role === 'flap') return COLORS[s.role + s.side];
     if (s.role === 'vtail') return COLORS['vtail' + s.side];
     if (s.role === 'elevator' || s.role === 'rudder' || s.role === 'spoiler' || s.role === 'gimbal' || s.role === 'free') return COLORS[s.role];
@@ -120,7 +122,11 @@ function renderAvatar(surfaces, opts = {}) {
     out.push(`<path d="M${cx - WING.ROOT_X} ${WING.LE_Y} L${wl} ${WING.LE_Y + 8} L${wl} ${WING.TE_Y - 4} L${cx - WING.ROOT_X} ${WING.TE_Y} Z"/>`);
     out.push(`<path d="M${cx + WING.ROOT_X} ${WING.LE_Y} L${wr} ${WING.LE_Y + 8} L${wr} ${WING.TE_Y - 4} L${cx + WING.ROOT_X} ${WING.TE_Y} Z"/>`);
     const vtail = surfaces.some((s) => s.role === 'vtail');
-    out.push(`<path d="M${cx - TAIL.HALF_SPAN} ${tailY + (vtail ? 6 : 4)} L${cx + TAIL.HALF_SPAN} ${tailY + (vtail ? 6 : 4)} L${cx + TAIL.HALF_SPAN} ${tailY + TAIL.DEPTH} L${cx - TAIL.HALF_SPAN} ${tailY + TAIL.DEPTH} Z"/>`);
+    // flying wing: elevons and no tail surface, the tail plane is not drawn
+    const tailless = surfaces.some((s) => s.role === 'elevon') && !surfaces.some((s) => ['elevator', 'vtail', 'rudder'].includes(s.role));
+    if (!tailless) {
+        out.push(`<path d="M${cx - TAIL.HALF_SPAN} ${tailY + (vtail ? 6 : 4)} L${cx + TAIL.HALF_SPAN} ${tailY + (vtail ? 6 : 4)} L${cx + TAIL.HALF_SPAN} ${tailY + TAIL.DEPTH} L${cx - TAIL.HALF_SPAN} ${tailY + TAIL.DEPTH} Z"/>`);
+    }
     out.push('</g>');
     // Flight direction arrow, as in the preset images
     out.push(`<path fill="#ffffff" d="M${cx} 34 l9 14 h-5 v16 h-8 v-16 h-5 z"/>`);
@@ -135,6 +141,13 @@ function renderAvatar(surfaces, opts = {}) {
         if (st.error) cls.push('is-error');
         if (st.deflection) cls.push('is-moving');
         out.push(`<g class="${cls.join(' ')}" data-surface="${escapeXml(s.id)}" tabindex="0" role="button">`);
+        // one servo for both ailerons: the left one too, its arrow the other way (+1 = right up, left down)
+        if (s.avatar && s.avatar.both) {
+            const l = shapeOf(Object.assign({}, s, { side: 'L' }), i);
+            out.push(`<rect x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" width="${Math.max(4, l.w).toFixed(1)}" height="${l.h.toFixed(1)}" rx="2" fill="${COLORS.aileronL}"/>`);
+            const la = arrowFor(s, -(st.deflection || 0));
+            if (la) out.push(`<text class="servo-wizard-surface-arrow" x="${(l.x + l.w / 2).toFixed(1)}" y="${(l.y + l.h + 13).toFixed(1)}" text-anchor="middle">${la}</text>`);
+        }
         out.push(`<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${Math.max(4, r.w).toFixed(1)}" height="${r.h.toFixed(1)}" rx="2" fill="${colorOf(s)}"/>`);
         let text = st.label || '';
         if (!text && s.role === 'gimbal') text = GIMBAL_SHORT[s.kind];

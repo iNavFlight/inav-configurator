@@ -205,6 +205,20 @@ function needsProvisionalMixer(rules, count, otherRules = [], firstServo = 1) {
 }
 
 /*
+ * Does "next" on the build page go through the provisional mixer and a reboot? Besides the
+ * servo range (needsProvisionalMixer), the FLAPERON flag and the number of motor outputs
+ * only take effect at boot (mixer.c:206-209, computeMotorCount runs once). A changed motor
+ * count moves every servo output to another pad (pwm_mapping.c: servos after the motors),
+ * so identification must run on the boot with the final motor rules.
+ *   flapsNow / flapsAfter:   hasFlaps on the FC / of the build
+ *   motorsNow / motorsAfter: motor outputs at boot now / with the build's motor rules (motorOutputCount)
+ */
+function provisionalNeeded({ rules, count, otherRules = [], flapsNow, flapsAfter, motorsNow, motorsAfter }) {
+    return needsProvisionalMixer(rules, count, otherRules) || !!flapsNow !== !!flapsAfter
+        || (motorsNow ?? 0) !== (motorsAfter ?? motorsNow ?? 0);
+}
+
+/*
  * Checks before anything is backed up or written. Returns problems [{ code, severity, ... }]:
  *   NOT_AIRPLANE       the FC is not saved as an airplane; the wizard does not change the
  *                      platform (the motor mixer would stay that of the old platform)
@@ -251,19 +265,22 @@ function isProvisionalMixer(rules) {
  *   fcKey:        key of the connected FC
  *   rules:        saved servo mixer rules [{ target, input, rate }]
  *   servoConfig:  current servo config of the FC [{ min, max, middle, rate }]
- * Returns { page: null | 'safety' | 'interrupted', restoreServoConfig, restoreLogicConditions, warnProvisional }.
+ * Returns { page: null | 'safety' | 'interrupted', restoreServoConfig, restoreLogicConditions, motorSlots, warnProvisional }.
+ * motorSlots: motor rule slots the run wrote (run.motorSlots); restoring writes the backup's back.
  * restoreLogicConditions: slots the motor lock wrote in RAM (run.lcTouched); written back
  * from the backup in any case, so neither "abort" (which may save) nor "continue" keeps them.
  */
 function resumePlan({ run, fcKey, rules, servoConfig }) {
     if (!run || run.fc !== fcKey) {
-        return { page: null, restoreServoConfig: false, restoreLogicConditions: [], warnProvisional: isProvisionalMixer(rules) };
+        return { page: null, restoreServoConfig: false, restoreLogicConditions: [], motorSlots: 0, warnProvisional: isProvisionalMixer(rules) };
     }
     const baseline = run.backup && run.backup.servoConfig;
     const restoreServoConfig = !!baseline && !sameConfig(servoConfig, baseline);
     const page = run.phase === 'safety' && isProvisionalMixer(rules) && !restoreServoConfig ? 'safety' : 'interrupted';
     const restoreLogicConditions = Array.isArray(run.lcTouched) ? run.lcTouched.slice() : [];
-    return { page, restoreServoConfig, restoreLogicConditions, warnProvisional: false };
+    // Runs stored before the wizard wrote motor rules have no motorSlots: nothing to restore there
+    const motorSlots = Number.isInteger(run.motorSlots) && run.motorSlots > 0 ? run.motorSlots : 0;
+    return { page, restoreServoConfig, restoreLogicConditions, motorSlots, warnProvisional: false };
 }
 
 function sameRule(a, b) {
@@ -277,13 +294,21 @@ function sameLogicCondition(a, b) {
         && a.operandBType === b.operandBType && a.operandBValue === b.operandBValue && (a.flags || 0) === (b.flags || 0);
 }
 
+// Motor rules as the configurator reads them back (MotorMixRule.fromMsp: 3 decimals)
+function sameMotorRule(a, b) {
+    const eq = (x, y) => Math.round((+x || 0) * 1000) === Math.round((+y || 0) * 1000);
+    return eq(a.throttle, b.throttle) && eq(a.roll, b.roll) && eq(a.pitch, b.pitch) && eq(a.yaw, b.yaw);
+}
+
 /*
  * Compare what was read back from the FC after a restore with the backup.
- * readBack: { mixer, servoRules (used rules), servoConfig, logicConditions }
+ * readBack: { mixer, servoRules (used rules), servoConfig, logicConditions, motorRules (used rules) }
  * lcTouched: logic condition slots the wizard wrote; others are not compared.
+ * motorsTouched: the wizard wrote motor rules; then they are compared too
+ * (backups taken before the wizard wrote motor rules hold none and are never compared).
  * Returns the names of the parts that differ, [] if the restore is complete.
  */
-function restoreMismatches(backup, readBack, lcTouched = []) {
+function restoreMismatches(backup, readBack, lcTouched = [], motorsTouched = false) {
     const out = [];
     const m = backup.mixer || {};
     const r = readBack.mixer || {};
@@ -294,6 +319,42 @@ function restoreMismatches(backup, readBack, lcTouched = []) {
     if (want.length !== got.length || !want.every((x, i) => sameRule(x, got[i]))) out.push('servoRules');
     if (!sameConfig(readBack.servoConfig, backup.servoConfig)) out.push('servoConfig');
     if (!lcTouched.every((i) => sameLogicCondition(readBack.logicConditions[i], backup.logicConditions[i]))) out.push('logicConditions');
+    if (motorsTouched) {
+        const wantM = backup.motorRules || [];
+        const gotM = readBack.motorRules || [];
+        if (!Array.isArray(backup.motorRules) || wantM.length !== gotM.length || !wantM.every((x, i) => sameMotorRule(x, gotM[i]))) {
+            out.push('motorRules');
+        }
+    }
+    return out;
+}
+
+/*
+ * Payload of MSP2_COMMON_SET_MOTOR_MIXER for one slot (fc_msp.c:2830-2839): index (U8),
+ * then throttle, roll, pitch, yaw each as U16 little endian of (value + 2) * 1000.
+ * r: { index, throttle, roll, pitch, yaw }
+ */
+function motorRulePayload(r) {
+    const out = [r.index];
+    [r.throttle, r.roll, r.pitch, r.yaw].forEach((v) => {
+        const u = Math.round((Math.max(-2, Math.min(2, +v || 0)) + 2) * 1000);
+        out.push(u & 0xff, (u >> 8) & 0xff);
+    });
+    return out;
+}
+
+/*
+ * Motor rule writes that put the backup's motor rules back: slots 0..n-1 with the
+ * backup, the further slots the wizard wrote with throttle 0 (unused).
+ * backupRules: used motor rules of the backup; slots: number of slots the wizard wrote.
+ */
+function motorRestoreWrites(backupRules, slots) {
+    const n = Math.max((backupRules || []).length, slots || 0);
+    const out = [];
+    for (let i = 0; i < n; i++) {
+        const r = (backupRules || [])[i];
+        out.push({ index: i, throttle: r ? r.throttle : 0, roll: r ? r.roll : 0, pitch: r ? r.pitch : 0, yaw: r ? r.yaw : 0 });
+    }
     return out;
 }
 
@@ -334,6 +395,8 @@ function makeBackup(fc) {
         servoRules: fc.servoRules.map((r) => ({ ...r })),
         servoConfig: fc.servoConfig.map((c) => ({ ...c })),
         logicConditions: (fc.logicConditions || []).map((c) => ({ ...c })),
+        // used motor rules of the current mixer profile (the wizard may change the motor count)
+        motorRules: (fc.motorRules || []).map((r) => ({ ...r })),
     };
 }
 
@@ -374,5 +437,5 @@ function continuePage({ provisionalSaved, provisionalOnFc, booted }) {
 export {
     ServoWizardSession, needsProvisionalMixer, isProvisionalMixer, makeBackup, resumePlan, isLeftover,
     driveTarget, servoRange, preflight, restoreMismatches, mspResult, closePlan, safetyNote, DRIVE_OFFSET_US,
-    bootedSince, continuePage, BOOT_TOLERANCE_S,
+    bootedSince, continuePage, BOOT_TOLERANCE_S, motorRestoreWrites, sameMotorRule, provisionalNeeded, motorRulePayload,
 };

@@ -680,7 +680,9 @@ function createVehicleModel(description, opts = {}) {
                 applyDeflection(e);
                 root.updateMatrixWorld(true);
                 const box = new THREE.Box3();
-                e.meshes.forEach((m) => box.expandByObject(m));
+                // the meshes of joint 0 only (they come first): a part with a joint on each wing
+                // (one servo for both ailerons) would otherwise centre the arrow on the fuselage
+                e.meshes.slice(0, joint.meshes.length).forEach((m) => box.expandByObject(m));
                 e.deflection = deflection;
                 applyDeflection(e);
                 if (box.isEmpty()) return;
