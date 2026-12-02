@@ -116,6 +116,7 @@ export function installBrowserPlatform() {
     appGetVersion: () => WEB_VERSION,
     appGetLocale: () => navigator.language || "en",
     appGetPath: () => "",
+    setBackgroundThrottling: () => {},
     showOpenDialog: selectFile,
     async showSaveDialog(options = {}) {
       const defaultPath = options.defaultPath || "inav-download";

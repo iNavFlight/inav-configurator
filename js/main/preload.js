@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   appGetPath: (name) => ipcRenderer.sendSync('appGetPath', name),
   appGetVersion: () => ipcRenderer.sendSync('appGetVersion'),
   appGetLocale: () => ipcRenderer.sendSync('appGetLocale'),
+  setBackgroundThrottling: (allowed) => ipcRenderer.send('setBackgroundThrottling', allowed),
   showOpenDialog: (options) => ipcRenderer.invoke('dialog.showOpenDialog', options),
   showSaveDialog: (options) => ipcRenderer.invoke('dialog.showSaveDialog', options),
   alertDialog: (message) => ipcRenderer.sendSync('dialog.alert', message), // TODO: still blocks renderer event loop — needs same async fix (invoke/handle) as confirm; see ipcMain.on('dialog.alert') in main.js
