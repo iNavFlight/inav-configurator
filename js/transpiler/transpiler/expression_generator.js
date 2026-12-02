@@ -10,6 +10,7 @@
 'use strict';
 
 import { OPERATION, OPERAND_TYPE } from './inav_constants.js';
+import { isBooleanExpression } from './expression_utils.js';
 
 const COMPARISON_OPERATORS = ['===', '==', '!==', '!=', '<', '>', '<=', '>='];
 
@@ -101,6 +102,7 @@ class ExpressionGenerator {
     const { test, consequent, alternate } = expr;
     const condLcIndex = this.conditionGenerator.generate(test, activatorId ?? -1);
     const gatedValue = (node, gate) => {
+      if (isBooleanExpression(node)) return this.conditionGenerator.generate(node, gate);
       const operand = this.getOperand(node, gate);
       if (operand.type === OPERAND_TYPE.LC && this.getLcActivator(operand.value) === gate) return operand.value;
       return this.pushLogicCommand(OPERATION.ADD, operand, { type: OPERAND_TYPE.VALUE, value: 0 }, gate);

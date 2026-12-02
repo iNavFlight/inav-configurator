@@ -16,7 +16,8 @@ const transpile = (code) => {
 
 const RC_LOW = { rc: { 1: 1000, 2: 1000 } };
 const RC_HIGH = { rc: { 1: 2000, 2: 2000 } };
-const GVARS = [[0, 0, 0, 0], [5, 0, 1, 0], [2, 3, 0, 7], [4, 2, 3, 3]];
+const RC_MIXED = { rc: { 1: 1000, 2: 2000 } };
+const GVARS = [[0, 0, 0, 0], [5, 0, 1, 0], [2, 3, 0, 7], [4, 2, 3, 3], [5, 5, 1, 3]];
 
 /** Run both programs on every gvar/rc combination and compare */
 function assertSameBehaviour(lcs) {
@@ -24,7 +25,7 @@ function assertSameBehaviour(lcs) {
     assert.deepEqual(decompiled.warnings, []);
     const recompiled = transpile(decompiled.code);
     for (const gvars of GVARS) {
-        for (const inputs of [RC_LOW, RC_HIGH]) {
+        for (const inputs of [RC_LOW, RC_HIGH, RC_MIXED]) {
             assert.deepEqual(runCycle(recompiled, gvars, inputs), runCycle(lcs, gvars, inputs),
                 `gvars ${gvars}, rc ${inputs.rc[1]}\n--- decompiled ---\n${decompiled.code}`);
         }
@@ -62,6 +63,16 @@ describe('decompile -> compile does the same thing', () => {
         ['nested if/else on ||', 'if (inav.gvar[1] === 0) {\n  if (inav.gvar[0] > 1 || inav.rc[1].high) { inav.gvar[1] = 5; } else { inav.gvar[2] = 1; }\n}'],
         ['const read in a nested if under an else, after a write to its gvar',
             'const c0 = inav.gvar[0] + 1;\nif (inav.gvar[2] > 1) { inav.gvar[1] = 2; } else {\n  inav.gvar[3] = 1;\n  if (inav.gvar[3] < 3) { inav.gvar[0] = c0; inav.gvar[0] = c0; } else { inav.gvar[1] = 5; }\n}'],
+        ['else split by an unused const, after the then-branch writes the condition gvar',
+            'if (inav.gvar[1] > 3) { inav.gvar[1] = 2; } else {\n  inav.gvar[3] = inav.gvar[1];\n  const n3 = (inav.gvar[3] + 2);\n  inav.gvar[3] = (inav.gvar[2] * 2);\n}'],
+        ['nested body split around a const it reads, declared after a dynamic gvar write',
+            'if (inav.rc[1].low) {\n  if (inav.rc[2].high) {\n    if (inav.rc[2].high) { inav.gvar[inav.gvar[2]] = (inav.gvar[1] * 3); }\n    const n0 = (inav.gvar[1] + 2);\n    if (n0 > 2) { inav.gvar[1] = 2; inav.gvar[1] = n0; }\n  }\n}'],
+        ['gating condition whose gvar is written before it, in a nested if/else',
+            'inav.gvar[2] = inav.gvar[1];\nif (inav.rc[1].high && inav.gvar[2] < 1) {\n  if (inav.gvar[3] * 3) { inav.gvar[1] = inav.gvar[0]; inav.gvar[1] = inav.gvar[3]; }\n  if (inav.gvar[1] >= 0 && (inav.gvar[3] - 2)) { inav.gvar[1] = (inav.gvar[2] + 2); inav.gvar[0] += 2; } else { inav.gvar[1] = (inav.gvar[3] * 2); }\n}'],
+        ['else re-tested after a sibling under another root writes its gvar',
+            'if (inav.gvar[2] === 0 && inav.gvar[1] >= 3) {\n  inav.gvar[0] = inav.gvar[1];\n} else {\n  if (Math.min(inav.gvar[1], 1)) { inav.gvar[1] = inav.gvar[0]; }\n  if (inav.gvar[3] === 0) { inav.gvar[2] = inav.gvar[1]; }\n}\ninav.gvar[2] += 2;'],
+        ['ternary const with a boolean branch, read after a gvar write',
+            'const c = inav.gvar[3] > 2 ? inav.rc[2].high : 0;\ninav.gvar[1] = 2;\nif (c) { inav.gvar[3] = 1; }'],
     ]) {
         test(name, () => assertSameBehaviour(transpile(code)));
     }
@@ -78,6 +89,24 @@ describe('decompile -> compile does the same thing', () => {
         const decompiled = new Decompiler().decompile(toLcs(lcs), null).code;
         assert.match(decompiled, /inav\.gvar\[1\] = 1;\n\s*\} else \{\n\s*inav\.gvar\[2\] = 1;/, decompiled);
         assert.doesNotMatch(decompiled, /external reference/, decompiled);
+    });
+
+    test('an LC read before the LC it reads is evaluated is warned about', () => {
+        const decompiled = new Decompiler().decompile(toLcs([
+            'logic 0 1 -1 6 1 1 0 0 0', 'logic 1 1 2 18 0 0 0 5 0', 'logic 2 1 -1 2 5 1 0 1 0']), null);
+        assert.match(decompiled.warnings.join('\n'), /LC 1 reads LC 2, which the firmware evaluates after it/);
+    });
+
+    test('LCs that end up out of firmware order are warned about', () => {
+        // A sibling's body writes a gvar that a later sibling's condition (lower LC index) reads
+        const decompiled = new Decompiler().decompile(toLcs(transpile("if (inav.gvar[3] >= 1) {\ninav.gvar[1] = inav.gvar[1];\nif (inav.gvar[1] > 1 || inav.gvar[1] > 3 || inav.rc[2].low) {\ninav.gvar[0] = inav.rc[1].value;\ninav.gvar[1] = (inav.gvar[2] * 3);\ninav.gvar[0] = 1;\n}\nif (inav.rc[2].low) {\ninav.gvar[3] = inav.rc[2].value;\ninav.gvar[0] = inav.gvar[2];\ninav.gvar[1] = inav.gvar[0];\n}\n} else {\nif (inav.gvar[1] >= 3) {\ninav.gvar[3] = (inav.gvar[3] + 1);\ninav.gvar[2] = inav.rc[1].value;\n} else {\ninav.gvar[2] = inav.gvar[0];\ninav.gvar[1] = (inav.gvar[2] + 2);\ninav.gvar[2] = inav.gvar[1];\n}\ninav.gvar[0] = inav.rc[2].value;\n}")), null);
+        assert.match(decompiled.warnings.join('\n'), /runs after LC \d+ in the firmware but before it/, decompiled.code);
+    });
+
+    test('a sticky reading itself inside an if fails to compile instead of hanging', () => {
+        const r = new Transpiler().transpile(
+            'if (inav.gvar[1] !== 1) { const s0 = inav.events.sticky({ on: () => s0 && inav.gvar[0] !== 0, off: () => s0 || s0 }); }');
+        assert.equal(r.success, false);
     });
 
     test('a shared condition body runs after the statements between', () => {
