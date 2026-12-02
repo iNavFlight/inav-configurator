@@ -49,7 +49,7 @@ export function readsOf(lc, byIndex) {
 }
 
 /** The gvars and rc channels an LC's own operands read, not through other LCs */
-function directReads(lc) {
+export function directReads(lc) {
   const reads = new Set();
   const target = GVAR_WRITE_OPS.includes(lc.operation) && lc.operandAType === OPERAND_TYPE.VALUE;
   if (!target) operandReads(lc.operandAType, lc.operandAValue, null, null, reads);

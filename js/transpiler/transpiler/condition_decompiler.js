@@ -59,6 +59,7 @@ class ConditionDecompiler {
     this.decompileOperand = context.decompileOperand;
     this.addWarning = context.addWarning;
     this.isBooleanOperation = context.isBooleanOperation;
+    this.isHoisted = context.isHoisted || (() => false);
   }
 
   /**
@@ -164,7 +165,8 @@ class ConditionDecompiler {
       // Only do structural optimizations if inner LC has no activator
       // If it has an activator, it may be hoisted and we should use decompileOperand
       // to get the hoisted variable name (which preserves the activator relationship)
-      if (innerLC && innerLC.activatorId === -1) {
+      // A hoisted inner LC is read by its name, which holds the value from where it is declared
+      if (innerLC && innerLC.activatorId === -1 && !this.isHoisted(innerLcIndex)) {
         // Double negation: NOT(NOT(x)) -> x
         if (innerLC.operation === OPERATION.NOT) {
           // Recursively decompile the inner NOT's operand

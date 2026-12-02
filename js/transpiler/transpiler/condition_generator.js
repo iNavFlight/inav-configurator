@@ -139,8 +139,13 @@ class ConditionGenerator {
    */
   gate(lcIndex, activatorId) {
     if (activatorId === -1 || lcIndex >= this.getLcIndex()) return lcIndex;
-    for (let lc = lcIndex; lc !== -1; lc = this.getLcActivator(lc)) {
+    // An activator at or after the LC it gates holds the previous cycle's value, so says nothing
+    // about this cycle
+    for (let lc = lcIndex; lc !== -1 && lc < this.getLcIndex(); ) {
       if (lc === activatorId) return lcIndex;
+      const next = this.getLcActivator(lc);
+      if (next >= lc) break;
+      lc = next;
     }
     return this.pushLogicCommand(OPERATION.AND,
       { type: OPERAND_TYPE.LC, value: lcIndex }, { type: OPERAND_TYPE.VALUE, value: 1 }, activatorId);
