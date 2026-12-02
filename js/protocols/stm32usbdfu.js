@@ -87,6 +87,9 @@ STM32DFU_protocol.prototype.connect = function (usbDevices, hex, options, callba
         self.options.erase_chip = true;
     }
 
+    // also taken when flashing starts directly in DFU mode, released in cleanup()
+    GUI.connect_lock = true;
+
     // reset and set some variables before we start
     self.upload_time_start = new Date().getTime();
     self.verify_hex = [];
@@ -111,6 +114,7 @@ STM32DFU_protocol.prototype.connect = function (usbDevices, hex, options, callba
         } else {
             console.log('USB DFU not found');
             GUI.log(i18n.getMessage('stm32UsbDfuNotFound'));
+            GUI.connect_lock = false;
         }
 
     });

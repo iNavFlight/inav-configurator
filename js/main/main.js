@@ -300,6 +300,12 @@ app.whenReady().then(() => {
     event.returnValue = app.getLocale();
   });
 
+  // The renderer turns throttling off only while it flashes firmware: throttled timers
+  // break the flashing when the window is unfocused, minimized or covered.
+  ipcMain.on('setBackgroundThrottling', (event, allowed) => {
+    event.sender.setBackgroundThrottling(allowed);
+  });
+
   ipcMain.handle('dialog.showOpenDialog', (_event, options) => {
     return dialog.showOpenDialog(options);
   }),
