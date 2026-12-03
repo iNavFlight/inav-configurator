@@ -28,6 +28,10 @@ describe('unsupported code is an error, not a silent 0 or a dropped statement', 
         'reading an override as a value': 'inav.gvar[0] = inav.override.throttle;',
         'reading an override in a condition': 'if (inav.override.throttle > 3) { inav.gvar[0] = 1; }',
         'compound assignment to an override': 'inav.override.throttle *= 2;',
+        // The assignment was dropped
+        'assigning to a sticky latch': 'let l = sticky({on: () => inav.gvar[0] > 1, off: () => inav.gvar[0] < 0});\nl = 1;',
+        'compound assignment to a sticky latch in an if body':
+            'let l = sticky({on: () => inav.gvar[0] > 1, off: () => inav.gvar[0] < 0});\nif (inav.gvar[1] > 0) { l += 1; }',
         'loop in an event handler body':'inav.events.edge(() => inav.rc[1].high, { duration: 0 }, () => { inav.gvar[0] = 1; for (;;) {} });',
     };
     for (const [name, code] of Object.entries(cases)) {
