@@ -30,6 +30,7 @@ import mspDeduplicationQueue from './msp/mspDeduplicationQueue';
 import store from './store';
 import cliTab from '../tabs/cli';
 import javascriptProgrammingTab from '../tabs/javascript_programming';
+import { servoWizardRunPending } from '../tabs/servoWizard';
 
 var SerialBackend = (function () {
 
@@ -273,7 +274,11 @@ var SerialBackend = (function () {
                         timeout.killAll();
                         interval.killAll(['global_data_refresh', 'msp-load-update']);
 
-                        if (CONFIGURATOR.cliActive) {
+                        // The CLI, and a tab that must undo its changes on the FC first (servo
+                        // wizard: RAM state), keep the connection until their cleanup is done
+                        const tabHoldsConnection = GUI.active_tab && typeof GUI.active_tab.holdsConnection === 'function'
+                            && GUI.active_tab.holdsConnection();
+                        if (CONFIGURATOR.cliActive || tabHoldsConnection) {
                             GUI.tab_switch_cleanup(finishDisconnect);
                         } else {
                             GUI.tab_switch_cleanup();
@@ -352,14 +357,19 @@ var SerialBackend = (function () {
 
                 defaultsDialog.init().then( () => {
 
-                    if (privateScope.reopenTab) {
+                    if (servoWizardRunPending()) {
+                        // An interrupted servo wizard run may have left the servos without
+                        // stick control in RAM; the mixer tab resumes and restores it
+                        GUI.log(i18n.getMessage('servoWizardInterruptedOnConnect'));
+                        $(`#tabs ul.mode-connected .tab_mixer a`).trigger('click');
+                    } else if (privateScope.reopenTab) {
                         privateScope.reopenTab.trigger('click');
                     } else {
                         $(`#tabs ul.mode-connected .tab_setup a`).trigger('click');
                     }
 
                     update.firmwareVersion();
-                });
+                }).catch((error) => console.error('Defaults dialog init failed:', error));
             });
         });
     });
