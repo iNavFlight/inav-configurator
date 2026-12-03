@@ -72,8 +72,12 @@ const SW_WEIGHTS = {
 };
 
 const DIFFERENTIAL = { RULES: 'rules', ENDPOINTS: 'endpoints', NONE: 'none' };
-// NONE: flying wing, the wing surfaces are elevons. NO_RUDDER: elevator only, fin without rudder.
-const TAIL = { CONVENTIONAL: 'conventional', VTAIL: 'vtail', NO_RUDDER: 'noRudder', NONE: 'none' };
+// NONE: flying wing, the wing surfaces are elevons. WING_RUDDER: flying wing with a rudder
+// (one servo, rudder in a fin on the rear centre body). NO_RUDDER: elevator only, fin without rudder.
+const TAIL = { CONVENTIONAL: 'conventional', VTAIL: 'vtail', NO_RUDDER: 'noRudder', NONE: 'none', WING_RUDDER: 'wingRudder' };
+
+// Flying wing (elevons, no tail plane), with or without rudder
+const isFlyingWing = (tail) => tail === TAIL.NONE || tail === TAIL.WING_RUDDER;
 const SPOILER = { NONE: 'none', WING: 'wing', CENTER: 'center' };
 // PUSHER: one motor at the back. TWIN: two motors on the wing with differential thrust.
 const DRIVE = { NONE: 'none', NOSE: 'nose', PUSHER: 'pusher', TWIN: 'twin', MAST: 'mast', EDF: 'edf' };
@@ -134,7 +138,7 @@ function normalizeBuild(input) {
     const b = Object.assign({}, d, input || {});
 
     b.tail = oneOf(b.tail, TAIL, d.tail);
-    const wing = b.tail === TAIL.NONE;
+    const wing = isFlyingWing(b.tail);
     // A flying wing needs at least one elevon per side
     b.ailerons = clampInt(b.ailerons, wing ? 1 : 0, 4, d.ailerons);
     // One servo for both ailerons: one segment, not on a flying wing (elevons are one per side)
@@ -266,7 +270,7 @@ function buildSurfaces(build) {
     const surfaces = [];
     const add = (s) => surfaces.push(Object.assign({ side: null, segment: null, signVerified: true }, s));
 
-    const wing = b.tail === TAIL.NONE;
+    const wing = isFlyingWing(b.tail);
     for (const side of ['L', 'R']) {
         const sg = side === 'R' ? 1 : -1; // roll right: right trailing edge up
         if (wing) {
@@ -341,7 +345,7 @@ function buildSurfaces(build) {
             if (b.butterfly) rules.push({ input: SW_INPUT.FEATURE_FLAPS, weight: SW_WEIGHTS.VTAIL_BUTTERFLY });
             add({ id: `vtail${side}`, role: 'vtail', kind: 'flap', side, rules, avatar: { zone: 'tail' } });
         }
-    } else if (b.tail !== TAIL.NONE) {
+    } else if (!wing) {
         const rules = [{ input: SW_INPUT.STABILIZED_PITCH, weight: -100 }];
         if (b.butterfly) rules.push({ input: SW_INPUT.FEATURE_FLAPS, weight: SW_WEIGHTS.ELEVATOR_BUTTERFLY });
         add({ id: 'elevator', role: 'elevator', kind: 'flap', rules, avatar: { zone: 'tail' } });
@@ -350,6 +354,10 @@ function buildSurfaces(build) {
             add({ id: 'rudder', role: 'rudder', kind: 'side',
                 rules: [{ input: SW_INPUT.STABILIZED_YAW, weight: -100 }], avatar: { zone: 'fin' } });
         }
+    } else if (b.tail === TAIL.WING_RUDDER) {
+        // Flying wing with rudder (js/model.js presets 35, 36): one servo, after the elevons
+        add({ id: 'rudder', role: 'rudder', kind: 'side',
+            rules: [{ input: SW_INPUT.STABILIZED_YAW, weight: -100 }], avatar: { zone: 'fin' } });
     }
 
     if (b.gear) {
@@ -498,8 +506,9 @@ function provisionalMixer(count, firstServo = 1) {
  * is disabled and legacy, so builds without an exact preset get the closest enabled one.
  */
 const PRESET = {
-    FLYING_WING: 8, FLYING_WING_TWIN: 27, AIRPLANE: 14, AIRPLANE_TWIN: 26,
-    VTAIL: 28, VTAIL_TWIN: 34, VTAIL_SINGLE_AILERON: 29, NO_RUDDER: 30,
+    FLYING_WING: 8, FLYING_WING_TWIN: 27, FLYING_WING_RUDDER: 35, FLYING_WING_RUDDER_TWIN: 36,
+    AIRPLANE: 14, AIRPLANE_TWIN: 26, VTAIL: 28, VTAIL_TWIN: 34, VTAIL_SINGLE_AILERON: 29,
+    NO_RUDDER: 30, NO_RUDDER_TWIN: 37,
 };
 
 function presetFor(build) {
@@ -507,19 +516,73 @@ function presetFor(build) {
     const twin = b.drive === DRIVE.TWIN;
     switch (b.tail) {
         case TAIL.NONE: return twin ? PRESET.FLYING_WING_TWIN : PRESET.FLYING_WING;
+        case TAIL.WING_RUDDER: return twin ? PRESET.FLYING_WING_RUDDER_TWIN : PRESET.FLYING_WING_RUDDER;
         case TAIL.VTAIL:
             if (twin) return PRESET.VTAIL_TWIN;
             return b.singleAileron ? PRESET.VTAIL_SINGLE_AILERON : PRESET.VTAIL;
-        // no "without rudder" preset with two motors: the closest is Airplane with differential thrust
-        case TAIL.NO_RUDDER: return twin ? PRESET.AIRPLANE_TWIN : PRESET.NO_RUDDER;
+        case TAIL.NO_RUDDER: return twin ? PRESET.NO_RUDDER_TWIN : PRESET.NO_RUDDER;
         default: return twin ? PRESET.AIRPLANE_TWIN : PRESET.AIRPLANE;
     }
 }
 
 /*
+ * Airframe of a mixer preset, the reverse of presetFor: tail, drive and single aileron servo.
+ * All these presets drive one aileron (elevon) servo per wing and no flap servo
+ * (js/model.js; hasFlaps there is the FLAPERON mode, not a flap servo). null for other presets.
+ */
+const PRESET_AIRFRAME = {
+    [PRESET.FLYING_WING]: { tail: TAIL.NONE, drive: DRIVE.PUSHER },
+    [PRESET.FLYING_WING_TWIN]: { tail: TAIL.NONE, drive: DRIVE.TWIN },
+    [PRESET.FLYING_WING_RUDDER]: { tail: TAIL.WING_RUDDER, drive: DRIVE.PUSHER },
+    [PRESET.FLYING_WING_RUDDER_TWIN]: { tail: TAIL.WING_RUDDER, drive: DRIVE.TWIN },
+    [PRESET.AIRPLANE]: { tail: TAIL.CONVENTIONAL, drive: DRIVE.NOSE },
+    [PRESET.AIRPLANE_TWIN]: { tail: TAIL.CONVENTIONAL, drive: DRIVE.TWIN },
+    [PRESET.VTAIL]: { tail: TAIL.VTAIL, drive: DRIVE.NOSE },
+    [PRESET.VTAIL_TWIN]: { tail: TAIL.VTAIL, drive: DRIVE.TWIN },
+    [PRESET.VTAIL_SINGLE_AILERON]: { tail: TAIL.VTAIL, drive: DRIVE.NOSE, singleAileron: true },
+    [PRESET.NO_RUDDER]: { tail: TAIL.NO_RUDDER, drive: DRIVE.NOSE },
+    [PRESET.NO_RUDDER_TWIN]: { tail: TAIL.NO_RUDDER, drive: DRIVE.TWIN },
+};
+
+function presetAirframe(presetId) {
+    const a = PRESET_AIRFRAME[Number(presetId)];
+    return a ? { ...a } : null;
+}
+
+/*
+ * Build the wizard starts with. The mixer tab's preset dropdown says which airframe the
+ * model is; a build that already gives this preset stays as it is (flaps, segments,
+ * spoilers ...). Otherwise the build starts from the preset's airframe and keeps only
+ * the equipment that does not depend on it: gear, gimbal, free channels, channel
+ * assignment, and the drive if it fits (one motor or two; a flying wing has no nose motor).
+ * saved: the build last written to this FC; it comes back when the preset is picked
+ * again (e.g. after a look at another preset in the same session).
+ * A preset without an airframe (other platform, -1) leaves the build alone.
+ */
+function startBuild(build, presetId, saved) {
+    const airframe = presetAirframe(presetId);
+    if (!airframe) return normalizeBuild(build);
+    if (build && presetFor(build) === Number(presetId)) return normalizeBuild(build);
+    if (saved && presetFor(saved) === Number(presetId)) return normalizeBuild(saved);
+    const b = normalizeBuild(build);
+    const twin = airframe.drive === DRIVE.TWIN;
+    const driveFits = (b.drive === DRIVE.TWIN) === twin && !(isFlyingWing(airframe.tail) && b.drive === DRIVE.NOSE);
+    return normalizeBuild({
+        ...airframe,
+        drive: driveFits ? b.drive : airframe.drive,
+        motorLock: b.motorLock,
+        gear: b.gear,
+        gimbal: b.gimbal,
+        free: b.free,
+        channels: b.channels,
+    });
+}
+
+/*
  * Motor rules of the build, as in the matching preset (js/model.js motorMixer):
- *   one motor (nose, pusher, mast, EDF):  throttle 1                       presets 8, 14, 28, 29, 30
- *   two motors on the wing (TWIN):        throttle 1, yaw +y / -y           presets 27 (y 0.1), 26, 34 (y 0.3)
+ *   one motor (nose, pusher, mast, EDF):  throttle 1                       presets 8, 35, 14, 28, 29, 30
+ *   two motors on the wing (TWIN):        throttle 1, yaw +y / -y           presets 27, 36 (flying wing, y 0.1),
+ *                                                                           26, 34, 37 (y 0.3)
  *   no drive:                             null, the wizard leaves the motor rules alone
  * Motor 1 has the positive yaw weight (as the presets; the 3D model puts it on the left wing).
  */
@@ -529,7 +592,7 @@ function motorRulesFor(build) {
     const b = normalizeBuild(build);
     if (b.drive === DRIVE.NONE) return null;
     if (b.drive === DRIVE.TWIN) {
-        const y = b.tail === TAIL.NONE ? TWIN_YAW.WING : TWIN_YAW.PLANE;
+        const y = isFlyingWing(b.tail) ? TWIN_YAW.WING : TWIN_YAW.PLANE;
         return [{ throttle: 1, roll: 0, pitch: 0, yaw: y }, { throttle: 1, roll: 0, pitch: 0, yaw: -y }];
     }
     return [{ throttle: 1, roll: 0, pitch: 0, yaw: 0 }];
@@ -793,6 +856,7 @@ export {
     MOTOR_LOCK,
     DIFFERENTIAL,
     TAIL,
+    isFlyingWing,
     SPOILER,
     DRIVE,
     GIMBAL_SOURCE,
@@ -813,6 +877,8 @@ export {
     PRESET,
     TWIN_YAW,
     presetFor,
+    presetAirframe,
+    startBuild,
     motorRulesFor,
     usedMotorRules,
     planMotorRules,

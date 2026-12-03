@@ -39,8 +39,8 @@ import BitHelper from './../js/bitHelper';
 import { PLATFORM } from './../js/model';
 import {
     generate, buildMixer, checkAssignment, controlChecks, provisionalMixer, planMotorLock, endpointMemory,
-    normalizeBuild, DIFFERENTIAL, TAIL, SPOILER, DRIVE, GIMBAL_SOURCE, SW_LIMITS,
-    presetFor, planMotorRules, usedMotorRules, motorOutputCount,
+    normalizeBuild, DIFFERENTIAL, TAIL, isFlyingWing, SPOILER, DRIVE, GIMBAL_SOURCE, SW_LIMITS,
+    presetFor, startBuild, planMotorRules, usedMotorRules, motorOutputCount,
 } from './../js/servoWizardGenerator';
 import { renderAvatar } from './../js/servoWizardAvatar';
 import {
@@ -419,7 +419,7 @@ function contentBuild() {
         `<label class="servo-wizard-row">${t('servoWizardChannel_' + k)} <input type="number" data-channel="${k}" value="${ch}" min="5" max="24"></label>`).join('')
         + g.build.free.map((f, i) =>
         `<label class="servo-wizard-row">${esc(f.name || t('servoWizardRole_free'))} <input type="number" data-free-channel="${i}" value="${f.channel}" min="5" max="24"></label>`).join('');
-    const wing = b.tail === TAIL.NONE;
+    const wing = isFlyingWing(b.tail);
     // Ailerons: 0..4 segments per wing, or one servo for both; a flying wing has 1..4 elevons per wing
     const aileronOptions = wing
         ? [1, 2, 3, 4].map((v) => opt(v, b.ailerons, v)).join('')
@@ -429,7 +429,7 @@ function contentBuild() {
     return `
     <div class="servo-wizard-form">
       <fieldset><legend>${t('servoWizardAirframe')}</legend>
-        <label class="servo-wizard-row">${t('servoWizardTail')} <select data-field="tail">${opt(TAIL.CONVENTIONAL, b.tail, t('servoWizardTailConventional'))}${opt(TAIL.NO_RUDDER, b.tail, t('servoWizardTailNoRudder'))}${opt(TAIL.VTAIL, b.tail, t('servoWizardTailV'))}${opt(TAIL.NONE, b.tail, t('servoWizardTailNone'))}</select></label>
+        <label class="servo-wizard-row">${t('servoWizardTail')} <select data-field="tail">${opt(TAIL.CONVENTIONAL, b.tail, t('servoWizardTailConventional'))}${opt(TAIL.NO_RUDDER, b.tail, t('servoWizardTailNoRudder'))}${opt(TAIL.VTAIL, b.tail, t('servoWizardTailV'))}${opt(TAIL.NONE, b.tail, t('servoWizardTailNone'))}${opt(TAIL.WING_RUDDER, b.tail, t('servoWizardTailWingRudder'))}</select></label>
         <label class="servo-wizard-row">${t(wing ? 'servoWizardElevons' : 'servoWizardAilerons')} <select data-field="ailerons">${aileronOptions}</select></label>
         ${b.ailerons && !b.singleAileron ? `<label class="servo-wizard-row">${t('servoWizardAileronFactors')} <span>${factors}</span></label>` : ''}
         ${wing || b.singleAileron ? '' : `<label class="servo-wizard-row">${t('servoWizardDifferential')} <select data-field="differential">${opt(DIFFERENTIAL.RULES, b.differential, t('servoWizardDiffRules'))}${opt(DIFFERENTIAL.ENDPOINTS, b.differential, t('servoWizardDiffEndpoints'))}${opt(DIFFERENTIAL.NONE, b.differential, t('servoWizardDiffNone'))}</select></label>`}
@@ -797,7 +797,7 @@ function bindView() {
             b.singleAileron = true;
             b.ailerons = 1;
         } else if (f === 'tail') {
-            const toWing = $(this).val() === TAIL.NONE && b.tail !== TAIL.NONE;
+            const toWing = isFlyingWing($(this).val()) && !isFlyingWing(b.tail);
             b.tail = $(this).val();
             // a flying wing usually pushes: the nose motor moves to the back
             if (toWing && b.drive === DRIVE.NOSE) b.drive = DRIVE.PUSHER;
@@ -1312,10 +1312,17 @@ async function open(page) {
     W.error = null;
     W.page = page || 'build';
     if (W.page === 'build') resetRun();
+    // The preset picked in the mixer tab (dropdown, also before Save) sets the airframe the
+    // build starts with; a build that already gives this preset, or one edited since the
+    // preset was last picked, stays (startBuild, js/servoWizardGenerator.js)
+    const preset = Number(FC.MIXER_CONFIG.appliedMixerPreset);
     if (!W.build || W.buildFc !== fcKey()) {
-        W.build = normalizeBuild(loadSavedBuild() || {});
+        W.build = W.page === 'build' ? startBuild(loadSavedBuild(), preset) : normalizeBuild(loadSavedBuild() || {});
         W.buildFc = fcKey();
+    } else if (W.page === 'build' && W.buildPreset !== preset) {
+        W.build = startBuild(W.build, preset, loadSavedBuild());
     }
+    W.buildPreset = preset;
     W.applied = false;
     W.gen = null;
     showView();
@@ -1387,6 +1394,7 @@ const servoWizard = {
             }
             W.build = normalizeBuild(run.build);
             W.buildFc = fcKey();
+            W.buildPreset = Number(FC.MIXER_CONFIG.appliedMixerPreset);
             W.provisionalSaved = !!run.provisionalSaved;
             W.provisionalBoot = run.provisionalBoot || null;
             W.resumed = true;

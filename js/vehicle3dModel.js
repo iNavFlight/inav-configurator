@@ -30,7 +30,7 @@
  * Shapes: loft, panel, cylinder, box, disc, sphere, duct (see the builders below).
  */
 
-import { generate } from './servoWizardGenerator.js';
+import { generate, isFlyingWing } from './servoWizardGenerator.js';
 import { AVATAR_COLORS } from './servoWizardAvatar.js';
 
 // js/model.js:52
@@ -410,6 +410,10 @@ function airplaneGeometry(style, tail) {
             wing,
             winglet: liftingSurface({ root: add(tip.le, [0, 0, 0.03]), halfSpan: 0.11, rootChord: 0.13, tipChord: 0.07,
                 sweep: 35, spanDir: [0.15, 1, 0], up: [1, -0.15, 0], t: 0.09, camber: 0 }),
+            // only with a yaw servo: fin on the rear centre body, behind the mast foot (z 0.05) and with its
+            // trailing edge at z 0.20..0.205, about 3 cm ahead of the pusher propeller (z 0.23)
+            fin: liftingSurface({ root: [0, 0.02, 0.07], halfSpan: 0.15, rootChord: 0.13, tipChord: 0.065, sweep: 25,
+                spanDir: [0, 1, 0], up: [1, 0, 0], t: 0.09, camber: 0 }),
             body: [loft([
                 { z: -0.30, w: 0.0, h: 0.0, y: 0.0 }, { z: -0.27, w: 0.06, h: 0.045, y: 0.005 },
                 { z: -0.18, w: 0.10, h: 0.075, y: 0.012 }, { z: 0.05, w: 0.11, h: 0.07, y: 0.01 },
@@ -560,6 +564,17 @@ function buildAirplane(spec) {
     }
 
     // ---- tail
+    // flying wing with a yaw servo: the fin on the rear centre body carries the rudder (+ = trailing edge right),
+    // the rudder starts above the body
+    const wingRudder = spec.style === 'wing' ? byRole('rudder')[0] : undefined;
+    if (wingRudder) {
+        const span = [0.1, 1];
+        airframe.push(...structurePanels(g.fin, null, [{ span, hinge: HINGE.rudder }]));
+        const joint = trailingEdgeJoint(g.fin, null, span[0], span[1], HINGE.rudder, 'side', RANGES.rudder);
+        const mid = g.fin.at(null, 0.55);
+        parts.push(makePart(Object.assign(partBase(wingRudder), { joints: [joint], color: COLORS.rudder,
+            labelAt: add(mid.te, [0.03, 0, 0.01]) })));
+    }
     if (g.vtail && spec.tail === 'vtail') {
         const panels = byRole('vtail');
         const cuts = (side) => panels.filter((p) => p.side === side || p.both).map(() => ({ span: [0.06, 1], hinge: HINGE.vtail }));
@@ -1211,7 +1226,8 @@ function describePreset(preset, opts = {}) {
  * same id. Labels default to the provisional servo numbers (firstServo + order,
  * as provisionalMixer() hands them out). opts: { style: 'glider'|'motorglider'|
  * 'trainer'|'jet', firstServo, labels: { [surfaceId]: text } }.
- * A flying wing (tail 'none') is always the 'wing' style.
+ * A flying wing (tail 'none' or 'wingRudder') is always the 'wing' style; its rudder
+ * sits in a fin on the rear centre body.
  * Motors as the build's motor rules (motorRulesFor): one motor (nose, pusher, mast, EDF)
  * is motor 1; two wing motors (twin) are motor 1 left, motor 2 right (motor 1 has the
  * positive yaw weight, as airplaneMotors() places it).
@@ -1221,7 +1237,7 @@ function describePreset(preset, opts = {}) {
 function describeBuild(build, opts = {}) {
     const gen = generate(build);
     const b = gen.build;
-    const wing = b.tail === 'none';
+    const wing = isFlyingWing(b.tail);
     const powered = ['nose', 'pusher', 'twin'].includes(b.drive);
     const style = wing ? 'wing' : (opts.style || (powered ? 'motorglider' : 'glider'));
     const first = opts.firstServo ?? 1;

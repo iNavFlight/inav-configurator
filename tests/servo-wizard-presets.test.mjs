@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
- * Servo wizard for every enabled fixed-wing preset of js/model.js (W5):
- *   8 Flying Wing, 27 Flying Wing with differential thrust, 14 Airplane,
+ * Servo wizard for every enabled fixed-wing preset of js/model.js (W5, W6):
+ *   8 Flying Wing, 27 Flying Wing with differential thrust, 35 Flying Wing with rudder,
+ *   36 Flying Wing with differential thrust and rudder, 14 Airplane,
  *   26 Airplane with differential thrust, 28 Airplane V-tail, 34 Airplane V-tail
  *   with differential thrust, 29 Airplane V-tail (single aileron servo),
- *   30 Airplane without rudder.
+ *   30 Airplane without rudder, 37 Airplane with differential thrust without rudder.
  * Expected values are written by hand:
  *   - servo functions (which inputs each servo follows) and motor rules copied from
- *     js/model.js (presets 8, 27, 14, 26, 28, 34, 29, 30);
+ *     js/model.js (presets 8, 27, 35, 36, 14, 26, 28, 34, 29, 30, 37);
  *   - signs from the generator's convention (js/servoWizardGenerator.js header):
  *     ROLL > 0 = roll right, PITCH > 0 = pitch down, YAW < 0 = yaw right;
  *     flap +1 = trailing edge up; one servo for both ailerons: +1 = right up, left down;
@@ -47,6 +48,12 @@ const CASES = [
     { preset: 27, build: { tail: 'none', ailerons: 1, drive: 'twin' },
         functions: [[ROLL, PITCH], [ROLL, PITCH]], motors: [m(1, 0, 0, 0.1), m(1, 0, 0, -0.1)],
         rules: { elevon1L: [[ROLL, -50], [PITCH, -50]], elevon1R: [[ROLL, 50], [PITCH, -50]] } },
+    { preset: 35, build: { tail: 'wingRudder', ailerons: 1, drive: 'pusher' },
+        functions: [[ROLL, PITCH], [ROLL, PITCH], [YAW]], motors: [m(1, 0, 0, 0)],
+        rules: { elevon1L: [[ROLL, -50], [PITCH, -50]], elevon1R: [[ROLL, 50], [PITCH, -50]], rudder: [[YAW, -100]] } },
+    { preset: 36, build: { tail: 'wingRudder', ailerons: 1, drive: 'twin' },
+        functions: [[ROLL, PITCH], [ROLL, PITCH], [YAW]], motors: [m(1, 0, 0, 0.1), m(1, 0, 0, -0.1)],
+        rules: { elevon1L: [[ROLL, -50], [PITCH, -50]], elevon1R: [[ROLL, 50], [PITCH, -50]], rudder: [[YAW, -100]] } },
     { preset: 14, build: { tail: 'conventional', ailerons: 1, differential: 'none', drive: 'nose' },
         functions: [[PITCH], [ROLL], [ROLL], [YAW]], motors: [m(1, 0, 0, 0)],
         rules: { aileron1L: [[ROLL, -100]], aileron1R: [[ROLL, 100]], elevator: [[PITCH, -100]], rudder: [[YAW, -100]] } },
@@ -64,6 +71,9 @@ const CASES = [
         rules: { aileron: [[ROLL, 100]], vtailL: [[PITCH, -50], [YAW, -50]], vtailR: [[PITCH, -50], [YAW, 50]] } },
     { preset: 30, build: { tail: 'noRudder', ailerons: 1, differential: 'none', drive: 'nose' },
         functions: [[PITCH], [ROLL], [ROLL]], motors: [m(1, 0, 0, 0)],
+        rules: { aileron1L: [[ROLL, -100]], aileron1R: [[ROLL, 100]], elevator: [[PITCH, -100]] } },
+    { preset: 37, build: { tail: 'noRudder', ailerons: 1, differential: 'none', drive: 'twin' },
+        functions: [[PITCH], [ROLL], [ROLL]], motors: [m(1, 0, 0, 0.3), m(1, 0, 0, -0.3)],
         rules: { aileron1L: [[ROLL, -100]], aileron1R: [[ROLL, 100]], elevator: [[PITCH, -100]] } },
 ];
 
@@ -93,9 +103,9 @@ describe('every enabled fixed-wing preset has a build', () => {
         }
     });
 
-    test('no exact preset: single aileron with a conventional tail -> 14, no rudder with twin -> 26', () => {
+    test('no exact preset: single aileron with a conventional tail -> 14 (no rudder with twin has its own, 37)', () => {
         assert.equal(presetFor({ tail: 'conventional', singleAileron: true }), 14);
-        assert.equal(presetFor({ tail: 'noRudder', drive: 'twin' }), 26);
+        assert.equal(presetFor({ tail: 'noRudder', drive: 'twin' }), 37);
         assert.equal(presetFor({ tail: 'vtail', singleAileron: true, drive: 'twin' }), 34);
     });
 

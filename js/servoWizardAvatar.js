@@ -122,8 +122,8 @@ function renderAvatar(surfaces, opts = {}) {
     out.push(`<path d="M${cx - WING.ROOT_X} ${WING.LE_Y} L${wl} ${WING.LE_Y + 8} L${wl} ${WING.TE_Y - 4} L${cx - WING.ROOT_X} ${WING.TE_Y} Z"/>`);
     out.push(`<path d="M${cx + WING.ROOT_X} ${WING.LE_Y} L${wr} ${WING.LE_Y + 8} L${wr} ${WING.TE_Y - 4} L${cx + WING.ROOT_X} ${WING.TE_Y} Z"/>`);
     const vtail = surfaces.some((s) => s.role === 'vtail');
-    // flying wing: elevons and no tail surface, the tail plane is not drawn
-    const tailless = surfaces.some((s) => s.role === 'elevon') && !surfaces.some((s) => ['elevator', 'vtail', 'rudder'].includes(s.role));
+    // flying wing: elevons and no tail plane (with a yaw servo the rudder sits at the end of the body, in the fin)
+    const tailless = surfaces.some((s) => s.role === 'elevon') && !surfaces.some((s) => ['elevator', 'vtail'].includes(s.role));
     if (!tailless) {
         out.push(`<path d="M${cx - TAIL.HALF_SPAN} ${tailY + (vtail ? 6 : 4)} L${cx + TAIL.HALF_SPAN} ${tailY + (vtail ? 6 : 4)} L${cx + TAIL.HALF_SPAN} ${tailY + TAIL.DEPTH} L${cx - TAIL.HALF_SPAN} ${tailY + TAIL.DEPTH} Z"/>`);
     }

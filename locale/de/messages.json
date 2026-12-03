@@ -6911,6 +6911,9 @@
     "servoWizardTailNone": {
         "message": "keins (Nurflügel)"
     },
+    "servoWizardTailWingRudder": {
+        "message": "nur Seitenruder (Nurflügel mit Seitenruder)"
+    },
     "servoWizardAirframe": {
         "message": "Bauform und Fläche"
     },

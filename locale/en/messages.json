@@ -7920,6 +7920,9 @@
     "servoWizardTailNone": {
         "message": "None (flying wing)"
     },
+    "servoWizardTailWingRudder": {
+        "message": "Rudder only (flying wing with rudder)"
+    },
     "servoWizardAirframe": {
         "message": "Airframe and wing"
     },

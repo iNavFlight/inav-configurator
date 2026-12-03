@@ -88,12 +88,15 @@ const COAX = { 6: [[1, 4], [2, 5], [3, 6]], 9: [[1, 3]], 11: [[1, 5], [2, 6], [3
 const AIRPLANES = {
     8: { parts: { elevonL: 1, elevonR: 2 }, motors: ['0b'] },
     27: { parts: { elevonL: 1, elevonR: 2 }, motors: ['lb', 'rb'] },
+    35: { parts: { elevonL: 1, elevonR: 2, rudder: 3 }, motors: ['0b'] },
+    36: { parts: { elevonL: 1, elevonR: 2, rudder: 3 }, motors: ['lb', 'rb'] },
     14: { parts: { elevator: 1, aileron1L: 2, aileron1R: 3, rudder: 4 }, motors: ['0f'] },
     26: { parts: { elevator: 1, aileron1L: 2, aileron1R: 3, rudder: 4 }, motors: ['lf', 'rf'] },
     28: { parts: { aileron1L: 1, aileron1R: 2, vtailL: 3, vtailR: 4 }, motors: ['0f'] },
     34: { parts: { aileron1L: 1, aileron1R: 2, vtailL: 3, vtailR: 4 }, motors: ['lf', 'rf'] },
     29: { parts: { aileron: 1, vtailL: 2, vtailR: 3 }, motors: ['0f'] },
     30: { parts: { elevator: 1, aileron1L: 2, aileron1R: 3 }, motors: ['0f'] },
+    37: { parts: { elevator: 1, aileron1L: 2, aileron1R: 3 }, motors: ['lf', 'rf'] },
     24: { parts: {}, motors: [] },
 };
 
@@ -122,8 +125,8 @@ const BUILDS = [
 const mapOf = (parts) => Object.fromEntries(parts.map((p) => [p.id, p.servo]));
 
 describe('vehicle 3D model: presets', () => {
-    test('js/model.js has 31 presets and every one gives a model with parts or airframe', () => {
-        assert.equal(allPresets.length, 31);
+    test('js/model.js has 34 presets and every one gives a model with parts or airframe', () => {
+        assert.equal(allPresets.length, 34);
         for (const p of allPresets) {
             const d = describePreset(p);
             assert.ok(d.parts.length + d.airframe.length > 0, p.name);
