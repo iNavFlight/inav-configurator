@@ -73,6 +73,13 @@ describe('decompile -> compile does the same thing', () => {
             'if (inav.gvar[2] === 0 && inav.gvar[1] >= 3) {\n  inav.gvar[0] = inav.gvar[1];\n} else {\n  if (Math.min(inav.gvar[1], 1)) { inav.gvar[1] = inav.gvar[0]; }\n  if (inav.gvar[3] === 0) { inav.gvar[2] = inav.gvar[1]; }\n}\ninav.gvar[2] += 2;'],
         ['ternary const with a boolean branch, read after a gvar write',
             'const c = inav.gvar[3] > 2 ? inav.rc[2].high : 0;\ninav.gvar[1] = 2;\nif (c) { inav.gvar[3] = 1; }'],
+        ['ternary with a boolean branch assigned to a gvar', 'inav.gvar[2] = (inav.gvar[3] > 1) ? inav.rc[1].high : 0;'],
+        ['dynamic gvar write reading a value, in an if/else whose body holds an unused const',
+            'if (inav.rc[2].low && inav.rc[1].high && inav.gvar[3] > 3) {\n  const n0 = (inav.gvar[0] * 3);\n  inav.gvar[inav.rc[1].value] = (inav.gvar[0] + 2);\n} else {\n  inav.gvar[2] += 1;\n}'],
+        ['if/else and an if on the negated else, with a write to the condition gvar between',
+            'if (inav.gvar[0] !== 0) {\n  if (inav.gvar[1] === 1) { inav.gvar[1] = inav.gvar[2]; }\n  if (!(Math.min(inav.gvar[2], 2))) { inav.gvar[2] = inav.gvar[3] + 2; } else { inav.gvar[2] = inav.gvar[1] * 2; }\n}'],
+        ['sibling ifs on a condition and its negation, writing the same gvar',
+            'if (inav.rc[2].high) {\n  if (!(inav.rc[1].high)) { inav.gvar[1] += 2; }\n  if (inav.rc[1].high) { inav.gvar[1] = inav.gvar[3]; }\n}'],
     ]) {
         test(name, () => assertSameBehaviour(transpile(code)));
     }
@@ -107,6 +114,13 @@ describe('decompile -> compile does the same thing', () => {
         const r = new Transpiler().transpile(
             'if (inav.gvar[1] !== 1) { const s0 = inav.events.sticky({ on: () => s0 && inav.gvar[0] !== 0, off: () => s0 || s0 }); }');
         assert.equal(r.success, false);
+    });
+
+    test('a condition declared for a stale read tests each activator once', () => {
+        const lcs = transpile('const s0 = inav.events.sticky({ on: () => inav.rc[1].low, off: () => inav.gvar[3] > 0 });\nif (!(inav.rc[1].low)) {\n  if (s0 || inav.gvar[1] !== 3) {\n    if (inav.gvar[3] > 3) {\n    } else if (inav.rc[1].low && inav.gvar[0] >= 0 && inav.rc[2].low) {\n      inav.gvar[0] = inav.gvar[2];\n    } else {\n      if (s0) { inav.gvar[2] = inav.gvar[0]; }\n    }\n  }\n  inav.gvar[inav.rc[1].value] = inav.gvar[0];\n}');
+        const decompiled = new Decompiler().decompile(toLcs(lcs), null);
+        transpile(decompiled.code);
+        assert.ok(decompiled.code.split('inav.gvar[3] > 3').length - 1 <= 2, decompiled.code);
     });
 
     test('a shared condition body runs after the statements between', () => {

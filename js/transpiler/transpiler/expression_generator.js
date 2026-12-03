@@ -102,7 +102,9 @@ class ExpressionGenerator {
     const { test, consequent, alternate } = expr;
     const condLcIndex = this.conditionGenerator.generate(test, activatorId ?? -1);
     const gatedValue = (node, gate) => {
-      if (isBooleanExpression(node)) return this.conditionGenerator.generate(node, gate);
+      // The parser gives a property in an assigned value as its path string
+      const ast = typeof node === 'string' ? { type: 'MemberExpression', value: node } : node;
+      if (isBooleanExpression(ast)) return this.conditionGenerator.generate(ast, gate);
       const operand = this.getOperand(node, gate);
       if (operand.type === OPERAND_TYPE.LC && this.getLcActivator(operand.value) === gate) return operand.value;
       return this.pushLogicCommand(OPERATION.ADD, operand, { type: OPERAND_TYPE.VALUE, value: 0 }, gate);

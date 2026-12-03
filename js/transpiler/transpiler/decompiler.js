@@ -460,7 +460,6 @@ class Decompiler {
       return true;
     });
 
-
     // Deferring if bodies can name an LC that is not a top-level statement yet; the statements are
     // then laid out again with its const in place
     const processedBeforeLayout = new Set(processed);
@@ -476,8 +475,14 @@ class Decompiler {
         else if (!processed.has(rootLc.index)) items.push({ lc: rootLc, tree: this.buildConditionTree(rootLc, conditions, processed) });
       }
       for (const index of [...positioned].sort((a, b) => a - b)) {
-        if (items.some(item => item.lc?.index === index)) continue;
-        items.splice(this.positionedConstAt(items, index, byIndex), 0, { lc: byIndex.get(index), positioned: true });
+        const at = items.findIndex(item => item.lc?.index === index);
+        if (at === -1) {
+          items.splice(this.positionedConstAt(items, index, byIndex), 0, { lc: byIndex.get(index), positioned: true });
+        } else if (!(at > 0 && items[at - 1].tree && this.isElseOf(items[at].lc, items[at - 1].lc))) {
+          // A root is declared just before its if, so that consts its body reads can go in between
+          items.splice(at, 0, { lc: items[at].lc, positioned: true });
+          items[at + 1].declared = true;
+        }
       }
       const newStatements = new Set();
       deferred = this.deferOutOfOrderChildren(items, conditions, byIndex, positioned, newStatements);
@@ -552,7 +557,7 @@ class Decompiler {
    * Render one root tree as a top-level statement
    * @returns {Object|null} the if this statement leaves open for an else, as previousIf
    */
-  renderRoot({ lc: rootLc, tree }, conditions, codeBlocks, previousIf, positioned) {
+  renderRoot({ lc: rootLc, tree, declared }, conditions, codeBlocks, previousIf, positioned) {
     if (previousIf && this.isElseOf(rootLc, previousIf.lc)) {
       const elseBody = this.renderSiblings(tree.children, conditions, 1);
       codeBlocks[previousIf.at] = codeBlocks[previousIf.at].replace(/\}$/, '} else {') +
@@ -560,7 +565,7 @@ class Decompiler {
       if (positioned.has(rootLc.index)) codeBlocks.push(this.positionedConst(rootLc, conditions));
       return null;
     }
-    if (positioned.has(rootLc.index)) codeBlocks.push(this.positionedConst(rootLc, conditions));
+    if (positioned.has(rootLc.index) && !declared) codeBlocks.push(this.positionedConst(rootLc, conditions));
     const hasChildren = conditions.some(c => c.activatorId === rootLc.index);
     if (hasChildren && tree.children.length === 0) return null; // all moved by deferOutOfOrderChildren
 
@@ -634,8 +639,9 @@ class Decompiler {
         const lc = type === OPERAND_TYPE.LC ? byIndex.get(value) : undefined;
         if (!lc || lc.index >= reader.index || stale.has(lc.index) || this.hoistingManager.getHoistedVarName(lc.index)) continue;
         if (this.isReadByName(lc) || this.isActionOperation(lc.operation)) continue;
-        if (this.isElseOf(reader, lc) && !conditions.some(c => !c._gap && c.activatorId === lc.activatorId &&
-            c.index > lc.index && c.index < reader.index)) continue; // rendered as `} else {`
+        // rendered as `} else {`, unless lc is an else itself
+        if (this.isAdjacentElse(reader, lc, conditions) &&
+            !this.isAdjacentElse(lc, byIndex.get(lc.operandAValue) || lc, conditions)) continue;
         const { inlined } = inlinedLcs(lc, byIndex, activatorChain(reader.activatorId, byIndex), isNamed);
         if (!isStaleAt(inlined, reader.index, byIndex)) continue;
         const inScope = this.hoistingManager.findStickyInActivatorChain(lc.index, conditions) !== -1;
@@ -771,17 +777,21 @@ class Decompiler {
           mustFollow = after;
         }
         const lastIndex = Math.max(...subtree);
+        const straddled = [];
         for (let j = mustFollow + 1; j < items.length && startsBefore(j, lastIndex); j++) {
           if (!conflictsWith(childEffects, j)) continue;
+          straddled.push(j);
           // Splitting re-tests the conditions above each part; a statement that only reads (an
           // LC kept for external reference) is not worth that
           if (child.children.length > 0 && effects[j].writes.size > 0) {
             after = Math.max(after, place(child, [...path, child.lc], mustFollow));
             if (child.children.length === 0) child.moved = true;
-          } else {
-            this.addWarning(`LCs under LC ${child.lc.index} run after LC ${items[j].lc.index} in the firmware but before it in the decompiled code`);
+            straddled.length = 0;
+            break;
           }
-          break;
+        }
+        for (const j of straddled) {
+          this.addWarning(`LCs under LC ${child.lc.index} run after LC ${items[j].lc.index} in the firmware but before it in the decompiled code`);
         }
         if (child.moved) continue; // its condition is tested where its children went
         if (mustFollow === at) {
@@ -841,36 +851,69 @@ class Decompiler {
   warnOutOfOrder(items, deferred, byIndex, positioned) {
     const isNamed = index => positioned.has(index) || this.isReadByName(byIndex.get(index));
     const events = [];
-    const evaluate = (lc) => {
-      const { inlined } = inlinedLcs(lc, byIndex, activatorChain(lc.activatorId, byIndex), isNamed);
-      for (const x of inlined) for (const key of directReads(x)) events.push({ key, at: x.index, write: false });
-      for (const key of writesOf(lc)) events.push({ key, at: lc.index, write: true });
+    // The branches the current statement is in, as `<if LC>:then` or `<if LC>:else`; events in
+    // the two branches of one if never both run
+    let branches = [];
+    const push = event => events.push({ ...event, branches });
+    const exclusive = (a, b) => a.branches.some(x => b.branches.some(y => x !== y && x.split(':')[0] === y.split(':')[0]));
+    const inBranch = (branch, fn) => {
+      const outer = branches;
+      branches = [...outer, branch];
+      fn();
+      branches = outer;
     };
+    // A positioned const's name is written where it is declared and read where it is used
+    const name = index => `lc${index}`;
+    const evaluate = (lc, context = activatorChain(lc.activatorId, byIndex)) => {
+      const { inlined, named } = inlinedLcs(lc, byIndex, context, isNamed);
+      for (const x of inlined) for (const key of directReads(x)) push({ key, at: x.index, write: false });
+      for (const x of named) if (positioned.has(x.index)) push({ key: name(x.index), named: x.index, at: lc.index, write: false });
+      for (const key of writesOf(lc)) push({ key, at: lc.index, write: true });
+    };
+    // A const tests its activators itself
+    const declare = (lc) => {
+      evaluate(lc, new Set());
+      push({ key: name(lc.index), named: lc.index, at: lc.index, write: true });
+    };
+    // `if (name)` runs just after the firmware evaluates the LC
+    const test = (lc) => push({ key: name(lc.index), named: lc.index, at: lc.index + 0.5, write: false });
     const isRendered = node => this.isActionOperation(node.lc.operation) || node.children.length > 0 ||
       this.isBooleanOperation(node.lc.operation);
+    // As renderSiblings does, an else is rendered as one only after an if that is not an else
     const visit = (nodes) => {
+      let previousIf = null;
       nodes.forEach((node, i) => {
-        const isElse = i > 0 && this.isElseOf(node.lc, nodes[i - 1].lc);
-        if (!isElse && !isNamed(node.lc.index) && isRendered(node)) evaluate(node.lc);
-        visit(node.children);
+        const isElse = !!previousIf && this.isElseOf(node.lc, previousIf.lc);
+        const hasElse = !isElse && i + 1 < nodes.length && this.isElseOf(nodes[i + 1].lc, node.lc);
+        if (!isElse && isRendered(node)) {
+          if (positioned.has(node.lc.index)) test(node.lc);
+          else if (!isNamed(node.lc.index)) evaluate(node.lc);
+        }
+        if (isElse) inBranch(`${previousIf.lc.index}:else`, () => visit(node.children));
+        else if (hasElse) inBranch(`${node.lc.index}:then`, () => visit(node.children));
+        else visit(node.children);
+        previousIf = isElse ? null : node;
       });
     };
     let previousTree = null;
     items.forEach((item, i) => {
       if (item.positioned) {
-        evaluate(item.lc);
+        declare(item.lc);
         previousTree = null;
       } else if (item.tree) {
         const isElse = previousTree && this.isElseOf(item.lc, previousTree.lc);
-        if (positioned.has(item.lc.index) && !isElse) evaluate(item.lc);
+        if (positioned.has(item.lc.index) && !isElse && !item.declared) declare(item.lc);
         visit(isElse ? item.tree.children : [item.tree]);
-        if (positioned.has(item.lc.index) && isElse) evaluate(item.lc);
+        if (positioned.has(item.lc.index) && isElse) declare(item.lc);
         previousTree = item;
       } else {
         previousTree = null;
       }
       for (const { path, nodes } of deferred.get(i) || []) {
-        for (const lc of path) if (!isNamed(lc.index)) evaluate(lc);
+        for (const lc of path) {
+          if (positioned.has(lc.index)) test(lc);
+          else if (!isNamed(lc.index)) evaluate(lc);
+        }
         visit(nodes);
         previousTree = null;
       }
@@ -878,9 +921,13 @@ class Decompiler {
     for (let a = 0; a < events.length; a++) {
       for (let b = a + 1; b < events.length; b++) {
         const [first, second] = [events[a], events[b]];
-        if (!(first.write || second.write) || first.at <= second.at) continue;
+        if (!(first.write || second.write) || first.at <= second.at || exclusive(first, second)) continue;
         if (!overlaps(new Set([first.key]), new Set([second.key]))) continue;
-        this.addWarning(`LC ${first.at} runs after LC ${second.at} in the firmware but before it in the decompiled code`);
+        if (first.named !== undefined) {
+          this.addWarning(`LC ${Math.floor(first.at)} reads LC ${first.named} before the decompiled code declares it`);
+        } else {
+          this.addWarning(`LC ${Math.floor(first.at)} runs after LC ${Math.floor(second.at)} in the firmware but before it in the decompiled code`);
+        }
         return;
       }
     }
@@ -1111,6 +1158,12 @@ class Decompiler {
       previousIf = isPlainIf ? { node, at: codes.length - 1 } : null;
     }
     return codes;
+  }
+
+  /** An else of ifLc with no sibling between them, so it is rendered as the if's `else` */
+  isAdjacentElse(lc, ifLc, conditions) {
+    return this.isElseOf(lc, ifLc) && !conditions.some(c => !c._gap && c.activatorId === lc.activatorId &&
+      c.index > ifLc.index && c.index < lc.index);
   }
 
   /**
@@ -1504,16 +1557,18 @@ class Decompiler {
               }
               return delayExpr;
             }
-            // Recursively decompile the referenced condition with cycle detection
-            visited.add(value);
-            const result = this.decompileCondition(referencedLC, allConditions, visited);
-            visited.delete(value);
-
-            // If the LC has an activator, wrap in conditional to preserve semantics
             // In INAV, when activator is false, the LC outputs 0
             // UNLESS we're already inside the same activator context (avoid redundant wrapping)
-            if (referencedLC.activatorId !== -1 && referencedLC.activatorId !== this._currentActivatorContext &&
-                  !this.isActivatorInContext(referencedLC, allConditions)) {
+            const wrap = referencedLC.activatorId !== -1 && referencedLC.activatorId !== this._currentActivatorContext &&
+              !this.isActivatorInContext(referencedLC, allConditions);
+            visited.add(value);
+            // Inside `activator ? (...) : 0` the activator is known true; without that context
+            // each LC it gates would test it again, repeating the chain at every level
+            const result = wrap
+              ? this.decompileConditionWithActivatorContext(referencedLC, allConditions, visited, referencedLC.activatorId)
+              : this.decompileCondition(referencedLC, allConditions, visited);
+            visited.delete(value);
+            if (wrap) {
               const activatorExpr = this.decompileOperand(OPERAND_TYPE.LC, referencedLC.activatorId, allConditions, new Set(visited));
               return `(${activatorExpr} ? (${result}) : 0)`;
             }
