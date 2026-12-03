@@ -22,6 +22,7 @@ import { indexLcs, readsOf, writesBetween, writesOf, overlaps, effectsOf, confli
 import { ActionDecompiler } from './action_decompiler.js';
 import { buildReverseMapping } from './api_mapping_utility.js';
 import { ActivatorHoistingManager } from './activator_hoisting.js';
+import { getResultKind, RESULT_KIND, hasNameableResult, methodForProperty } from './action_results.js';
 
 /**
  * Decompiler class
@@ -195,6 +196,8 @@ class Decompiler {
     this.variableMap = variableMap;
     this.stickyVarNames = new Map(); // Map LC index -> generated variable name
     this.predeclaredStickyVars = new Set(); // Track stickys with activators that need pre-declaration
+    this.actionResultNames = new Map(); // Map LC index -> const name for action results read by other LCs
+    this.hoistedAwayLCs = new Set(); // Action LCs (and activators only they needed) emitted as `const x = cond && action`
     // Note: All INAV objects are always imported for user convenience
     this.inlineDeclaredVars = new Set(); // Track let variables declared inline in body
     this.hoistedVarCounters = new Map(); // Track counters for hoisted variable names (e.g., min, min2, min3)
@@ -391,6 +394,9 @@ class Decompiler {
       }
     }
 
+    // Name the result of actions that other LCs read (const x = [cond &&] action)
+    this.registerActionResults(conditions, referencedAsOperand, referencedBySpecialOps);
+
     // Identify which LCs should be hoisted to variables (via hoisting manager)
     // Pass variable map to preserve custom variable names (expression match first, LC index fallback)
     this.hoistingManager.identifyHoistedVars(conditions, referencedAsOperand, referenceCount, this.variableMap, this);
@@ -406,11 +412,23 @@ class Decompiler {
 
     // Emit global-scoped hoisted vars at top (scopeLcIndex === -1)
     // Scoped vars (scopeLcIndex !== -1) will be emitted inside their respective if-blocks
-    const globalHoisted = this.hoistingManager.getHoistedVarsInScope(-1);
     const topConsts = [];
-    for (const {lcIndex, varName} of globalHoisted) {
+    // Action result constants are emitted in the same pass, in LC index order, so that every
+    // name is declared before the LCs that read it.
+    const globalHoisted = [
+      ...this.hoistingManager.getHoistedVarsInScope(-1),
+      ...Array.from(this.actionResultNames, ([lcIndex, varName]) => ({ lcIndex, varName, isActionResult: true }))
+    ].sort((a, b) => a.lcIndex - b.lcIndex);
+    for (const hoisted of globalHoisted) {
+      const {lcIndex, varName} = hoisted;
       const lc = conditions.find(c => c.index === lcIndex);
       if (!lc) continue;
+
+      if (hoisted.isActionResult) {
+        topConsts.push({ lcIndex, line: this.renderActionResult(lc, varName, conditions), actionResult: true });
+        processed.add(lcIndex);
+        continue;
+      }
 
       // Check if this LC has children (other LCs using it as activator)
       const hasChildren = conditions.some(c => !c._gap && c.activatorId === lcIndex);
@@ -436,16 +454,21 @@ class Decompiler {
       }
     }
 
+    for (const lcIndex of this.hoistedAwayLCs) {
+      processed.add(lcIndex);
+    }
+
     // Find root conditions (activatorId === -1) that should be rendered
     // Include gap markers to preserve visual grouping from original LC layout
     const roots = conditions.filter(lc => {
       if (lc._gap) return true;  // Keep gap markers for visual separation
       if (lc.activatorId !== -1) return false;
+      if (this.hoistedAwayLCs.has(lc.index)) return false;
       // Its readers use the latch variable this declares
       if (referencedStickyLCs.has(lc.index)) return true;
 
       // Check if this LC has children (other LCs using it as activator)
-      const hasChildren = conditions.some(c => !c._gap && c.activatorId === lc.index);
+      const hasChildren = conditions.some(c => !c._gap && c.activatorId === lc.index && !this.hoistedAwayLCs.has(c.index));
 
       // Skip if only referenced by special ops (EDGE, STICKY, DELAY operands)
       // BUT keep if it has children that depend on it as activator
@@ -498,8 +521,8 @@ class Decompiler {
       this.positionTopConstsReadingPositioned(byIndex, positioned);
     }
 
-    for (const { lcIndex, line } of topConsts) {
-      if (this.hoistingManager.hoistedActivatorVars.get(lcIndex)?.scopeLcIndex === -1) codeBlocks.push(line);
+    for (const { lcIndex, line, actionResult } of topConsts) {
+      if (actionResult || this.hoistingManager.hoistedActivatorVars.get(lcIndex)?.scopeLcIndex === -1) codeBlocks.push(line);
     }
     // Pre-declare sticky variables that have activators
     // These are defined inside if-blocks but may be referenced from outside
@@ -566,7 +589,7 @@ class Decompiler {
       return null;
     }
     if (positioned.has(rootLc.index) && !declared) codeBlocks.push(this.positionedConst(rootLc, conditions));
-    const hasChildren = conditions.some(c => c.activatorId === rootLc.index);
+    const hasChildren = conditions.some(c => c.activatorId === rootLc.index && !this.hoistedAwayLCs.has(c.index));
     if (hasChildren && tree.children.length === 0) return null; // all moved by deferOutOfOrderChildren
 
     // A standalone condition that could be externally referenced
@@ -1467,18 +1490,18 @@ class Decompiler {
         // Fallback to flight param name
         const name = getFlightParamName(value);
         const objName = type === OPERAND_TYPE.FLIGHT ? 'flight' : 'waypoint';
-        return `${objName}.${name}`;
+        return `inav.${objName}.${name}`;
       }
 
       case OPERAND_TYPE.FLIGHT_MODE: {
         // Flight modes are boolean flags accessed as flight.mode.name
         const modeName = this.flightModeNames[value];
         if (modeName) {
-          return `flight.mode.${modeName}`;
+          return `inav.flight.mode.${modeName}`;
         }
 
         this.addWarning(`Unknown flight mode value ${value}`);
-        return `flight.mode[${value}] /* unknown mode */`;
+        return `inav.flight.mode[${value}] /* unknown mode */`;
       }
 
       case OPERAND_TYPE.LC:
@@ -1508,6 +1531,16 @@ class Decompiler {
               }
               // Use the hoisted var name - the variable already includes the activator check
               return hoistedVarName;
+            }
+
+            // An action whose result is read by other LCs has a name (const x = [cond &&] action)
+            const resultName = this.actionResultNames.get(value);
+            if (resultName) {
+              return resultName;
+            }
+            // Constant-true actions (invert, overrides...) evaluate to 1 while they run
+            if (getResultKind(referencedLC.operation) === RESULT_KIND.CONSTANT_TRUE) {
+              return this.constantTrueResult(referencedLC, allConditions);
             }
 
             // Don't inline action operations (they produce side effects, not boolean values)
@@ -1590,6 +1623,202 @@ class Decompiler {
         this.addWarning(`Unknown operand type ${type}`);
         return `/* unknown operand type ${type}, value ${value} */`;
     }
+  }
+
+  /**
+   * Give a name to every action whose result is read by another LC. The action is then declared
+   * as `const name = [conditions &&] action` instead of an if block (action_results.js).
+   * Activator LCs that existed only to gate such actions are not emitted separately.
+   */
+  registerActionResults(conditions, referencedAsOperand, referencedBySpecialOps) {
+    const vm = this.variableMap;
+    const reserved = new Set(this.stickyVarNames.values());
+    for (const group of [vm?.let_variables, vm?.var_variables, vm?.latch_variables]) {
+      if (group) Object.keys(group).forEach(name => reserved.add(name));
+    }
+    // Names the user chose for a result in a previous compile are kept
+    const customNames = new Map();
+    for (const [name, info] of Object.entries(vm?.latch_variables || {})) {
+      if (info && info.lcIndex !== null && info.lcIndex !== undefined) customNames.set(info.lcIndex, name);
+    }
+
+    const baseNames = {
+      [OPERATION.SET_VTX_POWER_LEVEL]: 'vtxPowerResult',
+      [OPERATION.SET_VTX_BAND]: 'vtxBandResult',
+      [OPERATION.SET_VTX_CHANNEL]: 'vtxChannelResult',
+      [OPERATION.SET_PROFILE]: 'profileResult',
+      [OPERATION.OVERRIDE_THROTTLE]: 'throttleResult',
+      [OPERATION.SET_OSD_LAYOUT]: 'osdLayoutResult'
+    };
+
+    for (const lc of conditions) {
+      if (lc._gap || !referencedAsOperand.has(lc.index) || !hasNameableResult(lc.operation)) continue;
+      // An action that other LCs use as their activator keeps its if block
+      if (conditions.some(c => !c._gap && c.activatorId === lc.index)) continue;
+      // The const is emitted at the top level, so it can only use things visible there
+      if (!this.isSelfContainedAction(lc, conditions, referencedAsOperand, referencedBySpecialOps)) continue;
+
+      let name = customNames.get(lc.index);
+      if (!name) {
+        const base = baseNames[lc.operation] || 'gvarResult';
+        name = base;
+        for (let n = 2; reserved.has(name); n++) name = `${base}${n}`;
+      }
+      reserved.add(name);
+      this.actionResultNames.set(lc.index, name);
+      this.hoistedAwayLCs.add(lc.index);
+    }
+
+    // Walk up each action's activator chain: an activator whose only job was gating hoisted
+    // actions is part of the const expression now, so it is not emitted on its own.
+    for (const lcIndex of Array.from(this.actionResultNames.keys())) {
+      let current = conditions.find(c => c.index === lcIndex)?.activatorId;
+      while (current !== undefined && current !== -1) {
+        const node = conditions.find(c => c.index === current);
+        if (!node || referencedAsOperand.has(current) || referencedBySpecialOps.has(current) ||
+            this.stickyVarNames.has(current)) break;
+        const remaining = conditions.filter(c => !c._gap && c.activatorId === current && !this.hoistedAwayLCs.has(c.index));
+        if (remaining.length > 0) break;
+        this.hoistedAwayLCs.add(current);
+        current = node.activatorId;
+      }
+    }
+  }
+
+  /**
+   * True when `const x = chain && action` can be emitted at the top level: the action and every
+   * activator above it read only plain operands (no other LC, so no block-scoped consts, latches
+   * or hoisted variables) and no activator is something else needs by name.
+   */
+  isSelfContainedAction(lc, conditions, referencedAsOperand, referencedBySpecialOps) {
+    const plain = (node) => node.operandAType !== OPERAND_TYPE.LC && node.operandBType !== OPERAND_TYPE.LC;
+    if (!plain(lc)) return false;
+
+    // The const is emitted before all other statements, so it must not change evaluation order.
+    // A reader with a lower index sees last cycle's result in firmware, not the fresh one.
+    const isRead = (c) => !c._gap && ((c.operandAType === OPERAND_TYPE.LC && c.operandAValue === lc.index) ||
+                                      (c.operandBType === OPERAND_TYPE.LC && c.operandBValue === lc.index));
+    if (conditions.some(c => isRead(c) && c.index < lc.index)) return false;
+
+    // The action plus its activator chain all move to the top
+    const hoisted = [lc];
+    const seen = new Set();
+    let current = lc.activatorId;
+    while (current !== -1 && current !== undefined) {
+      if (seen.has(current)) return false;
+      seen.add(current);
+      const node = conditions.find(c => c.index === current);
+      if (!node || !plain(node) || node.operation === OPERATION.STICKY ||
+          referencedAsOperand.has(current) || referencedBySpecialOps.has(current) ||
+          this.stickyVarNames.has(current)) return false;
+      hoisted.push(node);
+      current = node.activatorId;
+    }
+
+    // Moving a hoisted LC ahead of an earlier LC flips their order. That is only safe when
+    // neither writes state the other reads or writes.
+    const effects = (c) => this.stateEffects(c);
+    // `gvar:*` (a dynamic slot) overlaps every gvar key
+    const same = (x, y) => x === y || (x.startsWith('gvar:') && y.startsWith('gvar:') && (x === 'gvar:*' || y === 'gvar:*'));
+    const hits = (keys, others) => keys.some(k => others.some(o => same(k, o)));
+    const conflict = (a, b) => hits(a.writes, b.reads) || hits(a.writes, b.writes) || hits(b.writes, a.reads);
+    const hoistedSet = new Set(hoisted);
+    for (const node of hoisted) {
+      const mine = effects(node);
+      if (conditions.some(c => !c._gap && !hoistedSet.has(c) && c.index < node.index &&
+                               conflict(mine, effects(c)))) return false;
+    }
+    return true;
+  }
+
+  /**
+   * State an LC reads and writes within one cycle, as keys compared in isSelfContainedAction.
+   * Gvar slots are `gvar:N` (`gvar:*` for a dynamic slot). Other actions write a key for their
+   * operation. RC overrides write `rc` and RC operands read it.
+   */
+  stateEffects(c) {
+    const reads = [];
+    const writes = [];
+    const gvarOps = [OPERATION.GVAR_SET, OPERATION.GVAR_INC, OPERATION.GVAR_DEC];
+    const operands = [[c.operandAType, c.operandAValue], [c.operandBType, c.operandBValue]];
+    const writesGvar = gvarOps.includes(c.operation);
+    operands.forEach(([type, value], i) => {
+      if (writesGvar && i === 0) return; // operand A of a gvar write is its slot, not a read
+      if (type === OPERAND_TYPE.GVAR) reads.push(`gvar:${value}`);
+      if (type === OPERAND_TYPE.RC) reads.push('rc');
+    });
+    if (writesGvar) {
+      const slotType = c.operandAType;
+      writes.push(slotType === OPERAND_TYPE.VALUE ? `gvar:${c.operandAValue}` : 'gvar:*');
+      if (slotType === OPERAND_TYPE.GVAR) reads.push(`gvar:${c.operandAValue}`);
+      if (c.operation !== OPERATION.GVAR_SET) reads.push(writes[0]); // INC/DEC read the slot too
+    } else if (c.operation === OPERATION.RC_CHANNEL_OVERRIDE) {
+      writes.push('rc');
+    } else if (this.isActionOperation(c.operation)) {
+      writes.push(`op:${c.operation}`);
+    }
+    return { reads, writes };
+  }
+
+  /**
+   * The activator chain of an LC as one expression: a && b && c. Each activator is rendered
+   * without re-wrapping its own activator, which the chain already contains.
+   * @returns {string} empty when the LC has no activator
+   */
+  activatorChainExpression(lc, conditions) {
+    const parts = [];
+    const seen = new Set();
+    let current = lc.activatorId;
+    while (current !== -1 && !seen.has(current)) {
+      seen.add(current);
+      const node = conditions.find(c => c.index === current);
+      if (!node) break;
+      const previous = this._currentActivatorContext;
+      this._currentActivatorContext = node.activatorId;
+      let text;
+      try {
+        text = this.decompileOperand(OPERAND_TYPE.LC, current, conditions, new Set());
+      } finally {
+        this._currentActivatorContext = previous;
+      }
+      parts.unshift(/ \|\| | \? /.test(text) ? `(${text})` : text);
+      current = node.activatorId;
+    }
+    return parts.join(' && ');
+  }
+
+  /**
+   * Result of a constant-true action when another LC reads it: 1 while it runs, 0 otherwise.
+   */
+  constantTrueResult(lc, conditions) {
+    const chain = this.activatorChainExpression(lc, conditions);
+    return chain ? `(${chain} ? 1 : 0)` : '1';
+  }
+
+  /**
+   * const name = [conditions &&] action
+   * Assignment-form results are wrapped in parentheses (an assignment expression evaluates to the
+   * assigned value); actions whose firmware result differs are written as a method call.
+   */
+  renderActionResult(lc, name, conditions) {
+    const lines = this.decompileAction(lc, conditions).split('\n');
+    const statement = lines.pop().trim().replace(/;$/, '');
+    const prefix = lines.length ? `${lines.join('\n')}\n` : '';
+
+    let expression;
+    const kind = getResultKind(lc.operation);
+    const assignment = statement.match(/^(inav\.[\w.]+) = (.+)$/s);
+    const method = kind === RESULT_KIND.METHOD && assignment ? methodForProperty(assignment[1]) : null;
+    if (method) {
+      expression = `${method}(${assignment[2]})`;
+    } else {
+      // inav.gvar[1] = inav.gvar[1] + 2 is the increment form: write it as +=
+      const compound = statement.match(/^(.+?) = \1 ([+-]) (.+)$/s);
+      expression = compound ? `(${compound[1]} ${compound[2]}= ${compound[3]})` : `(${statement})`;
+    }
+
+    const chain = this.activatorChainExpression(lc, conditions);
+    return `${prefix}const ${name} = ${chain ? `${chain} && ` : ''}${expression};`;
   }
 
   /**

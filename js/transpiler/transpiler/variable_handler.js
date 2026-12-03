@@ -213,6 +213,11 @@ class VariableHandler {
         this.findGvarInExpression(node.condition);
       }
 
+      // const x = cond && action: the action is a nested assignment
+      if (node.type === 'ActionResultDeclaration' && node.action) {
+        walk(node.action);
+      }
+
       // Walk arrays
       if (Array.isArray(node)) {
         node.forEach(walk);

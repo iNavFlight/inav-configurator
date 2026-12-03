@@ -168,6 +168,11 @@ class Optimizer {
         this.addMutatedTarget(mutated, stmt.target);
       }
 
+      // const x = [cond &&] action mutates its target like a plain assignment
+      if (stmt.type === 'ActionResultDeclaration' && stmt.action && stmt.action.target) {
+        this.addMutatedTarget(mutated, stmt.action.target);
+      }
+
       // Recursively check nested event handlers
       if (stmt.type === 'EventHandler' && stmt.body) {
         for (const varName of this.findMutatedVariables(stmt.body)) {

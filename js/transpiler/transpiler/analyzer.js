@@ -18,7 +18,8 @@ import { OPERAND_TYPE, OPERATION } from './inav_constants.js';
 import apiDefinitions from './../api/definitions/index.js';
 import { VariableHandler } from './variable_handler.js';
 import { PropertyAccessChecker } from './property_access_checker.js';
-import { buildAPIStructure } from './api_mapping_utility.js';
+import { buildAPIStructure, buildForwardMapping } from './api_mapping_utility.js';
+import { getResultKind, RESULT_KIND, methodForProperty } from './action_results.js';
 
 /**
  * Semantic Analyzer for INAV JavaScript subset
@@ -129,6 +130,9 @@ class SemanticAnalyzer {
       case 'StickyAssignment':
         this.handleStickyAssignment(stmt);
         break;
+      case 'ActionResultDeclaration':
+        this.handleActionResultDeclaration(stmt);
+        break;
       case 'Assignment':
         this.checkAssignment(stmt);
         break;
@@ -171,6 +175,51 @@ class SemanticAnalyzer {
     this.variableHandler.addLatchVariable(stmt.target, stmt.loc);
   }
   
+  /**
+   * const x = [cond &&] <action>: names the result of an action logic condition.
+   * The firmware result of an action is not always the value that was assigned
+   * (action_results.js), so the form has to be honest about what x holds.
+   */
+  handleActionResultDeclaration(stmt) {
+    const line = stmt.loc ? stmt.loc.start.line : 0;
+    const action = stmt.action;
+
+    if (stmt.declKind !== 'const') {
+      this.addError(`The result of an action must be declared with const (found ${stmt.declKind} ${stmt.name}). It is a read-only logic condition result.`, line);
+    }
+    if (stmt.nested) {
+      this.addError(`'${stmt.name}' must be declared at the top level, not inside a block. Move the condition into the declaration instead: const ${stmt.name} = condition && <action>;`, line);
+    }
+
+    const kind = this.getActionResultKind(action);
+    if (kind === null || kind === RESULT_KIND.CONSTANT_TRUE) {
+      this.addError(`'${action.target}' does not have a result value that can be named (it is always true when it runs, so use its condition instead).`, line);
+    } else if (kind === RESULT_KIND.METHOD && !action.viaMethod) {
+      const method = methodForProperty(action.target);
+      this.addError(`'${action.target} = ...' evaluates to the assigned value, but the firmware result is different (for example the new level only on the cycle it changes). Use ${method}(...) to read the result.`, line);
+    }
+
+    this.checkAssignment(action);
+    if (stmt.condition) {
+      this.checkCondition(stmt.condition, line);
+    }
+    this.variableHandler.addLatchVariable(stmt.name, stmt.loc);
+  }
+
+  /**
+   * Result kind (action_results.js RESULT_KIND) of the logic condition an action assignment compiles to
+   * @returns {string|null}
+   */
+  getActionResultKind(action) {
+    const target = action.target.replace(/^inav\./, '');
+    if (target.startsWith('gvar[')) return RESULT_KIND.ASSIGNED;
+    if (target.startsWith('rc[')) return RESULT_KIND.CONSTANT_TRUE; // RC_CHANNEL_OVERRIDE returns true, not the value
+    if (this.variableHandler.isVariable(target)) return RESULT_KIND.ASSIGNED;
+    if (!this.forwardMapping) this.forwardMapping = buildForwardMapping(apiDefinitions);
+    const entry = this.forwardMapping[`inav.${target}`];
+    return entry && entry.operation !== undefined ? getResultKind(entry.operation) : null;
+  }
+
   /**
    * Check assignment statement
    */

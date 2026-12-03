@@ -172,6 +172,10 @@ class INAVCodeGenerator {
           // latch1 = sticky({on: ..., off: ...})
           this.generateStickyAssignment(stmt);
           break;
+        case 'ActionResultDeclaration':
+          // const x = [cond &&] action
+          this.generateActionResultDeclaration(stmt);
+          break;
         case 'LetDeclaration':
           this.declaredBindings.push(stmt.name);
           break;
@@ -189,6 +193,22 @@ class INAVCodeGenerator {
       // Restore previous source line context
       this.currentSourceLine = previousSourceLine;
     }
+  }
+
+  /**
+   * const x = [cond &&] <action>
+   * The condition (if any) is the action's activator. x names the action's own logic condition,
+   * so reading x reads the firmware result of the action (0 while the activator is false).
+   */
+  generateActionResultDeclaration(stmt) {
+    const activatorId = stmt.condition ? this.generateCondition(stmt.condition, -1) : -1;
+    this.generateAction(stmt.action, activatorId);
+    // The action's logic condition is the last one emitted (gvar arithmetic ends with its GVAR_SET)
+    const resultId = this.lcIndex - 1;
+    this.latchVariables.set(stmt.name, resultId);
+    // Recorded in the variable map so the decompiler can keep the name the user chose
+    const symbol = this.variableHandler?.getVariable(stmt.name);
+    if (symbol) symbol.lcIndex = resultId;
   }
 
   generateVarInitialization(decl, activatorId) {
@@ -849,6 +869,11 @@ class INAVCodeGenerator {
     if (typeof value === 'string') {
       // Strip 'inav.' prefix if present (normalize to internal representation)
       let normalizedValue = value.startsWith('inav.') ? value.substring(5) : value;
+
+      // Name of a logic condition result (latch from sticky(), or const x = action)
+      if (this.latchVariables.has(normalizedValue)) {
+        return { type: OPERAND_TYPE.LC, value: this.latchVariables.get(normalizedValue) };
+      }
 
       // Check if it's a variable reference
       if (this.variableHandler && this.variableHandler.isVariable(normalizedValue)) {

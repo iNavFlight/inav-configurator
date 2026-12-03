@@ -58,6 +58,27 @@ export default {
         readonly: false,
         range: [1, 8],
         inavOperation: OPERATION.SET_VTX_CHANNEL
+      },
+
+      setPower: {
+        type: 'function',
+        desc: 'Same as power = level, but evaluates to the firmware result: the new level on the cycle it changed, otherwise 0. Usage: override.vtx.setPower(level)',
+        readonly: false
+        // Same operation as the property; the call evaluates to the firmware result (action_results.js)
+      },
+
+      setBand: {
+        type: 'function',
+        desc: 'Same as band = n, but evaluates to the new band on the cycle it changed, otherwise 0. Usage: override.vtx.setBand(band)',
+        readonly: false
+        // Same operation as the property; the call evaluates to the firmware result (action_results.js)
+      },
+
+      setChannel: {
+        type: 'function',
+        desc: 'Same as channel = n, but evaluates to the new channel on the cycle it changed, otherwise 0. Usage: override.vtx.setChannel(channel)',
+        readonly: false
+        // Same operation as the property; the call evaluates to the firmware result (action_results.js)
       }
     }
   },
@@ -154,6 +175,13 @@ export default {
     readonly: false,
     range: [0, 2],
     inavOperation: OPERATION.SET_PROFILE
+  },
+
+  setProfile: {
+    type: 'function',
+    desc: 'Same as profile = n, but evaluates to the firmware result (1 if the profile changed, otherwise 0). Usage: override.setProfile(n)',
+    readonly: false
+    // Same operation as the property (action_results.js)
   },
 
   // Gimbal Override

@@ -273,9 +273,23 @@ describe('Decompiler', () => {
       expect(decompiler.decompileAction(mk(5, 0))).toBe('inav.override.disableGpsFix = (inav.gvar[0]) > 0;');
     });
 
-    test('should warn when a reference to an action result has no JavaScript name', () => {
+    test('should name a referenced action result so it compiles', () => {
       const lcs = [
         { index: 0, enabled: 1, activatorId: -1, operation: 25, operandAType: 0, operandAValue: 3, operandBType: 0, operandBValue: 0, flags: 0 },
+        { index: 1, enabled: 1, activatorId: -1, operation: 18, operandAType: 4, operandAValue: 0, operandBType: 0, operandBValue: 7, flags: 0 }
+      ];
+
+      const result = decompiler.decompile(lcs);
+      expect(result.code).toContain('const vtxPowerResult = inav.override.vtx.setPower(3);');
+      expect(result.code).toContain('inav.gvar[vtxPowerResult] = 7;');
+      expect(result.code).not.toContain('logicCondition[');
+      expect(result.warnings.some(w => w.includes('will not compile'))).toBe(false);
+    });
+
+    test('should warn when a reference to an action result has no JavaScript name', () => {
+      // LED_PIN_PWM has no named result
+      const lcs = [
+        { index: 0, enabled: 1, activatorId: -1, operation: 52, operandAType: 0, operandAValue: 3, operandBType: 0, operandBValue: 0, flags: 0 },
         { index: 1, enabled: 1, activatorId: -1, operation: 18, operandAType: 4, operandAValue: 0, operandBType: 0, operandBValue: 7, flags: 0 }
       ];
 

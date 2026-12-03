@@ -11,6 +11,7 @@
 import * as acorn from 'acorn';
 import { VariableHandler } from './variable_handler.js';
 import { extractValue as sharedExtractValue, extractIdentifier as sharedExtractIdentifier, buildAssignment } from './expression_utils.js';
+import { methodTarget } from './action_results.js';
 
 /**
  * JavaScript Parser for INAV subset
@@ -295,6 +296,25 @@ class JavaScriptParser {
       }
     }
 
+    // const x = [cond &&] <action>: names the logic condition result of an action
+    if (node.declarations.length === 1) {
+      const decl = node.declarations[0];
+      if (decl.id && decl.id.type === 'Identifier' && decl.init) {
+        const result = this.transformActionResultInit(decl.init, node.loc, node.range);
+        if (result) {
+          return {
+            type: 'ActionResultDeclaration',
+            name: decl.id.name,
+            declKind: node.kind,
+            condition: result.condition,
+            action: result.action,
+            loc: node.loc,
+            range: node.range
+          };
+        }
+      }
+    }
+
     // Handle let/var declarations via VariableHandler
     const varDecl = this.variableHandler.extractVariableDeclaration(node);
     if (varDecl) {
@@ -308,6 +328,34 @@ class JavaScriptParser {
     }
 
     return null;
+  }
+
+  /**
+   * Recognise the initializer of `const x = ...` when it is an action:
+   *   (target = value) | (target += value) | inav.override.vtx.setPower(value)
+   * optionally gated by conditions: `a && b && <action>` (the activator chain).
+   * @returns {{condition: Object|null, action: Object}|null}
+   */
+  transformActionResultInit(init, loc, range) {
+    let condition = null;
+    let actionExpr = init;
+
+    if (init.type === 'LogicalExpression' && init.operator === '&&') {
+      actionExpr = init.right;
+      condition = init.left;
+    }
+
+    let action = null;
+    if (actionExpr.type === 'AssignmentExpression') {
+      action = this.transformAssignment(actionExpr, loc, range);
+    } else if (actionExpr.type === 'CallExpression' && actionExpr.callee &&
+               methodTarget(this.extractIdentifier(actionExpr.callee))) {
+      action = this.transformCallExpression(actionExpr, loc, range);
+    }
+
+    if (!action || action.type !== 'Assignment') return null;
+
+    return { condition: condition ? this.transformCondition(condition) : null, action };
   }
 
   /**
@@ -403,6 +451,27 @@ class JavaScriptParser {
       if (fnName === 'edge' || fnName === 'sticky' || fnName === 'delay' ||
           fnName === 'timer' || fnName === 'whenChanged') {
         return this.transformHelperFunction(fnName, expr.arguments, loc, range);
+      }
+    }
+
+    // Action methods: inav.override.vtx.setPower(3) is inav.override.vtx.power = 3
+    // (as a value it evaluates to the firmware result instead of the argument)
+    if (expr.callee.type === 'MemberExpression') {
+      const target = methodTarget(this.extractIdentifier(expr.callee));
+      if (target) {
+        const line = loc ? loc.start.line : 0;
+        if (expr.arguments.length !== 1) {
+          this.addWarning('error', `'${this.extractCalleeNameForError(expr.callee)}' takes exactly one argument.`, line);
+          return null;
+        }
+        return {
+          type: 'Assignment',
+          target,
+          value: this.extractValue(expr.arguments[0]),
+          viaMethod: true,
+          loc,
+          range
+        };
       }
     }
 
@@ -717,7 +786,9 @@ class JavaScriptParser {
 
     // Support variable declarations in bodies (var latch1 = sticky({...}), let x = ...)
     if (stmt.type === 'VariableDeclaration') {
-      return this.transformVariableDeclaration(stmt);
+      const decl = this.transformVariableDeclaration(stmt);
+      if (decl && decl.type === 'ActionResultDeclaration') decl.nested = true;
+      return decl;
     }
 
     // Support nested if statements in bodies - recursively transform them

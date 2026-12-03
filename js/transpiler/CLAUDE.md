@@ -113,6 +113,16 @@ INAV uses "activators" - an LC only evaluates when its activator LC is true.
 For `a && b && c`, the transpiler chains: LC0=a, LC1=b (activator=0), LC2=c (activator=1).
 This is more efficient than explicit AND operations.
 
+### Action Results (`action_results.js`)
+Every LC has a result other LCs can read. `action_results.js` is the single table of how an
+action's result is written in JS: `const t = (inav.override.throttle = 1500)` (assigned),
+`const g = (inav.gvar[1] += 2)` (updated), `const c = inav.override.vtx.setPower(3)` (method, result
+differs from the value), and `cond && action` for an activator. Parser emits `ActionResultDeclaration`;
+codegen reuses `latchVariables` for name -> LC index. The decompiler hoists a referenced action to
+a top-level `const` only when the action and its activator chain read plain operands
+(`isSelfContainedAction`); otherwise it keeps the `logicCondition[N]` fallback with a warning.
+Any new node type that mutates state must also be added to `findMutatedVariables` in `optimizer.js`.
+
 ## Testing
 
 Tests are in `tests/transpiler/` (repo root). Run with:

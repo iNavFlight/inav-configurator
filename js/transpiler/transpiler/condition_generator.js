@@ -129,7 +129,7 @@ class ConditionGenerator {
    * @returns {number} The LC index of the final condition result
    */
   generate(condition, activatorId) {
-    return this.gate(this.compile(condition, activatorId), activatorId);
+    return this.gate(this.generateOperand(condition, activatorId), activatorId);
   }
 
   /**
@@ -151,14 +151,22 @@ class ConditionGenerator {
       { type: OPERAND_TYPE.LC, value: lcIndex }, { type: OPERAND_TYPE.VALUE, value: 1 }, activatorId);
   }
 
-  /** @private */
-  compile(condition, activatorId) {
+  /**
+   * Generate a condition that is only read as an operand of an LC emitted at the same
+   * activatorId. That LC is 0 whenever the activator is false, so the operand needs no gate
+   * of its own (gating it would cost an LC and change nothing).
+   */
+  generateOperand(condition, activatorId) {
     if (!condition) {
       // The error fails the compile, so the returned index is never used
       this.errorHandler.addError('Missing or unsupported condition', null, 'unsupported_condition');
       return this.getLcIndex();
     }
+    return this.dispatch(condition, activatorId);
+  }
 
+  /** @private */
+  dispatch(condition, activatorId) {
     switch (condition.type) {
       case 'BinaryExpression':
         return this.generateBinary(condition, activatorId);
@@ -200,8 +208,7 @@ class ConditionGenerator {
 
     // Check if this is a latch variable (from sticky assignment)
     if (this.latchVariables && this.latchVariables.has(varName)) {
-      // Return the LC index directly - the sticky LC is already a boolean condition
-      return this.latchVariables.get(varName);
+      return this.latchVariables.get(varName); // gated by generate() when used under an activator
     }
 
     // Check if this is a let/const variable
@@ -480,8 +487,8 @@ class ConditionGenerator {
       return rightId;
     } else {
       // OR: Use explicit OR operation
-      const leftId = this.generate(condition.left, activatorId);
-      const rightId = this.generate(condition.right, activatorId);
+      const leftId = this.generateOperand(condition.left, activatorId);
+      const rightId = this.generateOperand(condition.right, activatorId);
 
       return this.pushLogicCommand(OPERATION.OR,
         { type: OPERAND_TYPE.LC, value: leftId },
@@ -503,8 +510,8 @@ class ConditionGenerator {
 
     // Pattern: !(a && b) → NAND
     if (arg.type === 'LogicalExpression' && arg.operator === '&&') {
-      const leftId = this.generate(arg.left, activatorId);
-      const rightId = this.generate(arg.right, activatorId);
+      const leftId = this.generateOperand(arg.left, activatorId);
+      const rightId = this.generateOperand(arg.right, activatorId);
       return this.pushLogicCommand(OPERATION.NAND,
         { type: OPERAND_TYPE.LC, value: leftId },
         { type: OPERAND_TYPE.LC, value: rightId },
@@ -514,8 +521,8 @@ class ConditionGenerator {
 
     // Pattern: !(a || b) → NOR
     if (arg.type === 'LogicalExpression' && arg.operator === '||') {
-      const leftId = this.generate(arg.left, activatorId);
-      const rightId = this.generate(arg.right, activatorId);
+      const leftId = this.generateOperand(arg.left, activatorId);
+      const rightId = this.generateOperand(arg.right, activatorId);
       return this.pushLogicCommand(OPERATION.NOR,
         { type: OPERAND_TYPE.LC, value: leftId },
         { type: OPERAND_TYPE.LC, value: rightId },
@@ -524,7 +531,7 @@ class ConditionGenerator {
     }
 
     // Default: generate argument, then apply NOT
-    const argId = this.generate(arg, activatorId);
+    const argId = this.generateOperand(arg, activatorId);
     return this.pushLogicCommand(OPERATION.NOT,
       { type: OPERAND_TYPE.LC, value: argId },
       { type: OPERAND_TYPE.VALUE, value: 0 },
@@ -550,8 +557,8 @@ class ConditionGenerator {
       // Check if alternate matches the NOT argument
       if (this.conditionsEqual(notArg, alternate)) {
         // This is XOR pattern
-        const leftId = this.generate(test, activatorId);
-        const rightId = this.generate(alternate, activatorId);
+        const leftId = this.generateOperand(test, activatorId);
+        const rightId = this.generateOperand(alternate, activatorId);
         return this.pushLogicCommand(OPERATION.XOR,
           { type: OPERAND_TYPE.LC, value: leftId },
           { type: OPERAND_TYPE.LC, value: rightId },
@@ -779,8 +786,8 @@ class ConditionGenerator {
         return this.getLcIndex();
       }
 
-      const leftId = this.generate(condition.arguments[0], activatorId);
-      const rightId = this.generate(condition.arguments[1], activatorId);
+      const leftId = this.generateOperand(condition.arguments[0], activatorId);
+      const rightId = this.generateOperand(condition.arguments[1], activatorId);
 
       return this.pushLogicCommand(OPERATION.XOR,
         { type: OPERAND_TYPE.LC, value: leftId },
@@ -795,8 +802,8 @@ class ConditionGenerator {
         return this.getLcIndex();
       }
 
-      const leftId = this.generate(condition.arguments[0], activatorId);
-      const rightId = this.generate(condition.arguments[1], activatorId);
+      const leftId = this.generateOperand(condition.arguments[0], activatorId);
+      const rightId = this.generateOperand(condition.arguments[1], activatorId);
 
       return this.pushLogicCommand(OPERATION.NAND,
         { type: OPERAND_TYPE.LC, value: leftId },
@@ -811,8 +818,8 @@ class ConditionGenerator {
         return this.getLcIndex();
       }
 
-      const leftId = this.generate(condition.arguments[0], activatorId);
-      const rightId = this.generate(condition.arguments[1], activatorId);
+      const leftId = this.generateOperand(condition.arguments[0], activatorId);
+      const rightId = this.generateOperand(condition.arguments[1], activatorId);
 
       return this.pushLogicCommand(OPERATION.NOR,
         { type: OPERAND_TYPE.LC, value: leftId },
