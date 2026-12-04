@@ -22,7 +22,7 @@ import { indexLcs, readsOf, writesBetween, writesOf, overlaps, effectsOf, confli
 import { ActionDecompiler } from './action_decompiler.js';
 import { buildReverseMapping } from './api_mapping_utility.js';
 import { ActivatorHoistingManager } from './activator_hoisting.js';
-import { getResultKind, RESULT_KIND, hasNameableResult, methodForProperty } from './action_results.js';
+import { getActionResult, getResultKind, RESULT_KIND, hasNameableResult } from './action_results.js';
 
 /**
  * Decompiler class
@@ -1634,6 +1634,7 @@ class Decompiler {
    * Activator LCs that existed only to gate such actions are not emitted separately.
    */
   registerActionResults(conditions, referencedAsOperand, referencedBySpecialOps) {
+    const byIndex = indexLcs(conditions);
     const vm = this.variableMap;
     const reserved = new Set(this.stickyVarNames.values());
     for (const group of [vm?.let_variables, vm?.var_variables, vm?.latch_variables]) {
@@ -1644,154 +1645,133 @@ class Decompiler {
     for (const [name, info] of Object.entries(vm?.latch_variables || {})) {
       if (info && info.lcIndex !== null && info.lcIndex !== undefined) customNames.set(info.lcIndex, name);
     }
+    const gates = (index) => conditions.some(c => !c._gap && c.activatorId === index && !this.hoistedAwayLCs.has(c.index));
 
-    const baseNames = {
-      [OPERATION.SET_VTX_POWER_LEVEL]: 'vtxPowerResult',
-      [OPERATION.SET_VTX_BAND]: 'vtxBandResult',
-      [OPERATION.SET_VTX_CHANNEL]: 'vtxChannelResult',
-      [OPERATION.SET_PROFILE]: 'profileResult',
-      [OPERATION.OVERRIDE_THROTTLE]: 'throttleResult',
-      [OPERATION.SET_OSD_LAYOUT]: 'osdLayoutResult'
-    };
-
-    for (const lc of conditions) {
-      if (lc._gap || !referencedAsOperand.has(lc.index) || !hasNameableResult(lc.operation)) continue;
+    const paths = [];
+    for (const lc of byIndex.values()) {
+      if (!referencedAsOperand.has(lc.index) || !hasNameableResult(lc.operation)) continue;
       // An action that other LCs use as their activator keeps its if block
-      if (conditions.some(c => !c._gap && c.activatorId === lc.index)) continue;
-      // The const is emitted at the top level, so it can only use things visible there
-      if (!this.isSelfContainedAction(lc, conditions, referencedAsOperand, referencedBySpecialOps)) continue;
+      if (gates(lc.index)) continue;
+      const path = this.hoistablePath(lc, byIndex, referencedAsOperand, referencedBySpecialOps);
+      if (!path) continue;
 
       let name = customNames.get(lc.index);
       if (!name) {
-        const base = baseNames[lc.operation] || 'gvarResult';
+        const base = getActionResult(lc.operation).name;
         name = base;
         for (let n = 2; reserved.has(name); n++) name = `${base}${n}`;
       }
       reserved.add(name);
       this.actionResultNames.set(lc.index, name);
       this.hoistedAwayLCs.add(lc.index);
+      paths.push(path);
     }
 
-    // Walk up each action's activator chain: an activator whose only job was gating hoisted
-    // actions is part of the const expression now, so it is not emitted on its own.
-    for (const lcIndex of Array.from(this.actionResultNames.keys())) {
-      let current = conditions.find(c => c.index === lcIndex)?.activatorId;
-      while (current !== undefined && current !== -1) {
-        const node = conditions.find(c => c.index === current);
-        if (!node || referencedAsOperand.has(current) || referencedBySpecialOps.has(current) ||
-            this.stickyVarNames.has(current)) break;
-        const remaining = conditions.filter(c => !c._gap && c.activatorId === current && !this.hoistedAwayLCs.has(c.index));
-        if (remaining.length > 0) break;
-        this.hoistedAwayLCs.add(current);
-        current = node.activatorId;
+    // An activator whose only job was gating hoisted actions is part of their const expressions now
+    for (const path of paths) {
+      for (const node of path) {
+        if (gates(node.index)) break;
+        this.hoistedAwayLCs.add(node.index);
       }
     }
   }
 
   /**
-   * True when `const x = chain && action` can be emitted at the top level: the action and every
-   * activator above it read only plain operands (no other LC, so no block-scoped consts, latches
-   * or hoisted variables) and no activator is something else needs by name.
+   * The activators above an LC, nearest first
+   * @returns {Array<Object>|null} null when the chain is broken (a missing LC or a cycle)
    */
-  isSelfContainedAction(lc, conditions, referencedAsOperand, referencedBySpecialOps) {
-    const plain = (node) => node.operandAType !== OPERAND_TYPE.LC && node.operandBType !== OPERAND_TYPE.LC;
-    if (!plain(lc)) return false;
-
-    // The const is emitted before all other statements, so it must not change evaluation order.
-    // A reader with a lower index sees last cycle's result in firmware, not the fresh one.
-    const isRead = (c) => !c._gap && ((c.operandAType === OPERAND_TYPE.LC && c.operandAValue === lc.index) ||
-                                      (c.operandBType === OPERAND_TYPE.LC && c.operandBValue === lc.index));
-    if (conditions.some(c => isRead(c) && c.index < lc.index)) return false;
-
-    // The chain is rendered again in the const, so an activator that keeps state (or that the
-    // if blocks still use) would become a second LC with its own state
-    const stateful = [OPERATION.STICKY, OPERATION.EDGE, OPERATION.DELAY, OPERATION.TIMER, OPERATION.DELTA];
-    const hoisted = [lc];
-    const seen = new Set();
-    let current = lc.activatorId;
-    while (current !== -1 && current !== undefined) {
-      if (seen.has(current)) return false;
-      seen.add(current);
-      const node = conditions.find(c => c.index === current);
-      if (!node || !plain(node) || stateful.includes(node.operation) ||
-          referencedAsOperand.has(current) || referencedBySpecialOps.has(current) ||
-          this.stickyVarNames.has(current)) return false;
-      hoisted.push(node);
-      current = node.activatorId;
+  activatorPath(lc, byIndex) {
+    const path = [];
+    for (let id = lc.activatorId; id !== -1; id = byIndex.get(id).activatorId) {
+      if (!byIndex.has(id) || path.includes(byIndex.get(id))) return null;
+      path.push(byIndex.get(id));
     }
+    return path;
+  }
 
-    // Moving a hoisted LC ahead of an earlier LC flips their order. That is only safe when
-    // neither writes state the other reads or writes.
-    const byIndex = indexLcs(conditions);
-    const hoistedSet = new Set(hoisted);
-    return hoisted.every(node => {
+  /**
+   * Activator path of an action that can be emitted at the top level as `const x = chain && action`,
+   * or null. The action and its activators must read only plain operands (no other LC, so no
+   * block-scoped consts, latches or hoisted variables), no activator may be something else needs
+   * by name, and moving them all to the top must not change what any LC computes.
+   */
+  hoistablePath(lc, byIndex, referencedAsOperand, referencedBySpecialOps) {
+    const plain = (node) => node.operandAType !== OPERAND_TYPE.LC && node.operandBType !== OPERAND_TYPE.LC;
+    if (!plain(lc)) return null;
+
+    // A reader with a lower index sees last cycle's result in firmware, not the fresh one
+    const reads = (c) => (c.operandAType === OPERAND_TYPE.LC && c.operandAValue === lc.index) ||
+                         (c.operandBType === OPERAND_TYPE.LC && c.operandBValue === lc.index);
+    if ([...byIndex.values()].some(c => c.index < lc.index && reads(c))) return null;
+
+    // The chain is rendered again in the const, so an activator that keeps state would become a
+    // second LC with its own state
+    const stateful = [OPERATION.STICKY, OPERATION.EDGE, OPERATION.DELAY, OPERATION.TIMER, OPERATION.DELTA];
+    const path = this.activatorPath(lc, byIndex);
+    if (!path || path.some(node => !plain(node) || stateful.includes(node.operation) ||
+        referencedAsOperand.has(node.index) || referencedBySpecialOps.has(node.index) ||
+        this.stickyVarNames.has(node.index))) return null;
+
+    // Moving an LC ahead of an earlier one flips their order. That is only safe when neither
+    // writes state the other reads or writes.
+    const moved = [lc, ...path];
+    const movedIndices = new Set(moved.map(node => node.index));
+    const safe = moved.every(node => {
       const mine = effectsOf([node.index], byIndex);
-      return !conditions.some(c => !c._gap && !hoistedSet.has(c) && c.index < node.index &&
+      return ![...byIndex.values()].some(c => !movedIndices.has(c.index) && c.index < node.index &&
         (conflicts(mine, effectsOf([c.index], byIndex)) ||
          (c.operation === node.operation && this.isActionOperation(c.operation))));
     });
+    return safe ? path : null;
   }
 
   /**
-   * The activator chain of an LC as one expression: a && b && c. Each activator is rendered
-   * without re-wrapping its own activator, which the chain already contains.
-   * @returns {string} empty when the LC has no activator
+   * An activator path as one expression: a && b && c. Each activator is rendered without
+   * re-wrapping its own activator, which the chain already contains.
+   * @returns {string} empty for an empty path
    */
-  activatorChainExpression(lc, conditions) {
-    const parts = [];
-    const seen = new Set();
-    let current = lc.activatorId;
-    while (current !== -1 && !seen.has(current)) {
-      seen.add(current);
-      const node = conditions.find(c => c.index === current);
-      if (!node) break;
+  activatorChainExpression(path, conditions) {
+    return path.map(node => {
       const previous = this._currentActivatorContext;
       this._currentActivatorContext = node.activatorId;
-      let text;
       try {
-        text = this.decompileOperand(OPERAND_TYPE.LC, current, conditions, new Set());
+        const text = this.decompileOperand(OPERAND_TYPE.LC, node.index, conditions, new Set());
+        return / \|\| | \? /.test(text) ? `(${text})` : text;
       } finally {
         this._currentActivatorContext = previous;
       }
-      parts.unshift(/ \|\| | \? /.test(text) ? `(${text})` : text);
-      current = node.activatorId;
-    }
-    return parts.join(' && ');
+    }).reverse().join(' && ');
   }
 
   /**
    * Result of a constant-true action when another LC reads it: 1 while it runs, 0 otherwise.
    */
   constantTrueResult(lc, conditions) {
-    const chain = this.activatorChainExpression(lc, conditions);
-    return chain ? `(${chain} ? 1 : 0)` : '1';
+    const path = this.activatorPath(lc, indexLcs(conditions));
+    if (!path) return this.unresolvedLcReference(lc.index);
+    return path.length ? `(${this.activatorChainExpression(path, conditions)} ? 1 : 0)` : '1';
   }
 
   /**
-   * const name = [conditions &&] action
-   * Assignment-form results are wrapped in parentheses (an assignment expression evaluates to the
-   * assigned value); actions whose firmware result differs are written as a method call.
+   * const name = [conditions &&] action. An assignment evaluates to the assigned value and
+   * `+=` / `-=` to the new value; actions whose firmware result differs use their method.
    */
   renderActionResult(lc, name, conditions) {
-    const lines = this.decompileAction(lc, conditions).split('\n');
-    const statement = lines.pop().trim().replace(/;$/, '');
-    const prefix = lines.length ? `${lines.join('\n')}\n` : '';
-
+    const result = getActionResult(lc.operation);
+    const operand = (type, value) => this.decompileOperand(type, value, conditions);
     let expression;
-    const kind = getResultKind(lc.operation);
-    const assignment = statement.match(/^(inav\.[\w.]+) = (.+)$/s);
-    const method = kind === RESULT_KIND.METHOD && assignment ? methodForProperty(assignment[1]) : null;
-    if (method) {
-      expression = `${method}(${assignment[2]})`;
+    if (result.kind === RESULT_KIND.METHOD) {
+      expression = `inav.${result.method}(${operand(lc.operandAType, lc.operandAValue)})`;
+    } else if (result.kind === RESULT_KIND.UPDATED) {
+      const op = lc.operation === OPERATION.GVAR_INC ? '+' : '-';
+      expression = `(${this.actionDecompiler.gvarTargetName(lc, conditions)} ${op}= ${operand(lc.operandBType, lc.operandBValue)})`;
     } else {
-      // inav.gvar[1] = inav.gvar[1] + 2 is the increment form: write it as +=
-      const compound = statement.match(/^(.+?) = \1 ([+-]) (.+)$/s);
-      expression = compound ? `(${compound[1]} ${compound[2]}= ${compound[3]})` : `(${statement})`;
+      expression = `(${this.decompileAction(lc, conditions).replace(/;$/, '')})`;
     }
-
-    const chain = this.activatorChainExpression(lc, conditions);
-    return `${prefix}const ${name} = ${chain ? `${chain} && ` : ''}${expression};`;
+    const chain = this.activatorChainExpression(this.activatorPath(lc, indexLcs(conditions)), conditions);
+    return `const ${name} = ${chain ? `${chain} && ` : ''}${expression};`;
   }
+
 
   /**
    * Placeholder for a reference to an LC result that has no JavaScript name.

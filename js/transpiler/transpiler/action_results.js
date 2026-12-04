@@ -34,69 +34,67 @@ export const RESULT_KIND = Object.freeze({
   CONSTANT_TRUE: 'constantTrue'
 });
 
-const KINDS = new Map([
-  [OPERATION.GVAR_SET, RESULT_KIND.ASSIGNED],
-  [OPERATION.OVERRIDE_THROTTLE, RESULT_KIND.ASSIGNED],
-  [OPERATION.SET_OSD_LAYOUT, RESULT_KIND.ASSIGNED],
-
-  [OPERATION.GVAR_INC, RESULT_KIND.UPDATED],
-  [OPERATION.GVAR_DEC, RESULT_KIND.UPDATED],
-
-  [OPERATION.SET_VTX_POWER_LEVEL, RESULT_KIND.METHOD],
-  [OPERATION.SET_VTX_BAND, RESULT_KIND.METHOD],
-  [OPERATION.SET_VTX_CHANNEL, RESULT_KIND.METHOD],
-  [OPERATION.SET_PROFILE, RESULT_KIND.METHOD],
-
-  [OPERATION.OVERRIDE_ARMING_SAFETY, RESULT_KIND.CONSTANT_TRUE],
-  [OPERATION.OVERRIDE_THROTTLE_SCALE, RESULT_KIND.CONSTANT_TRUE],
-  [OPERATION.SWAP_ROLL_YAW, RESULT_KIND.CONSTANT_TRUE],
-  [OPERATION.INVERT_ROLL, RESULT_KIND.CONSTANT_TRUE],
-  [OPERATION.INVERT_PITCH, RESULT_KIND.CONSTANT_TRUE],
-  [OPERATION.INVERT_YAW, RESULT_KIND.CONSTANT_TRUE],
-  [OPERATION.RC_CHANNEL_OVERRIDE, RESULT_KIND.CONSTANT_TRUE],
-  [OPERATION.LOITER_OVERRIDE, RESULT_KIND.CONSTANT_TRUE],
-  [OPERATION.OVERRIDE_MIN_GROUND_SPEED, RESULT_KIND.CONSTANT_TRUE],
-  [OPERATION.DISABLE_GPS_FIX, RESULT_KIND.CONSTANT_TRUE],
-  // Axis is always 0-2 from JavaScript, the only case where these return false is an invalid axis
-  [OPERATION.FLIGHT_AXIS_ANGLE_OVERRIDE, RESULT_KIND.CONSTANT_TRUE],
-  [OPERATION.FLIGHT_AXIS_RATE_OVERRIDE, RESULT_KIND.CONSTANT_TRUE]
-]);
+const { ASSIGNED, UPDATED, METHOD, CONSTANT_TRUE } = RESULT_KIND;
 
 /**
- * Method name (without the inav. prefix) -> writable property it calls.
- * `inav.override.vtx.setPower(3)` is exactly `inav.override.vtx.power = 3`, but the expression
- * evaluates to the firmware's result instead of the argument.
+ * Operation -> how its result is written. `name` is the decompiler's default const name.
+ * A METHOD entry calls `method`, which writes `property` exactly as the assignment does.
  */
-export const ACTION_METHODS = Object.freeze({
-  'override.vtx.setPower': 'override.vtx.power',
-  'override.vtx.setBand': 'override.vtx.band',
-  'override.vtx.setChannel': 'override.vtx.channel',
-  'override.setProfile': 'override.profile'
-});
+const RESULTS = new Map([
+  [OPERATION.GVAR_SET, { kind: ASSIGNED, name: 'gvarResult' }],
+  [OPERATION.OVERRIDE_THROTTLE, { kind: ASSIGNED, name: 'throttleResult' }],
+  [OPERATION.SET_OSD_LAYOUT, { kind: ASSIGNED, name: 'osdLayoutResult' }],
 
-const METHOD_FOR_PROPERTY = Object.freeze(
-  Object.fromEntries(Object.entries(ACTION_METHODS).map(([method, prop]) => [prop, method]))
-);
+  [OPERATION.GVAR_INC, { kind: UPDATED, name: 'gvarResult' }],
+  [OPERATION.GVAR_DEC, { kind: UPDATED, name: 'gvarResult' }],
+
+  [OPERATION.SET_VTX_POWER_LEVEL, { kind: METHOD, name: 'vtxPowerResult', method: 'override.vtx.setPower', property: 'override.vtx.power' }],
+  [OPERATION.SET_VTX_BAND, { kind: METHOD, name: 'vtxBandResult', method: 'override.vtx.setBand', property: 'override.vtx.band' }],
+  [OPERATION.SET_VTX_CHANNEL, { kind: METHOD, name: 'vtxChannelResult', method: 'override.vtx.setChannel', property: 'override.vtx.channel' }],
+  [OPERATION.SET_PROFILE, { kind: METHOD, name: 'profileResult', method: 'override.setProfile', property: 'override.profile' }],
+
+  [OPERATION.OVERRIDE_ARMING_SAFETY, { kind: CONSTANT_TRUE }],
+  [OPERATION.OVERRIDE_THROTTLE_SCALE, { kind: CONSTANT_TRUE }],
+  [OPERATION.SWAP_ROLL_YAW, { kind: CONSTANT_TRUE }],
+  [OPERATION.INVERT_ROLL, { kind: CONSTANT_TRUE }],
+  [OPERATION.INVERT_PITCH, { kind: CONSTANT_TRUE }],
+  [OPERATION.INVERT_YAW, { kind: CONSTANT_TRUE }],
+  [OPERATION.RC_CHANNEL_OVERRIDE, { kind: CONSTANT_TRUE }],
+  [OPERATION.LOITER_OVERRIDE, { kind: CONSTANT_TRUE }],
+  [OPERATION.OVERRIDE_MIN_GROUND_SPEED, { kind: CONSTANT_TRUE }],
+  [OPERATION.DISABLE_GPS_FIX, { kind: CONSTANT_TRUE }],
+  // Axis is always 0-2 from JavaScript, the only case where these return false is an invalid axis
+  [OPERATION.FLIGHT_AXIS_ANGLE_OVERRIDE, { kind: CONSTANT_TRUE }],
+  [OPERATION.FLIGHT_AXIS_RATE_OVERRIDE, { kind: CONSTANT_TRUE }]
+]);
+
+const METHODS = [...RESULTS.values()].filter(r => r.method);
+const strip = (path) => String(path).replace(/^inav\./, '');
+
+/** @returns {{kind: string, name?: string, method?: string, property?: string}|null} */
+export function getActionResult(operation) {
+  return RESULTS.get(operation) || null;
+}
 
 /** @returns {string|null} one of RESULT_KIND, or null when the operation has no named result */
 export function getResultKind(operation) {
-  return KINDS.get(operation) || null;
+  return getActionResult(operation)?.kind ?? null;
 }
 
-/** Property targeted by a method call path ('inav.' prefix optional), or null. */
+/** Property written by a method call path ('inav.' prefix optional), or null. */
 export function methodTarget(calleePath) {
-  const key = String(calleePath).replace(/^inav\./, '');
-  return Object.prototype.hasOwnProperty.call(ACTION_METHODS, key) ? `inav.${ACTION_METHODS[key]}` : null;
+  const entry = METHODS.find(r => r.method === strip(calleePath));
+  return entry ? `inav.${entry.property}` : null;
 }
 
 /** Method path for a writable property ('inav.' prefix optional), or null. */
 export function methodForProperty(property) {
-  const key = String(property).replace(/^inav\./, '');
-  return Object.prototype.hasOwnProperty.call(METHOD_FOR_PROPERTY, key) ? `inav.${METHOD_FOR_PROPERTY[key]}` : null;
+  const entry = METHODS.find(r => r.property === strip(property));
+  return entry ? `inav.${entry.method}` : null;
 }
 
 /** Operations that can be declared as `const x = ...` (they have a value worth naming). */
 export function hasNameableResult(operation) {
   const kind = getResultKind(operation);
-  return kind !== null && kind !== RESULT_KIND.CONSTANT_TRUE;
+  return kind !== null && kind !== CONSTANT_TRUE;
 }

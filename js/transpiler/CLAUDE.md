@@ -120,7 +120,7 @@ action's result is written in JS: `const t = (inav.override.throttle = 1500)` (a
 differs from the value), and `cond && action` for an activator. Parser emits `ActionResultDeclaration`;
 codegen reuses `latchVariables` for name -> LC index. The decompiler hoists a referenced action to
 a top-level `const` only when the action and its activator chain read plain operands
-(`isSelfContainedAction`); otherwise it keeps the `logicCondition[N]` fallback with a warning.
+(`hoistablePath`); otherwise it keeps the `logicCondition[N]` fallback with a warning.
 Any new node type that mutates state must also be added to `findMutatedVariables` in `optimizer.js`.
 
 ## Testing

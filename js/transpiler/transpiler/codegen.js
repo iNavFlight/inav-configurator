@@ -202,9 +202,8 @@ class INAVCodeGenerator {
    */
   generateActionResultDeclaration(stmt) {
     const activatorId = stmt.condition ? this.generateCondition(stmt.condition, -1) : -1;
-    this.generateAction(stmt.action, activatorId);
-    // The action's logic condition is the last one emitted (gvar arithmetic ends with its GVAR_SET)
-    const resultId = this.lcIndex - 1;
+    const resultId = this.generateAction(stmt.action, activatorId);
+    if (resultId === undefined) return;
     this.latchVariables.set(stmt.name, resultId);
     // Recorded in the variable map so the decompiler can keep the name the user chose
     const symbol = this.variableHandler?.getVariable(stmt.name);
@@ -743,6 +742,7 @@ class INAVCodeGenerator {
   /**
    * Generate action logic condition
    * Delegates to ActionGenerator helper class
+   * @returns {number|undefined} index of the action's LC, for an Assignment that compiled
    */
   generateAction(action, activatorId) {
     // Handle StickyAssignment specially - it creates LCs and tracks latch variables
@@ -771,7 +771,7 @@ class INAVCodeGenerator {
       this.errorHandler.addError(`Unsupported statement (${action?.type}) in a body`, action, 'unsupported_statement');
       return;
     }
-    this.actionGenerator.generate(action, activatorId);
+    return this.actionGenerator.generate(action, activatorId);
   }
 
   /**

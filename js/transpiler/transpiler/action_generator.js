@@ -45,6 +45,7 @@ class ActionGenerator {
    * Generate action logic condition
    * @param {Object} action - Action AST node
    * @param {number} activatorId - Activator LC index
+   * @returns {number|undefined} index of the action's LC, undefined after an error
    */
   generate(action, activatorId) {
     if (!action || action.type !== 'Assignment') return;
@@ -61,26 +62,22 @@ class ActionGenerator {
 
     // Handle gvar assignment (with or without inav. prefix)
     if (normalizedTarget.startsWith('gvar[')) {
-      this.generateGvarAssignment(action, activatorId);
-      return;
+      return this.generateGvarAssignment(action, activatorId);
     }
 
     // Handle RC channel assignment: rc[5] = 1500 (with or without inav. prefix)
     if (normalizedTarget.startsWith('rc[')) {
-      this.generateRcAssignment(target, value, activatorId);
-      return;
+      return this.generateRcAssignment(target, value, activatorId);
     }
 
     // Handle override operations (expects inav.override. prefix)
     if (target.startsWith('inav.override.') || normalizedTarget.startsWith('override.')) {
-      this.generateOverride(target, value, activatorId);
-      return;
+      return this.generateOverride(target, value, activatorId);
     }
 
     // Handle variable assignment (var variables resolve to gvar[N])
     if (this.variableHandler && this.variableHandler.isVariable(normalizedTarget)) {
-      this.generateVariableAssignment(action, activatorId);
-      return;
+      return this.generateVariableAssignment(action, activatorId);
     }
 
     this.errorHandler.addError(
@@ -108,11 +105,9 @@ class ActionGenerator {
     }
 
     if (action.operation) {
-      this.generateGvarArithmetic(action, gvar, activatorId);
-    } else {
-      // Simple assignment: gvar[0] = 100
-      this.pushLogicCommand(OPERATION.GVAR_SET, gvar.indexOperand, this.getOperand(action.value), activatorId);
+      return this.generateGvarArithmetic(action, gvar, activatorId);
     }
+    return this.pushLogicCommand(OPERATION.GVAR_SET, gvar.indexOperand, this.getOperand(action.value), activatorId);
   }
 
   /**
@@ -172,12 +167,12 @@ class ActionGenerator {
       return;
     }
     const resultId = this.pushLogicCommand(arithmetic, left, right, activatorId);
-    this.pushLogicCommand(OPERATION.GVAR_SET, gvar.indexOperand, { type: OPERAND_TYPE.LC, value: resultId }, activatorId);
+    return this.pushLogicCommand(OPERATION.GVAR_SET, gvar.indexOperand, { type: OPERAND_TYPE.LC, value: resultId }, activatorId);
   }
 
   /** @private */
   pushGvarIncDec(operation, gvar, amount, activatorId) {
-    this.pushLogicCommand(operation, gvar.indexOperand, amount, activatorId);
+    return this.pushLogicCommand(operation, gvar.indexOperand, amount, activatorId);
   }
 
   /**
@@ -213,7 +208,7 @@ class ActionGenerator {
 
     // Generate RC_CHANNEL_OVERRIDE operation (38)
     // operandA = channel number (1-based), operandB = value
-    this.pushLogicCommand(OPERATION.RC_CHANNEL_OVERRIDE,
+    return this.pushLogicCommand(OPERATION.RC_CHANNEL_OVERRIDE,
       { type: OPERAND_TYPE.VALUE, value: channel },
       valueOperand,
       activatorId
@@ -242,14 +237,14 @@ class ActionGenerator {
       const axisMap = { 'roll': 0, 'pitch': 1, 'yaw': 2 };
       const axisIndex = axisMap[flightAxisMatch[1]];
 
-      this.pushLogicCommand(operation,
+      return this.pushLogicCommand(operation,
         { type: 0, value: axisIndex },  // operandA = axis index
         valueOperand,                    // operandB = angle/rate value
         activatorId
       );
     } else {
       // Standard INAV pattern: operandA = value, operandB = 0 (matches firmware)
-      this.pushLogicCommand(operation,
+      return this.pushLogicCommand(operation,
         valueOperand,
         { type: 0, value: 0 },
         activatorId
@@ -294,7 +289,7 @@ class ActionGenerator {
 
         const resultId = this.pushLogicCommand(op, left, right, activatorId);
 
-        this.pushLogicCommand(OPERATION.GVAR_SET,
+        return this.pushLogicCommand(OPERATION.GVAR_SET,
           { type: OPERAND_TYPE.VALUE, value: index },
           { type: OPERAND_TYPE.LC, value: resultId },
           activatorId
@@ -302,7 +297,7 @@ class ActionGenerator {
       } else {
         // Simple assignment
         const valueOperand = this.getOperand(value);
-        this.pushLogicCommand(OPERATION.GVAR_SET,
+        return this.pushLogicCommand(OPERATION.GVAR_SET,
           { type: OPERAND_TYPE.VALUE, value: index },
           valueOperand,
           activatorId
