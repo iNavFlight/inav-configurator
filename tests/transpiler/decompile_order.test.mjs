@@ -103,6 +103,20 @@ describe('decompile -> compile does the same thing', () => {
         assert.match(decompiled, /inav\.gvar\[1\] = cond1;/);
     });
 
+    // The read used to be inlined after the profile change, so it saw the new profile
+    test('a flight operand read is declared before an action that changes it in the same cycle', () => {
+        for (const [action, operand] of [['42 0 2', 'activeProfile'], ['41 0 500', 'loiterRadius'], ['56 0 10', 'minGroundSpeed']]) {
+            const param = { activeProfile: 33, loiterRadius: 32, minGroundSpeed: 46 }[operand];
+            const decompiled = new Decompiler().decompile(toLcs([
+                `logic 0 1 -1 2 2 ${param} 0 1 0`, `logic 1 1 -1 ${action} 0 0 0`, 'logic 2 1 -1 18 0 0 4 0 0']), null);
+            const code = decompiled.code;
+            assert.ok(code.indexOf(`const cond1 = inav.flight.${operand}`) !== -1 &&
+                code.indexOf('const cond1') < code.search(/^inav\.override/m), code);
+            assert.match(code, /inav\.gvar\[0\] = cond1;/);
+            transpile(code);
+        }
+    });
+
     test('a value tested for nonzero is one LC, and its else is an else', () => {
         const lcs = transpile('if (inav.gvar[0] - 2) { inav.gvar[1] = 1; } else { inav.gvar[2] = 1; }');
         assert.equal(lcs.length, 5, lcs.join('\n'));
