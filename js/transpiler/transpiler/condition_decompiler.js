@@ -58,6 +58,8 @@ class ConditionDecompiler {
   constructor(context) {
     this.decompileOperand = context.decompileOperand;
     this.addWarning = context.addWarning;
+    this.isBooleanOperation = context.isBooleanOperation;
+    this.isHoisted = context.isHoisted || (() => false);
   }
 
   /**
@@ -75,6 +77,14 @@ class ConditionDecompiler {
     const unaryHandler = SIMPLE_UNARY_OPS[lc.operation];
     if (unaryHandler) {
       return unaryHandler(left);
+    }
+
+    // AND with a nonzero constant is x's truthiness as 0/1: the compiler gates a shared condition
+    // and tests a value for nonzero this way. JS `x && 1` would not compile as a value.
+    if (lc.operation === OPERATION.AND && lc.operandBType === OPERAND_TYPE.VALUE && lc.operandBValue !== 0) {
+      const isBoolean = lc.operandAType === OPERAND_TYPE.LC &&
+        this.isBooleanOperation?.(allConditions?.find(c => c.index === lc.operandAValue)?.operation);
+      return isBoolean ? left : `${left} !== 0`;
     }
 
     // Check simple binary operations (template string with left and right)
@@ -155,7 +165,8 @@ class ConditionDecompiler {
       // Only do structural optimizations if inner LC has no activator
       // If it has an activator, it may be hoisted and we should use decompileOperand
       // to get the hoisted variable name (which preserves the activator relationship)
-      if (innerLC && innerLC.activatorId === -1) {
+      // A hoisted inner LC is read by its name, which holds the value from where it is declared
+      if (innerLC && innerLC.activatorId === -1 && !this.isHoisted(innerLcIndex)) {
         // Double negation: NOT(NOT(x)) -> x
         if (innerLC.operation === OPERATION.NOT) {
           // Recursively decompile the inner NOT's operand

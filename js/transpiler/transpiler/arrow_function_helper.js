@@ -9,7 +9,7 @@
 
 'use strict';
 
-import { extractValue as sharedExtractValue, extractIdentifier as sharedExtractIdentifier } from './expression_utils.js';
+import { extractValue as sharedExtractValue, extractIdentifier as sharedExtractIdentifier, buildAssignment } from './expression_utils.js';
 
 class ArrowFunctionHelper {
   constructor(codegen) {
@@ -89,6 +89,8 @@ class ArrowFunctionHelper {
       else if (stmt.type === 'IfStatement') {
         const ifAction = this.transformIfStatement(stmt);
         if (ifAction) actions.push(ifAction);
+      } else {
+        this.reportUnsupportedStatement(stmt);
       }
     }
 
@@ -119,6 +121,16 @@ class ArrowFunctionHelper {
     };
   }
 
+  /** @private */
+  reportUnsupportedStatement(stmt) {
+    if (stmt.type === 'EmptyStatement') return;
+    this.codegen.errorHandler.addError(
+      `Unsupported statement (${stmt.type}) in a block. Supported: assignments and if/else`,
+      stmt,
+      'unsupported_statement'
+    );
+  }
+
   /**
    * Extract actions from a block statement
    */
@@ -141,6 +153,8 @@ class ArrowFunctionHelper {
       } else if (stmt.type === 'IfStatement') {
         const ifAction = this.transformIfStatement(stmt);
         if (ifAction) actions.push(ifAction);
+      } else {
+        this.reportUnsupportedStatement(stmt);
       }
     }
     return actions;
@@ -176,7 +190,7 @@ class ArrowFunctionHelper {
       return {
         type: 'BinaryExpression',
         operator: expr.operator,
-        left: this.extractIdentifier(expr.left),
+        left: this.extractValue(expr.left),
         right: this.extractValue(expr.right)
       };
     }
@@ -236,36 +250,7 @@ class ArrowFunctionHelper {
    */
   transformAssignment(expr, loc, range) {
     if (!expr.left || !expr.right) return null;
-
-    const target = this.extractIdentifier(expr.left);
-    const rightExpr = expr.right;
-
-    // Check if right side is binary expression (arithmetic)
-    if (rightExpr.type === 'BinaryExpression') {
-      const operator = rightExpr.operator;
-      const arithmeticOps = ['+', '-', '*', '/', '%'];
-
-      if (arithmeticOps.includes(operator)) {
-        return {
-          type: 'Assignment',
-          target,
-          operation: operator,
-          left: this.extractIdentifier(rightExpr.left),
-          right: this.extractValue(rightExpr.right),
-          loc,
-          range
-        };
-      }
-    }
-
-    // Simple assignment
-    return {
-      type: 'Assignment',
-      target,
-      value: this.extractValue(rightExpr),
-      loc,
-      range
-    };
+    return buildAssignment(expr, loc, range, (e) => this.extractIdentifier(e), (e) => this.extractValue(e));
   }
 
   /**
