@@ -377,4 +377,49 @@ describe('review fixes: silent miscompiles and ordering', () => {
         assert.equal(lcs[lcs.length - 1].operation, 20); // GVAR_DEC with LC operand
         assert.equal(lcs[lcs.length - 1].operandBType, T.LC);
     });
+
+    test('a guard before && that is not a condition is an error, not dropped', () => {
+        for (const code of ['const r = ({a: inav.gvar[0] = 2}) && (inav.gvar[1] = 5);',
+                            'const r = (inav.gvar[0] = 2) && (inav.gvar[1] = 5);']) {
+            assert.ok(!transpile(`${code}\ninav.gvar[2] = r;`).success, code);
+        }
+    });
+
+    // Each was hoisted to the top, ahead of the earlier LC whose result it changes
+    for (const [name, lcs] of [
+        ['an RC override of the channel the action reads', [
+            lc(0, -1, 38, T.VALUE, 1, T.VALUE, 1500), lc(1, -1, OP.GVAR_SET, T.VALUE, 0, T.RC, 1),
+            lc(2, -1, OP.GVAR_SET, T.VALUE, 1, T.LC, 1)]],
+        ['a read of the active profile that the action changes', [
+            lc(0, -1, OP.GVAR_SET, T.VALUE, 0, T.FLIGHT, 33), lc(1, -1, 42, T.VALUE, 2),
+            lc(2, -1, OP.GVAR_SET, T.VALUE, 1, T.LC, 1)]],
+        ['an earlier action of the same kind', [
+            lc(0, -1, OP.SET_VTX_POWER_LEVEL, T.VALUE, 1), lc(1, -1, OP.SET_VTX_POWER_LEVEL, T.VALUE, 3),
+            lc(2, -1, OP.GVAR_SET, T.VALUE, 1, T.LC, 1)]],
+    ]) {
+        test(`hoisting does not move an action ahead of ${name}`, () => {
+            const { code } = decompile(lcs);
+            assert.doesNotMatch(code, /^const /m, code);
+        });
+    }
+
+    test('an action under a stateful activator is not hoisted, which would duplicate the activator', () => {
+        for (const activator of [lc(0, -1, 47, T.GVAR, 2, T.VALUE, 0), lc(0, -1, 50, T.GVAR, 2, T.VALUE, 5),
+                                 lc(0, -1, 49, T.VALUE, 100, T.VALUE, 200), lc(0, -1, 48, T.GVAR, 2, T.VALUE, 100)]) {
+            const { code } = decompile([activator, lc(1, 0, OP.SET_VTX_POWER_LEVEL, T.VALUE, 3),
+                lc(2, -1, OP.GVAR_SET, T.VALUE, 0, T.LC, 1), lc(3, 0, 42, T.VALUE, 2)]);
+            assert.doesNotMatch(code, /^const /m, code);
+        }
+    });
+
+    test('mag calibration is not assumed true: builds without a magnetometer return 0', () => {
+        const { code, warnings } = decompile([lc(0, -1, 54, T.VALUE, 0), lc(1, -1, OP.GVAR_SET, T.VALUE, 0, T.LC, 0)]);
+        assert.match(warnings.join('\n'), /logicCondition\[0\]/, code);
+    });
+
+    test('an action with no nameable result is not described as always true', () => {
+        const r = transpile('const h = (inav.override.headingTarget = 90);');
+        assert.ok(!r.success);
+        assert.doesNotMatch(r.error, /always true/);
+    });
 });

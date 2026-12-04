@@ -118,10 +118,10 @@ describe('decompile -> compile does the same thing', () => {
     });
 
     // It used to decompile as `gvar[0]`, which is the old value while the write is inactive
-    test('reading a gvar write\'s result is a warning, not a read of the gvar', () => {
+    test('reading a gvar write\'s result reads the result, not the gvar', () => {
         const decompiled = new Decompiler().decompile(toLcs([
             'logic 0 1 -1 6 1 1 0 0 0', 'logic 1 1 0 18 0 0 0 5 0', 'logic 2 1 -1 18 0 1 4 1 0']), null);
-        assert.match(decompiled.warnings.join('\n'), /logicCondition\[1\]/);
+        assert.match(decompiled.code, /const gvarResult = inav\.rc\[1\]\.high && \(inav\.gvar\[0\] = 5\);/, decompiled.code);
         assert.doesNotMatch(decompiled.code, /= (inav\.)?gvar\[0\];/, decompiled.code);
     });
 

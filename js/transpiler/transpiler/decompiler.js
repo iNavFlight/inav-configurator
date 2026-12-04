@@ -1703,7 +1703,9 @@ class Decompiler {
                                       (c.operandBType === OPERAND_TYPE.LC && c.operandBValue === lc.index));
     if (conditions.some(c => isRead(c) && c.index < lc.index)) return false;
 
-    // The action plus its activator chain all move to the top
+    // The chain is rendered again in the const, so an activator that keeps state (or that the
+    // if blocks still use) would become a second LC with its own state
+    const stateful = [OPERATION.STICKY, OPERATION.EDGE, OPERATION.DELAY, OPERATION.TIMER, OPERATION.DELTA];
     const hoisted = [lc];
     const seen = new Set();
     let current = lc.activatorId;
@@ -1711,7 +1713,7 @@ class Decompiler {
       if (seen.has(current)) return false;
       seen.add(current);
       const node = conditions.find(c => c.index === current);
-      if (!node || !plain(node) || node.operation === OPERATION.STICKY ||
+      if (!node || !plain(node) || stateful.includes(node.operation) ||
           referencedAsOperand.has(current) || referencedBySpecialOps.has(current) ||
           this.stickyVarNames.has(current)) return false;
       hoisted.push(node);
@@ -1720,47 +1722,14 @@ class Decompiler {
 
     // Moving a hoisted LC ahead of an earlier LC flips their order. That is only safe when
     // neither writes state the other reads or writes.
-    const effects = (c) => this.stateEffects(c);
-    // `gvar:*` (a dynamic slot) overlaps every gvar key
-    const same = (x, y) => x === y || (x.startsWith('gvar:') && y.startsWith('gvar:') && (x === 'gvar:*' || y === 'gvar:*'));
-    const hits = (keys, others) => keys.some(k => others.some(o => same(k, o)));
-    const conflict = (a, b) => hits(a.writes, b.reads) || hits(a.writes, b.writes) || hits(b.writes, a.reads);
+    const byIndex = indexLcs(conditions);
     const hoistedSet = new Set(hoisted);
-    for (const node of hoisted) {
-      const mine = effects(node);
-      if (conditions.some(c => !c._gap && !hoistedSet.has(c) && c.index < node.index &&
-                               conflict(mine, effects(c)))) return false;
-    }
-    return true;
-  }
-
-  /**
-   * State an LC reads and writes within one cycle, as keys compared in isSelfContainedAction.
-   * Gvar slots are `gvar:N` (`gvar:*` for a dynamic slot). Other actions write a key for their
-   * operation. RC overrides write `rc` and RC operands read it.
-   */
-  stateEffects(c) {
-    const reads = [];
-    const writes = [];
-    const gvarOps = [OPERATION.GVAR_SET, OPERATION.GVAR_INC, OPERATION.GVAR_DEC];
-    const operands = [[c.operandAType, c.operandAValue], [c.operandBType, c.operandBValue]];
-    const writesGvar = gvarOps.includes(c.operation);
-    operands.forEach(([type, value], i) => {
-      if (writesGvar && i === 0) return; // operand A of a gvar write is its slot, not a read
-      if (type === OPERAND_TYPE.GVAR) reads.push(`gvar:${value}`);
-      if (type === OPERAND_TYPE.RC) reads.push('rc');
+    return hoisted.every(node => {
+      const mine = effectsOf([node.index], byIndex);
+      return !conditions.some(c => !c._gap && !hoistedSet.has(c) && c.index < node.index &&
+        (conflicts(mine, effectsOf([c.index], byIndex)) ||
+         (c.operation === node.operation && this.isActionOperation(c.operation))));
     });
-    if (writesGvar) {
-      const slotType = c.operandAType;
-      writes.push(slotType === OPERAND_TYPE.VALUE ? `gvar:${c.operandAValue}` : 'gvar:*');
-      if (slotType === OPERAND_TYPE.GVAR) reads.push(`gvar:${c.operandAValue}`);
-      if (c.operation !== OPERATION.GVAR_SET) reads.push(writes[0]); // INC/DEC read the slot too
-    } else if (c.operation === OPERATION.RC_CHANNEL_OVERRIDE) {
-      writes.push('rc');
-    } else if (this.isActionOperation(c.operation)) {
-      writes.push(`op:${c.operation}`);
-    }
-    return { reads, writes };
   }
 
   /**

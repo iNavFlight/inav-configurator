@@ -192,8 +192,10 @@ class SemanticAnalyzer {
     }
 
     const kind = this.getActionResultKind(action);
-    if (kind === null || kind === RESULT_KIND.CONSTANT_TRUE) {
+    if (kind === RESULT_KIND.CONSTANT_TRUE) {
       this.addError(`'${action.target}' does not have a result value that can be named (it is always true when it runs, so use its condition instead).`, line);
+    } else if (kind === null) {
+      this.addError(`The result of '${action.target}' cannot be named in JavaScript.`, line);
     } else if (kind === RESULT_KIND.METHOD && !action.viaMethod) {
       const method = methodForProperty(action.target);
       this.addError(`'${action.target} = ...' evaluates to the assigned value, but the firmware result is different (for example the new level only on the cycle it changes). Use ${method}(...) to read the result.`, line);

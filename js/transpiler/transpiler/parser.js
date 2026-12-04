@@ -355,7 +355,12 @@ class JavaScriptParser {
 
     if (!action || action.type !== 'Assignment') return null;
 
-    return { condition: condition ? this.transformCondition(condition) : null, action };
+    if (!condition) return { condition: null, action };
+    const transformed = this.transformCondition(condition);
+    if (!transformed) {
+      this.addWarning('error', 'Unsupported condition before && in an action result', loc ? loc.start.line : 0);
+    }
+    return { condition: transformed, action };
   }
 
   /**

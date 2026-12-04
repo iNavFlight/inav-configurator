@@ -20,7 +20,7 @@
  * what `cond && action` does in JavaScript.
  *
  * Operations not listed here (RTH, landing, altitude target, port set, heading target, gimbal
- * sensitivity: build-dependent or wrapped results) have no named result.
+ * sensitivity, mag calibration: build-dependent or wrapped results) have no named result.
  */
 
 'use strict';
@@ -57,7 +57,6 @@ const KINDS = new Map([
   [OPERATION.LOITER_OVERRIDE, RESULT_KIND.CONSTANT_TRUE],
   [OPERATION.OVERRIDE_MIN_GROUND_SPEED, RESULT_KIND.CONSTANT_TRUE],
   [OPERATION.DISABLE_GPS_FIX, RESULT_KIND.CONSTANT_TRUE],
-  [OPERATION.RESET_MAG_CALIBRATION, RESULT_KIND.CONSTANT_TRUE],
   // Axis is always 0-2 from JavaScript, the only case where these return false is an invalid axis
   [OPERATION.FLIGHT_AXIS_ANGLE_OVERRIDE, RESULT_KIND.CONSTANT_TRUE],
   [OPERATION.FLIGHT_AXIS_RATE_OVERRIDE, RESULT_KIND.CONSTANT_TRUE]
