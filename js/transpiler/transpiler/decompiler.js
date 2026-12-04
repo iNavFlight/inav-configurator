@@ -1517,13 +1517,9 @@ class Decompiler {
               return hoistedVarName;
             }
 
-            // Don't inline action operations (they produce side effects, not boolean values)
-            // Instead, describe what the action does for clarity
+            // An action's result is not the state it writes (it is 0 while the action is
+            // inactive, and the state can be written again before it is read)
             if (this.isActionOperation(referencedLC.operation)) {
-              const actionDesc = this.describeActionForCondition(referencedLC, allConditions);
-              if (actionDesc) {
-                return actionDesc;
-              }
               return this.unresolvedLcReference(value);
             }
             // Don't inline STICKY - its state is maintained internally
@@ -1596,34 +1592,6 @@ class Decompiler {
       default:
         this.addWarning(`Unknown operand type ${type}`);
         return `/* unknown operand type ${type}, value ${value} */`;
-    }
-  }
-
-  /**
-   * Describe an action operation when used as a condition reference
-   * In INAV, action LCs can be referenced as conditions (truthy when successful/non-zero)
-   * @param {Object} lc - Logic condition with action operation
-   * @param {Array} allConditions - All conditions for resolution
-   * @returns {string|null} Description or null to use default logicCondition[N]
-   */
-  describeActionForCondition(lc, allConditions) {
-    switch (lc.operation) {
-      case OPERATION.GVAR_SET:
-      case OPERATION.GVAR_INC:
-      case OPERATION.GVAR_DEC: {
-        // GVAR operations return the resulting value
-        // Return just the variable - JS truthiness handles non-zero check
-        if (lc.operandAType !== OPERAND_TYPE.VALUE) {
-          return `gvar[${this.decompileOperand(lc.operandAType, lc.operandAValue, allConditions)}]`;
-        }
-        const gvarIndex = lc.operandAValue;
-        return this.getVarNameForGvar(gvarIndex) || `gvar[${gvarIndex}]`;
-      }
-
-      // Other action operations don't have meaningful boolean values
-      // Return null to use default logicCondition[N] reference
-      default:
-        return null;
     }
   }
 

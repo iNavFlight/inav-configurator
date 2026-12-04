@@ -111,10 +111,18 @@ describe('decompile -> compile does the same thing', () => {
                 `logic 0 1 -1 2 2 ${param} 0 1 0`, `logic 1 1 -1 ${action} 0 0 0`, 'logic 2 1 -1 18 0 0 4 0 0']), null);
             const code = decompiled.code;
             assert.ok(code.indexOf(`const cond1 = inav.flight.${operand}`) !== -1 &&
-                code.indexOf('const cond1') < code.search(/^inav\.override/m), code);
+                code.indexOf('const cond1') < code.search(/^\s*inav\.override/m), code);
             assert.match(code, /inav\.gvar\[0\] = cond1;/);
             transpile(code);
         }
+    });
+
+    // It used to decompile as `gvar[0]`, which is the old value while the write is inactive
+    test('reading a gvar write\'s result is a warning, not a read of the gvar', () => {
+        const decompiled = new Decompiler().decompile(toLcs([
+            'logic 0 1 -1 6 1 1 0 0 0', 'logic 1 1 0 18 0 0 0 5 0', 'logic 2 1 -1 18 0 1 4 1 0']), null);
+        assert.match(decompiled.warnings.join('\n'), /logicCondition\[1\]/);
+        assert.doesNotMatch(decompiled.code, /= (inav\.)?gvar\[0\];/, decompiled.code);
     });
 
     test('a value tested for nonzero is one LC, and its else is an else', () => {
