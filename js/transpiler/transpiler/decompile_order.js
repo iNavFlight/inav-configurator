@@ -8,9 +8,16 @@
 
 'use strict';
 
-import { OPERATION, OPERAND_TYPE } from './inav_constants.js';
+import { OPERATION, OPERAND_TYPE, FLIGHT_PARAM } from './inav_constants.js';
 
 const GVAR_WRITE_OPS = [OPERATION.GVAR_SET, OPERATION.GVAR_INC, OPERATION.GVAR_DEC];
+
+// Actions that change a flight operand within the same cycle
+const FLIGHT_WRITES = new Map([
+  [OPERATION.SET_PROFILE, FLIGHT_PARAM.ACTIVE_PROFILE],
+  [OPERATION.LOITER_OVERRIDE, FLIGHT_PARAM.LOITER_RADIUS],
+  [OPERATION.OVERRIDE_MIN_GROUND_SPEED, FLIGHT_PARAM.MIN_GROUND_SPEED],
+]);
 
 /**
  * @param {Array} conditions - enabled LCs (gap markers allowed)
@@ -23,6 +30,7 @@ export function indexLcs(conditions) {
 function operandReads(type, value, byIndex, seen, reads) {
   if (type === OPERAND_TYPE.GVAR) reads.add(`g${value}`);
   else if (type === OPERAND_TYPE.RC_CHANNEL) reads.add('rc');
+  else if (type === OPERAND_TYPE.FLIGHT) reads.add(`f${value}`);
   else if (type === OPERAND_TYPE.LC && byIndex) addReads(byIndex.get(value), byIndex, seen, reads);
 }
 
@@ -40,7 +48,7 @@ function addReads(lc, byIndex, seen, reads) {
 /**
  * Everything an LC's value depends on: gvars and rc channels it reads, through the LCs it reads
  * and its activator chain.
- * @returns {Set<string>} 'g<n>' per gvar, 'rc' for any rc channel
+ * @returns {Set<string>} 'g<n>' per gvar, 'rc' for any rc channel, 'f<n>' per flight operand
  */
 export function readsOf(lc, byIndex) {
   const reads = new Set();
@@ -48,7 +56,7 @@ export function readsOf(lc, byIndex) {
   return reads;
 }
 
-/** The gvars and rc channels an LC's own operands read, not through other LCs */
+/** The gvars, rc channels and flight operands an LC's own operands read, not through other LCs */
 export function directReads(lc) {
   const reads = new Set();
   const target = GVAR_WRITE_OPS.includes(lc.operation) && lc.operandAType === OPERAND_TYPE.VALUE;
@@ -108,13 +116,15 @@ export function isStaleAt(inlined, at, byIndex) {
 }
 
 /**
- * @returns {Set<string>} 'g<n>', or 'g*' when the gvar index is not a constant; 'rc' for an RC override
+ * @returns {Set<string>} 'g<n>', or 'g*' when the gvar index is not a constant; 'rc' for an RC override;
+ *   'f<n>' for an action that changes flight operand n
  */
 export function writesOf(lc) {
   if (GVAR_WRITE_OPS.includes(lc.operation)) {
     return new Set([lc.operandAType === OPERAND_TYPE.VALUE ? `g${lc.operandAValue}` : 'g*']);
   }
   if (lc.operation === OPERATION.RC_CHANNEL_OVERRIDE) return new Set(['rc']);
+  if (FLIGHT_WRITES.has(lc.operation)) return new Set([`f${FLIGHT_WRITES.get(lc.operation)}`]);
   return new Set();
 }
 
