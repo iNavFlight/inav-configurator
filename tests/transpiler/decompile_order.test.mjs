@@ -84,6 +84,19 @@ describe('decompile -> compile does the same thing', () => {
         test(name, () => assertSameBehaviour(transpile(code)));
     }
 
+    // The else condition's const used to be declared after the else body that reads it
+    for (const [name, lcs] of [
+        ['else body reads the else condition, which a later write makes stale', [
+            'logic 0 1 -1 2 5 0 0 3 0', 'logic 1 1 0 18 0 0 0 0 0', 'logic 2 1 -1 12 4 0 0 0 0',
+            'logic 3 1 2 18 0 1 4 2 0', 'logic 4 1 -1 18 0 0 0 9 0', 'logic 5 1 -1 18 0 2 4 2 0']],
+        ['nested if in an else body tests the stale else condition', [
+            'logic 0 1 -1 2 5 0 0 3 0', 'logic 1 1 0 18 0 0 0 0 0', 'logic 2 1 -1 12 4 0 0 0 0',
+            'logic 3 1 2 3 4 2 0 5 0', 'logic 4 1 3 18 0 1 0 1 0', 'logic 5 1 -1 18 0 0 0 9 0',
+            'logic 6 1 -1 18 0 2 4 2 0']],
+    ]) {
+        test(name, () => assertSameBehaviour(lcs));
+    }
+
     test('a value read after a write to its gvar is declared where it is computed', () => {
         const decompiled = new Decompiler().decompile(toLcs(transpile('const b = inav.gvar[0] + 1; inav.gvar[0] = 0; inav.gvar[1] = b;')), null).code;
         assert.ok(decompiled.indexOf('const cond1 = ') < decompiled.indexOf('inav.gvar[0] = 0'), decompiled);

@@ -478,7 +478,13 @@ class Decompiler {
         const at = items.findIndex(item => item.lc?.index === index);
         if (at === -1) {
           items.splice(this.positionedConstAt(items, index, byIndex), 0, { lc: byIndex.get(index), positioned: true });
-        } else if (!(at > 0 && items[at - 1].tree && this.isElseOf(items[at].lc, items[at - 1].lc))) {
+        } else if (at > 0 && items[at - 1].tree && this.isElseOf(items[at].lc, items[at - 1].lc)) {
+          // NOT(if condition) has the if condition's value, so it is declared before the if,
+          // where both the if and the else body can read it
+          const ifLc = items[at - 1].lc;
+          items[at].declared = true;
+          items.splice(at - 1, 0, { lc: items[at].lc, positioned: true, at: ifLc.index });
+        } else {
           // A root is declared just before its if, so that consts its body reads can go in between
           items.splice(at, 0, { lc: items[at].lc, positioned: true });
           items[at + 1].declared = true;
@@ -518,7 +524,7 @@ class Decompiler {
         if (codeBlocks.length > 0) codeBlocks.push('');
         previousIf = null;
       } else if (item.positioned) {
-        codeBlocks.push(this.positionedConst(item.lc, conditions));
+        codeBlocks.push(this.positionedConst(item.lc, conditions, item.at));
         previousIf = null;
       } else {
         previousIf = this.renderRoot(item, conditions, codeBlocks, previousIf, positioned);
@@ -562,7 +568,6 @@ class Decompiler {
       const elseBody = this.renderSiblings(tree.children, conditions, 1);
       codeBlocks[previousIf.at] = codeBlocks[previousIf.at].replace(/\}$/, '} else {') +
         elseBody.map(code => '\n' + code).join('') + '\n}';
-      if (positioned.has(rootLc.index)) codeBlocks.push(this.positionedConst(rootLc, conditions));
       return null;
     }
     if (positioned.has(rootLc.index) && !declared) codeBlocks.push(this.positionedConst(rootLc, conditions));
@@ -588,12 +593,15 @@ class Decompiler {
     return isPlainIf ? { lc: rootLc, at: codeBlocks.length - 1 } : null;
   }
 
-  /** `const name = <value>;` declared where the firmware evaluates the LC */
-  positionedConst(lc, conditions) {
+  /**
+   * `const name = <value>;` declared where the firmware evaluates the LC
+   * @param {number} at - LC index whose position the declaration takes, if not the LC's own
+   */
+  positionedConst(lc, conditions, at = lc.index) {
     const varName = this.hoistingManager.getHoistedVarName(lc.index);
     const byIndex = indexLcs(conditions);
     const { inlined } = inlinedLcs(lc, byIndex, new Set(), index => index !== lc.index && this.isReadByName(byIndex.get(index)));
-    if (isStaleAt(inlined, lc.index, byIndex)) {
+    if (isStaleAt(inlined, at, byIndex)) {
       this.addWarning(`An LC that LC ${lc.index} reads depends on a gvar written before LC ${lc.index} runs; the decompiled code may read the new value`);
     }
     if (lc.activatorId === -1) {
@@ -864,16 +872,16 @@ class Decompiler {
     };
     // A positioned const's name is written where it is declared and read where it is used
     const name = index => `lc${index}`;
-    const evaluate = (lc, context = activatorChain(lc.activatorId, byIndex)) => {
+    const evaluate = (lc, context = activatorChain(lc.activatorId, byIndex), at = lc.index) => {
       const { inlined, named } = inlinedLcs(lc, byIndex, context, isNamed);
       for (const x of inlined) for (const key of directReads(x)) push({ key, at: x.index, write: false });
-      for (const x of named) if (positioned.has(x.index)) push({ key: name(x.index), named: x.index, at: lc.index, write: false });
-      for (const key of writesOf(lc)) push({ key, at: lc.index, write: true });
+      for (const x of named) if (positioned.has(x.index)) push({ key: name(x.index), named: x.index, at, write: false });
+      for (const key of writesOf(lc)) push({ key, at, write: true });
     };
     // A const tests its activators itself
-    const declare = (lc) => {
-      evaluate(lc, new Set());
-      push({ key: name(lc.index), named: lc.index, at: lc.index, write: true });
+    const declare = (lc, at = lc.index) => {
+      evaluate(lc, new Set(), at);
+      push({ key: name(lc.index), named: lc.index, at, write: true });
     };
     // `if (name)` runs just after the firmware evaluates the LC
     const test = (lc) => push({ key: name(lc.index), named: lc.index, at: lc.index + 0.5, write: false });
@@ -898,13 +906,12 @@ class Decompiler {
     let previousTree = null;
     items.forEach((item, i) => {
       if (item.positioned) {
-        declare(item.lc);
+        declare(item.lc, item.at);
         previousTree = null;
       } else if (item.tree) {
         const isElse = previousTree && this.isElseOf(item.lc, previousTree.lc);
         if (positioned.has(item.lc.index) && !isElse && !item.declared) declare(item.lc);
         visit(isElse ? item.tree.children : [item.tree]);
-        if (positioned.has(item.lc.index) && isElse) declare(item.lc);
         previousTree = item;
       } else {
         previousTree = null;
