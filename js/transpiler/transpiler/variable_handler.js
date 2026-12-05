@@ -213,6 +213,11 @@ class VariableHandler {
         this.findGvarInExpression(node.condition);
       }
 
+      // const x = cond && action: the action is a nested assignment
+      if (node.type === 'ActionResultDeclaration' && node.action) {
+        walk(node.action);
+      }
+
       // Walk arrays
       if (Array.isArray(node)) {
         node.forEach(walk);
@@ -305,7 +310,7 @@ class VariableHandler {
   }
 
   /**
-   * Check if identifier is an assignment to 'let' variable (error)
+   * Check if identifier is an assignment to a 'let' or 'latch' variable (error)
    *
    * @param {string} target - Assignment target identifier
    * @param {Object} loc - Source location
@@ -313,15 +318,15 @@ class VariableHandler {
    */
   checkLetReassignment(target, loc) {
     const symbol = this.symbols.get(target);
-    if (symbol && symbol.kind === 'let') {
-      this.errors.push({
-        message: `Cannot reassign 'let' variable '${target}'. Use 'var' for mutable variables.`,
-        line: loc ? loc.start.line : 0,
-        code: 'let_reassignment'
-      });
-      return true;
-    }
-    return false;
+    if (!symbol || symbol.kind === 'var') return false;
+    this.errors.push({
+      message: symbol.kind === 'let'
+        ? `Cannot reassign 'let' variable '${target}'. Use 'var' for mutable variables.`
+        : `Cannot assign to '${target}': it names a logic condition's result and is read-only.`,
+      line: loc ? loc.start.line : 0,
+      code: 'let_reassignment'
+    });
+    return true;
   }
 
   /**
