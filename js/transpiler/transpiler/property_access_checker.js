@@ -10,6 +10,7 @@
 'use strict';
 
 import apiDefinitions from '../api/definitions/index.js';
+import { RC_CHANNEL } from './inav_constants.js';
 
 /**
  * Helper class for checking property access validity
@@ -136,21 +137,21 @@ class PropertyAccessChecker {
 
   /**
    * Check RC channel access validity
-   * Uses 1-based indexing to match INAV firmware (rc[1] through rc[18])
+   * Uses 1-based indexing to match INAV firmware
    * @private
    */
   checkRcChannelAccess(propPath, line) {
     const match = propPath.match(/^rc\[(\d+)\](?:\.(\w+))?$/);
     if (!match) {
-      this.addError(`Invalid RC channel syntax: '${propPath}'. Expected format: rc[1] through rc[18], optionally with .value, .low, .mid, or .high`, line);
+      this.addError(`Invalid RC channel syntax: '${propPath}'. Expected format: rc[1] through rc[${RC_CHANNEL.MAX_CHANNEL}], optionally with .value, .low, .mid, or .high`, line);
       return;
     }
 
     const channelIndex = parseInt(match[1]);
     const property = match[2]; // may be undefined for rc[N] alone
 
-    if (channelIndex < 1 || channelIndex > 18) {
-      this.addError(`RC channel index ${channelIndex} out of range. INAV supports rc[1] through rc[18]`, line);
+    if (channelIndex < RC_CHANNEL.MIN_CHANNEL || channelIndex > RC_CHANNEL.MAX_CHANNEL) {
+      this.addError(`RC channel index ${channelIndex} out of range. INAV supports rc[1] through rc[${RC_CHANNEL.MAX_CHANNEL}]`, line);
       return;
     }
 

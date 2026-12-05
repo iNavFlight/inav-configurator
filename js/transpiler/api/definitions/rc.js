@@ -4,19 +4,20 @@
  * Location: js/transpiler/api/definitions/rc.js
  * 
  * RC receiver channel values and states.
- * INAV supports up to 18 RC channels.
+ * Logic conditions can read and override RC channels 1-34.
  */
 
 'use strict';
 
+import { RC_CHANNEL } from '../../transpiler/inav_constants.js';
+
 // Generate RC channel definitions
-// RC channels are accessed as rc[1] through rc[18] (1-based, matching INAV firmware)
+// RC channels are accessed as rc[1] through rc[N] (1-based, matching INAV firmware)
 // Each channel has: value, low, mid, high properties
 
 const rcChannels = {};
 
-// Generate 18 RC channels (1-based indexing: rc[1] through rc[18])
-for (let i = 1; i <= 18; i++) {
+for (let i = RC_CHANNEL.MIN_CHANNEL; i <= RC_CHANNEL.MAX_CHANNEL; i++) {
   rcChannels[i] = {
     type: 'object',
     desc: `RC channel ${i}`,

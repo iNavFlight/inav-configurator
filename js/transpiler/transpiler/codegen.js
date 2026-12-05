@@ -19,6 +19,7 @@ import { buildForwardMapping } from './api_mapping_utility.js';
 import {
   OPERAND_TYPE,
   OPERATION,
+  RC_CHANNEL,
   getOperationName
 } from './inav_constants.js';
 import apiDefinitions from './../api/definitions/index.js';
@@ -41,11 +42,11 @@ const INDEXED_OPERAND_DEFS = {
   'rc[': {
     regex: /^rc\[(\d+)\](?:\.value)?$/,
     type: OPERAND_TYPE.RC_CHANNEL,
-    min: 1,
-    max: 18,
-    syntaxError: (v) => `Invalid rc syntax '${v}'. Expected rc[1-18] or rc[1-18].value`,
+    min: RC_CHANNEL.MIN_CHANNEL,
+    max: RC_CHANNEL.MAX_CHANNEL,
+    syntaxError: (v) => `Invalid rc syntax '${v}'. Expected rc[1-${RC_CHANNEL.MAX_CHANNEL}] or rc[1-${RC_CHANNEL.MAX_CHANNEL}].value`,
     syntaxCode: 'invalid_rc',
-    boundsError: (i) => `Invalid rc channel ${i}. Must be 1-18.`,
+    boundsError: (i) => `Invalid rc channel ${i}. Must be 1-${RC_CHANNEL.MAX_CHANNEL}.`,
     boundsCode: 'invalid_rc_index'
   },
   'pid[': {
@@ -900,7 +901,7 @@ class INAVCodeGenerator {
       }
 
       this.errorHandler.addError(
-        `Unknown operand '${value}'. Available: inav.flight.*, inav.rc[1-18], inav.gvar[0-7], inav.waypoint.*, inav.pid[0-3]`,
+        `Unknown operand '${value}'. Available: inav.flight.*, inav.rc[1-${RC_CHANNEL.MAX_CHANNEL}], inav.gvar[0-7], inav.waypoint.*, inav.pid[0-3]`,
         null,
         'unknown_operand'
       );

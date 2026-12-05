@@ -12,6 +12,7 @@
 // TODO: getDefinition and isWritable functions don't exist in api/definitions/index.js
 // This import may need to be fixed or these functions implemented
 import apiDefinitions from '../api/definitions/index.js';
+import { RC_CHANNEL } from '../transpiler/inav_constants.js';
 
 /**
  * Severity levels for diagnostics
@@ -472,7 +473,7 @@ function checkAPIUsage(line, lineNumber, monaco) {
         'RC channels use 1-based indexing. rc[0] is invalid - use rc[1] for the first channel.',
         DiagnosticSeverity.Error,
         'INVALID_RC_ZERO',
-        'INAV RC channels are numbered 1-18, not 0-17'
+        `INAV RC channels are numbered 1-${RC_CHANNEL.MAX_CHANNEL}, not 0-${RC_CHANNEL.MAX_CHANNEL - 1}`
       ));
     }
   }
