@@ -275,6 +275,24 @@ class Decompiler {
   }
 
   /**
+   * Names from a saved variable map, by LC index, for the LCs that still have the operation the
+   * name was given to. The LCs on the FC can change after the map was saved.
+   * @param {Object} group - let_variables or latch_variables
+   * @param {boolean} requireOperation - whether an entry saved without an operation is ignored
+   * @returns {Map<number, string>}
+   */
+  savedNames(group, byIndex, requireOperation) {
+    const names = new Map();
+    for (const [name, info] of Object.entries(group || {})) {
+      const lc = byIndex.get(info?.lcIndex);
+      if (!lc) continue;
+      if (info.operation === undefined ? requireOperation : info.operation !== lc.operation) continue;
+      names.set(lc.index, name);
+    }
+    return names;
+  }
+
+  /**
    * Apply custom variable names from variable map as a final rename pass.
    * This renames cond1, cond2, etc. to user-defined names if available.
    * @param {string} code - The generated code with generic names
@@ -286,13 +304,8 @@ class Decompiler {
       return code;
     }
 
-    // Build mapping: LC index -> custom variable name
-    const lcIndexToCustomName = new Map();
-    for (const [customName, info] of Object.entries(this.variableMap.let_variables)) {
-      if (info.lcIndex !== null && info.lcIndex !== undefined) {
-        lcIndexToCustomName.set(info.lcIndex, customName);
-      }
-    }
+    // Maps saved before operations were recorded name let variables by index alone
+    const lcIndexToCustomName = this.savedNames(this.variableMap.let_variables, indexLcs(conditions), false);
 
     // Build mapping: LC index -> generated name (cond1, cond2, etc.)
     const lcIndexToGeneratedName = new Map();
@@ -1641,10 +1654,7 @@ class Decompiler {
       if (group) Object.keys(group).forEach(name => reserved.add(name));
     }
     // Names the user chose for a result in a previous compile are kept
-    const customNames = new Map();
-    for (const [name, info] of Object.entries(vm?.latch_variables || {})) {
-      if (info && info.lcIndex !== null && info.lcIndex !== undefined) customNames.set(info.lcIndex, name);
-    }
+    const customNames = this.savedNames(vm?.latch_variables, byIndex, true);
     const gates = (index) => conditions.some(c => !c._gap && c.activatorId === index && !this.hoistedAwayLCs.has(c.index));
 
     const paths = [];

@@ -70,6 +70,7 @@ class INAVCodeGenerator {
     this.lcIndex = 0; // Current logic condition index
     this.commands = [];
     this.lcActivators = []; // LC index -> activator LC index (-1 = none)
+    this.lcOperations = []; // LC index -> operation
     this.lcToLineMapping = {}; // Map LC index -> source line number for highlighting
     this.currentSourceLine = null; // Current source line being processed (for line tracking)
     this.lineOffset = 0; // Line offset from auto-added imports (set by transpiler)
@@ -122,6 +123,7 @@ class INAVCodeGenerator {
     this.lcIndex = 0;
     this.commands = [];
     this.lcActivators = [];
+    this.lcOperations = [];
     this.ifConditionLcs.clear();
     this.declaredBindings = [];
     this.lastStatementEndLine = 0;  // Track for blank line gap detection
@@ -292,6 +294,7 @@ class INAVCodeGenerator {
     }
 
     this.lcActivators[lcIndex] = activatorId;
+    this.lcOperations[lcIndex] = operation;
     this.lcIndex++;
     return lcIndex;
   }
@@ -1035,6 +1038,16 @@ class INAVCodeGenerator {
    * This allows variable names to be preserved between sessions
    * @returns {Object} Variable map with let_variables, var_variables, and latch_variables
    */
+  /**
+   * How a variable map entry identifies its LC. The operation lets the decompiler tell whether
+   * the LC at that index is still the one the name was given to.
+   */
+  savedLc(lcIndex) {
+    const entry = { lcIndex };
+    if (this.lcOperations[lcIndex] !== undefined) entry.operation = this.lcOperations[lcIndex];
+    return entry;
+  }
+
   buildVariableMap() {
     const map = {
       let_variables: {},
@@ -1060,11 +1073,11 @@ class INAVCodeGenerator {
             expression: '/* expression unavailable */',
             type: 'let'
           };
-          if (lcIndex !== undefined) { entry.lcIndex = lcIndex; }
+          if (lcIndex !== undefined) Object.assign(entry, this.savedLc(lcIndex));
           map.let_variables[name] = entry;
         } else {
           const entry = { expression: expression, type: 'let' };
-          if (lcIndex !== undefined) { entry.lcIndex = lcIndex; }
+          if (lcIndex !== undefined) Object.assign(entry, this.savedLc(lcIndex));
           map.let_variables[name] = entry;
         }
       } else if (symbol.kind === 'var') {
@@ -1074,9 +1087,7 @@ class INAVCodeGenerator {
         };
       } else if (symbol.kind === 'latch') {
         // Latch variables reference LC indices, not gvar slots
-        map.latch_variables[name] = {
-          lcIndex: symbol.lcIndex
-        };
+        map.latch_variables[name] = this.savedLc(symbol.lcIndex);
       }
     }
 
