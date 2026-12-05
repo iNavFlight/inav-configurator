@@ -15,8 +15,7 @@
 
 import { describePreset, describeBuild } from './vehicle3dModel.js';
 import { createVehicleViewer } from './vehicle3dViewer.js';
-import { previewSource, captionKey } from './mixerPreviewModel.js';
-import i18n from './localization';
+import { previewSource } from './mixerPreviewModel.js';
 
 // Labels in the small preview: smaller than on the wizard page (vehicle3dScene.js default 20 px)
 const LABEL_PIXELS = 13;
@@ -26,12 +25,6 @@ const state = {
     noWebgl: false,
     element: null,
 };
-
-function caption(key) {
-    if (!key) return '';
-    const m = i18n.getMessage(key);
-    return m === false ? '' : m;
-}
 
 function hide($preview) {
     $preview.removeClass('has-3d');
@@ -49,7 +42,7 @@ const mixerPreview3d = {
         }
         let $wrap = $preview.find('.mixer-preview-3d-wrap');
         if (!$wrap.length) {
-            $wrap = $('<div class="mixer-preview-3d-wrap"><div class="mixer-preview-3d"></div><div class="mixer-preview-3d-caption"></div></div>');
+            $wrap = $('<div class="mixer-preview-3d-wrap"><div class="mixer-preview-3d"></div></div>');
             $preview.append($wrap);
         }
         $wrap.removeClass('is-hidden');
@@ -71,7 +64,6 @@ const mixerPreview3d = {
         state.viewer.setDescription(description, src.key);
         // build: every surface gets its label or none (describeBuild would number the rest)
         state.viewer.show({ labels: src.kind === 'build' ? src.labels : undefined });
-        $wrap.find('.mixer-preview-3d-caption').text(caption(captionKey(src)));
         $preview.addClass('has-3d');
         return true;
     },

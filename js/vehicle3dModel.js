@@ -10,7 +10,8 @@
  * Model frame (metres): +X right (starboard), +Y up, +Z aft. The nose points
  * to -Z. Origin roughly at the wing root leading edge / frame centre.
  *
- * Description: { type, name, generic, parts: [part], airframe: [shape], view: [x, y, z] }
+ * Description: { type, name, generic, parts: [part], airframe: [shape], view: [x, y, z], mount? }
+ * mount (airplanes): [x, 0, z] where an FC sits, on top of the airframe above that point
  * Part: {
  *   id, role, kind, side ('L'|'R'|null), label, servo (number|null),
  *   motor (1-based motor rule index|null), spin ('cw'|'ccw'|null, seen from above),
@@ -625,7 +626,9 @@ function buildAirplane(spec) {
         parts.push(freePart(s, partBase(s), i, list.length, [0, g.bottomY - 0.12, 0.0]));
     });
 
-    return { airframe, parts };
+    // where an FC would sit: above the wing root at mid chord
+    const mount = [0, 0, g.wing.root[2] + g.wing.rootChord / 2];
+    return { airframe, parts, mount };
 }
 
 function spoilerJoint(def, side, span) {
@@ -679,20 +682,34 @@ function airplaneMotorPartsRaw(g, spec, m) {
                 disc(add(at, [0, 0, -0.02]), [0, 0, 1], 0.034, 'dark')], labelAt: add(at, [0, 0.07, 0.02]) });
         return [p];
     }
-    // wing motors: nacelle on the leading edge of the given side
+    // wing motors on the given side: 'wingPusher' behind the trailing edge, 'wingTractor' in a
+    // nacelle on the leading edge; 'wing' (preset, no build): a flying wing pushes, an airplane pulls
     const side = m.side || 'L';
-    const s = spec.style === 'wing' ? 0.3 : 0.32;
+    const wing = spec.style === 'wing';
+    const s = wing ? 0.3 : 0.32;
     const st = g.wing.at(side, s);
-    if (spec.style === 'wing') {
-        const at = add(st.te, [0, 0.0, 0.03]);
-        return [motorPart(m.index, at, [0, 0, 1], 0.09, null, { bell: 0.012 })];
+    const pusher = m.place === 'wingPusher' || (m.place === 'wing' && wing);
+    if (pusher) {
+        const at = add(st.te, [0, wing ? 0 : -0.012, 0.03]);
+        const p = motorPart(m.index, at, [0, 0, 1], wing ? 0.09 : 0.1, null, { bell: 0.012 });
+        // an airplane wing is thin: the motor sits on the end of a nacelle under the wing
+        if (!wing) {
+            p.meshes.push(loft([{ z: st.le[2] - 0.04, w: 0, h: 0, y: at[1] - 0.004, x: st.le[0] },
+                { z: st.le[2] - 0.015, w: 0.04, h: 0.045, y: at[1] - 0.004, x: st.le[0] },
+                { z: st.le[2] + 0.05, w: 0.05, h: 0.055, y: at[1], x: lerp(st.le, st.te, 0.3)[0] },
+                { z: at[2] - 0.005, w: 0.03, h: 0.03, y: at[1], x: at[0] }], 'body'));
+        }
+        return [p];
     }
-    const at = add(st.le, [0, -0.012, -0.09]);
-    const p = motorPart(m.index, at, [0, 0, -1], 0.11, null, { bell: 0.014 });
+    const r = wing ? 0.09 : 0.11;
+    const at = add(st.le, [0, -0.012, wing ? -0.08 : -0.09]);
+    const p = motorPart(m.index, at, [0, 0, -1], r, null, { bell: wing ? 0.012 : 0.014 });
+    // nacelle from the propeller back into the wing; a flying wing's chord is short
+    const tail = wing ? Math.min(0.16, (st.te[2] - st.le[2]) * 0.8) : 0.2;
     p.meshes.push(loft([{ z: at[2] + 0.005, w: 0.03, h: 0.03, y: at[1], x: at[0] },
         { z: at[2] + 0.04, w: 0.05, h: 0.055, y: at[1], x: at[0] },
-        { z: st.le[2] + 0.12, w: 0.045, h: 0.05, y: at[1] + 0.004, x: at[0] },
-        { z: st.le[2] + 0.2, w: 0, h: 0, y: at[1] + 0.008, x: at[0] }], 'body'));
+        { z: st.le[2] + tail * 0.6, w: 0.045, h: 0.05, y: at[1] + 0.004, x: at[0] },
+        { z: st.le[2] + tail, w: 0, h: 0, y: at[1] + 0.008, x: at[0] }], 'body'));
     return [p];
 }
 
@@ -871,8 +888,8 @@ function describeAirplanePreset(preset, motorMixer, servoMixer) {
         place: m.side ? 'wing' : (isWing ? 'pusher' : 'nose') }));
     // no motor rules (Custom Airplane): an unnumbered nose propeller so it still looks like a plane
     if (!motors.length) motors.push({ index: 0, place: isWing ? 'pusher' : 'nose' });
-    const { airframe, parts } = buildAirplane({ style, tail, surfaces, motors });
-    return { type: isWing ? 'flyingWing' : 'airplane', style, airframe, parts, view: [0.8, 1.2, 1.3] };
+    const { airframe, parts, mount } = buildAirplane({ style, tail, surfaces, motors });
+    return { type: isWing ? 'flyingWing' : 'airplane', style, airframe, parts, mount, view: [0.8, 1.2, 1.3] };
 }
 
 // ---------------------------------------------------------------- multirotor
@@ -1229,7 +1246,7 @@ function describePreset(preset, opts = {}) {
  * A flying wing (tail 'none' or 'wingRudder') is always the 'wing' style; its rudder
  * sits in a fin on the rear centre body.
  * Motors as the build's motor rules (motorRulesFor): one motor (nose, pusher, mast, EDF)
- * is motor 1; two wing motors (twin) are motor 1 left, motor 2 right (motor 1 has the
+ * is motor 1; two wing motors (twin pushing, twinTractor pulling) are motor 1 left, motor 2 right (motor 1 has the
  * positive yaw weight, as airplaneMotors() places it).
  * One servo for both ailerons (singleAileron) is one part with a joint on each wing,
  * the left one mirrored (+1 = right trailing edge up).
@@ -1238,7 +1255,7 @@ function describeBuild(build, opts = {}) {
     const gen = generate(build);
     const b = gen.build;
     const wing = isFlyingWing(b.tail);
-    const powered = ['nose', 'pusher', 'twin'].includes(b.drive);
+    const powered = ['nose', 'pusher', 'twin', 'twinTractor'].includes(b.drive);
     const style = wing ? 'wing' : (opts.style || (powered ? 'motorglider' : 'glider'));
     const first = opts.firstServo ?? 1;
     const labels = opts.labels || {};
@@ -1252,12 +1269,13 @@ function describeBuild(build, opts = {}) {
     const motors = [];
     if (b.drive === 'nose') motors.push({ index: 1, place: 'nose' });
     if (b.drive === 'pusher') motors.push({ index: 1, place: style === 'wing' ? 'pusher' : 'pusherPod' });
-    if (b.drive === 'twin') motors.push({ index: 1, side: 'L', place: 'wing' }, { index: 2, side: 'R', place: 'wing' });
+    if (b.drive === 'twin') motors.push({ index: 1, side: 'L', place: 'wingPusher' }, { index: 2, side: 'R', place: 'wingPusher' });
+    if (b.drive === 'twinTractor') motors.push({ index: 1, side: 'L', place: 'wingTractor' }, { index: 2, side: 'R', place: 'wingTractor' });
     if (style === 'jet' && b.drive === 'none') motors.push({ index: 1, place: 'tailEdf' });
     const tail = wing ? 'none' : (b.tail === 'vtail' ? 'vtail' : 'conventional');
-    const { airframe, parts } = buildAirplane({ style, tail, surfaces, motors });
+    const { airframe, parts, mount } = buildAirplane({ style, tail, surfaces, motors });
     return { type: wing ? 'flyingWing' : 'airplane', style, name: opts.name || '', generic: false, platform: PLATFORM.AIRPLANE,
-        airframe, parts, view: style === 'jet' || wing ? [0.8, 1.2, 1.3] : [0.7, 1.5, 1.2], build: b };
+        airframe, parts, mount, view: style === 'jet' || wing ? [0.8, 1.2, 1.3] : [0.7, 1.5, 1.2], build: b };
 }
 
 export {

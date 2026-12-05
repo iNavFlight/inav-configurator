@@ -19,8 +19,27 @@
  *   io.isArmed()                  -> Promise<boolean>
  */
 
-// Distance from middle a servo is driven to: about a quarter of a full throw, clearly visible
-const DRIVE_OFFSET_US = 250;
+// Distance from middle a servo is driven to while identifying, chosen on the safety page.
+// Small by default: a servo that is not centred, or a function whose end stop is near 1500 us
+// (spoiler closed, gear retracted), must not be driven hard into its stop. Never beyond the
+// endpoints min / max of the Outputs tab (the firmware clamps there too, servos.c:874).
+const DRIVE_OFFSETS_US = [100, 175, 250];
+const DRIVE_OFFSET_US = DRIVE_OFFSETS_US[0];
+// Mixer input MAX, constant 500 (src/main/flight/servos.h:56, servos.c:694)
+const MAX_INPUT = 29;
+// Searching a surface (oscillate): the servo swings by DRIVE_OFFSET_US to both sides of its
+// middle, one period in OSCILLATE_PERIOD_MS, a new middle written about every OSCILLATE_STEP_MS
+// (plus the time the FC takes to answer)
+const OSCILLATE_PERIOD_MS = 1200;
+const OSCILLATE_STEP_MS = 60;
+
+// Servo output while oscillating, t ms after the start: rest +/- offset as a sine, never
+// beyond min or max (servos.c:874)
+function oscillateTarget(cfg, t, offset = DRIVE_OFFSET_US) {
+    const rest = Math.max(cfg.min, Math.min(cfg.middle, cfg.max));
+    const us = Math.round(rest + offset * Math.sin(2 * Math.PI * t / OSCILLATE_PERIOD_MS));
+    return Math.max(cfg.min, Math.min(us, cfg.max));
+}
 
 // Mixer inputs that carry throttle, src/main/flight/servos.h:30, :34
 const THROTTLE_INPUTS = [3, 7];
@@ -44,17 +63,17 @@ function isLeftover(config, firstServo = 1) {
 /*
  * Where to drive a servo for identification, and in which direction that is.
  * The wizard measures the direction a surface moves for an output above middle.
- * Up by DRIVE_OFFSET_US if there is room (or at least as much as below), else
+ * Up by offset if there is room (or at least as much as below), else
  * down, and the clicked direction is inverted (sign -1). Never beyond min or max.
  */
-function driveTarget(cfg) {
+function driveTarget(cfg, offset = DRIVE_OFFSET_US) {
     const rest = Math.max(cfg.min, Math.min(cfg.middle, cfg.max)); // servos.c:874
     const up = cfg.max - rest;
     const down = rest - cfg.min;
-    if (up >= DRIVE_OFFSET_US || up >= down) {
-        return { us: rest + Math.min(DRIVE_OFFSET_US, up), sign: 1 };
+    if (up >= offset || up >= down) {
+        return { us: rest + Math.min(offset, up), sign: 1 };
     }
-    return { us: rest - Math.min(DRIVE_OFFSET_US, down), sign: -1 };
+    return { us: rest - Math.min(offset, down), sign: -1 };
 }
 
 class ServoWizardSession {
@@ -67,6 +86,16 @@ class ServoWizardSession {
         this.driven = null;
         this.drivenSign = 0;
         this.active = false;
+        // while searching: { index, loop: Promise } of the oscillating servo (oscillate)
+        this.osc = null;
+        // us off middle for oscillate and drive (safety page choice)
+        this.offset = DRIVE_OFFSETS_US.includes(opts.offset) ? opts.offset : DRIVE_OFFSET_US;
+        this.sleep = opts.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+        this.now = opts.now || (() => Date.now());
+    }
+
+    get oscillating() {
+        return !!this.osc;
     }
 
     // Servo numbers of the build
@@ -102,19 +131,71 @@ class ServoWizardSession {
         await this.io.writeServoConfig(index, cfg);
     }
 
-    // Servo at `position` (0 = firstServo) off its middle (driveTarget), the one before back to middle.
-    async drive(position) {
+    // Stop the oscillation and wait until its last write is through, so nothing writes after
+    // the caller's next write (hold, centre, restore)
+    async stopOscillation() {
+        const osc = this.osc;
+        this.osc = null;
+        if (osc) await osc.loop;
+    }
+
+    /*
+     * Servo at `position` swings to both sides of its middle (searching the surface; the
+     * direction does not matter yet). Returns after the first write; the swing goes on in the
+     * background until hold (drive), centre, another position or restore. A write the FC does
+     * not answer ends the swing (the watchdog then restores).
+     */
+    async oscillate(position) {
         this.assertActive();
+        const index = this.indexFor(position);
+        await this.stopOscillation();
+        if (this.driven !== null && this.driven !== index) {
+            await this.write(this.driven, { ...this.snapshot[this.driven], rate: 0 });
+        }
+        this.driven = index;
+        this.drivenSign = 0;
+        const cfg = this.snapshot[index];
+        const start = this.now();
+        const osc = { index };
+        const step = () => this.write(index, { ...cfg, middle: oscillateTarget(cfg, this.now() - start, this.offset), rate: 0 });
+        await step();
+        // set before the loop starts: it runs while this.osc is this swing
+        this.osc = osc;
+        osc.loop = (async () => {
+            while (this.osc === osc && this.active) {
+                await this.sleep(OSCILLATE_STEP_MS);
+                if (this.osc !== osc || !this.active) break;
+                try {
+                    await step();
+                } catch (e) {
+                    if (this.osc === osc) this.osc = null;
+                    break;
+                }
+            }
+        })();
+        return { index };
+    }
+
+    indexFor(position) {
         const index = this.firstServo + position;
         if (position < 0 || index >= this.snapshot.length || (this.count !== undefined && position >= this.count)) {
             throw new Error('RANGE');
         }
+        return index;
+    }
+
+    // Servo at `position` (0 = firstServo) off its middle (driveTarget) and held there, the one
+    // before back to middle. After oscillate(): the surface stops in one clear direction.
+    async drive(position) {
+        this.assertActive();
+        const index = this.indexFor(position);
+        await this.stopOscillation();
         if (this.driven !== null && this.driven !== index) {
             await this.write(this.driven, { ...this.snapshot[this.driven], rate: 0 });
             this.driven = null;
         }
         const cfg = this.snapshot[index];
-        const target = driveTarget(cfg);
+        const target = driveTarget(cfg, this.offset);
         await this.write(index, { ...cfg, middle: target.us, rate: 0 });
         this.driven = index;
         this.drivenSign = target.sign;
@@ -123,13 +204,14 @@ class ServoWizardSession {
 
     // Direction for an output above middle, from the direction the user saw (+1/-1)
     measured(seen) {
-        if (this.driven === null) throw new Error('NOT_DRIVEN');
+        if (this.driven === null || !this.drivenSign) throw new Error('NOT_DRIVEN');
         return seen * this.drivenSign;
     }
 
     // Driven servo back to middle (for "again": center, then drive again).
     async center() {
         this.assertActive();
+        await this.stopOscillation();
         if (this.driven !== null) {
             await this.write(this.driven, { ...this.snapshot[this.driven], rate: 0 });
             this.driven = null;
@@ -141,6 +223,7 @@ class ServoWizardSession {
     async restore() {
         if (!this.snapshot) return true;
         this.active = false;
+        await this.stopOscillation();
         this.driven = null;
         for (const i of this.indexes()) {
             await this.io.writeServoConfig(i, this.snapshot[i]);
@@ -167,6 +250,126 @@ class ServoWizardSession {
     assertActive() {
         if (!this.active) throw new Error('NOT_ACTIVE');
     }
+}
+
+/*
+ * Check page without a radio: the servos show a stick or switch position as the
+ * final mixer will move them for it. Per servo as the firmware mixes (servos.c:843-874):
+ *   sum over its rules of input * rule rate / 100, times servo rate / 100, plus middle,
+ * with the inputs at +1 / -1 for full stick (500 us in the firmware). The wizard scales full
+ * stick to the distance of the safety page (100 / 175 / 250 us), so only the direction and
+ * the share of each surface are the mixer's; never beyond min / max.
+ *   mixer: { rules: [{ target, input, rate }], servos: [{ index, min, max, middle, rate }] }
+ */
+function poseTargets(mixer, inputs, offset = DRIVE_OFFSET_US) {
+    return mixer.servos.map((s) => {
+        // a rule with a switch condition acts only in its switch position (whenSign 0 neutral,
+        // +1 high, -1 low); input MAX is always full (servos.c:694)
+        // unlessInput: rests while that input is high (camber rules while butterfly is on)
+        const sum = mixer.rules.filter((r) => r.target === s.index
+            && !(r.unlessInput !== undefined && (inputs[r.unlessInput] || 0) > 0)
+            && (r.whenInput === undefined || Math.sign(inputs[r.whenInput] || 0) === (r.whenSign || 0)))
+            .reduce((v, r) => v + (r.input === MAX_INPUT ? 1 : inputs[r.input] || 0) * r.rate / 100, 0);
+        const u = Math.max(-1, Math.min(1, sum * s.rate / 100));
+        const us = Math.round(s.middle + u * offset);
+        return { index: s.index, us: Math.max(s.min, Math.min(s.max, us)) };
+    });
+}
+
+/*
+ * Holds a pose on the check page: the servos of the final mixer at fixed outputs (rate 0,
+ * middle = target, as on the identification page), until release() writes the final config
+ * back. Not while armed: show() refuses, and watchdog() releases as soon as the FC is armed
+ * or its status cannot be read (frozen surfaces with a running motor).
+ */
+class ControlPose {
+    constructor(io, servos, opts = {}) {
+        this.io = io;
+        this.servos = servos.map((s) => ({ ...s }));
+        this.offset = DRIVE_OFFSETS_US.includes(opts.offset) ? opts.offset : DRIVE_OFFSET_US;
+        this.posed = false;
+        this.targets = null;
+    }
+
+    async show(mixer, inputs) {
+        if (await this.io.isArmed()) throw new Error('ARMED');
+        const targets = poseTargets({ rules: mixer.rules, servos: this.servos }, inputs, this.offset);
+        this.posed = true;
+        this.targets = targets;
+        for (const t of targets) {
+            const cfg = this.servos.find((s) => s.index === t.index);
+            await this.io.writeServoConfig(t.index, { ...cfg, middle: t.us, rate: 0 });
+        }
+        return targets;
+    }
+
+    // Final config back: the sticks of a radio move the surfaces again. Posed until every
+    // write was answered: a failed write leaves it posed, so the next release (watchdog,
+    // apply, leaving) tries again instead of saving a pose to the EEPROM.
+    async release() {
+        if (!this.posed) return false;
+        for (const s of this.servos) {
+            await this.io.writeServoConfig(s.index, { ...s });
+        }
+        this.posed = false;
+        this.targets = null;
+        return true;
+    }
+
+    async watchdog() {
+        if (!this.posed) return 'idle';
+        let armed = null;
+        try {
+            armed = await this.io.isArmed();
+        } catch (e) {
+            armed = null;
+        }
+        if (armed === false) return 'ok';
+        await this.release();
+        return armed ? 'released' : 'lost';
+    }
+}
+
+/*
+ * Leftovers of a lost connection (USB pulled, FC kept powered by its flight battery): the
+ * MANUAL mode slot of the wizards and servos held by the Throws Wizard stay in the FC's RAM,
+ * and the next EEPROM write anywhere would keep them. Before the slot is set or a servo is
+ * first held a record goes to the configurator store, and is removed once undone:
+ *   record: { slot: mode slot index | null, slotBefore: [permanentId, aux, startStep,
+ *             endStep] | null (MSP_SET_MODE_RANGE fields of the slot before),
+ *             servos: { index: original servo config } }
+ * On the next connection to that FC the plan undoes what is still on it (RAM only):
+ *   - the slot, if it still is exactly the wizards' MANUAL range (permanent id 12 on CH5
+ *     over 900..2100 us, fc_msp_box.c:70, rc_modes.c:239-251); an unused slot goes back with
+ *     ARM (0), whose box always exists (fc_msp.c:2300)
+ *   - every recorded servo whose config still has the hold pattern (heldConfig: rate 0,
+ *     endpoints only widened to the held middle) gets its original config
+ * modeRanges: FC.MODE_RANGES as read; servoConfig: [{ min, max, middle, rate }] as read.
+ * Returns { slotWrite: MSP_SET_MODE_RANGE payload | null, servoWrites: [{ index, cfg }] }.
+ */
+const RECOVERY_MANUAL_ID = 12;
+const RECOVERY_RANGE_US = [900, 2100];
+
+function isHoldPattern(cfg, orig) {
+    if (!cfg || !orig || cfg.rate !== 0 || !orig.rate) return false;
+    return cfg.min <= orig.min && cfg.max >= orig.max
+        && (cfg.min === orig.min || cfg.min === cfg.middle)
+        && (cfg.max === orig.max || cfg.max === cfg.middle);
+}
+
+function holdRecoveryPlan({ record, modeRanges = [], servoConfig = [] }) {
+    const plan = { slotWrite: null, servoWrites: [] };
+    if (!record) return plan;
+    const m = Number.isInteger(record.slot) ? modeRanges[record.slot] : null;
+    const b = record.slotBefore;
+    if (m && Array.isArray(b) && m.id === RECOVERY_MANUAL_ID && m.auxChannelIndex === 0
+        && m.range && m.range.start === RECOVERY_RANGE_US[0] && m.range.end === RECOVERY_RANGE_US[1]) {
+        plan.slotWrite = [record.slot, b[2] < b[3] ? b[0] : 0, b[1], b[2], b[3]];
+    }
+    Object.entries(record.servos || {}).forEach(([i, orig]) => {
+        if (isHoldPattern(servoConfig[i], orig)) plan.servoWrites.push({ index: +i, cfg: { min: orig.min, max: orig.max, middle: orig.middle, rate: orig.rate } });
+    });
+    return plan;
 }
 
 /*
@@ -227,10 +430,18 @@ function provisionalNeeded({ rules, count, otherRules = [], flapsNow, flapsAfter
  *                      about half throttle, instead of minimum (servos.c:801-804)
  *   LEFTOVER           the driving state of an interrupted run, it must not become the backup
  */
-function preflight({ platformType, rules, otherRules, servoConfig }) {
+/*
+ * pwmOutput: feature PWM_OUTPUT_ENABLE (undefined = not known). Without it the firmware drives
+ * the servo pins low as GPIO (pwm_output.c:220-227): nothing would move while identifying.
+ * sitl: the SITL has no servo pins, the feature does not matter there.
+ */
+function preflight({ platformType, rules, otherRules, servoConfig, pwmOutput, sitl }) {
     const problems = [];
     if (Number(platformType) !== PLATFORM_AIRPLANE) {
         problems.push({ code: 'NOT_AIRPLANE', severity: 'error' });
+    }
+    if (pwmOutput === false && !sitl) {
+        problems.push({ code: 'PWM_OUTPUT_DISABLED', severity: 'error' });
     }
     const throttle = [...(rules || []), ...(otherRules || [])]
         .filter((r) => r.rate && THROTTLE_INPUTS.includes(r.input))
@@ -436,6 +647,8 @@ function continuePage({ provisionalSaved, provisionalOnFc, booted }) {
 
 export {
     ServoWizardSession, needsProvisionalMixer, isProvisionalMixer, makeBackup, resumePlan, isLeftover,
-    driveTarget, servoRange, preflight, restoreMismatches, mspResult, closePlan, safetyNote, DRIVE_OFFSET_US,
+    driveTarget, servoRange, preflight, restoreMismatches, mspResult, closePlan, safetyNote, DRIVE_OFFSET_US, DRIVE_OFFSETS_US,
+    oscillateTarget, OSCILLATE_PERIOD_MS, OSCILLATE_STEP_MS, poseTargets, ControlPose,
     bootedSince, continuePage, BOOT_TOLERANCE_S, motorRestoreWrites, sameMotorRule, provisionalNeeded, motorRulePayload,
+    holdRecoveryPlan, isHoldPattern,
 };

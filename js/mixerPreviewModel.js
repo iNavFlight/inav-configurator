@@ -69,11 +69,4 @@ function previewSource({ preset, loadedPresetId, servoRules, motorRules, wizard,
     };
 }
 
-// Caption key for a source: numbers from the FC, partly from the preset, or the wizard build
-function captionKey(src) {
-    if (!src) return null;
-    if (src.kind === 'build') return 'mixerPreview3dWizard';
-    return Object.values(src.source).includes('preset') ? 'mixerPreview3dPreset' : 'mixerPreview3dFc';
-}
-
-export { usedServoRules, usedMotorRules, previewSource, captionKey };
+export { usedServoRules, usedMotorRules, previewSource };

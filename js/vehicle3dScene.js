@@ -496,6 +496,7 @@ function createVehicleModel(description, opts = {}) {
          * pixels: [{ id, x, y, w, h, ax, ay }] (centre, size, anchor).
          */
         updateLabels(camera, width, height) {
+            if (arrows.group.children.length) faceArrows(arrows.group, camera);
             if (!width || !height) return [];
             labelView = { camera, width, height };
             root.updateMatrixWorld(true);
@@ -690,7 +691,7 @@ function createVehicleModel(description, opts = {}) {
                 const dir = v3(joint.axis).normalize().cross(centre.clone().sub(v3(joint.origin)));
                 if (dir.lengthSq() < 1e-12) return;
                 dir.normalize().multiplyScalar(Math.sign(turn));
-                const arrow = motionArrow(size, arrows.material, arrows.shaft, arrows.head);
+                const arrow = motionArrow(size, arrows);
                 arrow.name = `motion:${id}`;
                 arrow.quaternion.setFromUnitVectors(Y, dir);
                 arrow.position.copy(centre).addScaledVector(dir, size * 0.12);
@@ -729,13 +730,16 @@ function createVehicleModel(description, opts = {}) {
     }
     const arrows = {
         group: new THREE.Group(),
-        material: new THREE.MeshBasicMaterial({ color: ARROW_COLOR, depthTest: false, depthWrite: false, transparent: true }),
-        shaft: new THREE.CylinderGeometry(0.06, 0.06, 0.65, 12).translate(0, 0.325, 0),
-        head: new THREE.ConeGeometry(0.17, 0.35, 16).translate(0, 0.825, 0),
+        material: new THREE.MeshBasicMaterial({ color: ARROW_COLOR, depthTest: false, depthWrite: false, transparent: true,
+            side: THREE.DoubleSide }),
+        fill: new THREE.MeshBasicMaterial({ color: ARROW_FILL, depthTest: false, depthWrite: false, transparent: true,
+            opacity: 0.9, side: THREE.DoubleSide }),
+        outline: arrowShape(0),
+        inner: arrowShape(0.035),
     };
     arrows.group.name = 'motionArrows';
     root.add(arrows.group);
-    disposables.push(arrows.material, arrows.shaft, arrows.head);
+    disposables.push(arrows.material, arrows.fill, arrows.outline, arrows.inner);
     function clearArrows() {
         arrows.group.clear();
         api.arrows = [];
@@ -747,7 +751,9 @@ function createVehicleModel(description, opts = {}) {
 // Colours of the mark (setMarked) and the motion arrows (setMotionArrows)
 const MARK_COLOR = 0xffd400;
 const MARK_OUTLINE = 0x111111;
-const ARROW_COLOR = 0x1f1f1f;
+// Motion arrows as the configurator draws its buttons: blue outline (#37a8db), white fill
+const ARROW_COLOR = 0x37a8db;
+const ARROW_FILL = 0xffffff;
 
 // Copy of a geometry with every vertex moved out along its normal (outline shell)
 function inflatedGeometry(geometry, width) {
@@ -763,17 +769,53 @@ function inflatedGeometry(geometry, width) {
     return g;
 }
 
-// Arrow along +Y, length `size`: shaft and head share geometry between arrows
-function motionArrow(size, material, shaft, head) {
-    const group = new THREE.Group();
-    [shaft, head].forEach((geo) => {
+/*
+ * Flat arrow along +Y from 0 to 1 in the XY plane: shaft half width w, head half width hw,
+ * head length hl. inset > 0 gives the same arrow shrunk by that margin (the fill inside the
+ * outline).
+ */
+function arrowShape(inset = 0) {
+    const w = 0.09 - inset, hw = 0.3 - inset * 2.2, hl = 0.42 - inset * 0.6;
+    const y0 = inset, tip = 1 - inset * 2.2, neck = 1 - hl;
+    const shape = new THREE.Shape();
+    shape.moveTo(-w, y0);
+    shape.lineTo(w, y0);
+    shape.lineTo(w, neck);
+    shape.lineTo(hw, neck);
+    shape.lineTo(0, tip);
+    shape.lineTo(-hw, neck);
+    shape.lineTo(-w, neck);
+    shape.closePath();
+    return new THREE.ShapeGeometry(shape);
+}
+
+// Arrow along +Y, length `size`: a flat outline arrow (geometries shared between arrows) that
+// turns about its own axis to face the camera (faceArrows)
+function motionArrow(size, arrows) {
+    const holder = new THREE.Group();
+    const flat = new THREE.Group();
+    flat.name = 'arrowFace';
+    [[arrows.outline, arrows.material, 12], [arrows.inner, arrows.fill, 13]].forEach(([geo, material, order]) => {
         const m = new THREE.Mesh(geo, material);
-        m.renderOrder = 12;
+        m.renderOrder = order;
         m.raycast = () => {};
-        group.add(m);
+        flat.add(m);
     });
-    group.scale.setScalar(size);
-    return group;
+    holder.add(flat);
+    holder.scale.setScalar(size);
+    return holder;
+}
+
+// Turn every flat arrow about its axis so its face looks at the camera
+function faceArrows(group, camera) {
+    const c = new THREE.Vector3();
+    group.children.forEach((holder) => {
+        const flat = holder.getObjectByName('arrowFace');
+        if (!flat) return;
+        holder.updateMatrixWorld(true);
+        holder.worldToLocal(c.copy(camera.position));
+        flat.rotation.y = Math.atan2(c.x, c.z);
+    });
 }
 
 /*
@@ -820,6 +862,15 @@ function isVisible(obj) {
     return true;
 }
 
+// A surface moves to a new deflection like a servo: once, full throw 0 -> 1 in EASE_MS, then
+// it stays. One animation step from cur towards target by at most dt / EASE_MS.
+const EASE_MS = 300;
+function stepTowards(cur, target, dt) {
+    const max = dt / EASE_MS;
+    const d = target - cur;
+    return Math.abs(d) <= max ? target : cur + Math.sign(d) * max;
+}
+
 /** Lights matching the configurator's light theme. */
 function addDefaultLights(scene) {
     const hemi = new THREE.HemisphereLight(0xffffff, 0x9aa0a8, 1.9);
@@ -831,4 +882,4 @@ function addDefaultLights(scene) {
     return [hemi, key, fill];
 }
 
-export { createVehicleModel, addDefaultLights, declutterLabels, loftGeometry, panelGeometry, VIEW_DIRECTIONS };
+export { createVehicleModel, addDefaultLights, declutterLabels, loftGeometry, panelGeometry, VIEW_DIRECTIONS, stepTowards, EASE_MS };

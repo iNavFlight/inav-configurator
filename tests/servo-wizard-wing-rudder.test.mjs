@@ -189,10 +189,10 @@ describe('wizard: flying wing with rudder', () => {
     });
 
     test('behaves as a flying wing: elevons, no flaps, butterfly, camber, differential or single aileron', () => {
-        const b = normalizeBuild({ tail: 'wingRudder', ailerons: 0, flaps: 2, butterfly: true, camberFlaps: true, camberAilerons: true,
+        const b = normalizeBuild({ tail: 'wingRudder', ailerons: 0, flaps: 2, butterfly: true, camberFlaps: true, fullSpanAilerons: true, snapFlaps: true,
             differential: 'rules', singleAileron: true, drive: 'pusher' });
-        assert.deepEqual([b.ailerons, b.flaps, b.butterfly, b.camberFlaps, b.camberAilerons, b.singleAileron, b.differential],
-            [1, 0, false, false, false, false, DIFFERENTIAL.NONE]);
+        assert.deepEqual([b.ailerons, b.flaps, b.butterfly, b.camberFlaps, b.fullSpanAilerons, b.snapFlaps, b.singleAileron, b.differential],
+            [1, 0, false, false, false, false, false, DIFFERENTIAL.NONE]);
         assert.equal(b.channels.camber, undefined);
     });
 
@@ -218,7 +218,7 @@ describe('wizard: flying wing with rudder', () => {
         const g = generate({ tail: 'wingRudder' });
         const r = buildMixer(g, [{ surface: 'elevon1L', measured: 1 }, { surface: 'elevon1R', measured: 1 }, { surface: 'rudder', measured: -1 }]);
         assert.deepEqual(r.servos.map((s) => [s.index, s.rate]), [[1, 100], [2, 100], [3, -100]]);
-        assert.deepEqual(r.rules.filter((x) => x.target === 3), [{ target: 3, input: YAW, rate: -100, speed: 0 }]);
+        assert.deepEqual(r.rules.filter((x) => x.target === 3), [{ target: 3, input: YAW, rate: -100, speed: 0, condition: -1 }]);
     });
 
     test('motor rules: twin on any flying wing is +/-0.1, on a plane +/-0.3', () => {
@@ -228,14 +228,14 @@ describe('wizard: flying wing with rudder', () => {
         for (const tail of ['conventional', 'vtail', 'noRudder']) assert.deepEqual(yaw({ tail, drive: 'twin' }), [0.3, -0.3], tail);
     });
 
-    test('texts in English and German', () => {
-        assert.equal(en.servoWizardTailWingRudder.message, 'Rudder only (flying wing with rudder)');
-        assert.equal(de.servoWizardTailWingRudder.message, 'nur Seitenruder (Nurflügel mit Seitenruder)');
+    test('no tail dropdown: the mixer tab preset sets the tail', () => {
+        assert.equal(en.servoWizardTailWingRudder, undefined);
+        assert.equal(de.servoWizardTailWingRudder, undefined);
     });
 
-    test('page: the option is offered, flying wing checks use the helper', () => {
+    test('page: no tail dropdown, flying wing checks use the helper', () => {
         const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-        assert.match(tab, /opt\(TAIL\.WING_RUDDER, b\.tail, t\('servoWizardTailWingRudder'\)\)/);
+        assert.doesNotMatch(tab, /selectRow\('tail'/);
         assert.doesNotMatch(tab, /[!=]== TAIL\.NONE/);
         const gen = readFileSync(new URL('../js/servoWizardGenerator.js', import.meta.url), 'utf8');
         assert.equal((gen.match(/[!=]== TAIL\.NONE/g) || []).length, 1, 'only in isFlyingWing');

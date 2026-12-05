@@ -1998,21 +1998,41 @@ dialog {
     display: none;
 }
 
+/* Craft name, left of the battery box and in its style (box: the rule below) */
+
+#craft-name_wrapper {
+    padding: 0 1em;
+    height: 67px;
+    line-height: 67px;
+    white-space: nowrap;
+}
+
+#craft-name_wrapper .craft-name {
+    color: white;
+    font-size: 1.6em;
+    font-weight: bold;
+    letter-spacing: 0.05em;
+}
+
 /* Battery element styling*/
 
-#quad-status_wrapper {
+#quad-status_wrapper,
+#craft-name_wrapper {
     display: none;
-    color: white;
-    font-size: 10px;
     margin-top: 20px;
     float: right;
     margin-right: 20px;
-    line-height: 12px;
     border-radius: 5px;
     border: 1px solid #272727;
     box-shadow: 0 1px 0 rgba(92, 92, 92, 0.5);
     background: #434343 -webkit-linear-gradient(top, transparent, rgba(0, 0, 0, 0.55));
     text-shadow: 0 1px rgba(0, 0, 0, 1.0);
+}
+
+#quad-status_wrapper {
+    color: white;
+    font-size: 10px;
+    line-height: 12px;
 }
 
 .quad-status-contents {

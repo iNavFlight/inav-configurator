@@ -32,32 +32,42 @@ import MSPCodes from './../js/msp/MSPCodes';
 import mspHelper from './../js/msp/MSPHelper';
 import FC from './../js/fc';
 import GUI from './../js/gui';
+import jBox from 'jbox';
 import i18n from './../js/localization';
 import store from './../js/store';
+import interval from './../js/intervals';
 import ServoMixRule from './../js/servoMixRule';
 import BitHelper from './../js/bitHelper';
 import { PLATFORM } from './../js/model';
 import {
-    generate, buildMixer, checkAssignment, controlChecks, provisionalMixer, planMotorLock, endpointMemory,
+    generate, buildMixer, checkAssignment, controlChecks, provisionalMixer, planLogicConditions, endpointMemory,
+    radioChannelPlan, rcChannelsInRules,
     normalizeBuild, DIFFERENTIAL, TAIL, isFlyingWing, SPOILER, DRIVE, GIMBAL_SOURCE, SW_LIMITS,
-    presetFor, startBuild, planMotorRules, usedMotorRules, motorOutputCount,
+    presetFor, presetAirframe, startBuild, planMotorRules, usedMotorRules, motorOutputCount, drivesFor, isTwin, isMast,
 } from './../js/servoWizardGenerator';
 import { renderAvatar } from './../js/servoWizardAvatar';
 import {
     ServoWizardSession, makeBackup, resumePlan, preflight, restoreMismatches,
-    mspResult, safetyNote, driveTarget, isProvisionalMixer, bootedSince, continuePage,
-    provisionalNeeded, motorRestoreWrites, motorRulePayload,
+    mspResult, safetyNote, driveTarget, isProvisionalMixer, bootedSince, continuePage, DRIVE_OFFSETS_US, DRIVE_OFFSET_US,
+    provisionalNeeded, motorRestoreWrites, motorRulePayload, ControlPose, holdRecoveryPlan,
 } from './../js/servoWizardSession';
 import {
     stepStates, smixLines, servoLines, logicLines, mixerSetLines, drivingServos, surfaceLabels,
-    checkDeflections, problemSurfaces, leavePlan, leaveSequence, wizardPreview, mmixLines, directionsFor,
+    checkDeflections, problemSurfaces, leavePlan, leaveSequence, wizardPreview, mmixLines, directionsFor, usedRules,
 } from './../js/servoWizardUi';
 import { createServoWizardViewer } from './../js/servoWizardViewer';
+import { applyFixedWingTuning, fixedWingKind, formatTuningChanges } from './../js/fixedWingTuning.js';
 
 // Mixer preset recorded on the FC (presetFor, js/servoWizardGenerator.js). It only selects
 // image and 3D model; the wizard writes its own rules.
 const STORE_RUN = 'servoWizardRun';
+// Butterfly and the camber positions (also of flaperons) have their own triggers (logic
+// conditions, wizardLogicConditions); the FLAPERON mode (has_flaps) is not needed and stays
+// off, so the Modes tab offers no FLAPERON box for them (butterfly is not flaperon)
+const WIZARD_HAS_FLAPS = false;
 const STORE_BUILDS = 'servoWizardBuilds';
+// Recovery records by FC of the MANUAL slot and held servos (holdRecoveryPlan)
+const STORE_RECOVERY = 'servoWizardRecovery';
 const ARMED_BIT = 2;                 // js/gui.js:183
 // Calls that are not awaited handle their own errors; anything that still escapes is logged.
 const logError = (e) => console.error('servo wizard', e);
@@ -71,6 +81,8 @@ const IDLE_TIMEOUT_MS = 30000;
 const LEAVE_TIMEOUT_MS = 60000;
 // Deflection shown on the model (fraction of the full throw); the model's throws are already generous
 const SHOW_DEFLECTION = 1;
+// SITL: the simulated servo movement on the model (off centre, one way, held)
+const SIM_DEFLECTION = 1;
 const MARK_PROBLEM = 0xff2a2a;       // review: surfaces with a problem
 const CHECK_VIEW = [0.45, 0.42, 1.35]; // camera direction of the control page (model frame, +Z aft)
 const FIRST_SERVO = 1;               // as ServoWizardSession and buildMixer default
@@ -80,6 +92,7 @@ const MSP2_INAV_MISC2 = 0x203A;
 
 const W = {
     ctx: null,
+    driveOffset: DRIVE_OFFSET_US, // us off middle while identifying (safety page)
     shown: false,        // the wizard view is on screen instead of the mixer
     viewer: null,        // 3D view; null without WebGL (2D avatar instead)
     no3d: false,
@@ -114,10 +127,14 @@ const W = {
     ramDirty: false,     // mixer, servo config or logic conditions written to RAM since the backup
     applied: false,
     buildFc: null,
+    tips: null,          // jBox tooltips of the help icons in the boxes
     busy: false,         // an action or the watchdog talks to the FC
     working: false,      // an action the user started is running (buttons disabled)
     queued: false,       // a click waits for the watchdog's status read (userAction)
     error: null,
+    safety: {},          // switches of the safety page { prop, bench, centred, endstops }
+    centredModal: null,  // confirmation dialog of "every servo is centered"
+    recovery: Promise.resolve(true), // servoHoldRecovery() of this tab load
 };
 
 function t(key, params) {
@@ -153,6 +170,31 @@ function savedEntry() {
     return e && e.build ? e : (e ? { build: e, result: null } : null);
 }
 
+/*
+ * Recovery record of this FC (js/servoWizardSession.js holdRecoveryPlan): written before the
+ * MANUAL slot is set or a servo is first held, cleared once that is undone. What is left
+ * after a lost connection is undone on the next connection (servoHoldRecovery).
+ */
+function recoveryRecord() {
+    const all = store.get(STORE_RECOVERY, {}) || {};
+    return all[fcKey()] || null;
+}
+
+function updateRecovery(change) {
+    const all = store.get(STORE_RECOVERY, {}) || {};
+    const prev = all[fcKey()] || {};
+    const rec = change({ slot: prev.slot ?? null, slotBefore: prev.slotBefore ?? null, servos: { ...(prev.servos || {}) } });
+    if (rec.slot === null && !Object.keys(rec.servos).length) delete all[fcKey()];
+    else all[fcKey()] = rec;
+    store.set(STORE_RECOVERY, all);
+}
+
+const recordedSlot = () => {
+    const rec = recoveryRecord();
+    return rec && Number.isInteger(rec.slot) ? rec.slot : null;
+};
+const recordedServos = () => Object.keys((recoveryRecord() || {}).servos || {});
+
 /* ---------------- FC access ---------------- */
 
 const plainRule = (r) => ({
@@ -180,7 +222,161 @@ async function loadLogicConditions() {
 }
 
 const saveMixerConfig = () => mspCall(MSPCodes.MSP2_INAV_SET_MIXER, mspHelper.crunch(MSPCodes.MSP2_INAV_SET_MIXER));
-const saveToEeprom = () => mspCall(MSPCodes.MSP_EEPROM_WRITE);
+/*
+ * MANUAL while the servo wizard or the Throws Wizard is open: without a
+ * mode on the radio the FC flies its default ACRO, the stick inputs are then PID outputs and
+ * the surfaces do not go to their full throws. A free mode slot gets MANUAL over the whole
+ * channel range of CH5 (900..2100 us, rc_modes.c:239-251), RAM only: the firmware switches
+ * to MANUAL when a MANUAL range is active (fc_core.c:812, ranges of one mode OR-ed by default,
+ * mode_range_logic_operator). The slot is taken out before every EEPROM write and when the
+ * last wizard closes (and before a disconnect: holdsConnection), so it never stays; the
+ * recovery record covers a lost connection. EEPROM writes run through without(): never
+ * with the slot, a held servo or a pose on the FC.
+ */
+const BOX_MANUAL = 12;         // permanent id, fc_msp_box.c:70
+const MODE_STEPS_FULL = 48;    // 900 + 48 x 25 us = 2100 us
+const manualMode = {
+    owners: new Set(),
+    slot: null,                // { index, before: [permanentId, aux, start, end] } while set
+    chain: Promise.resolve(),
+    // a new tab load; a recovery still under way (started on connecting) stays first in the chain
+    reset() {
+        this.owners.clear();
+        this.slot = null;
+        this.chain = recoveryRun ? recoveryRun.then(() => {}) : Promise.resolve();
+    },
+    // owner: 'servoWizard' | 'deflections'; resolves once the FC has the wanted state
+    want(owner, on) {
+        if (on) this.owners.add(owner);
+        else this.owners.delete(owner);
+        return this.sync();
+    },
+    sync() {
+        this.chain = this.chain.catch(() => {}).then(() => this.set(this.owners.size > 0));
+        return this.chain;
+    },
+    async set(on) {
+        if (!GUI.connected_to) {
+            this.slot = null;
+            return;
+        }
+        // a recorded slot without this.slot: the answer to setting it was lost, or a leftover
+        // the recovery could not undo. Still the MANUAL range on the FC: ours again.
+        if (!this.slot && recordedSlot() !== null) await this.adopt();
+        if (on && !this.slot) {
+            await mspCall(MSPCodes.MSP_MODE_RANGES);
+            const ranges = FC.MODE_RANGES || [];
+            const index = ranges.findIndex((m) => !(m.range.start < m.range.end)); // unused: start == end
+            if (index < 0) {
+                GUI.log(t('servoWizardManualNoSlot'));
+                return;
+            }
+            const m = ranges[index];
+            const before = [m.id, m.auxChannelIndex, (m.range.start - 900) / 25, (m.range.end - 900) / 25];
+            // recorded before the write: the connection may end before its answer
+            updateRecovery((r) => ({ ...r, slot: index, slotBefore: before }));
+            await mspCall(MSPCodes.MSP_SET_MODE_RANGE, [index, BOX_MANUAL, 0, 0, MODE_STEPS_FULL]);
+            this.slot = { index, before };
+        } else if (!on && this.slot) {
+            const { index, before } = this.slot;
+            // an unused slot as it was; its box must exist (fc_msp.c:2300), ARM (0) always does.
+            // Ours until the FC answered: a failed write keeps it known (and recorded).
+            await mspCall(MSPCodes.MSP_SET_MODE_RANGE, [index, before[2] < before[3] ? before[0] : 0, before[1], before[2], before[3]]);
+            this.slot = null;
+            updateRecovery((r) => ({ ...r, slot: null, slotBefore: null }));
+        }
+    },
+    /*
+     * A recorded slot is read back: if the FC still has the wizards' MANUAL range there it is
+     * ours (this.slot), else the record of it is cleared. A failed read is logged and thrown.
+     */
+    async adopt() {
+        try {
+            await mspCall(MSPCodes.MSP_MODE_RANGES);
+        } catch (e) {
+            GUI.log(t('servoWizardRecoveryFailed', [e && e.message ? e.message : String(e)]));
+            throw e;
+        }
+        const rec = recoveryRecord();
+        if (!rec || !Number.isInteger(rec.slot)) return;
+        const plan = holdRecoveryPlan({ record: { ...rec, servos: {} }, modeRanges: FC.MODE_RANGES || [] });
+        if (plan.slotWrite) this.slot = { index: rec.slot, before: rec.slotBefore };
+        else updateRecovery((r) => ({ ...r, slot: null, slotBefore: null }));
+    },
+    /*
+     * fn (an EEPROM write, or a profile switch, which writes the EEPROM too: fc_msp.c:2236-2238,
+     * :3843-3848, :3877-3882) in the chain, with the slot out and nothing held: refuses while
+     * a servo is held (Throws Wizard), a pose stands (check page) or a slot of ours may still
+     * be on the FC. The slot comes back afterwards while a wizard still wants it.
+     */
+    without(fn) {
+        const run = async () => {
+            if ((W.pose && W.pose.posed) || recordedServos().length) throw new Error(t('servoWizardHeldNoSave'));
+            const had = !!this.slot;
+            if (had) await this.set(false);
+            else if (recordedSlot() !== null) await recoverNow({ servos: false });
+            if (recordedSlot() !== null) throw new Error(t('servoWizardHeldNoSave'));
+            try {
+                return await fn();
+            } finally {
+                if (had && this.owners.size) await this.set(true).catch(logError);
+            }
+        };
+        const p = this.chain.catch(() => {}).then(run);
+        this.chain = p;
+        return p;
+    },
+};
+
+// Never with the MANUAL slot, a held servo or a pose in it (manualMode.without)
+function saveToEeprom() {
+    return manualMode.without(() => mspCall(MSPCodes.MSP_EEPROM_WRITE));
+}
+
+/*
+ * Undo what the recovery record of this FC still finds on it (RAM only), then clear the
+ * record. opts.servos false: the slot only. Throws if the FC did not answer; the record stays.
+ */
+async function recoverNow(opts = {}) {
+    const rec = recoveryRecord();
+    if (!rec) return;
+    if (!GUI.connected_to) throw new Error(t('servoWizardPoseLost'));
+    const record = opts.servos === false ? { ...rec, servos: {} } : rec;
+    await mspCall(MSPCodes.MSP_MODE_RANGES);
+    const servoConfig = Object.keys(record.servos).length ? await fcIo.readServoConfig() : [];
+    const plan = holdRecoveryPlan({ record, modeRanges: FC.MODE_RANGES || [], servoConfig });
+    if (plan.slotWrite) await mspCall(MSPCodes.MSP_SET_MODE_RANGE, plan.slotWrite);
+    for (const w of plan.servoWrites) await fcIo.writeServoConfig(w.index, w.cfg);
+    updateRecovery((r) => ({ slot: null, slotBefore: null, servos: opts.servos === false ? r.servos : {} }));
+    const undone = [...(plan.slotWrite ? [`MANUAL #${plan.slotWrite[0] + 1}`] : []), ...plan.servoWrites.map((w) => `S${w.index}`)];
+    if (undone.length) GUI.log(t('servoWizardRecovered', [undone.join(', ')]));
+}
+
+let recoveryRun = null;
+let recoveryError = '';
+
+/*
+ * On connecting and on every mixer tab load: leftovers of an interrupted session on this FC
+ * (USB pulled while the MANUAL slot or a held servo was in RAM) are undone before anything
+ * reads or saves. In the MANUAL chain, so no slot is set meanwhile. Resolves true when
+ * nothing is left, false (and logs) if the FC did not answer; never rejects.
+ */
+export function servoHoldRecovery() {
+    if (recoveryRun) return recoveryRun;
+    if (!recoveryRecord()) return Promise.resolve(true);
+    const p = manualMode.chain.catch(() => {}).then(() => recoverNow());
+    manualMode.chain = p;
+    recoveryRun = p.then(() => {
+        recoveryError = '';
+        return true;
+    }, (e) => {
+        recoveryError = e && e.message ? e.message : String(e);
+        console.error('servo wizard', e);
+        GUI.log(t('servoWizardRecoveryFailed', [recoveryError]));
+        return false;
+    }).finally(() => { recoveryRun = null; });
+    return recoveryRun;
+}
 
 // As mspHelper.sendServoMixer, but every rule must be answered
 async function sendServoRules() {
@@ -372,6 +568,38 @@ function button(action, label, cls = '', disabled = false) {
 }
 
 /*
+ * Rows in the format of the Configuration tab (.config-section, tabs/configuration.html):
+ * control on the left, its label, a help icon with the explanation on the right.
+ * Checkboxes become switches (GUI.switchery() after render).
+ */
+function helpIcon(text) {
+    return text ? `<div class="helpicon cf_tip" title="${esc(text)}"></div>` : '';
+}
+
+function selectRow(field, options, label, help, attr = 'data-field') {
+    const id = `servo-wizard-${field}`;
+    return `<div class="select"><select id="${id}" ${attr}="${field}">${options}</select>`
+        + `<label for="${id}"><span>${label}</span></label>${helpIcon(help)}</div>`;
+}
+
+function toggleRow(attr, key, checked, label, help) {
+    const id = `servo-wizard-${attr}-${key}`;
+    return `<div class="checkbox"><input type="checkbox" class="toggle" id="${id}" ${attr}="${key}" ${checked ? 'checked' : ''}>`
+        + `<label for="${id}"><span>${label}</span></label>${helpIcon(help)}</div>`;
+}
+
+// control: the input element(s); id: the input the label belongs to
+function inputRow(control, id, label, help, cls = 'number') {
+    return `<div class="${cls}">${control}<label for="${id}"><span>${label}</span></label>${helpIcon(help)}</div>`;
+}
+
+// Read-only value, as "Battery voltage" in the Configuration tab
+function valueRow(value, label, state, help) {
+    return `<div class="number"><input type="text" readonly class="disabled ${state}" value="${esc(value)}">`
+        + `<label><span>${label}</span></label>${helpIcon(help)}</div>`;
+}
+
+/*
  * "CLI:" line under a box, as in the alignment tool: what the step writes, in the
  * format of the INAV CLI (js/servoWizardUi.js). note: planned, RAM only or saved.
  */
@@ -389,8 +617,13 @@ function preflightProblems() {
         rules: readServoRulesPlain(),
         otherRules: W.otherRules,
         servoConfig: FC.SERVO_CONFIG,
+        pwmOutput: W.pwmOutput,
+        sitl: isSitl(),
     });
 }
+
+// SITL: no servo pins and no airplane to look at; the model plays the airplane while identifying
+const isSitl = () => FC.CONFIG && FC.CONFIG.boardIdentifier === 'SITL';
 
 // Motor plan of a build against the FC's current motor rules, and the motor outputs at boot after it
 function motorPlanFor(build) {
@@ -408,63 +641,102 @@ const buildIndexes = () => Array.from({ length: W.gen.servoCount }, (_, p) => FI
 
 /* ---------------- box contents ---------------- */
 
-function contentBuild() {
+function contentBuild(step) {
     const b = W.build;
     const g = W.gen;
     const nonEmpty = FC.SERVO_RULES.get().some((r) => r.isUsed());
-    const errors = [...preflightProblems(), ...g.problems.filter((p) => p.severity === 'error')];
+    // The airframe comes from the preset picked in the mixer tab; without one the wizard cannot start
+    const noAirframe = !presetAirframe(W.buildPreset);
+    const errors = [...(noAirframe ? [{ code: 'NO_AIRFRAME_PRESET' }] : []), ...preflightProblems(), ...g.problems.filter((p) => p.severity === 'error')];
     const warnings = g.problems.filter((p) => p.severity !== 'error');
-    const factors = b.aileronFactors.map((f, i) => `<input type="number" class="servo-wizard-factor" data-factor="${i}" value="${f}" min="10" max="100">`).join(' ');
+    const factors = b.aileronFactors.map((f, i) => `<input type="number" class="servo-wizard-factor" id="servo-wizard-factor-${i}" data-factor="${i}" value="${f}" min="10" max="100">`).join('');
     const channelRows = Object.entries(g.build.channels).map(([k, ch]) =>
-        `<label class="servo-wizard-row">${t('servoWizardChannel_' + k)} <input type="number" data-channel="${k}" value="${ch}" min="5" max="24"></label>`).join('')
+        inputRow(`<input type="number" id="servo-wizard-ch-${k}" data-channel="${k}" value="${ch}" min="5" max="24">`, `servo-wizard-ch-${k}`, t('servoWizardChannel_' + k))).join('')
         + g.build.free.map((f, i) =>
-        `<label class="servo-wizard-row">${esc(f.name || t('servoWizardRole_free'))} <input type="number" data-free-channel="${i}" value="${f.channel}" min="5" max="24"></label>`).join('');
+        inputRow(`<input type="number" id="servo-wizard-free-${i}" data-free-channel="${i}" value="${f.channel}" min="5" max="24">`, `servo-wizard-free-${i}`, esc(f.name || t('servoWizardRole_free')))).join('');
     const wing = isFlyingWing(b.tail);
-    // Ailerons: 0..4 segments per wing, or one servo for both; a flying wing has 1..4 elevons per wing
-    const aileronOptions = wing
-        ? [1, 2, 3, 4].map((v) => opt(v, b.ailerons, v)).join('')
-        : [opt(0, b.ailerons, 0), opt('single', b.singleAileron ? 'single' : b.ailerons, t('servoWizardAileronSingle')),
-            ...[1, 2, 3, 4].map((v) => opt(v, b.singleAileron ? 'single' : b.ailerons, v))].join('');
+    // Ailerons: 0..4 segments per wing, or one servo for both; a flying wing has 1..4 elevons per wing.
+    // On a V-tail the single servo is its own preset (29): only there, and there only that.
+    const aileronValue = b.singleAileron ? 'single' : b.ailerons;
+    const singleOption = opt('single', aileronValue, t('servoWizardAileronSingle'));
+    let aileronOptions;
+    if (wing) aileronOptions = [1, 2, 3, 4].map((v) => opt(v, b.ailerons, v)).join('');
+    else if (b.tail === TAIL.VTAIL && b.singleAileron) aileronOptions = singleOption;
+    else aileronOptions = [opt(0, aileronValue, 0), b.tail === TAIL.VTAIL ? '' : singleOption,
+        ...[1, 2, 3, 4].map((v) => opt(v, aileronValue, v))].join('');
     const plan = motorPlanFor(b);
-    return `
-    <div class="servo-wizard-form">
-      <fieldset><legend>${t('servoWizardAirframe')}</legend>
-        <label class="servo-wizard-row">${t('servoWizardTail')} <select data-field="tail">${opt(TAIL.CONVENTIONAL, b.tail, t('servoWizardTailConventional'))}${opt(TAIL.NO_RUDDER, b.tail, t('servoWizardTailNoRudder'))}${opt(TAIL.VTAIL, b.tail, t('servoWizardTailV'))}${opt(TAIL.NONE, b.tail, t('servoWizardTailNone'))}${opt(TAIL.WING_RUDDER, b.tail, t('servoWizardTailWingRudder'))}</select></label>
-        <label class="servo-wizard-row">${t(wing ? 'servoWizardElevons' : 'servoWizardAilerons')} <select data-field="ailerons">${aileronOptions}</select></label>
-        ${b.ailerons && !b.singleAileron ? `<label class="servo-wizard-row">${t('servoWizardAileronFactors')} <span>${factors}</span></label>` : ''}
-        ${wing || b.singleAileron ? '' : `<label class="servo-wizard-row">${t('servoWizardDifferential')} <select data-field="differential">${opt(DIFFERENTIAL.RULES, b.differential, t('servoWizardDiffRules'))}${opt(DIFFERENTIAL.ENDPOINTS, b.differential, t('servoWizardDiffEndpoints'))}${opt(DIFFERENTIAL.NONE, b.differential, t('servoWizardDiffNone'))}</select></label>`}
-        ${wing ? `<p class="servo-wizard-note">${t('servoWizardWingNote')}</p>` : `<label class="servo-wizard-row">${t('servoWizardFlaps')} <select data-field="flaps">${[0, 1, 2].map((v) => opt(v, b.flaps, v)).join('')}</select></label>`}
-        ${b.flaps ? `<label class="servo-wizard-row">${t('servoWizardButterfly')} <input type="checkbox" data-field="butterfly" ${b.butterfly ? 'checked' : ''}></label>
-        <label class="servo-wizard-row">${t('servoWizardCamberFlaps')} <input type="checkbox" data-field="camberFlaps" ${b.camberFlaps ? 'checked' : ''}></label>` : ''}
-        ${b.ailerons && !wing && !b.singleAileron ? `<label class="servo-wizard-row">${t('servoWizardCamberAilerons')} <input type="checkbox" data-field="camberAilerons" ${b.camberAilerons ? 'checked' : ''}></label>` : ''}
-        <label class="servo-wizard-row">${t('servoWizardSpoilers')} <select data-field="spoilers">${opt(SPOILER.NONE, b.spoilers, t('servoWizardSpoilerNone'))}${opt(SPOILER.WING, b.spoilers, t('servoWizardSpoilerWing'))}${opt(SPOILER.CENTER, b.spoilers, t('servoWizardSpoilerCenter'))}</select></label>
-      </fieldset>
-      <fieldset><legend>${t('servoWizardDriveLegend')}</legend>
-        <label class="servo-wizard-row">${t('servoWizardDrive')} <select data-field="drive">${opt(DRIVE.NONE, b.drive, t('servoWizardDriveNone'))}${opt(DRIVE.NOSE, b.drive, t('servoWizardDriveNose'))}${opt(DRIVE.PUSHER, b.drive, t('servoWizardDrivePusher'))}${opt(DRIVE.TWIN, b.drive, t('servoWizardDriveTwin'))}${opt(DRIVE.MAST, b.drive, t('servoWizardDriveMast'))}${opt(DRIVE.EDF, b.drive, t('servoWizardDriveEdf'))}</select></label>
-        ${(b.drive === DRIVE.MAST || b.drive === DRIVE.EDF) ? `<label class="servo-wizard-row">${t('servoWizardMotorLock')} <input type="checkbox" data-field="motorLock" ${b.motorLock ? 'checked' : ''}></label><p class="servo-wizard-note">${t('servoWizardMotorLockNote')}</p>` : ''}
-        ${b.drive === DRIVE.TWIN ? `<p class="servo-wizard-note">${t('servoWizardTwinNote')}</p>` : ''}
-        ${plan.write && plan.rules.length !== readMotorRulesPlain().length ? `<p class="servo-wizard-warning">${t('servoWizardMotorRulesChange', [readMotorRulesPlain().length, plan.rules.length])}</p>` : ''}
-        ${plan.write && plan.rules.length === readMotorRulesPlain().length ? `<p class="servo-wizard-note">${t('servoWizardMotorRulesRewrite')}</p>` : ''}
-      </fieldset>
-      <fieldset><legend>${t('servoWizardOptions')}</legend>
-        <label class="servo-wizard-row">${t('servoWizardGear')} <input type="checkbox" data-field="gear" ${b.gear ? 'checked' : ''}></label>
-        <label class="servo-wizard-row">${t('servoWizardGimbal')} <select data-field="gimbalAxes">${opt(0, b.gimbal.axes, t('servoWizardGimbalNone'))}${opt(2, b.gimbal.axes, t('servoWizardGimbal2'))}${opt(3, b.gimbal.axes, t('servoWizardGimbal3'))}</select></label>
-        ${b.gimbal.axes ? `<label class="servo-wizard-row">${t('servoWizardGimbalSource')} <select data-field="gimbalSource">${opt(GIMBAL_SOURCE.HEADTRACKER, b.gimbal.source, t('servoWizardGimbalHeadtracker'))}${opt(GIMBAL_SOURCE.STABILIZE, b.gimbal.source, t('servoWizardGimbalStabilize'))}${opt(GIMBAL_SOURCE.RC, b.gimbal.source, t('servoWizardGimbalRc'))}</select></label>` : ''}
-        <label class="servo-wizard-row">${t('servoWizardFree')} <input type="text" data-field="free" value="${esc(b.free.map((f) => f.name).join(', '))}"></label>
-      </fieldset>
-      ${channelRows ? `<fieldset><legend>${t('servoWizardChannels')}</legend>${channelRows}</fieldset>` : ''}
-    </div>
-    <div class="servo-wizard-budget">
-      <span>${t('servoWizardBudgetServos')}</span><span class="${g.servoCount <= SW_LIMITS.MAX_SERVOS ? 'is-ok' : 'is-bad'}">${g.servoCount} / ${SW_LIMITS.MAX_SERVOS}</span>
-      <span>${t('servoWizardBudgetRules')}</span><span class="${g.ruleCount <= SW_LIMITS.MAX_RULES ? 'is-ok' : 'is-bad'}">${g.ruleCount} / ${SW_LIMITS.MAX_RULES}</span>
-      <span>${t('servoWizardBudgetOutputs')}</span><span class="${g.outputs.missing ? 'is-bad' : 'is-ok'}">${g.outputs.pwm} PWM${g.outputs.sbus ? ` + ${g.outputs.sbus} SBUS` : ''}${g.outputs.missing ? ` (${t('servoWizardMissing', [g.outputs.missing])})` : ''}</span>
-    </div>
-    <p class="servo-wizard-note">${t('servoWizardSbusState', [W.servoProtocol || '?'])}</p>
-    ${servoOutputs(0).known ? '' : `<p class="servo-wizard-warning">${t('servoWizardOutputsUnknown')}</p>`}
-    ${errors.map((p) => `<p class="servo-wizard-error">${problemText(p)}${(p.suggestions || []).map((s) => `<br>→ ${esc(t('servoWizardSuggest_' + s.code))}`).join('')}</p>`).join('')}
-    ${warnings.map((p) => `<p class="servo-wizard-warning">${problemText(p)}</p>`).join('')}
-    ${nonEmpty ? `<p class="servo-wizard-warning">${t('servoWizardReplacesMixer')}</p>` : ''}
-    <div class="servo-wizard-buttons">${button('build-next', t('servoWizardNext'), 'modal__button--main', errors.length > 0)}</div>`;
+    const mast = isMast(b.drive);
+    const driveNames = { [DRIVE.NONE]: 'servoWizardDriveNone', [DRIVE.NOSE]: 'servoWizardDriveNose', [DRIVE.PUSHER]: 'servoWizardDrivePusher',
+        [DRIVE.TWIN]: 'servoWizardDriveTwin', [DRIVE.TWIN_TRACTOR]: 'servoWizardDriveTwinTractor', [DRIVE.MAST]: 'servoWizardDriveMast',
+        [DRIVE.EDF]: 'servoWizardDriveEdf' };
+    const motorsNow = readMotorRulesPlain().length;
+
+    const airframe = [
+        selectRow('ailerons', aileronOptions, t(wing ? 'servoWizardElevons' : 'servoWizardAilerons'), wing ? t('servoWizardWingNote') : ''),
+        b.ailerons && !b.singleAileron
+            ? inputRow(`<span class="servo-wizard-factors">${factors}</span>`, 'servo-wizard-factor-0', t('servoWizardAileronFactors')) : '',
+        wing || b.singleAileron ? '' : selectRow('differential', opt(DIFFERENTIAL.RULES, b.differential, t('servoWizardDiffRules'))
+            + opt(DIFFERENTIAL.ENDPOINTS, b.differential, t('servoWizardDiffEndpoints')) + opt(DIFFERENTIAL.NONE, b.differential, t('servoWizardDiffNone')),
+            t('servoWizardDifferential')),
+        wing ? '' : selectRow('flaps', [0, 1, 2].map((v) => opt(v, b.flaps, v)).join(''), t('servoWizardFlaps')),
+        b.flaps ? toggleRow('data-field', 'butterfly', b.butterfly, t('servoWizardButterfly'), t('servoWizardButterflyHelp')) : '',
+        b.flaps ? toggleRow('data-field', 'camberFlaps', b.camberFlaps, t('servoWizardCamberFlaps'), t('servoWizardCamberFlapsHelp')) : '',
+        b.flaps ? toggleRow('data-field', 'snapFlaps', b.snapFlaps, t('servoWizardSnapFlaps'), t('servoWizardSnapFlapsHelp')) : '',
+        b.snapFlaps ? `<p class="servo-wizard-warning note note_spacer">${t('servoWizardSnapFlapsWarning')}</p>` : '',
+        b.flaps ? toggleRow('data-field', 'fullSpanAilerons', b.fullSpanAilerons, t('servoWizardFullSpanAilerons'),
+            t(b.camberFlaps ? 'servoWizardFullSpanAileronsHelp' : 'servoWizardFullSpanAileronsHelpNoCamber')) : '',
+        // flaperons: the ailerons also as flaps; with or without flaps, not with one aileron servo
+        b.ailerons && !wing && !b.singleAileron ? toggleRow('data-field', 'flaperons', b.flaperons, t('servoWizardFlaperons'),
+            t('servoWizardFlaperonsHelp')) : '',
+        selectRow('spoilers', opt(SPOILER.NONE, b.spoilers, t('servoWizardSpoilerNone')) + opt(SPOILER.WING, b.spoilers, t('servoWizardSpoilerWing'))
+            + opt(SPOILER.CENTER, b.spoilers, t('servoWizardSpoilerCenter')), t('servoWizardSpoilers')),
+    ].join('');
+
+    const drive = [
+        // only the drives that keep the mixer tab's preset (one motor or two)
+        selectRow('drive', drivesFor(b).map((d) => opt(d, b.drive, t(driveNames[d]))).join(''),
+            t('servoWizardDrive'), isTwin(b.drive) ? t('servoWizardTwinNote') : ''),
+        mast ? toggleRow('data-field', 'motorLock', b.motorLock, t('servoWizardMotorLock'), t('servoWizardMotorLockNote')) : '',
+        plan.write && plan.rules.length !== motorsNow ? `<p class="servo-wizard-warning note note_spacer">${t('servoWizardMotorRulesChange', [motorsNow, plan.rules.length])}</p>` : '',
+        plan.write && plan.rules.length === motorsNow ? `<p class="servo-wizard-note">${t('servoWizardMotorRulesRewrite')}</p>` : '',
+    ].join('');
+
+    // goggle control: no servo for the gimbal (axes 0, source GOGGLES)
+    const gimbalValue = !b.gimbal.axes && b.gimbal.source === GIMBAL_SOURCE.GOGGLES ? GIMBAL_SOURCE.GOGGLES : b.gimbal.axes;
+    const options = [
+        toggleRow('data-field', 'gear', b.gear, t('servoWizardGear')),
+        selectRow('gimbalAxes', opt(0, gimbalValue, t('servoWizardGimbalNone')) + opt(2, gimbalValue, t('servoWizardGimbal2'))
+            + opt(3, gimbalValue, t('servoWizardGimbal3')) + opt(GIMBAL_SOURCE.GOGGLES, gimbalValue, t('servoWizardGimbalGoggles')),
+            t('servoWizardGimbal'), gimbalValue === GIMBAL_SOURCE.GOGGLES ? t('servoWizardGimbalGogglesNote') : ''),
+        b.gimbal.axes ? selectRow('gimbalSource', opt(GIMBAL_SOURCE.HEADTRACKER, b.gimbal.source, t('servoWizardGimbalHeadtracker'))
+            + opt(GIMBAL_SOURCE.STABILIZE, b.gimbal.source, t('servoWizardGimbalStabilize')) + opt(GIMBAL_SOURCE.RC, b.gimbal.source, t('servoWizardGimbalRc')),
+            t('servoWizardGimbalSource')) : '',
+        inputRow(`<input type="text" id="servo-wizard-free" data-field="free" value="${esc(b.free.map((f) => f.name).join(', '))}">`,
+            'servo-wizard-free', t('servoWizardFree'), t('servoWizardFreeHelp'), 'number servo-wizard-text'),
+    ].join('');
+
+    // used / available servo outputs of this board after the build's motors (unknown on SITL: used only)
+    const capacity = servoOutputs(0, plan.outputs);
+    const outputs = `${g.outputs.pwm}${capacity.known ? ` / ${capacity.available}` : ''} PWM${g.outputs.sbus ? ` + ${g.outputs.sbus} SBUS` : ''}${g.outputs.missing ? ` (${t('servoWizardMissing', [g.outputs.missing])})` : ''}`;
+    const result = [
+        valueRow(`${g.servoCount} / ${SW_LIMITS.MAX_SERVOS}`, t('servoWizardBudgetServos'), g.servoCount <= SW_LIMITS.MAX_SERVOS ? 'is-ok' : 'is-bad'),
+        valueRow(`${g.ruleCount} / ${SW_LIMITS.MAX_RULES}`, t('servoWizardBudgetRules'), g.ruleCount <= SW_LIMITS.MAX_RULES ? 'is-ok' : 'is-bad'),
+        valueRow(outputs, t('servoWizardBudgetOutputs'), g.outputs.missing ? 'is-bad' : 'is-ok', t('servoWizardSbusState', [W.servoProtocol || '?'])),
+        servoOutputs(0).known ? '' : `<p class="servo-wizard-warning note note_spacer">${t('servoWizardOutputsUnknown')}</p>`,
+        ...errors.map((p) => `<p class="servo-wizard-error">${problemText(p)}${(p.suggestions || []).map((s) => `<br>→ ${esc(t('servoWizardSuggest_' + s.code))}`).join('')}</p>`),
+        ...warnings.map((p) => `<p class="servo-wizard-warning note note_spacer">${problemText(p)}</p>`),
+        nonEmpty ? `<p class="servo-wizard-warning note note_spacer">${t('servoWizardReplacesMixer')}</p>` : '',
+        `<div class="servo-wizard-buttons">${button('build-next', t('servoWizardNext'), 'modal__button--main', errors.length > 0)}</div>`,
+    ].join('');
+
+    // One box per group, as the Configuration tab; the first carries the step number
+    return [
+        box(step, errorHtml() + airframe, `${step.number}. ${t('servoWizardPage_build')}: ${t('servoWizardAirframe')}`),
+        box(step, drive, t('servoWizardDriveLegend')),
+        box(step, options, t('servoWizardOptions')),
+        channelRows ? box(step, channelRows, t('servoWizardChannels')) : '',
+        box(step, result, t('servoWizardResult')),
+    ].join('');
 }
 
 // CLI lines of the motor rules the run writes (none if the FC's already fit the build)
@@ -475,11 +747,11 @@ function motorLines() {
 
 function contentReboot() {
     const lines = [...smixLines(provisionalMixer(W.gen.servoCount, FIRST_SERVO)), ...motorLines(),
-        ...mixerSetLines(presetFor(W.build), W.gen.build.butterfly), 'save'];
+        ...mixerSetLines(presetFor(W.build), WIZARD_HAS_FLAPS), 'save'];
     // After an interruption the backup is the run's: no way back to the build (a new backup
     // would be taken from the provisional mixer), only write again and reboot, or restore
     const back = W.resumed ? button('abort', t('servoWizardAbortRestore'), 'modal__button--warning') : button('back-build', t('servoWizardBack'));
-    return `${W.resumed ? `<p class="servo-wizard-warning">${t('servoWizardRebootMissing')}</p>` : ''}
+    return `${W.resumed ? `<p class="servo-wizard-warning note note_spacer">${t('servoWizardRebootMissing')}</p>` : ''}
     <p>${t('servoWizardRebootIntro', [W.gen.servoCount])}</p>
     <div class="servo-wizard-buttons">
       ${back}
@@ -488,17 +760,71 @@ function contentReboot() {
     ${cliBlock(lines, 'servoWizardCliSaved')}`;
 }
 
+// Functions with an end stop near their middle, or that switch at the middle (electronic retracts)
+function endStopFunctions(build) {
+    return build.spoilers !== SPOILER.NONE || build.gear || isMast(build.drive) || build.free.length > 0;
+}
+
+// All safety switches on (the end stop switch only when the build has such a function)
+function safetyComplete() {
+    const keys = ['prop', 'bench', 'centred', ...(endStopFunctions(W.gen.build) ? ['endstops'] : [])];
+    return keys.every((k) => W.safety[k]);
+}
+
+/*
+ * "Every servo is centered" only after a confirmation: a dialog with two checkboxes, servo
+ * position neutral and mechanical throws set, then Continue; no title bar, no close button,
+ * no closing by a click outside or Esc. The dialog's markup is in tabs/mixer.html
+ * (#servoWizardCentredContent), in the configurator's modal style.
+ */
+function confirmCentred() {
+    if (!W.centredModal) {
+        const $content = $('#servoWizardCentredContent');
+        // as the configurator's "Load and apply" dialog (tabs/mixer.js: 480 x 240, buttons at the
+        // bottom right), without a title bar and without a way out but Continue
+        W.centredModal = new jBox('Modal', {
+            width: 480,
+            height: 240,
+            closeButton: false,
+            closeOnClick: false,
+            closeOnEsc: false,
+            animation: false,
+            content: $content,
+        });
+        const $checks = $content.find('.servo-wizard-centred-check');
+        const $continue = $content.find('#servo-wizard-centred-continue');
+        $checks.on('change', () => {
+            $continue.toggleClass('modal__button--disabled', !$checks.toArray().every((c) => c.checked));
+        });
+        $continue.on('click', (e) => {
+            e.preventDefault();
+            if ($continue.hasClass('modal__button--disabled')) return;
+            W.safety.centred = true;
+            W.centredModal.close();
+            render();
+        });
+    }
+    const $content = $('#servoWizardCentredContent');
+    $content.find('.servo-wizard-centred-check').prop('checked', false);
+    $content.find('#servo-wizard-centred-continue').addClass('modal__button--disabled');
+    W.centredModal.open();
+}
+
 function contentSafety() {
     const out = servoOutputs(W.gen.servoCount);
+    const offsets = DRIVE_OFFSETS_US.map((us) => opt(us, W.driveOffset, t('servoWizardDriveOffset_' + us))).join('');
     return `<p>${t('servoWizardSafetyIntro')}</p>
-    <label class="servo-wizard-row servo-wizard-check"><input type="checkbox" data-safety="prop"> ${t('servoWizardSafetyProp')}</label>
-    <label class="servo-wizard-row servo-wizard-check"><input type="checkbox" data-safety="disarmed"> ${t('servoWizardSafetyDisarmed')}</label>
+    ${selectRow('driveOffset', offsets, t('servoWizardDriveOffset'), t('servoWizardDriveOffsetHelp'), 'data-offset')}
+    ${toggleRow('data-safety', 'prop', !!W.safety.prop, t('servoWizardSafetyProp'))}
+    ${toggleRow('data-safety', 'bench', !!W.safety.bench, t('servoWizardSafetyBench'), t('servoWizardSafetyBenchHelp'))}
+    ${toggleRow('data-safety', 'centred', !!W.safety.centred, t('servoWizardSafetyCentred'), t('servoWizardSafetyCentredHelp'))}
+    ${endStopFunctions(W.gen.build) ? toggleRow('data-safety', 'endstops', !!W.safety.endstops, t('servoWizardSafetyEndStops', [W.driveOffset])) : ''}
     <p>${t('servoWizardSafetyOutputs')}</p>
     <p class="servo-wizard-outputs">${out.positions.map((p) => `<span>Servo ${p.servo}: ${esc(p.label)}</span>`).join('')}</p>
     <p class="${W.provisionalSaved ? 'servo-wizard-warning' : 'servo-wizard-note'}">${t(safetyNote(W.provisionalSaved))}</p>
     <div class="servo-wizard-buttons">
       ${button('abort', t('servoWizardAbortRestore'))}
-      ${button('start', t('servoWizardStart'), 'modal__button--main', true)}
+      ${button('start', t('servoWizardStart'), 'modal__button--main', !safetyComplete())}
     </div>
     ${cliBlock(servoLines(drivingServos(FC.SERVO_CONFIG, buildIndexes(), null)), 'servoWizardCliRam')}`;
 }
@@ -512,16 +838,19 @@ function contentIdentify() {
         const cls = p === W.pos ? 'is-active' : (a !== undefined ? 'is-done' : '');
         return `<span class="servo-wizard-progress-step ${cls}" data-goto="${p}">${p + 1}</span>`;
     }).join('');
-    // The servo the session drives right now, as the CLI would set it (RAM only)
+    // The servo the session drives right now, as the CLI would set it (RAM only); none while it swings
     const s = W.session;
-    const drivenLine = s && s.snapshot && s.driven !== null
-        ? servoLines(drivingServos(s.snapshot, [s.driven], { index: s.driven, us: driveTarget(s.snapshot[s.driven]).us }))
+    // Directions only once the servo stands off centre (drive after the click)
+    const held = !!(s && s.driven !== null && !s.oscillating && s.drivenSign);
+    const drivenLine = s && s.snapshot && s.driven !== null && !s.oscillating
+        ? servoLines(drivingServos(s.snapshot, [s.driven], { index: s.driven, us: driveTarget(s.snapshot[s.driven], s.offset).us }))
         : [];
     return `
     <p class="servo-wizard-prompt">${t('servoWizardIdentifyPrompt', [W.pos + 1, out ? out.label : '', n])}</p>
+    ${isSitl() ? `<p class="servo-wizard-note">${t('servoWizardSitlSimulation')}</p>` : ''}
     <div class="servo-wizard-progress">${bar}</div>
     ${sel ? `<p>${t('servoWizardWhichDirection', [surfaceName(sel)])}</p>
-      <div class="servo-wizard-dirs">${directionsFor(sel).map(([v, key]) => `<a class="modal__button modal__button--main" data-dir="${v}">${t(key)}</a>`).join('')}</div>`
+      <div class="servo-wizard-dirs">${directionsFor(sel).map(([v, key]) => `<a class="modal__button modal__button--main${held ? '' : ' is-disabled'}" data-dir="${v}">${t(key)}</a>`).join('')}</div>`
         : `<p class="servo-wizard-hint">${t('servoWizardClickSurface')}</p>`}
     <div class="servo-wizard-buttons">
       ${button('nothing', t('servoWizardNothingMoved'))}
@@ -537,8 +866,9 @@ function plannedMixer() {
     if (!W.backup) return null;
     const prev = savedEntry();
     const result = prev && prev.result;
+    const lc = planLogicConditions(W.build, readLogicConditionsPlain(), result ? { lc: result.lc, roles: result.lcRoles } : null);
     const m = buildMixer(W.gen, W.assignment.slice(0, W.gen.servoCount),
-        { servoConfig: { ...W.backup.servoConfig }, previous: result && result.endpoints });
+        { servoConfig: { ...W.backup.servoConfig }, previous: result && result.endpoints, conditions: lc.ruleConditions });
     return m.problems.some((p) => p.severity === 'error') ? null : m;
 }
 
@@ -571,18 +901,20 @@ function contentControl() {
     const checks = controlChecks(W.gen);
     const allOk = checks.every((c) => W.checks[c.id]);
     const motors = W.motorPlan && W.motorPlan.write ? mmixLines(motorPlanWrites(W.motorPlan)) : [];
-    const lines = W.mixer ? [...mixerSetLines(presetFor(W.build), W.gen.build.butterfly), ...motors, ...smixLines(W.mixer.rules),
+    const lines = W.mixer ? [...mixerSetLines(presetFor(W.build), WIZARD_HAS_FLAPS), ...motors, ...smixLines(W.mixer.rules),
         ...servoLines(W.mixer.servos), ...logicLines(W.lc ? [...W.lc.conditions, ...W.lc.clears] : [])] : [];
     return `
-    <p>${t('servoWizardControlIntro')}</p>
+    <p>${t('servoWizardControlIntro', [W.driveOffset])}</p>
     <p class="servo-wizard-hint">${t('servoWizardModelHintControl')}</p>
-    ${W.gen.build.drive === DRIVE.TWIN ? `<p class="servo-wizard-warning">${t('servoWizardControlTwin')}</p>` : ''}
+    ${isTwin(W.gen.build.drive) ? `<p class="servo-wizard-warning note note_spacer">${t('servoWizardControlTwin')}</p>` : ''}
     <div class="servo-wizard-checks">
-      ${checks.map((c) => `<div class="servo-wizard-row"><a class="modal__button ${W.ctrl === c.id ? 'modal__button--main' : ''}" data-check="${c.id}">${t('servoWizardCheck_' + c.id)}</a>
+      ${checks.map((c) => `<div class="servo-wizard-row"><a class="modal__button ${W.ctrl === c.id && W.pose && W.pose.posed ? 'modal__button--main' : ''}" data-check="${c.id}">${t('servoWizardCheck_' + c.id)}</a>
         <label>${t('servoWizardCorrect')} <input type="checkbox" data-ok="${c.id}" ${W.checks[c.id] ? 'checked' : ''}></label></div>`).join('')}
     </div>
-    ${W.lc && W.lc.conditions.length ? `<p class="servo-wizard-note">${t('servoWizardControlMotorLock')}</p>` : ''}
+    ${W.lc && W.lc.conditions.length && W.gen.build.motorLock ? `<p class="servo-wizard-note">${t('servoWizardControlMotorLock')}</p>` : ''}
+    <p class="servo-wizard-note">${t(W.pose && W.pose.posed ? 'servoWizardPoseHeld' : 'servoWizardPoseReleased')}</p>
     <div class="servo-wizard-buttons">
+      ${button('release', t('servoWizardPoseRelease'), '', !(W.pose && W.pose.posed))}
       ${button('redo', t('servoWizardRedo'))}
       ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
       ${button('to-apply', t('servoWizardNext'), 'modal__button--main', !allOk)}
@@ -598,13 +930,13 @@ function contentApply() {
     ${lcCount ? `<p class="servo-wizard-note">${t('servoWizardApplyLogic', [W.lc.conditions.map((c) => c.index).join(', ')])}</p>` : ''}
     ${cleared.length ? `<p class="servo-wizard-note">${t('servoWizardApplyLogicCleared', [cleared.join(', ')])}</p>` : ''}
     ${W.motorSlots > 0 ? `<p class="servo-wizard-note">${t('servoWizardApplyMotors', [motorPlanFor(W.build).rules.length])}</p>` : ''}
-    ${W.gen.build.drive === DRIVE.TWIN ? `<p class="servo-wizard-warning">${t('servoWizardControlTwin')}</p>` : ''}
+    ${isTwin(W.gen.build.drive) ? `<p class="servo-wizard-warning note note_spacer">${t('servoWizardControlTwin')}</p>` : ''}
     <p class="servo-wizard-note">${t('servoWizardApplyNote')}${W.gen.build.butterfly ? ` ${t('servoWizardApplyNoteButterfly')}` : ''}</p>
     <div class="servo-wizard-buttons">
       ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
       ${button('apply', t('servoWizardApply'), 'modal__button--main')}
     </div>
-    ${cliBlock([...mixerSetLines(presetFor(W.build), W.gen.build.butterfly), 'save'], 'servoWizardCliSaved')}`;
+    ${cliBlock([...mixerSetLines(presetFor(W.build), WIZARD_HAS_FLAPS), 'save'], 'servoWizardCliSaved')}`;
 }
 
 function contentInterrupted() {
@@ -640,9 +972,11 @@ function summary(step) {
     }
 }
 
-function box(step, body) {
-    return `<div class="servo-wizard-box gui_box grey is-${step.state}" data-step="${step.id}">
-      <div class="gui_box_titlebar"><div class="spacer_box_title">${step.number}. ${t('servoWizardPage_' + step.id)}${step.state === 'done' ? ' <span class="servo-wizard-box-mark">✓</span>' : ''}</div></div>
+function box(step, body, title) {
+    const head = title !== undefined ? title
+        : `${step.number}. ${t('servoWizardPage_' + step.id)}${step.state === 'done' ? ' <span class="servo-wizard-box-mark">✓</span>' : ''}`;
+    return `<div class="servo-wizard-box config-section gui_box grey is-${step.state}" data-step="${step.id}">
+      <div class="gui_box_titlebar"><div class="spacer_box_title">${head}</div></div>
       <div class="spacer_box">${body}</div>
     </div>`;
 }
@@ -668,20 +1002,31 @@ function render() {
     }
     let html = '';
     if (W.leaving) {
-        html += `<p class="servo-wizard-status is-leaving">${t('servoWizardLeaving')}</p>`;
+        html += `<p class="servo-wizard-status note note_spacer">${t('servoWizardLeaving')}</p>`;
     } else if (leavePlan(leaveState()).hold && !W.working) {
-        html += `<p class="servo-wizard-status">${t('servoWizardLockNote')}</p>`;
+        html += `<p class="servo-wizard-status note note_spacer">${t('servoWizardLockNote')}</p>`;
     }
     if (W.page === 'interrupted') {
         html += `<div class="servo-wizard-box gui_box grey is-active"><div class="spacer_box">${errorHtml()}${contentInterrupted()}</div></div>`;
     }
     html += stepStates(W.page).map((s) => {
+        if (s.state === 'active' && W.page === 'build') return contentBuild(s);
         if (s.state === 'active') return box(s, errorHtml() + ACTIVE_CONTENT[W.page]());
         if (s.state === 'done') return box(s, `<p class="servo-wizard-summary">${summary(s.id)}</p>`);
         return box(s, `<p class="servo-wizard-note">${t('servoWizardStepInfo_' + s.id)}</p>`);
     }).join('');
+    disposeTips();
     $boxes.html(html);
+    GUI.switchery();
+    // Tooltips of the help icons, as GUI.content_ready gives the static ones (js/gui.js)
+    W.tips = new jBox('Tooltip', { attach: $boxes.find('.cf_tip'), delayOpen: 100, delayClose: 100,
+        position: { x: 'right', y: 'center' }, outside: 'x' });
     updateModel();
+    // A surface is clicked but the servo still swings (the click came while another action
+    // ran): stop it now
+    if (W.page === 'identify' && W.selected && W.session && W.session.oscillating && !W.busy && !W.working && !W.queued) {
+        userAction(() => W.session.drive(W.pos));
+    }
 }
 
 // What the model shows on the current page
@@ -691,15 +1036,22 @@ function modelState() {
     const plain = { labels: surfaceLabels(surfaces, []), marked: [], deflections: {}, pick: false };
     switch (W.page) {
         case 'identify':
-            // the chosen surface: pulsing mark and the number of the servo being identified
+            // the chosen surface: pulsing mark and the number of the servo being identified; a
+            // direction button under the mouse moves it that way and it stays there (preview)
             if (W.selected && W.selected in labels) labels[W.selected] = String(FIRST_SERVO + W.pos);
-            return { labels, marked: W.selected ? [W.selected] : [], deflections: {}, pick: true };
+            const deflections = {};
+            // SITL: the surface the driven servo would move on an airplane wired in build order,
+            // as the servo does: swinging while searching, off centre once a surface is clicked
+            const sim = simulatedSurface();
+            if (sim) deflections[sim] = SIM_DEFLECTION * (W.session.drivenSign || 1);
+            return { labels, marked: W.selected ? [W.selected] : [], deflections, animate: true,
+                oscillate: sim && W.session.oscillating ? [sim] : [], pick: true };
         case 'review': {
             const errors = checkAssignment(surfaces, W.assignment).filter((p) => p.severity === 'error');
             return { labels, marked: problemSurfaces(errors), markColor: MARK_PROBLEM, deflections: {}, pick: false };
         }
         case 'control': {
-            // the surfaces of the check swing to their full deflection, with an arrow each
+            // the surfaces of the check move to their full deflection and stay, with an arrow each
             const cur = controlChecks(W.gen).find((c) => c.id === W.ctrl);
             return { labels, marked: [], deflections: cur ? checkDeflections(surfaces, cur.expected, SHOW_DEFLECTION) : {},
                 animate: true, arrows: true, pick: false };
@@ -709,6 +1061,14 @@ function modelState() {
         default:
             return plain;
     }
+}
+
+// SITL only: id of the surface servo W.pos moves on a virtual airplane wired in build order
+// (provisional servo n = n-th surface), while the session drives it
+function simulatedSurface() {
+    if (!isSitl() || W.page !== 'identify' || !W.session || W.session.driven === null || W.session.driven === undefined) return null;
+    const s = W.gen && W.gen.surfaces[W.pos];
+    return s ? s.id : null;
 }
 
 function modelHint() {
@@ -733,17 +1093,21 @@ function updateModel() {
         assigned: identify && st.labels[s.id] !== null && !st.marked.includes(s.id),
         error: W.page === 'review' && st.marked.includes(s.id),
         label: st.labels[s.id] || '',
-        deflection: Math.sign(st.deflections[s.id] || 0),
+        deflection: W.page === 'identify' ? 0 : Math.sign(st.deflections[s.id] || 0),
     })));
 }
 
+// A click on the surface that swings: the servo stops swinging and stands off centre in one
+// clear direction (drive), so the direction can be read on the airplane
 function pickSurface(id) {
     if (W.page !== 'identify' || W.leaving) return;
     W.selected = id;
     render();
+    if (W.session && W.session.oscillating) userAction(() => W.session.drive(W.pos));
 }
 
 function showView() {
+    manualMode.want('servoWizard', true).catch(logError);
     $('.tab-mixer').addClass('servo-wizard-active');
     $('#servo-wizard-view').removeClass('is-hidden');
     $('#content').scrollTop(0);
@@ -763,10 +1127,17 @@ function disposeViewer() {
     W.no3d = false;
 }
 
+function disposeTips() {
+    if (W.tips) W.tips.destroy();
+    W.tips = null;
+}
+
 // Back to the mixer view (UI only; undoRun() or the actions have dealt with the FC)
 function hideView() {
     W.shown = false;
+    manualMode.want('servoWizard', false).catch(logError);
     disposeViewer();
+    disposeTips();
     // render() skips a hidden view, so the working state is cleared here
     $('#servo-wizard-view').addClass('is-hidden').removeClass('is-working');
     $('#servo-wizard-view .servo-wizard-stage').empty();
@@ -788,7 +1159,8 @@ function bindView() {
             const names = $(this).val().split(',').map((s) => s.trim()).filter(Boolean);
             b.free = names.map((name, i) => ({ name, channel: (b.free[i] || {}).channel }));
         } else if (f === 'gimbalAxes') {
-            b.gimbal = { ...b.gimbal, axes: +$(this).val() };
+            const v = $(this).val();
+            b.gimbal = v === GIMBAL_SOURCE.GOGGLES ? { ...b.gimbal, axes: 0, source: GIMBAL_SOURCE.GOGGLES } : { ...b.gimbal, axes: +v };
         } else if (f === 'gimbalSource') {
             b.gimbal = { ...b.gimbal, source: $(this).val() };
         } else if (this.type === 'checkbox') {
@@ -796,15 +1168,10 @@ function bindView() {
         } else if (f === 'ailerons' && $(this).val() === 'single') {
             b.singleAileron = true;
             b.ailerons = 1;
-        } else if (f === 'tail') {
-            const toWing = isFlyingWing($(this).val()) && !isFlyingWing(b.tail);
-            b.tail = $(this).val();
-            // a flying wing usually pushes: the nose motor moves to the back
-            if (toWing && b.drive === DRIVE.NOSE) b.drive = DRIVE.PUSHER;
         } else if (['ailerons', 'flaps'].includes(f)) {
             if (f === 'ailerons') b.singleAileron = false;
             b[f] = +$(this).val();
-            if (f === 'flaps' && b.flaps > 0) { b.butterfly = true; b.camberFlaps = true; }
+            if (f === 'flaps' && b.flaps > 0) { b.butterfly = true; b.camberFlaps = true; b.fullSpanAilerons = true; }
         } else {
             b[f] = $(this).val();
         }
@@ -827,21 +1194,30 @@ function bindView() {
         W.build = normalizeBuild(W.build);
         render();
     });
-    $view.on('change.servoWizard', '[data-safety]', () => {
-        const ok = $view.find('[data-safety]').toArray().every((el) => el.checked);
-        $view.find('[data-action="start"]').toggleClass('is-disabled', !ok);
+    // Distance of the servo movement: the end stop confirmation names it, so the page is drawn
+    // again (the confirmations start unchecked again, on purpose)
+    $view.on('change.servoWizard', '[data-offset]', function () {
+        W.driveOffset = +$(this).val();
+        render();
+    });
+    $view.on('change.servoWizard', '[data-safety]', function () {
+        const key = this.dataset.safety;
+        if (key === 'centred' && this.checked && !W.safety.centred) {
+            // only after the confirmation dialog; until then the switch stays off
+            render();
+            confirmCentred();
+            return;
+        }
+        W.safety[key] = this.checked;
+        $view.find('[data-action="start"]').toggleClass('is-disabled', !safetyComplete());
     });
     $view.on('click.servoWizard', '.servo-wizard-stage.is-clickable [data-surface]', function () {
         pickSurface($(this).attr('data-surface'));
     });
-    // The direction under the mouse is shown on the model
-    $view.on('mouseenter.servoWizard', '[data-dir]', function () {
-        if (W.viewer && W.selected) W.viewer.preview(W.selected, +$(this).data('dir') * SHOW_DEFLECTION);
-    });
-    $view.on('mouseleave.servoWizard', '[data-dir]', () => {
-        if (W.viewer && W.selected) W.viewer.preview(W.selected, 0);
-    });
+    // The direction buttons only record what the user saw: no preview on the model and no
+    // servo move on hover (passing over the wrong button must not move anything)
     $view.on('click.servoWizard', '[data-dir]', function () {
+        if ($(this).hasClass('is-disabled')) return;
         const seen = +$(this).data('dir');
         userAction(async () => {
             W.assignment[W.pos] = { surface: W.selected, seen, measured: W.session.measured(seen) };
@@ -859,16 +1235,19 @@ function bindView() {
         $(this).addClass('is-active');
     });
     $view.on('click.servoWizard', '[data-check]', function () {
-        W.ctrl = $(this).data('check');
-        render();
+        const id = $(this).data('check');
+        userAction(() => showCheck(id));
     });
     $view.on('change.servoWizard', '[data-ok]', function () {
         const id = $(this).data('ok');
         W.checks[id] = this.checked;
-        // On to the next check not confirmed yet, so the model shows it
+        // On to the next check not confirmed yet: the model and the servos show it
         if (this.checked && W.ctrl === id) {
             const next = controlChecks(W.gen).find((c) => !W.checks[c.id]);
-            W.ctrl = next ? next.id : W.ctrl;
+            if (next) {
+                userAction(() => showCheck(next.id));
+                return;
+            }
         }
         render();
     });
@@ -926,6 +1305,13 @@ async function guarded(fn) {
 
 async function loadState() {
     await mspCall(MSPCodes.MSP2_INAV_MIXER);
+    // PWM_OUTPUT_ENABLE (preflight): unknown if the FC does not answer
+    try {
+        await mspCall(MSPCodes.MSP_FEATURE);
+        W.pwmOutput = FC.isMotorOutputEnabled();
+    } catch (e) {
+        W.pwmOutput = undefined;
+    }
     await mspCall(MSPCodes.MSP2_INAV_SERVO_MIXER);
     W.otherRules = FC.SERVO_RULES.getInactive().map(plainRule);
     // Motor rules of both profiles: the motor count sets where the servo outputs start
@@ -960,7 +1346,8 @@ async function loadState() {
         await mspCall(MSPCodes.MSP_BOXIDS);
         FC.generateAuxConfig();
         W.modeRanges = (FC.MODE_RANGES || [])
-            .filter((m) => m.range.start < m.range.end) // unused slots have start == end
+            // unused slots have start == end; the wizard's own MANUAL slot is no option channel
+            .filter((m, i) => m.range.start < m.range.end && !(manualMode.slot && manualMode.slot.index === i))
             .map((m) => ({
                 channel: m.auxChannelIndex + 5,
                 permanentId: m.id,
@@ -982,7 +1369,7 @@ function currentFcPlain() {
 }
 
 async function beginSession() {
-    W.session = new ServoWizardSession(fcIo, { count: W.gen.servoCount });
+    W.session = new ServoWizardSession(fcIo, { count: W.gen.servoCount, offset: W.driveOffset });
     try {
         await W.session.begin();
     } catch (e) {
@@ -996,7 +1383,7 @@ async function beginSession() {
 // requires an airplane, so the motor mixer stays valid.
 function setMixerConfigForBuild() {
     FC.MIXER_CONFIG.appliedMixerPreset = presetFor(W.build);
-    FC.MIXER_CONFIG.hasFlaps = W.gen.build.butterfly;
+    FC.MIXER_CONFIG.hasFlaps = WIZARD_HAS_FLAPS;
 }
 
 // Reboot through the mixer tab. Not while cleanup() is leaving the tab: then the
@@ -1028,7 +1415,7 @@ const ACTIONS = {
         // copied at boot (fc_msp.c:3732-3744, mixer.c:206-209, mixer_profile.c:130); the motor
         // count is computed once at boot (mixer.c:125-146).
         const reboot = provisionalNeeded({ rules: saved, count: W.gen.servoCount, otherRules: W.otherRules,
-            flapsNow: FC.MIXER_CONFIG.hasFlaps, flapsAfter: W.gen.build.butterfly,
+            flapsNow: FC.MIXER_CONFIG.hasFlaps, flapsAfter: WIZARD_HAS_FLAPS,
             motorsNow: motorOutputCount(readMotorRulesPlain(), W.otherMotorRules), motorsAfter: W.motorPlan.outputs });
         if (reboot) {
             W.page = 'reboot';
@@ -1075,13 +1462,19 @@ const ACTIONS = {
         await gotoPosition(0, true);
     },
     nothing: async () => { W.assignment[W.pos] = null; await nextPosition(); },
+    // Back to centre, then swinging again (no surface clicked yet) or off centre again (clicked)
     again: async () => {
         await W.session.center();
+        // the model too (SITL simulation): back to centre, then out again with the servo
+        updateModel();
         await new Promise((r) => setTimeout(r, 500));
-        await W.session.drive(W.pos);
+        if (W.selected) await W.session.drive(W.pos);
+        else await W.session.oscillate(W.pos);
     },
     prev: async () => { await gotoPosition(W.pos - 1); },
     redo: async () => {
+        await releasePose();
+        W.pose = null;
         W.assignment = [];
         W.checks = {};
         if (!W.session || !W.session.active) {
@@ -1101,10 +1494,11 @@ const ACTIONS = {
         const cfgByIndex = { ...W.backup.servoConfig };
         const prev = savedEntry();
         const result = prev && prev.result;
-        W.mixer = buildMixer(W.gen, W.assignment.slice(0, W.gen.servoCount),
-            { servoConfig: cfgByIndex, previous: result && result.endpoints });
-        W.lc = planMotorLock(W.build, readLogicConditionsPlain(), result ? result.lc : null);
+        // Logic conditions first: rules of the camber middle carry their slot as condition
+        W.lc = planLogicConditions(W.build, readLogicConditionsPlain(), result ? { lc: result.lc, roles: result.lcRoles } : null);
         if (W.lc.problems.length) throw new Error(problemText(W.lc.problems[0]));
+        W.mixer = buildMixer(W.gen, W.assignment.slice(0, W.gen.servoCount),
+            { servoConfig: cfgByIndex, previous: result && result.endpoints, conditions: W.lc.ruleConditions });
         // Slots go into the run record before they are written (restored on resume and abort)
         const slots = [...W.lc.conditions, ...W.lc.clears].map((c) => c.index);
         W.lcTouched = [...new Set([...W.lcTouched, ...slots])];
@@ -1115,14 +1509,30 @@ const ACTIONS = {
         saveRun('control');
         await writeFinalToRam();
         W.checks = {};
-        // the first check right away, so the model shows a movement
-        W.ctrl = (controlChecks(W.gen)[0] || {}).id || null;
         W.page = 'control';
+        // the servos show the first check right away, as the model does (no radio needed)
+        W.pose = new ControlPose(fcIo, W.mixer.servos, { offset: W.driveOffset });
+        startWatchdog();
+        const first = controlChecks(W.gen)[0];
+        W.ctrl = first ? first.id : null;
+        if (first) await showCheck(first.id);
     },
-    'to-apply': async () => { W.page = 'apply'; },
+    release: async () => { await releasePose(); },
+    'to-apply': async () => {
+        await releasePose();
+        W.page = 'apply';
+    },
     apply: async () => {
+        // the final servo config, never a pose, goes to the EEPROM: release (throws while a
+        // servo could not be released), then the final configs once more over whatever is in RAM
+        await releasePose();
+        stopWatchdog();
+        for (const sv of W.mixer.servos) {
+            await fcIo.writeServoConfig(sv.index, { ...FC.SERVO_CONFIG[sv.index], min: sv.min, max: sv.max, middle: sv.middle, rate: sv.rate });
+        }
         setMixerConfigForBuild();
         await saveMixerConfig();
+        // the checked mixer is saved first; from here on the run is applied, never undone
         await saveToEeprom();
         W.applied = true;
         W.ramDirty = false;
@@ -1135,10 +1545,30 @@ const ACTIONS = {
             labels[a.surface] = out[p].label;
             servos[a.surface] = FIRST_SERVO + p;
         });
-        saveBuild(W.build, { labels, servos, rules: W.mixer.rules.map((r) => [r.target, r.input, r.rate]), lc: W.lc.conditions,
-            endpoints: endpointMemory(W.mixer.servos) });
+        // radio: what the radio wizard needs to lay out the radio around the servo functions
+        const checked = controlChecks(W.gen).filter((c) => W.checks[c.id]).map((c) => c.id);
+        // logic conditions: all of the wizard (lc), the role indexes the Modes tab writes the
+        // triggers into (lcRoles) and the condition of each role's rules (lcRules, helpers where
+        // butterfly comes before camber)
+        saveBuild(W.build, { labels, servos, rules: W.mixer.rules.map((r) => [r.target, r.input, r.rate]), lc: W.lc.all,
+            lcRoles: W.lc.roles, lcRules: W.lc.ruleConditions,
+            endpoints: endpointMemory(W.mixer.servos), radio: { channels: radioChannelPlan(W.build), checked } });
         clearRun();
         W.provisionalSaved = false;
+        // Then the flight values of a tail or a flying wing with the preset (only untuned ones,
+        // js/fixedWingTuning.js), in all three control profiles. Every profile switch writes the
+        // EEPROM (fc_msp.c:2236-2238, config.c setConfigProfileAndWriteEEPROM), so it runs
+        // without the MANUAL slot and with nothing held (manualMode.without); the status poll
+        // pauses meanwhile, else it would see the temporary profile and reload the tab. A
+        // failure only logs: the mixer stays applied.
+        const airframe = presetAirframe(presetFor(W.build));
+        const kind = fixedWingKind(airframe && airframe.tail);
+        try {
+            await applyTuning(kind);
+        } catch (e) {
+            console.error('servo wizard', e);
+            GUI.log(t('fixedWingTuningFailed', [e && e.message ? e.message : String(e)]));
+        }
         rebootFc();
     },
     abort: async () => { await abortAndRestore(); },
@@ -1150,10 +1580,53 @@ const ACTIONS = {
     },
 };
 
+// Flight values of the preset in all control profiles, then saved (apply, after the mixer)
+function applyTuning(kind) {
+    return manualMode.without(async () => {
+        // fresh status: armed flag and the active control profile (MSPV2_INAV_STATUS)
+        if (await fcIo.isArmed()) throw new Error(t('servoWizardArmed'));
+        const currentProfile = FC.CONFIG.profile;
+        const paused = interval.pause('global_data_refresh');
+        let tuning;
+        try {
+            tuning = await applyFixedWingTuning({
+                getSetting: (n) => servoWizard.fc.getSetting(n).then((value) => ({ value })),
+                setSetting: (n, v) => mspHelper.setSetting(n, v),
+                selectProfile: (i) => mspCall(MSPCodes.MSP_SELECT_SETTING, [i]).then(() => true),
+                currentProfile,
+            }, kind);
+        } finally {
+            if (paused) interval.resume('global_data_refresh');
+        }
+        const profileName = (i) => t('sensorProfile' + (i + 1));
+        if (tuning.length) GUI.log(t('fixedWingTuningApplied', [t('fixedWingKind_' + kind), formatTuningChanges(tuning, profileName)]));
+        if (tuning.rejected.length) GUI.log(t('fixedWingTuningRejected', [formatTuningChanges(tuning.rejected, profileName)]));
+        await mspCall(MSPCodes.MSP_EEPROM_WRITE);
+    });
+}
+
 async function writeLogicConditionSlots(conditions) {
     for (const c of conditions) {
         await mspCall(MSPCodes.MSP2_INAV_SET_LOGIC_CONDITIONS, logicConditionPayload(c));
     }
+}
+
+// Check page: the servos stand where the final mixer moves them for check `id` (ControlPose)
+async function showCheck(id) {
+    W.ctrl = id;
+    const check = controlChecks(W.gen).find((c) => c.id === id);
+    if (!W.pose || !check) return;
+    try {
+        await W.pose.show(W.mixer, check.inputs);
+    } catch (e) {
+        if (e.message === 'ARMED') throw new Error(t('servoWizardPoseArmed'));
+        throw e;
+    }
+}
+
+// Final servo config back: a radio moves the surfaces again
+async function releasePose() {
+    if (W.pose) await W.pose.release();
 }
 
 async function writeFinalToRam() {
@@ -1202,6 +1675,8 @@ async function restoreBackupToFc() {
     const diff = restoreMismatches(b, readBack, W.lcTouched, W.motorSlots > 0);
     if (diff.length) throw new Error(t('servoWizardRestoreMismatch', [diff.map((d) => t('servoWizardPart_' + d)).join(', ')]));
     W.ramDirty = false;
+    // every servo config is the backup's again, read back: no pose stands any more
+    W.pose = null;
 }
 
 // On any error nothing is saved and the run stays, the user sees the error and can try again
@@ -1255,11 +1730,12 @@ function waitIdle(timeoutMs) {
     });
 }
 
+// The servo at p swings to both sides until its surface is clicked (pickSurface)
 async function gotoPosition(p, force) {
     if (p < 0 || p >= W.gen.servoCount) return;
     W.pos = p;
     W.selected = null;
-    await W.session.drive(p);
+    await W.session.oscillate(p);
     if (!force) render();
 }
 
@@ -1276,7 +1752,25 @@ async function nextPosition() {
 function startWatchdog() {
     stopWatchdog();
     W.watchdog = setInterval(async () => {
-        if (W.busy || !W.session || !W.session.active) return;
+        if (W.busy) return;
+        // check page: a pose freezes the surfaces, released as soon as the FC is armed
+        if (W.page === 'control' && W.pose) {
+            if (!W.pose.posed) return;
+            setBusy(true);
+            let state;
+            try {
+                state = await W.pose.watchdog();
+            } catch (e) {
+                state = 'failed';
+            } finally {
+                setBusy(false);
+            }
+            if (state === 'ok' || state === 'idle') return;
+            W.error = t({ released: 'servoWizardPoseArmedReleased', lost: 'servoWizardPoseLost', failed: 'servoWizardWatchdogFailed' }[state]);
+            render();
+            return;
+        }
+        if (!W.session || !W.session.active) return;
         setBusy(true);
         let state;
         try {
@@ -1304,7 +1798,8 @@ function stopWatchdog() {
 function resetRun() {
     Object.assign(W, {
         provisionalSaved: false, backup: null, lc: null, lcTouched: [], motorSlots: 0, motorPlan: null, ramDirty: false, mixer: null,
-        assignment: [], checks: {}, session: null, applied: false, provisionalBoot: null, resumed: false,
+        assignment: [], checks: {}, session: null, applied: false, provisionalBoot: null, resumed: false, pose: null,
+        safety: {},
     });
 }
 
@@ -1329,6 +1824,8 @@ async function open(page) {
     await guarded(async () => {
         W.loading = true;
         try {
+            // leftovers of an interrupted session first, so no held config becomes the backup
+            if (!(await W.recovery)) throw new Error(t('servoWizardRecoveryFailed', [recoveryError]));
             await loadState();
             W.gen = generateForFc(W.build);
         } finally {
@@ -1337,12 +1834,35 @@ async function open(page) {
     });
 }
 
+// Throws Wizard save failed: rules and servo configs as the page loaded them, back to RAM
+async function restoreDeflectionBackup(backup, indexes) {
+    try {
+        putServoRules(backup.rules.filter((r) => r.rate !== 0));
+        await sendServoRules();
+        for (const i of indexes) {
+            if (backup.servoConfig[i]) await fcIo.writeServoConfig(i, backup.servoConfig[i]);
+        }
+        await mspCall(MSPCodes.MSP2_INAV_SERVO_MIXER);
+        await fcIo.readServoConfig();
+        GUI.log(t('servoDeflectionsRestored'));
+    } catch (e) {
+        console.error('throws wizard', e);
+        GUI.log(t('servoDeflectionsRestoreFailed', [e && e.message ? e.message : String(e)]));
+    }
+}
+
 /* ---------------- entry points for the mixer tab ---------------- */
 
 const servoWizard = {
     // ctx: { reboot, refresh } of the mixer tab
     init(ctx) {
         W.ctx = ctx;
+        // a new tab load (also after a reboot): no MANUAL slot of this tab load yet; what a lost
+        // connection or a failed release left on the FC is undone first (recovery record)
+        manualMode.reset();
+        W.recovery = servoHoldRecovery();
+        // the tab's cleanup removes every jBox (tabs/mixer.js); the dialog is built anew
+        W.centredModal = null;
         W.shown = false;
         W.viewer = null;
         W.no3d = false;
@@ -1360,12 +1880,13 @@ const servoWizard = {
     },
 
     updateVisibility() {
-        $('#servo-wizard-gui_box').toggleClass('is-hidden', FC.MIXER_CONFIG.platformType != PLATFORM.AIRPLANE);
+        $('#servo-wizard-open').toggleClass('is-hidden', FC.MIXER_CONFIG.platformType != PLATFORM.AIRPLANE);
     },
 
     // After the provisional reboot, or after a configurator restart in the middle of a run
     async resume() {
         try {
+            if (!(await W.recovery)) return;
             const run = store.get(STORE_RUN, null);
             const rules = readServoRulesPlain();
             const forThisFc = run && run.fc === fcKey();
@@ -1418,9 +1939,115 @@ const servoWizard = {
             rules: FC.SERVO_RULES.get(), presetFor });
     },
 
+    /*
+     * For the radio wizard (Modes tab): the RC channels the servo mixer on the FC uses.
+     *   { channels, checked, rcChannels }
+     *   channels:   radioChannelPlan of the wizard build (function, control, high side per
+     *               channel), only while the FC has exactly the rules the wizard wrote, else null
+     *   checked:    the checks confirmed on the check page of that run
+     *   rcChannels: channel numbers the FC's servo rules read, always (also for a mixer the
+     *               wizard did not write); needs FC.SERVO_RULES loaded
+     */
+    radioPlan() {
+        const preview = this.previewBuild();
+        const entry = savedEntry();
+        const radio = preview && entry && entry.result && entry.result.radio;
+        return {
+            channels: preview ? (radio ? radio.channels : radioChannelPlan(preview.build)) : null,
+            checked: radio ? radio.checked : [],
+            // with the channel the rule conditions test (camber switch); logic conditions as loaded
+            rcChannels: rcChannelsInRules(FC.SERVO_RULES.get().map((r) => ({ input: r.getInput(), rate: r.getRate(), condition: r.getConditionId() })),
+                readLogicConditionsPlain()),
+        };
+    },
+
+    /*
+     * For the Throws Wizard (tabs/servoDeflections.js): the wizard build on the FC, the
+     * servo of each surface and the reference middles of servos whose middle it moved; null
+     * unless the FC has exactly the rules the servo wizard (or the Throws Wizard) wrote last.
+     */
+    deflectionSource() {
+        const preview = this.previewBuild();
+        const entry = savedEntry();
+        if (!preview || !entry.result.servos) return null;
+        return { build: preview.build, labels: preview.labels, servos: { ...entry.result.servos },
+            ref: { ...(entry.result.deflectionRef || {}) }, ruleConditions: { ...(entry.result.lcRules || {}) },
+            roles: { ...(entry.result.lcRoles || {}) } };
+    },
+
+    surfaceName,
+
+    // FC access of the deflections page: the same MSP calls with timeouts as the wizard's
+    fc: {
+        manual: (on) => manualMode.want('deflections', on),
+        // rejects if leftovers of an interrupted session could not be undone
+        async recovered() {
+            if (!(await W.recovery)) throw new Error(t('servoWizardRecoveryFailed', [recoveryError]));
+        },
+        readServoConfig: () => fcIo.readServoConfig(),
+        // servo outputs as the FC mixes them now, by servo index (MSP_SERVO, fc_msp.c:624-625)
+        async readServoOutputs() {
+            await mspCall(MSPCodes.MSP_SERVO);
+            return (FC.SERVO_DATA || []).slice();
+        },
+        // recovery record of a held servo: before its first held write, cleared once released
+        noteHold: (index, orig) => updateRecovery((r) => (r.servos[index] ? r : { ...r, servos: { ...r.servos, [index]: orig } })),
+        clearHold: (index) => updateRecovery((r) => {
+            const servos = { ...r.servos };
+            delete servos[index];
+            return { ...r, servos };
+        }),
+        writeServoConfig: (index, cfg) => fcIo.writeServoConfig(index, cfg),
+        isArmed: () => fcIo.isArmed(),
+        async loadMixer() {
+            await mspCall(MSPCodes.MSP2_INAV_SERVO_MIXER);
+            await loadLogicConditions();
+            return { rules: readServoRulesPlain(), logicConditions: readLogicConditionsPlain() };
+        },
+        async getSetting(name) {
+            const r = await withTimeout(mspHelper.getSetting(name), MSP_TIMEOUT_MS, name);
+            return r ? r.value : undefined;
+        },
+    },
+
+    /*
+     * Write a deflection plan (js/servoDeflections.js planDeflections): servo rules and the
+     * servo configs of its servos to RAM, read back and compare, then save to EEPROM.
+     * The stored wizard result follows (rules, reference middles), so the build stays recognised.
+     * Throws on any difference or a missing answer; nothing is saved then, and the backup
+     * { rules, servoConfig: { index: config } } (the FC as the page loaded it) is written back,
+     * so no half written rule list stays in RAM for the next save anywhere.
+     */
+    async writeDeflections(plan, ref, backup) {
+        try {
+            putServoRules(plan.rules);
+            await sendServoRules();
+            for (const sv of plan.servos) {
+                const cur = FC.SERVO_CONFIG[sv.index];
+                await fcIo.writeServoConfig(sv.index, { ...cur, min: sv.min, max: sv.max, middle: sv.middle, rate: sv.rate });
+            }
+            await mspCall(MSPCodes.MSP2_INAV_SERVO_MIXER);
+            const back = await fcIo.readServoConfig();
+            const rulesOk = JSON.stringify(usedRules(readServoRulesPlain()).map((r) => [r.target, r.input, r.rate, r.condition]))
+                === JSON.stringify(usedRules(plan.rules).map((r) => [r.target, r.input, r.rate, r.condition]));
+            const cfgOk = plan.servos.every((sv) => ['min', 'max', 'middle', 'rate'].every((k) => back[sv.index][k] === sv[k]));
+            if (!rulesOk || !cfgOk) throw new Error(t('servoWizardRestoreMismatch', [t(rulesOk ? 'servoWizardPart_servoConfig' : 'servoWizardPart_servoRules')]));
+            await saveToEeprom();
+        } catch (e) {
+            if (backup) await restoreDeflectionBackup(backup, plan.servos.map((sv) => sv.index));
+            throw e;
+        }
+        const entry = savedEntry();
+        saveBuild(entry.build, { ...entry.result, rules: usedRules(plan.rules).map((r) => [r.target, r.input, r.rate]),
+            deflectionRef: ref || {} });
+    },
+
     // The disconnect waits for cleanup() while the FC holds the wizard's RAM state (js/serial_backend.js)
+    // Also while the recovery record holds a slot or servo: the FC may have it even if its
+    // answer was lost (js/configurator_main.js keeps the profile selects disabled meanwhile)
     holdsConnection() {
-        return !!GUI.connected_to && leavePlan(leaveState()).hold;
+        return !!GUI.connected_to && (leavePlan(leaveState()).hold || !!manualMode.slot
+            || recordedSlot() !== null || recordedServos().length > 0);
     },
 
     /*
@@ -1467,8 +2094,10 @@ const servoWizard = {
             done: () => {
                 stopWatchdog();
                 disposeViewer();
+                disposeTips();
                 W.shown = false;
-                if (callback) callback();
+                // the MANUAL slot goes before the tab changes or the connection closes
+                manualMode.want('servoWizard', false).catch(logError).finally(() => { if (callback) callback(); });
             },
             timeoutMs: LEAVE_TIMEOUT_MS,
         }).catch(logError);

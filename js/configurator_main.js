@@ -776,11 +776,30 @@ $(function() {
 
         });
 
+        // A tab that holds RAM state on the FC (servo wizard: MANUAL slot, held servos) keeps the
+        // profile selects disabled: every profile change writes the EEPROM (fc_msp.c:2236-2238,
+        // :3843-3848, :3877-3882) and would save that state.
+        const $profileSelects = $('#mixerprofilechange, #profilechange, #batteryprofilechange');
+        const tabHoldsFc = () => !!(GUI.active_tab && typeof GUI.active_tab.holdsConnection === 'function'
+            && GUI.active_tab.holdsConnection());
+        let profilesLocked = false;
+        setInterval(() => {
+            const lock = tabHoldsFc();
+            if (lock !== profilesLocked) {
+                profilesLocked = lock;
+                $profileSelects.prop('disabled', lock);
+            }
+        }, 250);
+
         var mixerprofile_e = $('#mixerprofilechange');
 
         mixerprofile_e.on('change', async function () {
             const mixerprofile = parseInt($(this).val());
             const previousMixerProfile = FC.CONFIG.mixer_profile;
+            if (tabHoldsFc()) {
+                $(this).val(previousMixerProfile);
+                return;
+            }
             // Stop poller before the confirm dialog: a status poll arriving during
             // the async await would reset the dropdown back to the old value.
             interval.remove('global_data_refresh');
@@ -805,6 +824,10 @@ $(function() {
 
         profile_e.on('change', function () {
             var profile = parseInt($(this).val());
+            if (tabHoldsFc()) {
+                $(this).val(FC.CONFIG.profile);
+                return;
+            }
             MSP.send_message(MSPCodes.MSP_SELECT_SETTING, [profile], false, function () {
                 GUI.log(i18n.getMessage('setControlProfile', [profile + 1]));
             });
@@ -814,6 +837,10 @@ $(function() {
 
         batteryprofile_e.on('change', function () {
             var batteryprofile = parseInt($(this).val());
+            if (tabHoldsFc()) {
+                $(this).val(FC.CONFIG.battery_profile);
+                return;
+            }
             MSP.send_message(MSPCodes.MSP2_INAV_SELECT_BATTERY_PROFILE, [batteryprofile], false, function () {
                 GUI.log(i18n.getMessage('setBatteryProfile', [batteryprofile + 1]));
             });

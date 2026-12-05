@@ -7,6 +7,7 @@ import MSP from './../js/msp';
 import GUI from './../js/gui';
 import FC from './../js/fc';
 import i18n from './../js/localization';
+import store from './../js/store';
 import { mixer, platform, PLATFORM, INPUT, STABILIZED } from './../js/model';
 import Settings from './../js/settings';
 import jBox from 'jbox';
@@ -16,7 +17,12 @@ import { getServoTargetWarning } from './../js/servoMixerTargetWarning';
 import MotorMixRule from './../js/motorMixRule';
 import BitHelper from './../js/bitHelper';
 import servoWizard from './servoWizard';
+import servoDeflections from './servoDeflections';
+import { applyWizardLcOwners } from './../js/servoWizardLcOwners';
 import mixerPreview3d from './../js/mixerPreview3d';
+import { applyFixedWingTuning, fixedWingKind, formatTuningChanges } from './../js/fixedWingTuning.js';
+import periodicStatusUpdater from './../js/periodicStatusUpdater';
+import { presetAirframe } from './../js/servoWizardGenerator';
 
 const mixerTab = {};
 
@@ -59,12 +65,54 @@ mixerTab.initialize = function (callback, scrollPosition) {
         mspHelper.sendMotorMixer,
         mspHelper.sendTimerOutputModes,
         saveSettings,
+        saveFixedWingTuning,
         mspHelper.saveToEeprom
     ]);
     saveChainer.setExitPoint(reboot);
 
     function saveSettings(onComplete) {
         Settings.saveInputs(onComplete);
+    }
+
+    // Airplane: the flight values of a tail or a flying wing go with the preset; only values
+    // still at the other kind's default change, in all three control profiles as the
+    // first-start dialog sets them (js/fixedWingTuning.js). No wizard is open while the
+    // Mixer tab saves, so the profile switches (each one an EEPROM write on the FC) cannot
+    // hit a MANUAL slot or a servo hold; while armed only the active profile is touched.
+    function saveFixedWingTuning(onComplete) {
+        const airframe = FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE ? presetAirframe(FC.MIXER_CONFIG.appliedMixerPreset) : null;
+        const kind = fixedWingKind(airframe && airframe.tail);
+        if (!kind) {
+            onComplete();
+            return;
+        }
+        const armed = BitHelper.bit_check(FC.CONFIG.armingFlags, 2);   // ARMED, js/gui.js
+        const helper = {
+            getSetting: (name) => mspHelper.getSetting(name),
+            setSetting: (name, value) => mspHelper.setSetting(name, value),
+            currentProfile: FC.CONFIG.profile,
+        };
+        if (!armed) {
+            helper.selectProfile = (i) => MSP.promise(MSPCodes.MSP_SELECT_SETTING, [i]).then((r) => r !== false);
+        }
+        const profileName = (i) => i18n.getMessage('sensorProfile' + (i + 1));
+        // a status poll that saw a temporary profile would reload this tab mid-save
+        periodicStatusUpdater.stop();
+        applyFixedWingTuning(helper, kind).then((changes) => {
+            if (changes.length) {
+                GUI.log(i18n.getMessage('fixedWingTuningApplied', [i18n.getMessage('fixedWingKind_' + kind),
+                    formatTuningChanges(changes, profileName)]));
+            }
+            if (changes.rejected.length) {
+                GUI.log(i18n.getMessage('fixedWingTuningRejected', [formatTuningChanges(changes.rejected, profileName)]));
+            }
+        }).catch((e) => {
+            console.error('fixed wing tuning', e);
+            GUI.log(i18n.getMessage('fixedWingTuningFailed', [String(e && e.message || e)]));
+        }).finally(() => {
+            periodicStatusUpdater.resume();
+            onComplete();
+        });
     }
 
     function reboot() {
@@ -674,6 +722,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
         });
 
         servoWizard.init({ reboot: reboot, refresh: () => { renderServoMixRules(); renderMotorMixRules(); renderOutputMapping(); } });
+        servoDeflections.init({ refresh: () => { renderServoMixRules(); renderOutputMapping(); } });
 
         // SVG arm-tip positions (200×200 viewbox px) keyed by preset image name.
         // Index i corresponds to motorMixer[i] — the physical arm for that mixer slot.
@@ -1012,6 +1061,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
             updateRefreshButtonStatus();
             updateMotorDirection();
             servoWizard.updateVisibility();
+            servoDeflections.updateVisibility();
         });
 
         if (FC.MIXER_CONFIG.appliedMixerPreset > -1) {
@@ -1119,6 +1169,8 @@ mixerTab.initialize = function (callback, scrollPosition) {
         });
 
         $("[data-role='role-logic-conditions-open']").on('click', function () {
+            // the servo wizard's conditions locked and labelled, as in the Programming tab
+            applyWizardLcOwners(FC.LOGIC_CONDITIONS, store, FC, i18n);
             FC.LOGIC_CONDITIONS.open();
         });
 
@@ -1182,17 +1234,18 @@ mixerTab.initialize = function (callback, scrollPosition) {
 
 };
 
-// The servo wizard restores the FC before the tab is left (and the disconnect waits for it)
-mixerTab.holdsConnection = () => servoWizard.holdsConnection();
+// The servo wizard and the deflections page restore the FC before the tab is left (and the
+// disconnect waits for it)
+mixerTab.holdsConnection = () => servoWizard.holdsConnection() || servoDeflections.holdsConnection();
 
 mixerTab.cleanup = function (callback) {
     mixerPreview3d.dispose();
-    servoWizard.cleanup(function () {
+    servoDeflections.cleanup(() => servoWizard.cleanup(function () {
         //delete modal;
         //delete motorWizardModal;
         $('.jBox-wrapper').remove();
         if (callback) callback();
-    });
+    }));
 };
 
 export default mixerTab;

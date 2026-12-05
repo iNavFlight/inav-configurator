@@ -10,6 +10,23 @@
     margin-left: 1em;
 }
 
+/* Help icon right next to the "Open servo wizard" button, as the help icons elsewhere */
+.mixer-load-button .servo-wizard-open {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+}
+
+.mixer-load-button .servo-wizard-open.is-hidden {
+    display: none;
+}
+
+.mixer-load-button .servo-wizard-open .helpicon {
+    flex: none;
+    float: none;
+    margin: 0;
+}
+
 .mixer-table {
     width: 100%;
     text-align: center;
@@ -393,20 +410,10 @@
 }
 
 .servo-wizard-box-mark {
-    color: #1b9e1b;
+    color: #59aa29;
 }
 
-.servo-wizard-status {
-    padding: 0.5em 0.8em;
-    border-radius: 4px;
-    background: #fff3cd;
-    color: #7a5600;
-}
-
-.servo-wizard-status.is-leaving {
-    background: #d9eef8;
-    color: #1d5f80;
-}
+/* status lines: the configurator's .note (src/css/main.css), set in the markup */
 
 .servo-wizard-hint {
     font-weight: bold;
@@ -439,10 +446,6 @@
     white-space: pre;
 }
 
-.servo-wizard-form fieldset {
-    margin-bottom: 0.5em;
-}
-
 .servo-wizard-checks {
     display: flex;
     flex-direction: column;
@@ -470,12 +473,67 @@
     margin: 0.2em 0;
 }
 
-.servo-wizard-check {
-    justify-content: flex-start;
+/* Rows as in the Configuration tab (.config-section, tabs/configuration.css): control on the
+   left, label, help icon on the right. Wider control column than there: the option texts
+   are longer, and a grid keeps the labels in one line for selects, inputs and switches. */
+.servo-wizard-box.config-section .spacer_box {
+    float: none;
+    width: auto;
 }
 
-.servo-wizard-factor {
-    width: 4em;
+.servo-wizard-box.config-section .select,
+.servo-wizard-box.config-section .number,
+.servo-wizard-box.config-section .checkbox {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr) auto;
+    align-items: center;
+    float: none;
+    width: auto;
+    margin-bottom: 0;
+}
+
+.servo-wizard-box.config-section select {
+    width: 270px;
+    margin-right: 0;
+}
+
+/* Same gap before every label (some rows get 10px from the general rules, some none) */
+.servo-wizard-box.config-section .select > label,
+.servo-wizard-box.config-section .number > label,
+.servo-wizard-box.config-section .checkbox > label:not(.ios7-switch) {
+    margin-left: 10px;
+}
+
+.servo-wizard-box.config-section .servo-wizard-text input {
+    width: 264px;
+}
+
+.servo-wizard-box.config-section .checkbox .ios7-switch {
+    margin-right: 0;
+    justify-self: start;
+}
+
+.servo-wizard-box.config-section .helpicon {
+    grid-column: 3;
+    float: none;
+    margin: 0 0 0 0.5em;
+}
+
+.servo-wizard-factors {
+    display: flex;
+    gap: 4px;
+}
+
+.servo-wizard-box.config-section .servo-wizard-factors input {
+    width: 40px;
+}
+
+.servo-wizard-box.config-section input.is-ok {
+    color: #59aa29;
+}
+
+.servo-wizard-box.config-section input.is-bad {
+    color: #d40000;
 }
 
 .servo-wizard-avatar {
@@ -527,28 +585,22 @@
     pointer-events: none;
 }
 
-.servo-wizard-budget {
-    display: grid;
-    grid-template-columns: auto auto;
-    gap: 0.2em 1em;
-}
-
-.servo-wizard-budget .is-ok,
 .servo-wizard-ok {
-    color: #1b9e1b;
+    color: #59aa29;
 }
 
-.servo-wizard-budget .is-bad,
 .servo-wizard-error {
     color: #d40000;
 }
 
+/* warnings: the configurator's .note box with black text (set in the markup; no colour of
+   our own) */
 .servo-wizard-warning {
-    color: #b36b00;
+    color: inherit;
 }
 
 .servo-wizard-note {
-    opacity: 0.8;
+    color: #828885;   /* the configurator's grey */
     font-size: 0.9em;
 }
 
@@ -573,7 +625,8 @@
 }
 
 .servo-wizard-progress-step.is-done {
-    background: #9fd89f;
+    background: #59aa29;   /* the configurator's green */
+    color: #fff;
 }
 
 .servo-wizard-dirs,
@@ -634,7 +687,49 @@
     height: 100%;
 }
 
-.mixer-preview-3d-caption {
-    font-size: 0.85em;
-    opacity: 0.75;
+/* Throws Wizard (tabs/servoDeflections.js): one box per control surface, a row per
+   function with slider, value in % and its own lock (only one slider unlocked) */
+.servo-deflections-box .spacer_box_title {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.servo-deflections-servo {
+    font-weight: normal;
+    opacity: 0.7;
+}
+
+.servo-deflections-lock {
+    white-space: nowrap;
+}
+
+.servo-deflections-fn {
+    display: grid;
+    grid-template-columns: minmax(8em, 30%) 1fr 4em auto;
+    align-items: center;
+    gap: 0.8em;
+    padding: 0.2em 0.3em;
+}
+
+.servo-deflections-fn label {
+    justify-self: start;
+    text-align: left;
+}
+
+.servo-deflections-value {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.servo-deflections-fn.is-selected {
+    background: rgba(55, 168, 219, 0.15);   /* as #tabs .nav-toggle-all a:hover */
+}
+
+/* greyed until the servo wizard has run (style .default_btn a.disabled, no hover) */
+#servo-deflections-button.disabled {
+    pointer-events: none;
+    cursor: default;
 }

@@ -14,11 +14,15 @@ import mspHelper from './../js/msp/MSPHelper';
 import interval from './../js/intervals';
 import SerialBackend from './../js/serial_backend';
 import { mixer } from './../js/model';
+import { fcAvatarLoadChain, createFcAvatar } from './../js/fcAvatar3d';
+import { fitSpan } from './../js/statusAvatar3d';
+import { addDefaultLights } from './../js/vehicle3dScene';
 import BitHelper from './../js/bitHelper';
 import dialog from '../js/dialog';
 
 const setupTab = {
-    yaw_fix: 0.0
+    yaw_fix: 0.0,
+    avatar: null,
 };
 
 setupTab.initialize = function (callback) {
@@ -35,7 +39,9 @@ setupTab.initialize = function (callback) {
         //mspHelper.queryFcStatus,
         mspHelper.loadMixerConfig,
         mspHelper.loadMiscV2,
-        mspHelper.loadSerialPorts
+        mspHelper.loadSerialPorts,
+        // the avatar of the mixer tab (initialize3D)
+        ...fcAvatarLoadChain
     ];
 
     loadChainer.setChain(loadChain);
@@ -210,6 +216,15 @@ setupTab.initialize = function (callback) {
     }
 };
 
+// Camera distance of the 3D view, radius of the avatar's bounding sphere in the same
+// units (the sphere seen from the camera just fits the vertical fov 50: 52 / 125 < sin 25 deg,
+// so the model stays in view whichever way it turns), and how far the camera looks down on it
+const CAMERA_DISTANCE = 125;
+const AVATAR_RADIUS = 52;
+const AVATAR_ELEVATION = 15 * Math.PI / 180;
+// Airplanes and flying wings instead: the span fills this share of the view width
+const AVATAR_SPAN_SHARE = 0.9;
+
 setupTab.initialize3D = function () {
     var self = this,
         loader,
@@ -313,49 +328,63 @@ setupTab.initialize3D = function () {
     // modelWrapper adds an extra axis of rotation to avoid gimbal lock with the euler angles
     modelWrapper = new THREE.Object3D();
 
-    // load the model including materials
-    if (useWebGlRenderer) {
+    // setup scene
+    scene = new THREE.Scene();
+
+    // the avatar of the mixer tab for the preset on the FC; the glTF model if there is none
+    if (self.avatar) self.avatar.dispose();
+    self.avatar = null;
+    const preset = FC.MIXER_CONFIG.appliedMixerPreset === -1 ? null : mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset);
+    self.avatar = createFcAvatar(AVATAR_RADIUS);
+
+    if (self.avatar) {
+        model = self.avatar.object;
+        modelWrapper.add(model);
+        addDefaultLights(scene);
+    } else {
+        // load the model including materials
         if (FC.MIXER_CONFIG.appliedMixerPreset === -1) {
             model_file = 'custom';
             GUI.log("<span style='color: red; font-weight: bolder'><strong>" + i18n.getMessage("mixerNotConfigured") + "</strong></span>");
         } else {
-            model_file = mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset).model;
+            model_file = preset.model;
         }
-    } else {
-        model_file = 'fallback'
-    }
 
-    // Temporary workaround for 'custom' model until akfreak's custom model is merged.
-    if (model_file == 'custom') {
-        model_file = 'fallback';
-    }
+        // Temporary workaround for 'custom' model until akfreak's custom model is merged.
+        if (model_file == 'custom') {
+            model_file = 'fallback';
+        }
 
-    // setup scene
-    scene = new THREE.Scene();
-    const manager = new THREE.LoadingManager();
-    loader = new GLTFLoader(manager);
-    import(`./../resources/models/model_${model_file}.gltf`).then(({default: gltf}) => {
-        loader.load(gltf,  (obj) =>{
-            model = obj.scene;
-            model.scale.set(15, 15, 15);
-            modelWrapper.add(model);
+        const manager = new THREE.LoadingManager();
+        loader = new GLTFLoader(manager);
+        import(`./../resources/models/model_${model_file}.gltf`).then(({default: gltf}) => {
+            loader.load(gltf,  (obj) =>{
+                model = obj.scene;
+                model.scale.set(15, 15, 15);
+                modelWrapper.add(model);
+            });
         });
-    });
 
-    // stationary camera
+        // some light
+        light = new THREE.AmbientLight(0x404040);
+        light2 = new THREE.DirectionalLight(new THREE.Color(1, 1, 1), 1.5);
+        light2.position.set(0, 1, 0);
+        scene.add(light);
+        scene.add(light2);
+    }
+
+    // stationary camera, behind the model; a little above it for the avatar, so a wing is not a line
     camera = new THREE.PerspectiveCamera(50, wrapper.width() / wrapper.height(), 1, 10000);
+    if (self.avatar) {
+        camera.position.set(0, CAMERA_DISTANCE * Math.sin(AVATAR_ELEVATION), CAMERA_DISTANCE * Math.cos(AVATAR_ELEVATION));
+        camera.lookAt(0, 0, 0);
+        fitSpan(self.avatar, camera, { width: AVATAR_SPAN_SHARE });
+    } else {
+        // move camera away from the model
+        camera.position.z = CAMERA_DISTANCE;
+    }
 
-    // some light
-    light = new THREE.AmbientLight(0x404040);
-    light2 = new THREE.DirectionalLight(new THREE.Color(1, 1, 1), 1.5);
-    light2.position.set(0, 1, 0);
-
-    // move camera away from the model
-    camera.position.z = 125;
-
-    // add camera, model, light to the foreground scene
-    scene.add(light);
-    scene.add(light2);
+    // add camera and model to the foreground scene
     scene.add(camera);
     scene.add(modelWrapper);
 
@@ -378,6 +407,7 @@ setupTab.initialize3D = function () {
         renderer.setSize(wrapper.width()*2, wrapper.height()*2);
         camera.aspect = wrapper.width() / wrapper.height();
         camera.updateProjectionMatrix();
+        fitSpan(self.avatar, camera, { width: AVATAR_SPAN_SHARE });
 
         self.render3D();
     };
@@ -387,6 +417,8 @@ setupTab.initialize3D = function () {
 
 setupTab.cleanup = function (callback) {
     $(window).off('resize', this.resize3D);
+    if (this.avatar) this.avatar.dispose();
+    this.avatar = null;
 
     if (callback) callback();
 };

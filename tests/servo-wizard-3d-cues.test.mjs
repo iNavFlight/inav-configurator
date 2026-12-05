@@ -12,7 +12,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { describeBuild } from '../js/vehicle3dModel.js';
-import { createVehicleModel } from '../js/vehicle3dScene.js';
+import { createVehicleModel, stepTowards, EASE_MS } from '../js/vehicle3dScene.js';
 import { bootedSince, continuePage, BOOT_TOLERANCE_S } from '../js/servoWizardSession.js';
 
 const build = { ailerons: 1, flaps: 1, butterfly: true, tail: 'conventional', drive: 'none', spoilers: 'wing' };
@@ -107,6 +107,43 @@ describe('motion arrows', () => {
         assert.deepEqual(model.arrows, []);
     });
 
+    test('arrows as the configurator draws: blue outline #37a8db, white fill on top', () => {
+        const model = make();
+        model.setMotionArrows({ aileron1L: 1 });
+        const meshes = [];
+        model.object.getObjectByName('motion:aileron1L').traverse((o) => { if (o.isMesh) meshes.push(o); });
+        assert.equal(meshes.length, 2);
+        const [outline, fill] = meshes.sort((x, y) => x.renderOrder - y.renderOrder);
+        assert.equal(outline.material.color.getHex(), 0x37a8db);
+        assert.equal(fill.material.color.getHex(), 0xffffff);
+        assert.ok(fill.renderOrder > outline.renderOrder, 'fill drawn over the outline');
+        // the fill is the same arrow shrunk: inside the outline on every side
+        outline.geometry.computeBoundingBox();
+        fill.geometry.computeBoundingBox();
+        const o = outline.geometry.boundingBox, f = fill.geometry.boundingBox;
+        assert.ok(f.min.x > o.min.x && f.max.x < o.max.x && f.min.y > o.min.y && f.max.y < o.max.y);
+    });
+
+    test('a flat arrow turns about its axis to face the camera (updateLabels)', () => {
+        const model = make();
+        model.setMotionArrows({ rudder: 1 });
+        const holder = model.object.getObjectByName('motion:rudder');
+        const face = holder.getObjectByName('arrowFace');
+        for (const pos of [[2, 1, 3], [-3, 0.5, -1], [0.2, 4, 0.1]]) {
+            const cam = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
+            cam.position.set(...pos);
+            cam.lookAt(0, 0, 0);
+            model.updateLabels(cam, 0, 0);
+            face.updateMatrixWorld(true);
+            const normal = new THREE.Vector3(0, 0, 1).transformDirection(face.matrixWorld);
+            const axis = new THREE.Vector3(0, 1, 0).transformDirection(face.matrixWorld);
+            const toCam = cam.position.clone().sub(face.getWorldPosition(new THREE.Vector3()));
+            // the part of the camera direction across the arrow axis lies along the face normal
+            const across = toCam.sub(axis.clone().multiplyScalar(toCam.dot(axis))).normalize();
+            assert.ok(normal.dot(across) > 0.999, `${pos}: ${normal.dot(across)}`);
+        }
+    });
+
     test('arrows do not change the framing (not part of the model bounds)', () => {
         const model = make();
         const r = model.bounds().radius;
@@ -152,5 +189,22 @@ describe('continue only after the boot with the provisional mixer', () => {
         assert.equal(continuePage({ provisionalSaved: true, provisionalOnFc: true, booted: true }), 'safety');
         assert.equal(continuePage({ provisionalSaved: true, provisionalOnFc: true, booted: false }), 'reboot');
         assert.equal(continuePage({ provisionalSaved: true, provisionalOnFc: false, booted: true }), 'reboot');
+    });
+});
+
+describe('surfaces move like a servo and stay', () => {
+    test('full throw 0 -> 1 in EASE_MS, then it stays at the target', () => {
+        let f = 0;
+        const dt = 16;
+        let frames = 0;
+        while (f !== 1 && frames < 1000) { f = stepTowards(f, 1, dt); frames++; }
+        assert.equal(f, 1);
+        assert.equal(frames, Math.ceil(EASE_MS / dt));
+        assert.equal(stepTowards(1, 1, dt), 1, 'no swinging back');
+    });
+
+    test('back towards a negative target, never past it', () => {
+        assert.equal(stepTowards(0.5, -0.5, EASE_MS), -0.5);
+        assert.ok(Math.abs(stepTowards(0.5, -0.5, EASE_MS / 2) - 0) < 1e-12);
     });
 });

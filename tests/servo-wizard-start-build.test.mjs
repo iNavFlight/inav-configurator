@@ -67,12 +67,24 @@ describe('startBuild: saved build against the picked preset', () => {
         assert.equal(b.ailerons, 1);
         assert.equal(b.flaps, 0);
         assert.equal(b.spoilers, 'none', 'airframe details of the glider are not carried over');
-        assert.equal(b.drive, 'mast', 'one motor on a mast fits a one-motor preset');
+        assert.equal(b.drive, 'pusher', 'no motor mast on a flying wing: it pushes');
         assert.equal(b.gear, true);
         assert.deepEqual(b.gimbal, { axes: 2, source: 'rc' });
         assert.deepEqual(b.free.map((f) => f.name), ['Licht']);
         assert.equal(b.channels.gear, 9);
         assert.equal(presetFor(b), 35);
+    });
+
+    test('saved glider, preset 14 picked: the mast fits a one-motor airplane', () => {
+        assert.equal(startBuild(GLIDER, 14).drive, 'mast');
+    });
+
+    test('twin tractor on a twin preset stays, on a one-motor preset it goes', () => {
+        const tractor = normalizeBuild({ tail: 'conventional', drive: 'twinTractor' });
+        assert.equal(presetFor(tractor), 26);
+        assert.equal(startBuild(tractor, 34).drive, 'twinTractor');
+        assert.equal(startBuild(tractor, 36).drive, 'twinTractor');
+        assert.equal(startBuild(tractor, 14).drive, 'nose');
     });
 
     test('saved glider, preset 36 picked: the mast does not fit two motors', () => {

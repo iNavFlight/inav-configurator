@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Servo wizard: regression tests for the review of 30.11. (findings B1-B16).
+ * Servo wizard: regression tests for the code review findings B1-B16.
  * Expected values are worked out by hand from the firmware behaviour:
  *   rate 0 -> output = clamp(middle, min, max)            (servos.c:851-874)
  *   servo outputs = lowest..highest servo of all mixer profiles (servos.c:161-183)
@@ -49,7 +49,8 @@ describe('B1: provisional mixer is saved, the texts say so', () => {
 });
 
 describe('B2: drive direction for every position of middle', () => {
-    const t = (min, middle, max) => S.driveTarget({ min, middle, max, rate: 100 });
+    // the largest choice (250 us), as when these cases were written
+    const t = (min, middle, max) => S.driveTarget({ min, middle, max, rate: 100 }, 250);
 
     test('room above: 250 us up, measured direction as clicked', () => {
         assert.deepEqual(t(1000, 1500, 2000), { us: 1750, sign: 1 });
@@ -76,7 +77,7 @@ describe('B2: drive direction for every position of middle', () => {
     test('session drives down and turns the click into the direction above middle', async () => {
         const fc = fakeFc();
         fc.cfg[1] = { min: 1000, max: 2000, middle: 1800, rate: 100 };
-        const s = new S.ServoWizardSession(fc.io, { count: 3 });
+        const s = new S.ServoWizardSession(fc.io, { count: 3, offset: 250 });
         await s.begin();
         const r = await s.drive(0);
         assert.equal(r.us, 1550);
@@ -149,6 +150,14 @@ describe('B4: only the servos of the build get rate 0, throttle on a servo is re
             assert.deepEqual(p2.map((x) => [x.code, x.servos]), [['THROTTLE_ON_SERVO', [6]]]);
         }
         assert.deepEqual(S.preflight({ ...base, rules: [rule(1), rule(2, 8)], otherRules: [] }), []);
+    });
+
+    test('PWM output off: error on a flight controller (servo pins held low), not on the SITL', () => {
+        const base = { platformType: 1, servoConfig: fakeFc().cfg, rules: [rule(1)], otherRules: [] };
+        assert.deepEqual(S.preflight({ ...base, pwmOutput: false }).map((x) => x.code), ['PWM_OUTPUT_DISABLED']);
+        assert.deepEqual(S.preflight({ ...base, pwmOutput: false, sitl: true }), []);
+        assert.deepEqual(S.preflight({ ...base, pwmOutput: true }), []);
+        assert.deepEqual(S.preflight({ ...base }), [], 'not known: no error');
     });
 });
 

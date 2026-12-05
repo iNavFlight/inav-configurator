@@ -130,14 +130,15 @@ describe('flying wing', () => {
     });
 
     test('flaps, butterfly, camber and differential are refused; spoilers, gear, gimbal, free channels and drive stay', () => {
-        const b = normalizeBuild({ tail: 'none', ailerons: 0, flaps: 2, butterfly: true, camberFlaps: true, camberAilerons: true,
+        const b = normalizeBuild({ tail: 'none', ailerons: 0, flaps: 2, butterfly: true, camberFlaps: true, fullSpanAilerons: true, snapFlaps: true,
             differential: 'rules', singleAileron: true, spoilers: 'wing', gear: true, gimbal: { axes: 2, source: 'rc' },
             free: ['Licht'], drive: 'pusher' });
         assert.equal(b.ailerons, 1, 'at least one elevon per side');
         assert.equal(b.flaps, 0);
         assert.equal(b.butterfly, false);
         assert.equal(b.camberFlaps, false);
-        assert.equal(b.camberAilerons, false);
+        assert.equal(b.fullSpanAilerons, false);
+        assert.equal(b.snapFlaps, false);
         assert.equal(b.singleAileron, false);
         assert.equal(b.differential, DIFFERENTIAL.NONE);
         assert.equal(b.drive, DRIVE.PUSHER);
@@ -172,7 +173,7 @@ describe('single aileron servo and fin without rudder', () => {
         const b = normalizeBuild({ tail: 'vtail', singleAileron: true, ailerons: 3, differential: 'endpoints', camberAilerons: true, flaps: 1 });
         assert.equal(b.ailerons, 1);
         assert.equal(b.differential, DIFFERENTIAL.NONE);
-        assert.equal(b.camberAilerons, false);
+        assert.equal(b.camberAilerons, undefined, 'camber on the ailerons is gone');
         const ail = buildSurfaces(b).surfaces.find((s) => s.role === 'aileron');
         assert.deepEqual([ail.id, ail.side, ail.both], ['aileron', null, true]);
         assert.deepEqual(ail.rules, [{ input: ROLL, weight: 100 }], 'flaps butterfly does not touch the single aileron');
@@ -185,7 +186,7 @@ describe('single aileron servo and fin without rudder', () => {
         assert.deepEqual(directionsFor(g.surfaces.find((s) => s.id === 'vtailL')), DIRECTIONS.flap);
         const r = buildMixer(g, [{ surface: 'aileron', measured: -1 }, { surface: 'vtailL', measured: 1 }, { surface: 'vtailR', measured: 1 }]);
         assert.deepEqual(r.servos.map((s) => s.rate), [-100, 100, 100]);
-        assert.deepEqual(r.rules.filter((x) => x.target === 1), [{ target: 1, input: ROLL, rate: 100, speed: 0 }]);
+        assert.deepEqual(r.rules.filter((x) => x.target === 1), [{ target: 1, input: ROLL, rate: 100, speed: 0, condition: -1 }]);
     });
 
     test('control check roll right: the aileron +1 (right up, left down)', () => {
@@ -203,7 +204,8 @@ describe('single aileron servo and fin without rudder', () => {
     test('all direction and role texts exist in English and German', () => {
         const keys = [...new Set(Object.values(DIRECTIONS).flat().map((d) => d[1]))];
         keys.push('servoWizardRole_elevon', 'servoWizardRole_aileronBoth', 'servoWizardPart_motorRules', 'servoWizardControlTwin',
-            'servoWizardTailNone', 'servoWizardTailNoRudder', 'servoWizardDriveTwin', 'servoWizardDrivePusher');
+            'servoWizardDriveTwin', 'servoWizardDriveTwinTractor', 'servoWizardDrivePusher', 'servoWizardDriveNose',
+            'servoWizardProblem_NO_AIRFRAME_PRESET');
         for (const k of keys) {
             assert.ok(en[k] && en[k].message, `en ${k}`);
             assert.ok(de[k] && de[k].message, `de ${k}`);

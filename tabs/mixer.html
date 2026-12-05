@@ -73,18 +73,15 @@
                                 <div class="btn default_btn narrow is-hidden">
                                     <a id="refresh-mixer-button" href="#" data-i18n="mixerRefreshCurrentRules"></a>
                                 </div>
+                                <div class="btn default_btn narrow servo-wizard-open is-hidden" id="servo-wizard-open">
+                                    <a id="servo-wizard-button" href="#" data-i18n="servoWizardOpen">Open servo wizard</a>
+                                    <div class="helpicon cf_tip" data-i18n_title="servoWizardOpenHint"></div>
+                                </div>
+                                <div class="btn default_btn narrow servo-wizard-open is-hidden" id="servo-deflections-open">
+                                    <a id="servo-deflections-button" href="#" data-i18n="servoDeflectionsOpen">Open throws wizard</a>
+                                    <div class="helpicon cf_tip" data-i18n_title="servoDeflectionsOpenHint"></div>
+                                </div>
                             </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="platform-type gui_box grey is-hidden" id="servo-wizard-gui_box">
-                    <div class="gui_box_titlebar">
-                        <div class="spacer_box_title" data-i18n="servoWizardTitle"></div>
-                    </div>
-                    <div class="spacer_box">
-                        <p data-i18n="servoWizardBoxText"></p>
-                        <div class="btn default_btn narrow green">
-                            <a id="servo-wizard-button" href="#" data-i18n="servoWizardOpen">Open servo wizard</a>
                         </div>
                     </div>
                 </div>
@@ -225,6 +222,19 @@
             <div class="modal__text"><p class="servo-target-warning-text"></p></div>
         </div>
     </div>
+    <!-- Servo wizard: confirmation of "every servo is centered" (tabs/servoWizard.js confirmCentred) -->
+    <div id="servoWizardCentredContent" class="is-hidden">
+        <div class="modal__content">
+            <h1 class="modal__title modal__title--warning" data-i18n="servoWizardCentredHeader"></h1>
+            <div class="modal__text">
+                <div class="checkbox"><input type="checkbox" id="servo-wizard-centred-neutral" class="servo-wizard-centred-check"><label for="servo-wizard-centred-neutral"><span data-i18n="servoWizardCentredNeutral"></span></label></div>
+                <div class="checkbox"><input type="checkbox" id="servo-wizard-centred-throws" class="servo-wizard-centred-check"><label for="servo-wizard-centred-throws"><span data-i18n="servoWizardCentredThrows"></span></label></div>
+            </div>
+        </div>
+        <div class="modal__buttons">
+            <a id="servo-wizard-centred-continue" class="modal__button modal__button--main modal__button--disabled" data-i18n="servoWizardContinue"></a>
+        </div>
+    </div>
     <!-- Servo wizard: shown in place of the mixer content (tabs/servoWizard.js) -->
     <div id="servo-wizard-view" class="content_wrapper servo-wizard-view is-hidden">
         <div class="servo-wizard-header">
@@ -242,6 +252,22 @@
                     </div>
                 </div>
                 <p class="servo-wizard-model-hint"></p>
+            </div>
+            <div class="servo-wizard-boxes"></div>
+        </div>
+    </div>
+    <!-- Control surface deflections: shown in place of the mixer content (tabs/servoDeflections.js) -->
+    <div id="servo-deflections-view" class="content_wrapper servo-wizard-view servo-deflections-view is-hidden">
+        <div class="servo-wizard-header">
+            <div class="tab_title" data-i18n="servoDeflectionsTitle"></div>
+            <a class="modal__button servo-wizard-leave" data-action="leave" data-i18n="servoWizardBackToMixer">Back to the mixer</a>
+        </div>
+        <div class="servo-wizard-layout">
+            <div class="servo-wizard-model">
+                <div class="servo-wizard-stage-box">
+                    <div class="servo-wizard-stage"></div>
+                </div>
+                <p class="servo-wizard-model-hint" data-i18n="servoDeflectionsModelHint"></p>
             </div>
             <div class="servo-wizard-boxes"></div>
         </div>

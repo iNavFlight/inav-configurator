@@ -30,7 +30,7 @@ import mspDeduplicationQueue from './msp/mspDeduplicationQueue';
 import store from './store';
 import cliTab from '../tabs/cli';
 import javascriptProgrammingTab from '../tabs/javascript_programming';
-import { servoWizardRunPending } from '../tabs/servoWizard';
+import { servoWizardRunPending, servoHoldRecovery } from '../tabs/servoWizard';
 
 var SerialBackend = (function () {
 
@@ -355,7 +355,9 @@ var SerialBackend = (function () {
                 GUI.allowedTabs = GUI.defaultAllowedTabsWhenConnected.slice();
                 privateScope.onConnect();
 
-                defaultsDialog.init().then( () => {
+                // A MANUAL slot or held servo the servo wizards left in RAM when the connection
+                // was lost is undone before any tab can save it (servoHoldRecovery never rejects)
+                defaultsDialog.init().then(() => servoHoldRecovery()).then( () => {
 
                     if (servoWizardRunPending()) {
                         // An interrupted servo wizard run may have left the servos without
@@ -575,6 +577,7 @@ var SerialBackend = (function () {
         $('#dataflash_wrapper_global').hide();
         $('#profiles_wrapper_global').hide();
         $('#quad-status_wrapper').hide();
+        $('#craft-name_wrapper').hide();
 
         //updateFirmwareVersion();
     }

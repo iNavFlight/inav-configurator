@@ -3,9 +3,9 @@
 /*
  * WebGL view of a vehicle description (js/vehicle3dModel.js, js/vehicle3dScene.js):
  * renderer, orbit camera, resize, rendering on demand, named views, picking by
- * click, and the animations of the servo wizard (pulsing mark, surfaces swinging
- * between neutral and their deflection, motion arrows). Used by the servo wizard
- * page (js/servoWizardViewer.js) and the mixer tab preview (js/mixerPreview3d.js).
+ * click, and the animations of the servo wizard (pulsing mark, surfaces moving to
+ * their deflection once, like a servo, and staying there; motion arrows). Used by the
+ * servo wizard page (js/servoWizardViewer.js) and the mixer tab preview (js/mixerPreview3d.js).
  *
  *   const viewer = createVehicleViewer(element, { onPick: (id) => ... });
  *   if (!viewer) -> no WebGL, keep the 2D fallback
@@ -16,7 +16,7 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
-import { createVehicleModel, addDefaultLights } from './vehicle3dScene.js';
+import { createVehicleModel, addDefaultLights, stepTowards } from './vehicle3dScene.js';
 
 // As the alignment tool (tabs/magnetometer.js): hardware WebGL, else software, else none
 function webglAvailable() {
@@ -33,14 +33,11 @@ function webglAvailable() {
 
 // A click, not the end of an orbit drag
 const CLICK_TOLERANCE_PX = 4;
-// One swing neutral -> deflection -> neutral, and one pulse of the mark
-const SWING_PERIOD_MS = 1600;
+// One pulse of the mark (surfaces move with stepTowards, js/vehicle3dScene.js)
 const PULSE_PERIOD_MS = 1100;
+// state.oscillate: these surfaces swing to both sides around neutral (finding a surface), one period
+const OSCILLATE_PERIOD_MS = 1200;
 
-// Deflection factor of a swing at time t (ms): 0 at neutral, 1 at the full deflection
-function swing(t) {
-    return 0.5 - 0.5 * Math.cos(2 * Math.PI * t / SWING_PERIOD_MS);
-}
 
 function createVehicleViewer(container, opts = {}) {
     if (!webglAvailable()) return null;
@@ -70,7 +67,8 @@ function createVehicleViewer(container, opts = {}) {
     let view = opts.view || 'default';
     let state = {};
     let preview = null;        // { id, f } while a direction button is under the mouse
-    let loop = null;           // animation frame of the swing / pulse
+    let loop = null;           // animation frame of a moving surface / the pulse
+    let lastTick = 0;
     const start = performance.now();
 
     function draw() {
@@ -91,27 +89,46 @@ function createVehicleViewer(container, opts = {}) {
     // The top view looks along -y with the nose up; orbiting goes on with +y up again
     controls.addEventListener('start', () => { camera.up.set(0, 1, 0); });
 
-    // Swinging surfaces and the pulsing mark need a frame loop; everything else renders on demand
-    function swinging() {
-        if (preview) return { [preview.id]: preview.f };
-        return state.animate ? (state.deflections || {}) : null;
+    // Where every movable part should stand: the state's deflections, the preview on top,
+    // the rest position for all others
+    function targetOf(id) {
+        if (preview && preview.id === id) return preview.f;
+        const d = (state.deflections || {})[id];
+        if (d !== undefined) return d;
+        const e = model.parts.get(id);
+        return (e && e.part.rest) || 0;
     }
+    // Surfaces that swing to both sides (state.oscillate), not while previewed
+    function oscillatingIds() {
+        if (!model) return [];
+        return (state.oscillate || []).filter((id) => !(preview && preview.id === id) && (state.deflections || {})[id]);
+    }
+    function movingIds() {
+        if (!model) return [];
+        const osc = oscillatingIds();
+        return model.partIds().filter((id) => {
+            if (osc.includes(id)) return false;
+            const e = model.parts.get(id);
+            return e && e.part.movable && Math.abs(model.getDeflection(id) - targetOf(id)) > 1e-4;
+        });
+    }
+    // Moving surfaces and the pulsing mark need a frame loop; everything else renders on demand
     function needsLoop() {
-        const sw = swinging();
-        return (sw && Object.values(sw).some((f) => f)) || (state.pulse !== false && (state.marked || []).length > 0);
+        return movingIds().length > 0 || oscillatingIds().length > 0 || (state.pulse !== false && (state.marked || []).length > 0);
     }
     function tick() {
         loop = null;
         if (disposed || !model) return;
-        const t = performance.now() - start;
-        const sw = swinging();
-        if (sw) {
-            const k = swing(t);
-            Object.entries(sw).forEach(([id, f]) => model.setDeflection(id, f * k));
-        }
-        if (state.pulse !== false && model.marked.length) model.pulse(t / PULSE_PERIOD_MS);
+        const now = performance.now();
+        const dt = Math.min(50, now - (lastTick || now));
+        lastTick = now;
+        movingIds().forEach((id) => model.setDeflection(id, stepTowards(model.getDeflection(id), targetOf(id), dt)));
+        const k = Math.sin(2 * Math.PI * (now - start) / OSCILLATE_PERIOD_MS);
+        oscillatingIds().forEach((id) => model.setDeflection(id, state.deflections[id] * k));
+        if (state.pulse !== false && model.marked.length) model.pulse((now - start) / PULSE_PERIOD_MS);
         draw();
         if (needsLoop()) loop = requestAnimationFrame(tick);
+        else lastTick = 0;
     }
     function updateLoop() {
         if (needsLoop()) {
@@ -190,8 +207,11 @@ function createVehicleViewer(container, opts = {}) {
         if (!model) return;
         applyLabels(state.labels);
         model.setLabelsVisible(state.labelsVisible !== false && view !== 'rear');
-        model.resetDeflections();
-        Object.entries(state.deflections || {}).forEach(([id, f]) => model.setDeflection(id, f));
+        // animate: the surfaces move to their new deflection (tick) and stay; else they jump there
+        if (!state.animate) {
+            model.resetDeflections();
+            Object.entries(state.deflections || {}).forEach(([id, f]) => model.setDeflection(id, f));
+        }
         model.setHighlight(state.highlight && state.highlight.length ? state.highlight : null);
         model.setMarked(state.marked && state.marked.length ? state.marked : null, { color: state.markColor });
         model.setMotionArrows(state.arrows ? state.deflections : null);
@@ -218,7 +238,9 @@ function createVehicleViewer(container, opts = {}) {
         /*
          * state: { labels: { id: text|null }, labelsVisible, highlight: [ids], marked: [ids],
          *          markColor, pulse (default on), deflections: { id: -1..1 },
-         *          animate (swing the deflections), arrows (motion arrows for them), pick }
+         *          animate (move to the deflections like a servo, then stay; else jump there),
+         *          oscillate ([ids] of them swinging to both sides instead), arrows (motion
+         *          arrows for them), pick }
          */
         show(next) {
             if (disposed) return;
@@ -229,7 +251,8 @@ function createVehicleViewer(container, opts = {}) {
             updateLoop();
             render();
         },
-        // One part swinging to f with its arrow (direction buttons); f 0 ends the preview
+        // One part moving to f and staying there, with its arrow (direction buttons); f 0 ends
+        // the preview and the part moves back
         preview(id, f) {
             if (!model || disposed) return;
             if (f) {
@@ -237,7 +260,6 @@ function createVehicleViewer(container, opts = {}) {
                 model.setMotionArrows({ [id]: f });
             } else {
                 preview = null;
-                model.setDeflection(id, (state.deflections || {})[id] || 0);
                 model.setMotionArrows(state.arrows ? state.deflections : null);
             }
             updateLoop();
@@ -280,4 +302,4 @@ function createVehicleViewer(container, opts = {}) {
     };
 }
 
-export { createVehicleViewer, webglAvailable, swing, SWING_PERIOD_MS };
+export { createVehicleViewer, webglAvailable };

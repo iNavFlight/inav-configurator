@@ -107,13 +107,16 @@ describe('CLI lines', () => {
             gear: true, gimbal: { axes: 2, source: 'rc' } };
         const g = G.generate(build);
         const assignment = g.surfaces.map((s, i) => ({ surface: s.id, measured: i % 2 ? -1 : 1 }));
-        const m = G.buildMixer(g, assignment);
-        assert.equal(m.problems.length, 0);
         const empty = Array.from({ length: 64 }, () => ({ ...G.EMPTY_LOGIC_CONDITION }));
-        const lc = G.motorLockConditions(build, empty);
+        const lc = G.wizardLogicConditions(build, empty);
+        const m = G.buildMixer(g, assignment, { conditions: lc.ruleConditions });
+        assert.equal(m.problems.length, 0);
         const lines = [...U.smixLines(m.rules), ...U.servoLines(m.servos), ...U.logicLines(lc.conditions)];
         assert.equal(lines.filter((l) => l.startsWith('smix ') && l !== 'smix reset').length, g.ruleCount);
-        assert.equal(lines.filter((l) => l.startsWith('logic ')).length, 4);
+        // motor lock 4, roles 4 (camber speed / thermal / neutral, butterfly), helpers 4 (butterfly before camber)
+        assert.equal(lines.filter((l) => l.startsWith('logic ')).length, 12);
+        // the flap roll rules (2 flaps) carry the neutral condition as the last smix field
+        assert.equal(lines.filter((l) => l.startsWith('smix ') && l.endsWith(` ${lc.ruleConditions.camberMid}`)).length, 2);
         lines.filter((l) => l.startsWith('smix')).forEach(cliAcceptsSmix);
         lines.filter((l) => l.startsWith('servo ')).forEach(cliAcceptsServo);
         lines.filter((l) => l.startsWith('logic ')).forEach(cliAcceptsLogic);
@@ -122,7 +125,7 @@ describe('CLI lines', () => {
     test('motor lock as CLI: the four conditions of the generator comment', () => {
         const empty = Array.from({ length: 64 }, () => ({ ...G.EMPTY_LOGIC_CONDITION }));
         const build = { ailerons: 1, drive: 'mast', motorLock: true, channels: { mast: 9 } };
-        const lines = U.logicLines(G.motorLockConditions(build, empty).conditions);
+        const lines = U.logicLines(G.wizardLogicConditions(build, empty).conditions);
         // A: RC9 > 1700; B: DELAY(A, 2000); C: NOT(B); D: OVERRIDE_THROTTLE(0) active on C
         // operations GREATER_THAN 2, DELAY 48, NOT 12, OVERRIDE_THROTTLE 29; operand RC 1, LC 4 (logic_condition.h)
         assert.deepEqual(lines, [
@@ -271,9 +274,9 @@ describe('wiring of the disconnect and the mixer tab', () => {
         assert.match(backend, /if \(CONFIGURATOR\.cliActive \|\| tabHoldsConnection\) \{\s*GUI\.tab_switch_cleanup\(finishDisconnect\);/);
     });
 
-    test('mixer tab: holdsConnection from the wizard, callback only after the wizard cleanup', () => {
-        assert.match(mixer, /mixerTab\.holdsConnection = \(\) => servoWizard\.holdsConnection\(\);/);
-        assert.match(mixer, /servoWizard\.cleanup\(function \(\) \{[\s\S]*?if \(callback\) callback\(\);\s*\}\);/);
+    test('mixer tab: holdsConnection from the wizard and the deflections page, callback only after both cleanups', () => {
+        assert.match(mixer, /mixerTab\.holdsConnection = \(\) => servoWizard\.holdsConnection\(\) \|\| servoDeflections\.holdsConnection\(\);/);
+        assert.match(mixer, /servoDeflections\.cleanup\(\(\) => servoWizard\.cleanup\(function \(\) \{[\s\S]*?if \(callback\) callback\(\);\s*\}\)\);/);
     });
 
     test('the motor wizard image stays in the mixer tab', () => {
@@ -283,7 +286,7 @@ describe('wiring of the disconnect and the mixer tab', () => {
     });
 });
 
-describe('reboot and hidden view (SITL findings 01.12.)', () => {
+describe('reboot and hidden view (SITL findings)', () => {
     const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
     const fn = (name) => tab.match(new RegExp(`(?:async )?function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`))[0];
 
@@ -302,7 +305,7 @@ describe('reboot and hidden view (SITL findings 01.12.)', () => {
     });
 });
 
-describe('SonarCloud findings on PR 2862 (01.12.)', () => {
+describe('SonarCloud findings on PR 2862', () => {
     const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
     const mixer = readFileSync(new URL('../tabs/mixer.js', import.meta.url), 'utf8');
     const backend = readFileSync(new URL('../js/serial_backend.js', import.meta.url), 'utf8');
@@ -324,6 +327,98 @@ describe('SonarCloud findings on PR 2862 (01.12.)', () => {
     test('wizard anchors carry fallback text (S6827)', () => {
         for (const key of ['servoWizardOpen', 'servoWizardBackToMixer', 'servoWizardViewDefault', 'servoWizardViewTop', 'servoWizardViewRear']) {
             assert.doesNotMatch(html, new RegExp(`data-i18n="${key}"></a>`), key);
+        }
+    });
+});
+
+// Review findings on the Throws Wizard and the servo hold (UI flow, checked on the source)
+describe('nothing held or half written reaches the EEPROM', () => {
+    const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
+    const throws = readFileSync(new URL('../tabs/servoDeflections.js', import.meta.url), 'utf8');
+    const main = readFileSync(new URL('../js/configurator_main.js', import.meta.url), 'utf8');
+    const backend = readFileSync(new URL('../js/serial_backend.js', import.meta.url), 'utf8');
+    const block = (src, start) => {
+        const i = src.indexOf(start);
+        assert.ok(i >= 0, start);
+        return src.slice(i, src.indexOf('\n    },\n', i) + 6);
+    };
+
+    test('every EEPROM write of the wizards runs through manualMode.without (slot out, nothing held)', () => {
+        assert.match(tab, /function saveToEeprom\(\) \{\s*return manualMode\.without\(\(\) => mspCall\(MSPCodes\.MSP_EEPROM_WRITE\)\);\s*\}/);
+        const without = block(tab, '    without(fn) {');
+        assert.match(without, /W\.pose && W\.pose\.posed\) \|\| recordedServos\(\)\.length\) throw/);
+        assert.match(without, /if \(recordedSlot\(\) !== null\) throw/);
+        // the only direct EEPROM write is the one inside apply's without()
+        assert.equal(tab.match(/MSPCodes\.MSP_EEPROM_WRITE/g).length, 2);
+    });
+
+    test('apply: pose released, final configs, mixer saved and the run applied first; then tuning with all profiles, a failure only logged', () => {
+        const apply = block(tab, '    apply: async () => {');
+        const order = ['await releasePose()', 'await fcIo.writeServoConfig(sv.index', 'await saveMixerConfig()', 'await saveToEeprom()',
+            'W.applied = true', 'clearRun()', 'await applyTuning(kind)', "GUI.log(t('fixedWingTuningFailed'", 'rebootFc()'];
+        let at = -1;
+        for (const part of order) {
+            const i = apply.indexOf(part);
+            assert.ok(i > at, part);
+            at = i;
+        }
+        assert.match(apply, /try \{\s*await applyTuning\(kind\);\s*\} catch \(e\) \{/);
+        const tuning = tab.slice(tab.indexOf('function applyTuning(kind) {'), tab.indexOf('async function writeLogicConditionSlots'));
+        assert.match(tuning, /return manualMode\.without\(async \(\) => \{/);
+        assert.match(tuning, /if \(await fcIo\.isArmed\(\)\) throw[\s\S]*?const currentProfile = FC\.CONFIG\.profile;/);
+        assert.match(tuning, /selectProfile: \(i\) => mspCall\(MSPCodes\.MSP_SELECT_SETTING, \[i\]\)/);
+        assert.match(tuning, /interval\.pause\('global_data_refresh'\)[\s\S]*?finally \{\s*if \(paused\) interval\.resume\('global_data_refresh'\);/);
+        assert.ok(tuning.indexOf('applyFixedWingTuning(') < tuning.indexOf('await mspCall(MSPCodes.MSP_EEPROM_WRITE)'));
+    });
+
+    test('MANUAL slot: recorded before it is set, ours until the removal was answered', () => {
+        const set = block(tab, '    async set(on) {');
+        assert.ok(set.indexOf('updateRecovery((r) => ({ ...r, slot: index, slotBefore: before }))') < set.indexOf('[index, BOX_MANUAL, 0, 0, MODE_STEPS_FULL]'));
+        assert.match(set, /before\[3\]\]\);\s*this\.slot = null;\s*updateRecovery\(\(r\) => \(\{ \.\.\.r, slot: null, slotBefore: null \}\)\);/);
+    });
+
+    test('recovery on connecting (before any tab opens) and on every mixer tab load; wizards wait for it', () => {
+        assert.match(backend, /defaultsDialog\.init\(\)\.then\(\(\) => servoHoldRecovery\(\)\)\.then\(/);
+        assert.match(tab, /manualMode\.reset\(\);\s*W\.recovery = servoHoldRecovery\(\);/);
+        assert.match(tab, /if \(!\(await W\.recovery\)\) throw new Error\(t\('servoWizardRecoveryFailed'/);
+        assert.match(throws, /await servoWizard\.fc\.recovered\(\);[\s\S]*?D\.src = servoWizard\.deflectionSource\(\);/);
+    });
+
+    test('Throws Wizard save: holds the connection, cleanup waits for it, back disabled, backup written back on an error', () => {
+        assert.match(throws, /holdsConnection\(\) \{\s*return isHeld\(\) \|\| D\.working;/);
+        assert.match(throws, /Promise\.resolve\(D\.saving\)\.catch\(\(\) => \{\}\)\s*\.then\(\(\) => releaseAll\(\)\)/);
+        assert.match(throws, /\$v\.find\('\[data-action="leave"\]'\)\.toggleClass\('is-disabled', D\.working \|\| D\.closing\);/);
+        assert.match(throws, /async function leave\(\) \{\s*if \(D\.working \|\| D\.closing\) return;/);
+        assert.match(throws, /writeDeflections\(plan, plan\.ref, \{ rules: D\.fc\.rules, servoConfig: D\.fc\.servoConfig \}\)/);
+        const write = block(tab, '    async writeDeflections(plan, ref, backup) {');
+        assert.match(write, /catch \(e\) \{\s*if \(backup\) await restoreDeflectionBackup\(backup, plan\.servos\.map\(\(sv\) => sv\.index\)\);\s*throw e;/);
+    });
+
+    test('a recorded slot or servo holds the connection and the profile selects; a recorded slot is read back and adopted', () => {
+        assert.match(tab, /holdsConnection\(\) \{\s*return !!GUI\.connected_to && \(leavePlan\(leaveState\(\)\)\.hold \|\| !!manualMode\.slot\s*\|\| recordedSlot\(\) !== null \|\| recordedServos\(\)\.length > 0\);/);
+        const set = block(tab, '    async set(on) {');
+        assert.ok(set.indexOf('if (!this.slot && recordedSlot() !== null) await this.adopt();') < set.indexOf('if (on && !this.slot) {'));
+        const adopt = block(tab, '    async adopt() {');
+        assert.match(adopt, /if \(plan\.slotWrite\) this\.slot = \{ index: rec\.slot, before: rec\.slotBefore \};\s*else updateRecovery/);
+    });
+
+    test('a new tab load keeps a recovery under way first in the MANUAL chain', () => {
+        assert.match(block(tab, '    reset() {'), /this\.chain = recoveryRun \? recoveryRun\.then\(\(\) => \{\}\) : Promise\.resolve\(\);/);
+    });
+
+    test('Throws Wizard: a refused hold releases everything; a failed release on leaving the tab falls back to the original configs at once', () => {
+        assert.match(throws, /D\.unlocked = null;\s*render\(\);\s*releaseAll\(\)\.catch\(/);
+        assert.match(throws, /\.then\(\(\) => releaseAll\(\)\)\s*\.catch\(\(\) => holder\(\)\.releaseNow\(\)\)\s*\.catch\(\(e\) => GUI\.log\(t\('servoDeflectionsReleaseFailed'/);
+    });
+
+    test('header profile selects: disabled while the active tab holds the FC, and every change refused then', () => {
+        assert.match(main, /\$\('#mixerprofilechange, #profilechange, #batteryprofilechange'\)/);
+        assert.match(main, /GUI\.active_tab\.holdsConnection\(\)/);
+        assert.match(main, /\$profileSelects\.prop\('disabled', lock\)/);
+        for (const [sel, back] of [['mixerprofile_e', 'previousMixerProfile'], ['profile_e', 'FC.CONFIG.profile'], ['batteryprofile_e', 'FC.CONFIG.battery_profile']]) {
+            const i = main.indexOf(` ${sel}.on('change'`);
+            const handler = main.slice(i, main.indexOf('MSP.send_message', i));
+            assert.ok(handler.includes(`if (tabHoldsFc()) {\n                $(this).val(${back});\n                return;`), sel);
         }
     });
 });

@@ -10,7 +10,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { previewSource, captionKey, usedServoRules, usedMotorRules } from '../js/mixerPreviewModel.js';
+import { previewSource, usedServoRules, usedMotorRules } from '../js/mixerPreviewModel.js';
 import { describePreset } from '../js/vehicle3dModel.js';
 import { wizardPreview } from '../js/servoWizardUi.js';
 import { buildSurfaces } from '../js/servoWizardGenerator.js';
@@ -32,7 +32,6 @@ describe('rules the preview uses', () => {
         assert.equal(src.kind, 'preset');
         assert.deepEqual(src.source, { servos: 'none', motors: 'fc' });
         assert.deepEqual(src.motorMixer[0], { throttle: 1, roll: 1, pitch: -1, yaw: -1 });
-        assert.equal(captionKey(src), 'mixerPreview3dFc');
     });
 
     test('another preset in the dropdown: that preset with its own rules', () => {
@@ -40,7 +39,6 @@ describe('rules the preview uses', () => {
         const src = previewSource({ preset: QUAD_X, loadedPresetId: 14, servoRules: [], motorRules: fc });
         assert.deepEqual(src.source, { servos: 'none', motors: 'preset' });
         assert.equal(src.motorMixer.length, 4);
-        assert.equal(captionKey(src), 'mixerPreview3dPreset');
     });
 
     test('loaded but the FC has no motor rules: the preset motors', () => {
@@ -67,7 +65,6 @@ describe('rules the preview uses', () => {
         const build = { ailerons: 1 };
         const src = previewSource({ preset: PLANE, loadedPresetId: 14, wizard: { build, labels: {} } });
         assert.equal(src.kind, 'build');
-        assert.equal(captionKey(src), 'mixerPreview3dWizard');
         assert.equal(previewSource({ preset: null }), null);
     });
 });

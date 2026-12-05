@@ -19,7 +19,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ServoWizardSession, resumePlan, isLeftover, needsProvisionalMixer } from '../js/servoWizardSession.js';
 import {
-    generate, checkAssignment, buildMixer, provisionalMixer, motorLockConditions, planMotorLock,
+    generate, checkAssignment, buildMixer, provisionalMixer, wizardLogicConditions, planLogicConditions,
     DRIVE, TAIL, SPOILER, DIFFERENTIAL,
 } from '../js/servoWizardGenerator.js';
 
@@ -39,7 +39,7 @@ function fakeFc(n = 18) {
 }
 
 describe('S1: an ESC on a servo output', () => {
-    // Also covered: the UI only starts after "propeller off" and "disarmed" are
+    // Also covered: the UI only starts after "propeller removed" and "secured on the bench" are
     // ticked (bench), and the safety page lists every output it will drive.
 
     test('only servos of the build are driven, never one beyond the servo count', async () => {
@@ -149,7 +149,7 @@ describe('S3: servo with a narrow max', () => {
         fc.cfg[1] = { min: 1200, max: 1600, middle: 1400, rate: 100 };
         fc.cfg[2] = { min: 1800, max: 2100, middle: 1900, rate: 100 };
         fc.cfg[3] = { min: 1700, max: 1950, middle: 1900, rate: 100 };
-        const s = new ServoWizardSession(fc.io, { count: 3 });
+        const s = new ServoWizardSession(fc.io, { count: 3, offset: 250 });
         await s.begin();
         assert.equal((await s.drive(0)).us, 1600);
         assert.equal((await s.drive(1)).us, 2100);
@@ -206,13 +206,13 @@ describe('S6: retractable prop or EDF', () => {
 
     test('lock on by default for mast and EDF, not for a nose motor', () => {
         for (const drive of [DRIVE.MAST, DRIVE.EDF]) {
-            assert.equal(motorLockConditions({ ailerons: 1, drive }, empty()).conditions.length, 4, drive);
+            assert.equal(wizardLogicConditions({ ailerons: 1, drive }, empty()).conditions.length, 4, drive);
         }
-        assert.equal(motorLockConditions({ ailerons: 1, drive: DRIVE.NOSE }, empty()).conditions.length, 0);
+        assert.equal(wizardLogicConditions({ ailerons: 1, drive: DRIVE.NOSE }, empty()).conditions.length, 0);
     });
 
     test('the lock is on unless the mast channel is clearly high (centred or missing = locked)', () => {
-        const { conditions } = motorLockConditions({ ailerons: 1, drive: DRIVE.MAST }, empty());
+        const { conditions } = wizardLogicConditions({ ailerons: 1, drive: DRIVE.MAST }, empty());
         const [gt, delay, not, override] = conditions;
         assert.equal(not.operandAValue, delay.index);
         assert.equal(override.activatorId, not.index);
@@ -236,7 +236,7 @@ describe('S6: retractable prop or EDF', () => {
 
     test('lock problems stop the wizard before anything is written (not enough slots)', () => {
         const full = empty().map((c) => ({ ...c, enabled: 1, operation: 1 }));
-        const plan = planMotorLock({ ailerons: 1, drive: DRIVE.MAST }, full, null);
+        const plan = planLogicConditions({ ailerons: 1, drive: DRIVE.MAST }, full, null);
         assert.equal(plan.problems[0].code, 'NO_FREE_LOGIC_CONDITIONS');
         assert.deepEqual(plan.conditions, []);
         assert.deepEqual(plan.clears, []);
