@@ -2778,6 +2778,87 @@
     "motorsEnableControl": {
         "message": "I understand the risks, propellers are removed - Enable motor control."
     },
+    "motorReorderOpen": {
+        "message": "Reorder motors"
+    },
+    "motorReorderTitle": {
+        "message": "Reorder motors"
+    },
+    "motorReorderRiskTitle": {
+        "message": "Safety notice"
+    },
+    "motorReorderRiskNotice": {
+        "message": "Remove all propellers to prevent injury! The motors will twitch, one after the other."
+    },
+    "motorReorderStep1": {
+        "message": "Plug in the battery and set the ESC protocol."
+    },
+    "motorReorderStep2": {
+        "message": "Each motor twitches in short bursts while you look for it."
+    },
+    "motorReorderStep3": {
+        "message": "Click the motor that moves on the picture, then the next one starts."
+    },
+    "motorReorderStep4": {
+        "message": "Saving reorders the motor mix rules of the active mixer profile, then the flight controller saves and reboots."
+    },
+    "motorReorderExplanation": {
+        "message": "This is an alternative to the Mixer Wizard in the Mixer tab."
+    },
+    "motorReorderPropsOff": {
+        "message": "I understand the risks, the propellers are removed."
+    },
+    "motorReorderStart": {
+        "message": "Start"
+    },
+    "motorReorderClickSpinning": {
+        "message": "Motor output $1: click the motor that twitches."
+    },
+    "motorReorderDone": {
+        "message": "Done! Click a motor to check it once more, then save."
+    },
+    "motorReorderSaving": {
+        "message": "Saving and rebooting..."
+    },
+    "motorReorderStartOver": {
+        "message": "Start over"
+    },
+    "motorReorderSave": {
+        "message": "Save"
+    },
+    "motorReorderRerunNote": {
+        "message": "Loading a preset or changing a timer's output mode later changes the order again. Then run this dialog once more."
+    },
+    "motorReorderRefused": {
+        "message": "The flight controller refused to run the motor: it is armed or the motor does not exist. Nothing was saved."
+    },
+    "motorReorderFcChanged": {
+        "message": "The mixer on the flight controller changed while this dialog was open. Nothing was saved. Close the dialog and start again."
+    },
+    "motorReorderReasonCheckingFirmware": {
+        "message": "Checking whether the firmware supports reordering..."
+    },
+    "motorReorderReasonFirmware": {
+        "message": "This firmware cannot reorder motors (it lacks the motor wizard commands)."
+    },
+    "motorReorderReasonPlatform": {
+        "message": "Only for multirotors and tricopters."
+    },
+    "motorReorderReasonPreset": {
+        "message": "Only for mixer presets with a frame picture. Custom mixers are set up in the Mixer tab."
+    },
+    "motorReorderReasonMotorCount": {
+        "message": "The number of motor mix rules does not match the mixer preset."
+    },
+    "motorReorderReasonTooManyMotors": {
+        "message": "Only for up to 8 motors."
+    },
+    "motorReorderReasonRulesDiffer": {
+        "message": "The motor mix rules differ from the mixer preset. Load the preset in the Mixer tab first."
+    },
+    "motorReorderReasonArmed": {
+        "message": "Not available while armed."
+    },
     "sensorsInfo": {
         "message": "Keep in mind that using fast update periods and rendering multiple graphs at the same time is resource heavy and will burn your battery quicker if you use a laptop.<br />We recommend to only render graphs for sensors you are interested in while using reasonable update periods."
     },
