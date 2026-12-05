@@ -269,6 +269,26 @@ class Decompiler {
   }
 
   /**
+   * Names from a saved variable map, by LC index, for the LCs that still have the operation the
+   * name was given to. The LCs on the FC can change after the map was saved.
+   * Maps saved before operations were recorded name an LC by index alone.
+   * @param {Object} group - let_variables
+   * @param {Array} conditions - All logic conditions
+   * @returns {Map<number, string>}
+   */
+  savedNames(group, conditions) {
+    const byIndex = new Map(conditions.filter(lc => !lc._gap).map(lc => [lc.index, lc]));
+    const names = new Map();
+    for (const [name, info] of Object.entries(group || {})) {
+      const lc = byIndex.get(info?.lcIndex);
+      if (!lc) continue;
+      if (info.operation !== undefined && info.operation !== lc.operation) continue;
+      names.set(lc.index, name);
+    }
+    return names;
+  }
+
+  /**
    * Apply custom variable names from variable map as a final rename pass.
    * This renames cond1, cond2, etc. to user-defined names if available.
    * @param {string} code - The generated code with generic names
@@ -280,13 +300,7 @@ class Decompiler {
       return code;
     }
 
-    // Build mapping: LC index -> custom variable name
-    const lcIndexToCustomName = new Map();
-    for (const [customName, info] of Object.entries(this.variableMap.let_variables)) {
-      if (info.lcIndex !== null && info.lcIndex !== undefined) {
-        lcIndexToCustomName.set(info.lcIndex, customName);
-      }
-    }
+    const lcIndexToCustomName = this.savedNames(this.variableMap.let_variables, conditions);
 
     // Build mapping: LC index -> generated name (cond1, cond2, etc.)
     const lcIndexToGeneratedName = new Map();
