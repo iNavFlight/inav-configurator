@@ -9,7 +9,7 @@
 
 'use strict';
 
-import { OPERATION, OPERAND_TYPE } from './inav_constants.js';
+import { OPERATION, OPERAND_TYPE, RC_CHANNEL } from './inav_constants.js';
 
 /**
  * Helper class for generating action logic
@@ -74,7 +74,7 @@ class ActionGenerator {
     }
 
     this.errorHandler.addError(
-      `Cannot assign to '${target}'. Only gvar[0-7], rc[1-18], and override.* are writable`,
+      `Cannot assign to '${target}'. Only gvar[0-7], rc[1-${RC_CHANNEL.MAX_CHANNEL}], and override.* are writable`,
       null,
       'invalid_assignment_target'
     );
@@ -160,7 +160,7 @@ class ActionGenerator {
 
   /**
    * Generate RC channel assignment (rc[N] = value)
-   * Uses 1-based indexing to match INAV firmware (rc[1] through rc[18])
+   * Uses 1-based indexing to match INAV firmware
    * @private
    */
   generateRcAssignment(target, value, activatorId) {
@@ -168,7 +168,7 @@ class ActionGenerator {
     const channelMatch = target.match(/rc\[(\d+)\](?:\.value)?/);
     if (!channelMatch) {
       this.errorHandler.addError(
-        `Invalid RC channel syntax: '${target}'. Expected format: rc[1] through rc[18]`,
+        `Invalid RC channel syntax: '${target}'. Expected format: rc[1] through rc[${RC_CHANNEL.MAX_CHANNEL}]`,
         null,
         'invalid_rc_syntax'
       );
@@ -177,10 +177,9 @@ class ActionGenerator {
 
     const channel = parseInt(channelMatch[1]);
 
-    // Validate channel range (1-based: 1-18)
-    if (channel < 1 || channel > 18) {
+    if (channel < RC_CHANNEL.MIN_CHANNEL || channel > RC_CHANNEL.MAX_CHANNEL) {
       this.errorHandler.addError(
-        `RC channel ${channel} out of range. INAV supports rc[1] through rc[18]`,
+        `RC channel ${channel} out of range. INAV supports rc[1] through rc[${RC_CHANNEL.MAX_CHANNEL}]`,
         null,
         'rc_out_of_range'
       );
