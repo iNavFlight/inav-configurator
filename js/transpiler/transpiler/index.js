@@ -128,6 +128,7 @@ class Transpiler {
       // Pass the analyzer's variableHandler and lineOffset to codegen
       this.codegen.variableHandler = this.analyzer.variableHandler;
       this.codegen.lineOffset = lineOffset;
+      this.codegen.source = code;
       const commands = this.codegen.generate(optimized);
 
       // Combine all warnings
@@ -149,7 +150,9 @@ class Transpiler {
         const errorMessages = categorized.errors.map(e =>
           `  - ${e.message}${e.line ? ` (line ${e.line})` : ''}`
         ).join('\n');
-        throw new Error(`Parse errors:\n${errorMessages}`);
+        const error = new Error(`Parse errors:\n${errorMessages}`);
+        error.diagnostics = allWarnings.filter(w => this.getWarningCategory(w.type) === 'errors');
+        throw error;
       }
 
       // Get gvar allocation summary
@@ -181,6 +184,7 @@ class Transpiler {
       return {
         success: false,
         error: this.formatError(error, code, lineOffset),
+        diagnostics: this.editorDiagnostics(error.diagnostics, lineOffset),
         commands: [],
         warnings: { errors: [], warnings: [], info: [] }
       };
@@ -368,6 +372,29 @@ class Transpiler {
     }
 
     return warnings;
+  }
+
+  /**
+   * Compile errors in the editor's coordinates (1-based lines and columns, without the
+   * auto-added import), for marking them in the editor
+   * @param {Array} diagnostics - Errors with line and, when known, loc in parser coordinates
+   * @param {number} lineOffset - Lines added by the auto-added import
+   * @returns {Array} {message, line, column?, endLine?, endColumn?}; line is null if unknown
+   */
+  editorDiagnostics(diagnostics = [], lineOffset) {
+    const editorLine = (line) => Math.max(1, line - lineOffset);
+    return diagnostics.map(({ message, line, loc }) => {
+      if (loc?.start) {
+        return {
+          message,
+          line: editorLine(loc.start.line),
+          column: loc.start.column + 1,
+          endLine: editorLine(loc.end.line),
+          endColumn: loc.end.column + 1
+        };
+      }
+      return { message, line: line ? editorLine(line) : null };
+    });
   }
 
   /**

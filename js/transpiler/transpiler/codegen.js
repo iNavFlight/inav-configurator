@@ -24,6 +24,8 @@ import {
 } from './inav_constants.js';
 import apiDefinitions from './../api/definitions/index.js';
 
+const SUPPORTED_VALUES = 'Supported: numbers, inav.* values, + - * / %, comparisons, Math.*, mapInput/mapOutput and cond ? a : b';
+
 /**
  * Declarative configuration for indexed operand types (gvar[], rc[], pid[])
  * Each entry defines: regex pattern, OPERAND_TYPE, index bounds, and error messages
@@ -133,16 +135,47 @@ class INAVCodeGenerator {
       throw new Error('Invalid AST');
     }
 
-    for (const stmt of ast.statements) {
-      this.maybeInsertGapLC(stmt);
-      this.generateStatement(stmt);
-      this.updateLastStatementLine(stmt);
+    try {
+      for (const stmt of ast.statements) {
+        this.maybeInsertGapLC(stmt);
+        this.generateStatement(stmt);
+        this.updateLastStatementLine(stmt);
+      }
+    } catch (error) {
+      // A reported error leaves a placeholder operand that later code can fail on;
+      // the reported error is the one the user needs to see
+      if (!this.errorHandler.hasErrors()) throw error;
+      this.errorHandler.throwIfErrors(error);
     }
 
-    // Throw if any errors were collected during generation
     this.errorHandler.throwIfErrors();
 
     return this.commands;
+  }
+
+  /**
+   * Run fn with errors located at node, unless an error names a node of its own
+   */
+  at(node, fn) {
+    if (!node?.loc) return fn();
+    const previous = this.errorHandler.currentNode;
+    this.errorHandler.currentNode = node;
+    try {
+      return fn();
+    } finally {
+      this.errorHandler.currentNode = previous;
+    }
+  }
+
+  /**
+   * The source text of a parser node, for naming it in an error
+   */
+  sourceOf(node) {
+    const [start, end] = node?.range ?? [node?.start, node?.end];
+    if (typeof this.source === 'string' && Number.isInteger(start) && Number.isInteger(end)) {
+      return this.source.slice(start, end);
+    }
+    return node?.type ?? String(node);
   }
 
   /**
@@ -150,7 +183,10 @@ class INAVCodeGenerator {
    */
   generateStatement(stmt) {
     if (!stmt) return;
+    this.at(stmt, () => this.generateStatementAt(stmt));
+  }
 
+  generateStatementAt(stmt) {
     // Set current source line for LC-to-line tracking
     const previousSourceLine = this.currentSourceLine;
     if (stmt.loc && stmt.loc.start) {
@@ -385,18 +421,23 @@ class INAVCodeGenerator {
 
   generateBody(items, activatorId) {
     for (const item of items) {
-      if (item.type === 'EventHandler') {
-        this.generateIf(item, activatorId);
-      } else if (item.type === 'IfStatement') {
-        // From an event handler body (arrow_function_helper): else is nested, else-if included
-        const conditionId = this.generateCondition(item.condition, activatorId);
-        this.generateBody(item.consequent, conditionId);
-        if (item.alternate.length > 0) {
-          this.generateBody(item.alternate, this.pushNot(conditionId, activatorId));
-        }
-      } else {
-        this.generateAction(item, activatorId);
+      this.at(item, () => this.generateBodyItem(item, activatorId));
+    }
+  }
+
+  generateBodyItem(item, activatorId) {
+    if (item.type === 'EventHandler') {
+      this.generateIf(item, activatorId);
+    } else if (item.type === 'IfStatement') {
+      // From an event handler body (arrow_function_helper): else is nested, else-if included
+      const conditionId = this.at({ loc: item.conditionLoc },
+        () => this.generateCondition(item.condition, activatorId));
+      this.generateBody(item.consequent, conditionId);
+      if (item.alternate.length > 0) {
+        this.generateBody(item.alternate, this.pushNot(conditionId, activatorId));
       }
+    } else {
+      this.generateAction(item, activatorId);
     }
   }
 
@@ -418,7 +459,8 @@ class INAVCodeGenerator {
         : stmt.reuseCondition.conditionLcIndex;
     } else {
       // Also an else whose if the optimizer removed as always false
-      conditionId = this.generateCondition(stmt.condition, activatorId);
+      conditionId = this.at({ loc: stmt.conditionLoc },
+        () => this.generateCondition(stmt.condition, activatorId));
     }
 
     stmt.conditionLcIndex = conditionId;
@@ -817,6 +859,14 @@ class INAVCodeGenerator {
     // Handle transformed AST nodes from parser
     // These have {type: 'MemberExpression', value: 'rc[11]'} or {type: 'Literal', value: 123}
     if (typeof value === 'object' && value !== null && value.type) {
+      if (value.type === 'Unsupported') {
+        this.errorHandler.addError(
+          `Cannot compile '${this.sourceOf(value.node)}' as a value. ${SUPPORTED_VALUES}`,
+          value,
+          'unsupported_expression'
+        );
+        return { type: OPERAND_TYPE.VALUE, value: 0 };
+      }
       if (value.type === 'Literal') {
         return { type: OPERAND_TYPE.VALUE, value: value.value };
       }
@@ -858,7 +908,8 @@ class INAVCodeGenerator {
           }
 
           // Generate with appropriate activator and cache the operand
-          const operand = this.getOperand(resolution.ast, targetActivator);
+          const operand = this.at({ loc: resolution.loc },
+            () => this.getOperand(resolution.ast, targetActivator));
           this.constOperandCache.set(cacheKey, operand);
 
           // Track LC index for this let variable (for variable map)
@@ -906,6 +957,10 @@ class INAVCodeGenerator {
         return { type: OPERAND_TYPE.VALUE, value: 0 };
       }
 
+      if (value === '') {
+        this.errorHandler.addError(`Unsupported value expression. ${SUPPORTED_VALUES}`, null, 'unsupported_expression');
+        return { type: OPERAND_TYPE.VALUE, value: 0 };
+      }
       this.errorHandler.addError(
         `Unknown operand '${value}'. Available: inav.flight.*, inav.rc[1-18], inav.gvar[0-7], inav.waypoint.*, inav.pid[0-3]`,
         null,
@@ -920,7 +975,7 @@ class INAVCodeGenerator {
     }
 
     this.errorHandler.addError(
-      'Unsupported value expression. Supported: numbers, inav.* values, + - * / %, comparisons, Math.*, mapInput/mapOutput and cond ? a : b',
+      `Unsupported value expression. ${SUPPORTED_VALUES}`,
       null,
       'unsupported_expression'
     );

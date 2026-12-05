@@ -58,9 +58,14 @@ class JavaScriptParser {
     } catch (error) {
       // Enhance error message with location info
       if (error.loc) {
-        throw new Error(
-          `Parse error at line ${error.loc.line}, column ${error.loc.column}: ${error.message}`
+        // Acorn appends "(line:column)", in lines that count the auto-added import
+        const message = error.message.replace(/\s*\(\d+:\d+\)$/, '');
+        const parseError = new Error(
+          `Parse error at line ${error.loc.line}, column ${error.loc.column}: ${message}`
         );
+        const at = { line: error.loc.line, column: error.loc.column };
+        parseError.diagnostics = [{ message, line: at.line, loc: { start: at, end: at } }];
+        throw parseError;
       }
       throw new Error(`Parse error: ${error.message}`);
     }
@@ -184,6 +189,7 @@ class JavaScriptParser {
       type: 'EventHandler',
       handler: 'ifthen',
       condition,
+      conditionLoc: node.test.loc,
       ifId,
       body: thenBody,  // May be empty, that's OK
       loc: node.loc,
@@ -229,6 +235,7 @@ class JavaScriptParser {
           type: 'EventHandler',
           handler: 'ifthen',
           condition: this.invertCondition(condition),
+          conditionLoc: node.test.loc,
           elseOf: ifId,
           body: elseBody,
           loc: node.alternate.loc,

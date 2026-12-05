@@ -358,7 +358,8 @@ class VariableHandler {
       // Return the stored expression AST for inline substitution
       return {
         type: 'let_expression',
-        ast: symbol.expressionAST
+        ast: symbol.expressionAST,
+        loc: symbol.loc
       };
     } else if (symbol.kind === 'var') {
       // Return gvar reference string

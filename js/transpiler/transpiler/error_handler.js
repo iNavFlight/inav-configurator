@@ -17,7 +17,7 @@ class ErrorHandler {
   constructor() {
     this.errors = [];
     this.warnings = [];
-    this.currentNode = null; // Track current AST node for line numbers
+    this.currentNode = null; // Node being generated; locates errors reported without a node
   }
 
   /**
@@ -30,15 +30,12 @@ class ErrorHandler {
   }
 
   /**
-   * Helper to get line number from AST node
    * @param {Object} node - AST node
-   * @returns {number|null} Line number or null if unavailable
+   * @returns {Object|null} Source location of the node, else of the node being generated
    */
-  getLineNumber(node) {
-    if (node && node.loc && node.loc.start) {
-      return node.loc.start.line;
-    }
-    return null;
+  locationOf(node) {
+    if (node?.loc?.start) return node.loc;
+    return this.currentNode?.loc?.start ? this.currentNode.loc : null;
   }
 
   /**
@@ -49,9 +46,14 @@ class ErrorHandler {
    * @param {string} suggestion - Helpful suggestion (optional)
    */
   addError(message, node = null, code = null, suggestion = null) {
+    const loc = this.locationOf(node);
+    // An else branch is generated from its if's condition again, so the same error can be reported twice
+    const at = (l) => l && `${l.start.line}:${l.start.column}-${l.end.line}:${l.end.column}`;
+    if (this.errors.some(e => e.message === message && at(e.loc) === at(loc))) return;
     this.errors.push({
       message,
-      line: this.getLineNumber(node || this.currentNode),
+      line: loc ? loc.start.line : null,
+      loc,
       type: 'error',
       code,
       suggestion
@@ -65,9 +67,11 @@ class ErrorHandler {
    * @param {string} code - Warning code (optional)
    */
   addWarning(message, node = null, code = null) {
+    const loc = this.locationOf(node);
     this.warnings.push({
       message,
-      line: this.getLineNumber(node || this.currentNode),
+      line: loc ? loc.start.line : null,
+      loc,
       type: 'warning',
       code
     });
@@ -127,9 +131,11 @@ class ErrorHandler {
    * Throw error if any errors exist
    * @throws {Error} If errors are present
    */
-  throwIfErrors() {
+  throwIfErrors(cause = undefined) {
     if (this.hasErrors()) {
-      throw new Error(this.formatErrors());
+      const error = new Error(this.formatErrors(), cause && { cause });
+      error.diagnostics = this.errors;
+      throw error;
     }
   }
 }

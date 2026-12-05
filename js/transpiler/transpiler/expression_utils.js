@@ -9,6 +9,9 @@
 
 'use strict';
 
+/** Stands in for an index expression that has no single-operand form, e.g. gvar[<expression>] */
+const COMPLEX_INDEX = '<expression>';
+
 /**
  * Extract identifier/property path from expression
  *
@@ -34,7 +37,8 @@ function extractIdentifier(expr, extractValueFn) {
     if (expr.computed) {
       // Computed access: gvar[0] or rc[5]
       const property = extractValueFn(expr.property);
-      return `${object}[${property}]`;
+      const index = property !== null && typeof property === 'object' ? COMPLEX_INDEX : property;
+      return `${object}[${index}]`;
     } else {
       // Dot access: flight.altitude or override.vtx.power
       const property = expr.property && expr.property.name ?
@@ -60,7 +64,8 @@ function extractIdentifier(expr, extractValueFn) {
  * @param {Object} expr - AST expression node
  * @param {Object} options - Optional callbacks for class-specific behavior
  * @param {Function} options.onCallExpression - Handler for CallExpression (used by parser)
- * @returns {*} The extracted value, or null if not extractable
+ * @returns {*} The extracted value; an Unsupported node, with the source node's location, if
+ *   the expression cannot be compiled
  */
 function extractValue(expr, options = {}) {
   if (!expr) return null;
@@ -141,7 +146,7 @@ function extractValue(expr, options = {}) {
     };
   }
 
-  return null;
+  return { type: 'Unsupported', node: expr, loc: expr.loc };
 }
 
 const ARITHMETIC_OPS = ['+', '-', '*', '/', '%'];
@@ -218,4 +223,4 @@ function createExtractionHelpers(options = {}) {
   };
 }
 
-export { extractValue, extractIdentifier, buildAssignment, isBooleanExpression, createExtractionHelpers, COMPARISON_OPS };
+export { extractValue, extractIdentifier, buildAssignment, isBooleanExpression, createExtractionHelpers, COMPARISON_OPS, COMPLEX_INDEX };
