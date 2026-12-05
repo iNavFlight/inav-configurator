@@ -1509,6 +1509,7 @@ var mspHelper = (function () {
                 FC.MIXER_CONFIG.numberOfServos = data.getInt8(8);
                 FC.MOTOR_RULES.setMotorCount(FC.MIXER_CONFIG.numberOfMotors);
                 FC.SERVO_RULES.setServoCount(FC.MIXER_CONFIG.numberOfServos);
+                FC.SERVO_RULES.setServoRulesCount(data.byteLength > 9 ? data.getUint8(9) : null);
                 break;
             case MSPCodes.MSP2_INAV_SET_MIXER:
                 console.log('Mixer config saved');
