@@ -6258,6 +6258,18 @@
     "defaultsDialogInfo": {
         "message": "INAV Configurator would like to know which kind of UAV you are configuring. Based on this information it will modify some default values to unlock the best flying performance. "
     },
+    "defaultsDialogCraftName": {
+        "message": "Set Craft Name for Radio Wizard:"
+    },
+    "defaultsDialogCraftNameHint": {
+        "message": "Required. Up to 15 characters: A–Z, 0–9, space and _ . + # -. Shown in the header and the OSD, and the model name on the radio (GX12 and Pocket show the first 10)."
+    },
+    "defaultsDialogCraftNameFailed": {
+        "message": "The craft name did not reach the flight controller. Check the connection and pick the preset again."
+    },
+    "mainCraftNameTitle": {
+        "message": "Craft name (OSD tab or first start)"
+    },
     "defaultsDialogInfo2": {
         "message": "Avoid blindly restoring all PID and filter configuration from the previous version of INAV. The best result can be obtained by retuning from defaults!"
     },
@@ -7829,5 +7841,980 @@
     },
     "magCalibOrientationNotDetected": {
         "message": "The compass alignment setting didn't change during that calibration spin. This usually means INAV wasn't confident enough to detect the mounting orientation -- but if it was already set correctly (e.g. from a previous run of this wizard), this is also what a successful, unchanged detection looks like. If your compass heading looks wrong on the Status tab, use the auto alignment wizard on the <b>Alignment</b> tab to set it manually."
+    },
+    "servoWizardTitle": {
+        "message": "Servo Wizard"
+    },
+    "servoWizardOpenHint": {
+        "message": "Identify every servo and its direction by clicking on the model. Writes the servo mixer and servo reversing."
+    },
+    "servoWizardOpen": {
+        "message": "Open servo wizard"
+    },
+    "servoWizardAvatarTitle": {
+        "message": "Airplane, top view, nose up"
+    },
+    "servoWizardPage_build": {
+        "message": "Build"
+    },
+    "servoWizardPage_safety": {
+        "message": "Safety"
+    },
+    "servoWizardPage_identify": {
+        "message": "Identify"
+    },
+    "servoWizardPage_review": {
+        "message": "Review"
+    },
+    "servoWizardPage_control": {
+        "message": "Check"
+    },
+    "servoWizardPage_apply": {
+        "message": "Apply"
+    },
+    "servoWizardWing": {
+        "message": "Wing"
+    },
+    "servoWizardAilerons": {
+        "message": "Aileron segments per wing"
+    },
+    "servoWizardAileronFactors": {
+        "message": "Throw per segment, inboard to outboard (%)"
+    },
+    "servoWizardDifferential": {
+        "message": "Aileron differential"
+    },
+    "servoWizardDiffRules": {
+        "message": "by mixer rules"
+    },
+    "servoWizardDiffEndpoints": {
+        "message": "by servo endpoints (saves rules)"
+    },
+    "servoWizardFlaps": {
+        "message": "Flaps per wing"
+    },
+    "servoWizardButterfly": {
+        "message": "Butterfly (crow)"
+    },
+    "servoWizardButterflyHelp": {
+        "message": "Crow braking: flaps down, ailerons up, for steep and slow landing approaches. How butterfly is switched is still open (radio wizard / Modes tab). The elevator compensation is a placeholder; it has to be flown out on the model."
+    },
+    "servoWizardCamberFlapsHelp": {
+        "message": "The flaps change the camber of the wing on a 3-position switch with its own RC channel: up = speed (flaps a little up), neutral = normal, down = thermal (flaps a little down)."
+    },
+    "servoWizardSnapFlaps": {
+        "message": "Snap flaps"
+    },
+    "servoWizardSnapFlapsHelp": {
+        "message": "The flaps follow the elevator: stick back moves them down, stick forward up. Tighter turns and more lift when pulling, for aerobatics and dynamic soaring. With camber flaps only while the camber switch is in neutral. Only for stiff composite airplanes, not for foam: snap flaps raise the g-load on the wing a lot."
+    },
+    "servoWizardSnapFlapsWarning": {
+        "message": "Snap flaps only for stiff composite airplanes, not for foam: the high g-loads can break the wing."
+    },
+    "servoWizardFullSpanAilerons": {
+        "message": "Full span ailerons"
+    },
+    "servoWizardFullSpanAileronsHelp": {
+        "message": "The flaps also work as ailerons, so the whole trailing edge rolls. Only while the camber switch is in neutral; in speed and thermal the flaps keep their camber position. With snap flaps these act in neutral too."
+    },
+    "servoWizardFullSpanAileronsHelpNoCamber": {
+        "message": "The flaps also work as ailerons, so the whole trailing edge rolls."
+    },
+    "servoDeflectionsOpen": {
+        "message": "Open throws wizard"
+    },
+    "servoDeflectionsOpenHint": {
+        "message": "The throws of all control surfaces in %, set per surface with a slider and measured on the airplane. Available once the servo wizard has run; can be opened any time later to set the throws found in flight."
+    },
+    "servoDeflectionsTitle": {
+        "message": "Throws Wizard"
+    },
+    "servoDeflectionsModelHint": {
+        "message": "The surface of the unlocked slider is marked. Click a surface to go to its box."
+    },
+    "servoDeflectionsIntro": {
+        "message": "Unlock slider to move the control surface in required position."
+    },
+    "servoDeflectionsSaveTitle": {
+        "message": "Save"
+    },
+    "servoDeflectionsSave": {
+        "message": "Save to flight controller"
+    },
+    "servoDeflectionsSaveNote": {
+        "message": "Saving writes the servo mixer weights and the endpoints (min / max) of these servos, reads them back and saves to EEPROM. Endpoints become the extremes of the values set here."
+    },
+    "servoDeflectionsSaved": {
+        "message": "Control surface deflections saved to the flight controller."
+    },
+    "servoDeflectionsNoBuild": {
+        "message": "Run the servo wizard first: the Throws Wizard works on the mixer it wrote (and its rules must not have been changed since)."
+    },
+    "servoDeflectionsLock": {
+        "message": "Lock"
+    },
+    "servoDeflectionsFn_up": {
+        "message": "Up"
+    },
+    "servoDeflectionsFn_down": {
+        "message": "Down"
+    },
+    "servoDeflectionsFn_rollUp": {
+        "message": "Roll up"
+    },
+    "servoDeflectionsFn_rollDown": {
+        "message": "Roll down"
+    },
+    "servoDeflectionsFn_left": {
+        "message": "Left"
+    },
+    "servoDeflectionsFn_right": {
+        "message": "Right"
+    },
+    "servoDeflectionsFn_yawLeft": {
+        "message": "Yaw left"
+    },
+    "servoDeflectionsFn_yawRight": {
+        "message": "Yaw right"
+    },
+    "servoDeflectionsFn_fullSpan": {
+        "message": "Full span ailerons"
+    },
+    "servoDeflectionsFn_snap": {
+        "message": "Snap flaps"
+    },
+    "servoDeflectionsFn_speed": {
+        "message": "Speed"
+    },
+    "servoDeflectionsFn_thermal": {
+        "message": "Thermal"
+    },
+    "servoDeflectionsFn_brakeFlap": {
+        "message": "Butterfly down"
+    },
+    "servoDeflectionsFn_brakeAileron": {
+        "message": "Butterfly up"
+    },
+    "servoDeflectionsFn_retracted": {
+        "message": "Retracted"
+    },
+    "servoDeflectionsFn_extended": {
+        "message": "Extended"
+    },
+    "servoDeflectionsProblem_NOT_REACHED": {
+        "message": "$1: the mixer on the FC has no rule for this value (reached $2). Run the servo wizard again."
+    },
+    "servoDeflectionsProblem_WRONG_SIDE": {
+        "message": "$1: this value lies on the other side of the middle than the surface moves for it. Run the servo wizard again."
+    },
+    "servoDeflectionsProblem_TOO_MANY_RULES": {
+        "message": "Different throws up and down need two rules per axis: $2 rules, the FC takes $3. Make up and down equal on some surfaces."
+    },
+    "servoDeflectionsSidesDiffer": {
+        "message": "Left and right differ now (shown: the mean). Saving makes them equal."
+    },
+    "servoDeflectionsNoOutput": {
+        "message": "The flight controller did not report the servo positions; nothing is held."
+    },
+    "servoDeflectionsReleaseFailed": {
+        "message": "A servo could not be released ($1). Try again; nothing is saved while a servo is held."
+    },
+    "servoDeflectionsRestored": {
+        "message": "Throws not saved: the previous mixer and servo settings were written back (RAM)."
+    },
+    "servoDeflectionsRestoreFailed": {
+        "message": "Writing back the previous mixer failed ($1): the flight controller may hold a partly written mixer in RAM. Do not save; reconnect or power-cycle it."
+    },
+    "servoWizardHeldNoSave": {
+        "message": "Not saved: a servo is still held or MANUAL is still set on the flight controller. Release it (or reconnect) and save again."
+    },
+    "servoWizardRecovered": {
+        "message": "Undone after an interrupted session (RAM only): $1."
+    },
+    "servoWizardRecoveryFailed": {
+        "message": "Leftovers of an interrupted session could not be undone: $1. Reconnect before saving anything."
+    },
+    "servoDeflectionsGroup_aileron": {
+        "message": "Aileron"
+    },
+    "servoDeflectionsGroup_flap": {
+        "message": "Camber flap"
+    },
+    "servoDeflectionsGroup_elevon": {
+        "message": "Elevon"
+    },
+    "servoDeflectionsGroup_spoiler": {
+        "message": "Spoiler"
+    },
+    "servoDeflectionsGroup_elevator": {
+        "message": "Elevator"
+    },
+    "servoDeflectionsGroup_rudder": {
+        "message": "Rudder"
+    },
+    "servoDeflectionsGroup_vtail": {
+        "message": "V-tail"
+    },
+    "servoDeflectionsGroup_gear": {
+        "message": "Landing gear"
+    },
+    "servoDeflectionsGroup_motorMast": {
+        "message": "Motor mast"
+    },
+    "servoDeflectionsGroup_edfMast": {
+        "message": "EDF mast"
+    },
+    "servoWizardManualNoSlot": {
+        "message": "No free mode slot: the flight controller stays in its default mode (not MANUAL) while the wizard is open; full throws only with MANUAL on the radio."
+    },
+    "logicFreeSlots": {
+        "message": "Free logic conditions: $1 of $2. The servo wizard and the Modes tab hold $3 (locked here; the triggers are set in the Modes tab)."
+    },
+    "logicWizardOwner_camberSpeed": {
+        "message": "Servo wizard: camber speed (trigger)"
+    },
+    "logicWizardOwner_camberThermal": {
+        "message": "Servo wizard: camber thermal (trigger)"
+    },
+    "logicWizardOwner_camberMid": {
+        "message": "Servo wizard: camber neutral"
+    },
+    "logicWizardOwner_butterfly": {
+        "message": "Servo wizard: butterfly (trigger)"
+    },
+    "logicWizardOwner_notButterfly": {
+        "message": "Servo wizard: butterfly off"
+    },
+    "logicWizardOwner_motorLock": {
+        "message": "Servo wizard: motor lock"
+    },
+    "javascriptWizardSlots": {
+        "message": "Logic conditions $1 belong to the servo wizard: left out of the script, the script uses the other slots."
+    },
+    "javascriptWizardNoSlots": {
+        "message": "Cannot save: the script needs $1 logic conditions, only $2 are free besides the servo wizard's."
+    },
+    "javascriptWizardLinkedLoad": {
+        "message": "Logic conditions $1 are linked to the servo wizard's conditions (activator or operand). The script cannot show that link; saving from this tab is blocked, edit them in the Programming tab."
+    },
+    "javascriptWizardLinkedSave": {
+        "message": "Not saved: logic conditions $1 are linked to the servo wizard's conditions (activator or operand) and would lose that link. Edit them in the Programming tab."
+    },
+    "logicWizardOwner_camberSpeedHelper": {
+        "message": "Servo wizard: camber speed, not with butterfly"
+    },
+    "logicWizardOwner_camberThermalHelper": {
+        "message": "Servo wizard: camber thermal, not with butterfly"
+    },
+    "logicWizardOwner_camberMidHelper": {
+        "message": "Servo wizard: camber neutral, not with butterfly"
+    },
+    "logicWizardOwner_modes_butterflyLow": {
+        "message": "Modes tab: butterfly range (low)"
+    },
+    "logicWizardOwner_modes_butterflyHigh": {
+        "message": "Modes tab: butterfly range (high)"
+    },
+    "logicWizardOwner_modes_failsafeGate": {
+        "message": "Modes tab: failsafe (butterfly off, camber neutral)"
+    },
+    "servoWizardFlaperons": {
+        "message": "Flaperons"
+    },
+    "servoWizardFlaperonsHelp": {
+        "message": "The ailerons are also mixed as flaps, besides their aileron function: they take the camber positions speed (a little up) and thermal (a little down) on the camber switch, also without flaps. With dedicated flaps this mix is less needed, but it stays available for your own setups. Not with one servo for both ailerons (both sides must move the same way)."
+    },
+    "servoWizardFreeHelp": {
+        "message": "Your own servos, e.g. tow release or lights: each name gets one servo that follows its RC channel 1:1 (channel set below)."
+    },
+    "fixedWingTuningApplied": {
+        "message": "Flight values for $1 set (only values still at the other kind's default): $2"
+    },
+    "fixedWingTuningRejected": {
+        "message": "Flight values not written (the FC did not take them): $1"
+    },
+    "fixedWingTuningFailed": {
+        "message": "Setting the flight values failed: $1"
+    },
+    "fixedWingKind_tail": {
+        "message": "an airplane with a tail"
+    },
+    "fixedWingKind_wing": {
+        "message": "a flying wing"
+    },
+    "servoWizardCentredNeutral": {
+        "message": "Physical servo position is neutral"
+    },
+    "servoWizardCentredThrows": {
+        "message": "Mechanical throws are properly set"
+    },
+    "servoWizardContinue": {
+        "message": "Continue"
+    },
+    "servoWizardCentredHeader": {
+        "message": "User Responsibility:"
+    },
+    "servoWizardCamberFlaps": {
+        "message": "Camber flaps"
+    },
+    "servoWizardSpoilers": {
+        "message": "Spoilers"
+    },
+    "servoWizardSpoilerNone": {
+        "message": "none"
+    },
+    "servoWizardSpoilerWing": {
+        "message": "one servo per wing"
+    },
+    "servoWizardSpoilerCenter": {
+        "message": "one central servo"
+    },
+    "servoWizardTailDrive": {
+        "message": "Tail and drive"
+    },
+    "servoWizardAirframe": {
+        "message": "Airframe and wing"
+    },
+    "servoWizardDriveLegend": {
+        "message": "Drive"
+    },
+    "servoWizardElevons": {
+        "message": "Elevons per wing"
+    },
+    "servoWizardAileronSingle": {
+        "message": "1 servo for both ailerons"
+    },
+    "servoWizardDiffNone": {
+        "message": "none"
+    },
+    "servoWizardWingNote": {
+        "message": "The elevons mix roll and pitch. A flying wing has no flaps, butterfly or camber in the wizard."
+    },
+    "servoWizardDrivePusher": {
+        "message": "single pusher"
+    },
+    "servoWizardDriveTwin": {
+        "message": "twin pusher"
+    },
+    "servoWizardDriveTwinTractor": {
+        "message": "twin tractor"
+    },
+    "servoWizardTwinNote": {
+        "message": "The wizard writes two motor rules with differential thrust on yaw, as the INAV preset. Motor 1 is the left motor."
+    },
+    "servoWizardMotorRulesChange": {
+        "message": "The motor mixer changes from $1 to $2 motors. The servo outputs move with it, so the wizard saves the new motor rules with the provisional mixer and reboots before it moves any servo."
+    },
+    "servoWizardMotorRulesRewrite": {
+        "message": "The wizard writes the motor rules of the matching INAV preset (motor 1 with positive yaw)."
+    },
+    "servoWizardControlTwin": {
+        "message": "Differential thrust cannot be checked here: the motors only run when armed, and the wizard never drives a motor. Check it on the bench with the propellers removed: armed, yaw right must speed up the left motor (motor 1, with motor_direction_inverted OFF)."
+    },
+    "servoWizardApplyMotors": {
+        "message": "The motor mixer is saved with $1 motor(s)."
+    },
+    "servoWizardDirRightUp": {
+        "message": "right trailing edge up, left down"
+    },
+    "servoWizardDirRightDown": {
+        "message": "right trailing edge down, left up"
+    },
+    "servoWizardRole_elevon": {
+        "message": "Elevon"
+    },
+    "servoWizardRole_aileronBoth": {
+        "message": "Ailerons (one servo)"
+    },
+    "servoWizardPart_motorRules": {
+        "message": "motor mixer"
+    },
+    "servoWizardDrive": {
+        "message": "Drive"
+    },
+    "servoWizardDriveNone": {
+        "message": "none (pure glider)"
+    },
+    "servoWizardDriveNose": {
+        "message": "single tractor"
+    },
+    "servoWizardDriveMast": {
+        "message": "retractable motor mast"
+    },
+    "servoWizardDriveEdf": {
+        "message": "retractable EDF"
+    },
+    "servoWizardMotorLock": {
+        "message": "Motor lock while the mast is in"
+    },
+    "servoWizardMotorLockNote": {
+        "message": "Uses 4 logic conditions: throttle is held at idle until the mast channel has been above 1700 us for 2 s. Limitation: this holds throttle at idle, it cannot stop the motor. Set throttle_idle = 0, then idle means motor off; otherwise the motor turns at idle while the mast is in (with the stick low it stops, except in failsafe and autonomous modes)."
+    },
+    "servoWizardResult": {
+        "message": "Result"
+    },
+    "servoWizardOptions": {
+        "message": "Options"
+    },
+    "servoWizardGear": {
+        "message": "Retractable landing gear"
+    },
+    "servoWizardGimbal": {
+        "message": "Camera gimbal"
+    },
+    "servoWizardGimbalNone": {
+        "message": "none"
+    },
+    "servoWizardGimbal2": {
+        "message": "2 axes"
+    },
+    "servoWizardGimbal3": {
+        "message": "3 axes"
+    },
+    "servoWizardGimbalGoggles": {
+        "message": "goggle control (no servo output)"
+    },
+    "servoWizardGimbalGogglesNote": {
+        "message": "The gimbal takes no servo output of the flight controller. In INAV this is the serial gimbal on a UART (Walksnail GM series); head tracking from Walksnail goggles reaches it over the VTX. Set it up in the Ports and Configuration tabs. INAV has no head tracker input for DJI goggles."
+    },
+    "servoWizardGimbalSource": {
+        "message": "Gimbal driven by"
+    },
+    "servoWizardGimbalHeadtracker": {
+        "message": "head tracker"
+    },
+    "servoWizardGimbalStabilize": {
+        "message": "attitude (stabilized, CAMSTAB mode)"
+    },
+    "servoWizardGimbalRc": {
+        "message": "RC channels"
+    },
+    "servoWizardFree": {
+        "message": "Free channels (names, comma separated)"
+    },
+    "servoWizardChannels": {
+        "message": "RC channels for the options"
+    },
+    "servoWizardChannel_spoiler": {
+        "message": "Spoilers"
+    },
+    "servoWizardChannel_camber": {
+        "message": "Camber"
+    },
+    "servoWizardChannel_gear": {
+        "message": "Landing gear"
+    },
+    "servoWizardChannel_mast": {
+        "message": "Motor mast / EDF"
+    },
+    "servoWizardChannel_gimbalTilt": {
+        "message": "Gimbal tilt"
+    },
+    "servoWizardChannel_gimbalPan": {
+        "message": "Gimbal pan"
+    },
+    "servoWizardChannel_gimbalRoll": {
+        "message": "Gimbal roll"
+    },
+    "servoWizardBudgetServos": {
+        "message": "Servos"
+    },
+    "servoWizardBudgetRules": {
+        "message": "Mixer rules"
+    },
+    "servoWizardBudgetOutputs": {
+        "message": "Outputs"
+    },
+    "servoWizardMissing": {
+        "message": "$1 missing"
+    },
+    "servoWizardSbusState": {
+        "message": "Servo protocol on the FC: $1. SBUS output can carry servos beyond the PWM pads (set servo_protocol = SBUS_PWM and an SBUS output port)."
+    },
+    "servoWizardReplacesMixer": {
+        "message": "The current servo mixer will be replaced. A backup is kept and restored if you abort."
+    },
+    "servoWizardProblem_TOO_MANY_SERVOS": {
+        "message": "$1 servos, the firmware supports at most $2."
+    },
+    "servoWizardProblem_NO_AIRFRAME_PRESET": {
+        "message": "Pick the preset of your airplane in the mixer tab first. Custom Airplane gives the wizard no airframe."
+    },
+    "servoWizardProblem_TOO_MANY_RULES": {
+        "message": "$1 mixer rules, the firmware supports at most $2."
+    },
+    "servoWizardProblem_NOT_ENOUGH_OUTPUTS": {
+        "message": "$1 servo outputs missing on this flight controller."
+    },
+    "servoWizardProblem_SBUS_DIGITAL_ONLY": {
+        "message": "On SBUS, servo positions $3 are on/off only."
+    },
+    "servoWizardProblem_CHANNEL_INVALID": {
+        "message": "RC channel $1 is not usable, use 5 to 24."
+    },
+    "servoWizardProblem_CHANNEL_ARMS": {
+        "message": "RC channel $1 also arms the flight controller (mode $2): switching $3 would arm the motor. Choose another channel."
+    },
+    "servoWizardProblem_CHANNEL_USED_BY_MODE": {
+        "message": "RC channel $1 also switches the mode $2. Switching $3 changes that mode too. Choose another channel unless this is intended."
+    },
+    "servoWizardProblem_MOTOR_LOCK_IDLE": {
+        "message": "throttle_idle is $1 %. The motor lock holds idle, and in failsafe or autonomous modes the motor is not stopped with the stick low: a retracted prop would turn at $1 %. Set throttle_idle = 0 for a mast or retractable EDF."
+    },
+    "servoWizardProblem_CHANNEL_RADIO_CORE": {
+        "message": "RC channel $1 is one of the fixed switches of the radio wizard (CH5 arm, CH6 stabilisation, CH7 RTH): $3. Choose CH8 or higher."
+    },
+    "servoWizardProblem_CHANNEL_SHARED": {
+        "message": "RC channel $1 is used by several functions: $3."
+    },
+    "servoWizardProblem_FREE_CHANNEL_UNNAMED": {
+        "message": "A free channel has no name."
+    },
+    "servoWizardProblem_INTERNAL_BAD_RULE": {
+        "message": "Internal error: invalid mixer rule."
+    },
+    "servoWizardProblem_NO_FREE_LOGIC_CONDITIONS": {
+        "message": "The wizard needs $1 free logic conditions (motor lock, camber switch positions), only $2 are free."
+    },
+    "servoWizardProblem_DUPLICATE_SURFACE": {
+        "message": "$1 was clicked for more than one servo."
+    },
+    "servoWizardProblem_SURFACE_MISSING": {
+        "message": "$1 has not been found on any servo."
+    },
+    "servoWizardProblem_UNKNOWN_SURFACE": {
+        "message": "Unknown surface $1."
+    },
+    "servoWizardProblem_NO_DIRECTION": {
+        "message": "No direction given for $1."
+    },
+    "servoWizardSuggest_USE_ENDPOINT_DIFFERENTIAL": {
+        "message": "Set the aileron differential by servo endpoints."
+    },
+    "servoWizardSuggest_GIMBAL_OFF_FC": {
+        "message": "Drive the gimbal from its own controller instead of the FC."
+    },
+    "servoWizardNext": {
+        "message": "Next"
+    },
+    "servoWizardBack": {
+        "message": "Back"
+    },
+    "servoWizardRebootIntro": {
+        "message": "The flight controller creates its motor and servo outputs and the FLAPERON mode only at boot. The wizard writes a provisional mixer for $1 servos, saves it, reboots and continues after the reconnect. From then on no surface follows the sticks, also after a power cycle, until the wizard finishes or you use \"Abort and restore\". Your current mixer is kept as a backup."
+    },
+    "servoWizardWriteProvisional": {
+        "message": "Write provisional mixer and reboot"
+    },
+    "servoWizardSafetyIntro": {
+        "message": "Each servo output of the build swings in turn around its center, then stands off center once you click its surface; how far is set below, less if an endpoint is closer. Before you start:"
+    },
+    "servoWizardSafetyProp": {
+        "message": "Propeller removed"
+    },
+    "servoWizardDriveOffset": {
+        "message": "Servo movement while identifying"
+    },
+    "servoWizardDriveOffset_100": {
+        "message": "small (±100 µs)"
+    },
+    "servoWizardDriveOffset_175": {
+        "message": "medium (±175 µs)"
+    },
+    "servoWizardDriveOffset_250": {
+        "message": "large (±250 µs)"
+    },
+    "servoWizardDriveOffsetHelp": {
+        "message": "How far each servo moves from its middle: it swings to both sides until you click its surface, then stands off center by this amount. Never beyond the endpoints (min / max) of the Outputs tab. Start small; take more only if you cannot see the movement."
+    },
+    "servoWizardSafetyBench": {
+        "message": "Model secured on the bench, flight battery connected"
+    },
+    "servoWizardSafetyBenchHelp": {
+        "message": "The servos get their power from the flight battery (through the BEC). With USB alone the flight controller talks to the configurator, but no servo moves."
+    },
+    "servoWizardSafetyCentredHelp": {
+        "message": "Set up servos and surfaces mechanically before: each servo at its center (a servo tester helps) and the linkage so that the surface is neutral there. The software cannot do this; it is part of building and finishing the airplane, and the servo wizard does not know its mechanics. You are responsible for it."
+    },
+    "servoWizardSafetyCentred": {
+        "message": "Every servo is centered: neutral servo position is the neutral position of its surface"
+    },
+    "servoWizardSafetyEndStops": {
+        "message": "Spoilers, retracts, motor mast and free channels can move ±$1 µs from their middle without hitting an end stop (endpoints set in the Outputs tab, or linkage unhooked). Electronic retracts switch at the middle: model on a stand or retracts unplugged"
+    },
+    "servoWizardSafetyOutputs": {
+        "message": "These outputs will be driven, motor outputs are never touched:"
+    },
+    "servoWizardSafetyRam": {
+        "message": "All changes stay in RAM until you apply them. If the connection drops, power cycle the flight controller and nothing has changed."
+    },
+    "servoWizardStart": {
+        "message": "Start"
+    },
+    "servoWizardAbortRestore": {
+        "message": "Abort and restore"
+    },
+    "servoWizardIdentifyPrompt": {
+        "message": "Servo $1 (output $2) of $3 swings to both sides. Click the surface that moves; it then stops off center."
+    },
+    "servoWizardSitlSimulation": {
+        "message": "SITL: there is no airplane to look at. The model plays it: the surface this servo moves on an airplane wired in the order of the build moves on the model. On a real flight controller, watch the airplane instead."
+    },
+    "servoWizardClickSurface": {
+        "message": "Click the surface that moves on the model."
+    },
+    "servoWizardWhichDirection": {
+        "message": "$1 now stands off center. In which direction?"
+    },
+    "servoWizardDirUp": {
+        "message": "trailing edge up"
+    },
+    "servoWizardDirDown": {
+        "message": "trailing edge down"
+    },
+    "servoWizardDirRight": {
+        "message": "right"
+    },
+    "servoWizardDirLeft": {
+        "message": "left"
+    },
+    "servoWizardDirOut": {
+        "message": "extended"
+    },
+    "servoWizardDirIn": {
+        "message": "retracted"
+    },
+    "servoWizardDirFollows": {
+        "message": "moved, direction is right"
+    },
+    "servoWizardDirReversed": {
+        "message": "moved, direction is reversed"
+    },
+    "servoWizardNothingMoved": {
+        "message": "Nothing moved"
+    },
+    "servoWizardAgain": {
+        "message": "Again"
+    },
+    "servoWizardPrevious": {
+        "message": "Previous servo"
+    },
+    "servoWizardEmergencyStop": {
+        "message": "STOP"
+    },
+    "servoWizardLeft": {
+        "message": "left"
+    },
+    "servoWizardRight": {
+        "message": "right"
+    },
+    "servoWizardRole_aileron": {
+        "message": "Aileron"
+    },
+    "servoWizardRole_flap": {
+        "message": "Flap"
+    },
+    "servoWizardRole_spoiler": {
+        "message": "Spoiler"
+    },
+    "servoWizardRole_elevator": {
+        "message": "Elevator"
+    },
+    "servoWizardRole_rudder": {
+        "message": "Rudder"
+    },
+    "servoWizardRole_vtail": {
+        "message": "V-tail"
+    },
+    "servoWizardRole_gear": {
+        "message": "Landing gear"
+    },
+    "servoWizardRole_motorMast": {
+        "message": "Motor mast"
+    },
+    "servoWizardRole_edfMast": {
+        "message": "EDF mast"
+    },
+    "servoWizardRole_gimbal_tilt": {
+        "message": "Gimbal tilt"
+    },
+    "servoWizardRole_gimbal_pan": {
+        "message": "Gimbal pan"
+    },
+    "servoWizardRole_gimbal_roll": {
+        "message": "Gimbal roll"
+    },
+    "servoWizardRole_free": {
+        "message": "Free channel"
+    },
+    "servoWizardOutput": {
+        "message": "Output"
+    },
+    "servoWizardSurface": {
+        "message": "Surface"
+    },
+    "servoWizardMoved": {
+        "message": "Movement"
+    },
+    "servoWizardServoRate": {
+        "message": "Servo"
+    },
+    "servoWizardNormal": {
+        "message": "normal"
+    },
+    "servoWizardReversed": {
+        "message": "reversed"
+    },
+    "servoWizardReviewBlocked": {
+        "message": "Cannot continue:"
+    },
+    "servoWizardReviewOk": {
+        "message": "Every surface found exactly once, left and right separated."
+    },
+    "servoWizardRedo": {
+        "message": "Identify again"
+    },
+    "servoWizardToControl": {
+        "message": "Next: check with the radio"
+    },
+    "servoWizardPoseRelease": {
+        "message": "Release servos (radio)"
+    },
+    "servoWizardPoseHeld": {
+        "message": "The servos hold the selected check. The sticks of a radio do nothing until you release them."
+    },
+    "servoWizardPoseReleased": {
+        "message": "The servos follow the mixer: a radio moves them. Click a function to show it on the servos again."
+    },
+    "servoWizardPoseArmed": {
+        "message": "The flight controller is armed: no servo positions from the wizard."
+    },
+    "servoWizardPoseArmedReleased": {
+        "message": "The flight controller was armed: the servos follow the mixer again."
+    },
+    "servoWizardPoseLost": {
+        "message": "No status from the flight controller: the servos were released and follow the mixer."
+    },
+    "servoWizardControlIntro": {
+        "message": "The new mixer is active in RAM. Click a function: the servos stand where the mixer moves them for it, scaled to $1 µs off middle (safety page) and never beyond the endpoints, and the model shows where each surface must go. Compare and confirm each function. No radio needed; with a radio already set up, release the servos and check the sticks and switches as well."
+    },
+    "servoWizardCheck_rollRight": {
+        "message": "Roll stick right"
+    },
+    "servoWizardCheck_rollLeft": {
+        "message": "Roll stick left"
+    },
+    "servoWizardCheck_pitchDown": {
+        "message": "Pitch stick forward (down)"
+    },
+    "servoWizardCheck_yawRight": {
+        "message": "Yaw stick right"
+    },
+    "servoWizardCheck_butterfly": {
+        "message": "Butterfly on (crow braking)"
+    },
+    "servoWizardCheck_camberSpeed": {
+        "message": "Camber switch high (speed)"
+    },
+    "servoWizardCheck_camberThermal": {
+        "message": "Camber switch low (thermal)"
+    },
+    "servoWizardCheck_spoiler": {
+        "message": "Spoilers out"
+    },
+    "servoWizardCheck_gear": {
+        "message": "Landing gear switch"
+    },
+    "servoWizardCheck_mast": {
+        "message": "Motor mast switch"
+    },
+    "servoWizardCorrect": {
+        "message": "correct"
+    },
+    "servoWizardControlMotorLock": {
+        "message": "Motor lock is active in RAM: with the mast in, throttle stays at idle (motor still removed or propeller off)."
+    },
+    "servoWizardApplySummary": {
+        "message": "$1 servos, $2 mixer rules, $3 logic conditions. Apply writes them to EEPROM and reboots the flight controller."
+    },
+    "servoWizardApplyLogic": {
+        "message": "Logic conditions used by the wizard (motor lock, camber switch positions): $1"
+    },
+    "servoWizardApplyNote": {
+        "message": "Fine tuning of throws and endpoints stays in the Outputs and Mixer tabs."
+    },
+    "servoWizardApplyNoteButterfly": {
+        "message": "Butterfly elevator compensation is a placeholder; it has to be flown out on the model."
+    },
+    "servoWizardApply": {
+        "message": "Apply, save and reboot"
+    },
+    "servoWizardInterrupted": {
+        "message": "An interrupted servo wizard run was found for this flight controller. Continue, or restore the mixer from before the run?"
+    },
+    "servoWizardResume": {
+        "message": "Continue"
+    },
+    "servoWizardProblem_LEFTOVER": {
+        "message": "Servo 1 and 2 have rate 0: the flight controller probably still holds the driving state of an interrupted servo wizard run. Power cycle it, then start again. If rate 0 is intended, set another rate in the Outputs tab first."
+    },
+    "servoWizardProblem_PWM_OUTPUT_DISABLED": {
+        "message": "PWM output is off (feature PWM_OUTPUT_ENABLE): the flight controller holds the servo outputs low and no servo moves. Enable it in the Outputs tab, save and reboot, then start the wizard again."
+    },
+    "servoWizardRamRestored": {
+        "message": "Servo wizard: servo settings restored (RAM)."
+    },
+    "servoWizardInterruptedOnConnect": {
+        "message": "Servo wizard: an interrupted run was found for this flight controller. Opening the Mixer tab to resume or restore it."
+    },
+    "servoWizardArmed": {
+        "message": "The flight controller is armed. Disarm it first."
+    },
+    "servoWizardArmedAbort": {
+        "message": "The flight controller was armed. The wizard stopped and restored the servo settings."
+    },
+    "servoWizardRestoreMismatch": {
+        "message": "The restore did not read back identical ($1). Try \"Abort and restore\" again; do not fly before it succeeds."
+    },
+    "servoWizardRestored": {
+        "message": "Servo wizard: previous mixer restored."
+    },
+    "servoWizardProvisionalNoBackup": {
+        "message": "Servo wizard: the flight controller has the wizard's provisional mixer, but no backup was found. Run the wizard again or set up the mixer by hand."
+    },
+    "servoWizardErrorGeneric": {
+        "message": "Error: $1"
+    },
+    "servoWizardOutputsUnknown": {
+        "message": "The flight controller reports no output information (e.g. SITL), so the number of servo outputs cannot be checked."
+    },
+    "servoWizardApplyLogicCleared": {
+        "message": "Logic conditions of the previous wizard run cleared: $1"
+    },
+    "servoWizardSafetyProvisional": {
+        "message": "The provisional mixer is saved on the flight controller: no surface follows the sticks, also after a power cycle; motors still follow the throttle. \"Abort and restore\" brings your previous mixer back. If the connection drops, reconnect: the wizard offers to continue or restore."
+    },
+    "servoWizardProvisionalStillSaved": {
+        "message": "The provisional mixer is still saved: no surface follows the sticks until the wizard finishes or \"Abort and restore\" is used."
+    },
+    "servoWizardProblem_NOT_AIRPLANE": {
+        "message": "The flight controller is not saved as an airplane. Choose the airplane platform in the Mixer tab, save and reboot, then open the wizard again."
+    },
+    "servoWizardProblem_THROTTLE_ON_SERVO": {
+        "message": "Servo $3 has a throttle rule (ESC on a servo output). During the wizard that output could get half throttle or more: remove the rule and disconnect the ESC first."
+    },
+    "servoWizardProblem_GIMBAL_NEEDS_CAMSTAB": {
+        "message": "The stabilized gimbal only moves while the CAMSTAB mode is on: set a switch for it in the Modes tab."
+    },
+    "servoWizardStatusLost": {
+        "message": "No arming status from the flight controller. The wizard stopped and restored the servo settings."
+    },
+    "servoWizardWatchdogFailed": {
+        "message": "No answer from the flight controller, the servo settings could not be restored. Power cycle it before anything else."
+    },
+    "servoWizardClosedRestored": {
+        "message": "Servo wizard left: mixer, servo settings and logic conditions are back as before the run (RAM)."
+    },
+    "servoWizardCloseRestoreFailed": {
+        "message": "Servo wizard left, but the restore failed ($1). Open the wizard again and use \"Abort and restore\", or power cycle the flight controller; do not fly before."
+    },
+    "servoWizardLogicRestored": {
+        "message": "Servo wizard: logic conditions $1 of the interrupted run restored (RAM)."
+    },
+    "servoWizardNoBackup": {
+        "message": "No backup of this run found, nothing restored."
+    },
+    "servoWizardPart_mixer": {
+        "message": "mixer settings"
+    },
+    "servoWizardPart_servoRules": {
+        "message": "servo mixer"
+    },
+    "servoWizardPart_servoConfig": {
+        "message": "servo settings"
+    },
+    "servoWizardPart_logicConditions": {
+        "message": "logic conditions"
+    },
+    "servoWizardBackToMixer": {
+        "message": "Back to the mixer"
+    },
+    "servoWizardViewDefault": {
+        "message": "Default"
+    },
+    "servoWizardViewTop": {
+        "message": "Top"
+    },
+    "servoWizardViewRear": {
+        "message": "Rear"
+    },
+    "servoWizardRebootMissing": {
+        "message": "The flight controller has not been rebooted since the provisional mixer was saved, or that mixer is no longer on it. The servo outputs are only set up at boot, so write the mixer and reboot first."
+    },
+    "servoWizardViewHint": {
+        "message": "Drag to turn, wheel to zoom, double-click resets the view."
+    },
+    "servoWizardNo3d": {
+        "message": "3D view not available (WebGL could not be started), top view instead. Click the surfaces there."
+    },
+    "servoWizardLoading": {
+        "message": "Reading the flight controller …"
+    },
+    "servoWizardLockNote": {
+        "message": "The flight controller holds changes of this run in RAM. Changing tabs or disconnecting first restores the state from before the run."
+    },
+    "servoWizardLeaving": {
+        "message": "Restoring the state from before the run …"
+    },
+    "servoWizardLeaveRestoring": {
+        "message": "Servo wizard: restoring the state from before the run first, please wait."
+    },
+    "servoWizardRebootPending": {
+        "message": "Servo wizard: saved, but the flight controller was not rebooted. Outputs and FLAPERON only change after a reboot."
+    },
+    "servoWizardCliPlanned": {
+        "message": "will be written to RAM"
+    },
+    "servoWizardCliRam": {
+        "message": "RAM only, not saved"
+    },
+    "servoWizardCliSaved": {
+        "message": "saved, then reboot"
+    },
+    "servoWizardModelHintControl": {
+        "message": "Pick a check: the model and the servos show how the surfaces must move."
+    },
+    "servoWizardSummaryBuild": {
+        "message": "$1 servos, $2 mixer rules"
+    },
+    "servoWizardSummarySafety": {
+        "message": "Prop off and disarmed confirmed."
+    },
+    "servoWizardSummarySafetyProvisional": {
+        "message": "Provisional mixer saved, prop off and disarmed confirmed."
+    },
+    "servoWizardSummaryIdentify": {
+        "message": "$1 of $2 servos assigned"
+    },
+    "servoWizardSummaryControl": {
+        "message": "$1 of $2 checks confirmed"
+    },
+    "servoWizardStepInfo_build": {
+        "message": "Wing, tail, drive and options."
+    },
+    "servoWizardStepInfo_safety": {
+        "message": "Prop off, disarmed, outputs shown."
+    },
+    "servoWizardStepInfo_identify": {
+        "message": "One servo after the other moves; you click the surface and its direction."
+    },
+    "servoWizardStepInfo_review": {
+        "message": "Every surface exactly once, left and right apart."
+    },
+    "servoWizardStepInfo_control": {
+        "message": "The new mixer in RAM, checked on the servos, with or without a radio."
+    },
+    "servoWizardStepInfo_apply": {
+        "message": "Save and reboot."
     }
 }

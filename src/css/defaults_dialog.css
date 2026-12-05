@@ -44,6 +44,14 @@
     font-size: 1.2em;
 }
 
+/* the preset list: as high as its content, scrolls inside the window when that is smaller */
+.defaults-dialog__content {
+    height: fit-content;
+    max-height: calc(100vh - 4em);
+    display: flex;
+    flex-direction: column;
+}
+
 .defaults-dialog__wizard > div {
     margin-top: 1em;
 }
@@ -61,11 +69,37 @@
 
 .defaults-dialog__content--wrapper {
     overflow-y: auto;
+    min-height: 0;
 }
 
 .defaults-dialog__info {
     font-size: 1.3em;
     margin-bottom: 1em;
+}
+
+/* craft name: as the wizard part of this dialog (.defaults-dialog__wizard: 1.2em, label,
+   hint 0.9em #444), a plain input. While it is missing the input carries the original
+   .inputRequiredWarning and the presets the original disabled look (.default_btn a.disabled,
+   main.css), both set in js/defaults_dialog.js */
+.defaults-dialog__craft-name {
+    font-size: 1.2em;
+    margin-bottom: 1em;
+}
+
+.defaults-dialog__craft-name label {
+    display: block;
+    margin-bottom: 0.3em;
+}
+
+.defaults-dialog__craft-name input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.defaults-dialog__craft-name-hint {
+    margin-top: 0.3em;
+    font-size: 0.9em;
+    color: #444;
 }
 
 .defaults_btn {

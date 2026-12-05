@@ -5627,6 +5627,18 @@
     "defaultsDialogInfo": {
         "message": "Der INAV Configurator möchte wissen, welche Art von UAV du konfigurierst. Auf Basis dieser Information passt er einige Standardwerte an, um die beste Flugleistung freizuschalten. "
     },
+    "defaultsDialogCraftName": {
+        "message": "Craft Name für den Radio Wizard:"
+    },
+    "defaultsDialogCraftNameHint": {
+        "message": "Pflichtfeld. Bis zu 15 Zeichen: A–Z, 0–9, Leerzeichen und _ . + # -. Erscheint in der Kopfleiste und im OSD und ist der Modellname auf der Funke (GX12 und Pocket zeigen die ersten 10)."
+    },
+    "defaultsDialogCraftNameFailed": {
+        "message": "Der Craft Name ist nicht beim Flight Controller angekommen. Verbindung prüfen und das Preset erneut wählen."
+    },
+    "mainCraftNameTitle": {
+        "message": "Craft Name (OSD-Tab oder Erststart)"
+    },
     "defaultsDialogInfo2": {
         "message": "Vermeide es, die gesamte PID- und Filterkonfiguration blind aus der vorherigen INAV-Version wiederherzustellen. Das beste Ergebnis erzielst du, indem du von den Standardwerten aus neu tunst!"
     },
@@ -6820,5 +6832,980 @@
     },
     "migrationMissingProfileWarning": {
         "message": "Kein Migrationsprofil für Version $1 → $2 verfügbar. Die Einstellungen werden ohne Konvertierung wiederhergestellt — einige können fehlschlagen oder von der Firmware ignoriert werden."
+    },
+    "servoWizardTitle": {
+        "message": "Servo-Wizard"
+    },
+    "servoWizardOpenHint": {
+        "message": "Jedes Servo und seine Richtung per Klick am Modell bestimmen. Schreibt Servo-Mischer und Servo-Umkehr."
+    },
+    "servoWizardOpen": {
+        "message": "Servo-Wizard öffnen"
+    },
+    "servoWizardAvatarTitle": {
+        "message": "Flugzeug von oben, Nase oben"
+    },
+    "servoWizardPage_build": {
+        "message": "Aufbau"
+    },
+    "servoWizardPage_safety": {
+        "message": "Sicherheit"
+    },
+    "servoWizardPage_identify": {
+        "message": "Durchschalten"
+    },
+    "servoWizardPage_review": {
+        "message": "Prüfen"
+    },
+    "servoWizardPage_control": {
+        "message": "Kontrolle"
+    },
+    "servoWizardPage_apply": {
+        "message": "Übernehmen"
+    },
+    "servoWizardWing": {
+        "message": "Flügel"
+    },
+    "servoWizardAilerons": {
+        "message": "Querruder-Segmente je Flügel"
+    },
+    "servoWizardAileronFactors": {
+        "message": "Ausschlag je Segment, innen → außen (%)"
+    },
+    "servoWizardDifferential": {
+        "message": "Querruder-Differenzierung"
+    },
+    "servoWizardDiffRules": {
+        "message": "über Mischerregeln"
+    },
+    "servoWizardDiffEndpoints": {
+        "message": "über Servo-Endpunkte (spart Regeln)"
+    },
+    "servoWizardFlaps": {
+        "message": "Wölbklappen je Flügel"
+    },
+    "servoWizardButterfly": {
+        "message": "Butterfly (Crow)"
+    },
+    "servoWizardButterflyHelp": {
+        "message": "Crow-Bremse: Wölbklappen runter, Querruder hoch, für steile und langsame Landeanflüge. Wie Butterfly geschaltet wird, ist noch offen (Radio Wizard / Modes-Tab). Der Höhenruder-Ausgleich ist ein Platzhalter und muss am Modell erflogen werden."
+    },
+    "servoWizardCamberFlapsHelp": {
+        "message": "Die Klappen verändern die Wölbung des Flügels über einen 3-Stufen-Schalter mit eigenem RC-Kanal: oben = Speed (Klappen etwas hoch), Neutral = normal, unten = Thermik (Klappen etwas runter)."
+    },
+    "servoWizardSnapFlaps": {
+        "message": "Snap Flaps"
+    },
+    "servoWizardSnapFlapsHelp": {
+        "message": "Die Klappen laufen mit dem Höhenruder mit: Knüppel ziehen fährt sie runter, drücken hoch. Engere Kurven und mehr Auftrieb beim Ziehen, für Kunstflug und Dynamic Soaring. Mit Wölbklappen nur, solange der Wölbklappen-Schalter auf Neutral steht. Nur für stabile Composite-Flugzeuge, nicht für Schaum: Snap Flaps erhöhen die g-Last auf dem Flügel stark."
+    },
+    "servoWizardSnapFlapsWarning": {
+        "message": "Snap Flaps nur für stabile Composite-Flugzeuge, nicht für Schaum: Die hohen g-Kräfte können den Flügel brechen."
+    },
+    "servoWizardFullSpanAilerons": {
+        "message": "Full Span Ailerons"
+    },
+    "servoWizardFullSpanAileronsHelp": {
+        "message": "Die Wölbklappen arbeiten auch als Querruder, die ganze Endleiste rollt mit. Nur, solange der Wölbklappen-Schalter auf Neutral steht; in Speed und Thermik halten die Klappen ihre Wölbstellung. Mit Snap Flaps wirken diese in Neutral ebenfalls."
+    },
+    "servoWizardFullSpanAileronsHelpNoCamber": {
+        "message": "Die Klappen arbeiten auch als Querruder, die ganze Endleiste rollt mit."
+    },
+    "servoDeflectionsOpen": {
+        "message": "Throws-Wizard öffnen"
+    },
+    "servoDeflectionsOpenHint": {
+        "message": "Die Ausschläge aller Steuerflächen in %, je Fläche mit einem Schieber eingestellt und am Flugzeug gemessen. Verfügbar, sobald der Servo Wizard durchgelaufen ist; lässt sich jederzeit wieder öffnen, um erflogene Ausschläge einzustellen."
+    },
+    "servoDeflectionsTitle": {
+        "message": "Throws-Wizard"
+    },
+    "servoDeflectionsModelHint": {
+        "message": "Die Fläche des entsperrten Schiebers ist markiert. Ein Klick auf eine Fläche springt zu ihrem Kästchen."
+    },
+    "servoDeflectionsIntro": {
+        "message": "Schieber entsperren, um die Steuerfläche in die gewünschte Position zu fahren."
+    },
+    "servoDeflectionsSaveTitle": {
+        "message": "Speichern"
+    },
+    "servoDeflectionsSave": {
+        "message": "Auf den Flight Controller schreiben"
+    },
+    "servoDeflectionsSaveNote": {
+        "message": "Speichern schreibt die Mixer-Gewichte und die Endpunkte (min / max) dieser Servos, liest sie zurück und speichert ins EEPROM. Die Endpunkte werden die äußersten der hier eingestellten Werte."
+    },
+    "servoDeflectionsSaved": {
+        "message": "Ruderausschläge auf den Flight Controller geschrieben."
+    },
+    "servoDeflectionsNoBuild": {
+        "message": "Erst den Servo Wizard durchlaufen: Der Throws-Wizard arbeitet auf dem Mixer, den er geschrieben hat (dessen Regeln dürfen seitdem nicht geändert sein)."
+    },
+    "servoDeflectionsLock": {
+        "message": "Sperre"
+    },
+    "servoDeflectionsFn_up": {
+        "message": "Hoch"
+    },
+    "servoDeflectionsFn_down": {
+        "message": "Runter"
+    },
+    "servoDeflectionsFn_rollUp": {
+        "message": "Rollen hoch"
+    },
+    "servoDeflectionsFn_rollDown": {
+        "message": "Rollen runter"
+    },
+    "servoDeflectionsFn_left": {
+        "message": "Links"
+    },
+    "servoDeflectionsFn_right": {
+        "message": "Rechts"
+    },
+    "servoDeflectionsFn_yawLeft": {
+        "message": "Gieren links"
+    },
+    "servoDeflectionsFn_yawRight": {
+        "message": "Gieren rechts"
+    },
+    "servoDeflectionsFn_fullSpan": {
+        "message": "Full Span Ailerons"
+    },
+    "servoDeflectionsFn_snap": {
+        "message": "Snap Flaps"
+    },
+    "servoDeflectionsFn_speed": {
+        "message": "Speed"
+    },
+    "servoDeflectionsFn_thermal": {
+        "message": "Thermik"
+    },
+    "servoDeflectionsFn_brakeFlap": {
+        "message": "Butterfly runter"
+    },
+    "servoDeflectionsFn_brakeAileron": {
+        "message": "Butterfly hoch"
+    },
+    "servoDeflectionsFn_retracted": {
+        "message": "Eingefahren"
+    },
+    "servoDeflectionsFn_extended": {
+        "message": "Ausgefahren"
+    },
+    "servoDeflectionsProblem_NOT_REACHED": {
+        "message": "$1: Der Mixer auf dem FC hat für diesen Wert keine Regel (erreicht: $2). Servo Wizard neu durchlaufen."
+    },
+    "servoDeflectionsProblem_WRONG_SIDE": {
+        "message": "$1: Dieser Wert liegt auf der anderen Seite der Mitte, als sich die Fläche dafür bewegt. Servo Wizard neu durchlaufen."
+    },
+    "servoDeflectionsProblem_TOO_MANY_RULES": {
+        "message": "Unterschiedliche Ausschläge hoch und runter brauchen zwei Regeln je Achse: $2 Regeln, der FC nimmt $3. Bei einigen Flächen hoch und runter gleich setzen."
+    },
+    "servoDeflectionsSidesDiffer": {
+        "message": "Links und rechts sind gerade verschieden (angezeigt: Mittelwert). Speichern macht sie gleich."
+    },
+    "servoDeflectionsNoOutput": {
+        "message": "Der Flight Controller hat die Servostellungen nicht gemeldet; es wird nichts gehalten."
+    },
+    "servoDeflectionsReleaseFailed": {
+        "message": "Ein Servo konnte nicht freigegeben werden ($1). Erneut versuchen; solange ein Servo gehalten wird, wird nichts gespeichert."
+    },
+    "servoDeflectionsRestored": {
+        "message": "Ausschläge nicht gespeichert: Mischer und Servoeinstellungen von vorher wurden zurückgeschrieben (RAM)."
+    },
+    "servoDeflectionsRestoreFailed": {
+        "message": "Zurückschreiben des vorherigen Mischers fehlgeschlagen ($1): Der Flight Controller kann einen halb geschriebenen Mischer im RAM haben. Nicht speichern; neu verbinden oder neu starten."
+    },
+    "servoWizardHeldNoSave": {
+        "message": "Nicht gespeichert: Ein Servo wird noch gehalten oder MANUAL ist noch gesetzt. Freigeben (oder neu verbinden) und erneut speichern."
+    },
+    "servoWizardRecovered": {
+        "message": "Nach einer unterbrochenen Sitzung zurückgesetzt (nur RAM): $1."
+    },
+    "servoWizardRecoveryFailed": {
+        "message": "Reste einer unterbrochenen Sitzung konnten nicht zurückgesetzt werden: $1. Vor dem Speichern neu verbinden."
+    },
+    "servoDeflectionsGroup_aileron": {
+        "message": "Querruder"
+    },
+    "servoDeflectionsGroup_flap": {
+        "message": "Wölbklappe"
+    },
+    "servoDeflectionsGroup_elevon": {
+        "message": "Elevon"
+    },
+    "servoDeflectionsGroup_spoiler": {
+        "message": "Spoiler"
+    },
+    "servoDeflectionsGroup_elevator": {
+        "message": "Höhenruder"
+    },
+    "servoDeflectionsGroup_rudder": {
+        "message": "Seitenruder"
+    },
+    "servoDeflectionsGroup_vtail": {
+        "message": "V-Leitwerk"
+    },
+    "servoDeflectionsGroup_gear": {
+        "message": "Fahrwerk"
+    },
+    "servoDeflectionsGroup_motorMast": {
+        "message": "Motormast"
+    },
+    "servoDeflectionsGroup_edfMast": {
+        "message": "EDF-Mast"
+    },
+    "servoWizardManualNoSlot": {
+        "message": "Kein freier Modus-Slot: Der Flight Controller bleibt im Standardmodus (nicht MANUAL), solange der Wizard offen ist; volle Ausschläge nur mit MANUAL über die Funke."
+    },
+    "logicFreeSlots": {
+        "message": "Freie Logic Conditions: $1 von $2. Servo Wizard und Modes-Tab belegen $3 (hier gesperrt; die Auslöser werden im Modes-Tab eingestellt)."
+    },
+    "logicWizardOwner_camberSpeed": {
+        "message": "Servo Wizard: Wölbklappe Speed (Auslöser)"
+    },
+    "logicWizardOwner_camberThermal": {
+        "message": "Servo Wizard: Wölbklappe Thermik (Auslöser)"
+    },
+    "logicWizardOwner_camberMid": {
+        "message": "Servo Wizard: Wölbklappe Neutral"
+    },
+    "logicWizardOwner_butterfly": {
+        "message": "Servo Wizard: Butterfly (Auslöser)"
+    },
+    "logicWizardOwner_notButterfly": {
+        "message": "Servo Wizard: Butterfly aus"
+    },
+    "logicWizardOwner_motorLock": {
+        "message": "Servo Wizard: Motorsperre"
+    },
+    "javascriptWizardSlots": {
+        "message": "Logic Conditions $1 gehören dem Servo Wizard: nicht im Skript, das Skript nutzt die übrigen Slots."
+    },
+    "javascriptWizardNoSlots": {
+        "message": "Speichern nicht möglich: Das Skript braucht $1 Logic Conditions, neben denen des Servo Wizards sind nur $2 frei."
+    },
+    "javascriptWizardLinkedLoad": {
+        "message": "Die Logic Conditions $1 hängen an Logic Conditions des Servo Wizards (Aktivator oder Operand). Das Skript kann diese Verbindung nicht abbilden; Speichern aus diesem Tab ist gesperrt, bitte im Programming-Tab bearbeiten."
+    },
+    "javascriptWizardLinkedSave": {
+        "message": "Nicht gespeichert: Die Logic Conditions $1 hängen an Logic Conditions des Servo Wizards (Aktivator oder Operand) und würden diese Verbindung verlieren. Bitte im Programming-Tab bearbeiten."
+    },
+    "logicWizardOwner_camberSpeedHelper": {
+        "message": "Servo Wizard: Wölbklappe Speed, nicht bei Butterfly"
+    },
+    "logicWizardOwner_camberThermalHelper": {
+        "message": "Servo Wizard: Wölbklappe Thermik, nicht bei Butterfly"
+    },
+    "logicWizardOwner_camberMidHelper": {
+        "message": "Servo Wizard: Wölbklappe Neutral, nicht bei Butterfly"
+    },
+    "logicWizardOwner_modes_butterflyLow": {
+        "message": "Modes-Tab: Butterfly-Bereich (unten)"
+    },
+    "logicWizardOwner_modes_butterflyHigh": {
+        "message": "Modes-Tab: Butterfly-Bereich (oben)"
+    },
+    "logicWizardOwner_modes_failsafeGate": {
+        "message": "Modes-Tab: Failsafe (Butterfly aus, Wölbklappe neutral)"
+    },
+    "servoWizardFlaperons": {
+        "message": "Flaperons"
+    },
+    "servoWizardFlaperonsHelp": {
+        "message": "Die Querruder werden zusätzlich zu ihrer Querruderfunktion als Klappen mitgemischt: Sie fahren die Wölbklappen-Stellungen Speed (etwas hoch) und Thermik (etwas runter) über den Wölbklappen-Schalter, auch ohne eigene Klappen. Bei Flugzeugen mit eigenen Klappen ist der Mix weniger nötig, bleibt aber für eigene Einstellungen verfügbar. Nicht mit einem Servo für beide Querruder (beide Seiten müssen gleichsinnig fahren)."
+    },
+    "servoWizardFreeHelp": {
+        "message": "Eigene Servos, z. B. Schleppkupplung oder Licht: Jeder Name bekommt ein Servo, das seinem RC-Kanal 1:1 folgt (Kanal darunter einstellbar)."
+    },
+    "fixedWingTuningApplied": {
+        "message": "Flugwerte für $1 gesetzt (nur Werte, die noch auf dem Standard der anderen Bauart standen): $2"
+    },
+    "fixedWingTuningRejected": {
+        "message": "Flugwerte nicht geschrieben (vom FC nicht übernommen): $1"
+    },
+    "fixedWingTuningFailed": {
+        "message": "Setzen der Flugwerte fehlgeschlagen: $1"
+    },
+    "fixedWingKind_tail": {
+        "message": "ein Flugzeug mit Leitwerk"
+    },
+    "fixedWingKind_wing": {
+        "message": "einen Nurflügel"
+    },
+    "servoWizardCentredNeutral": {
+        "message": "Physische Servoposition ist neutral"
+    },
+    "servoWizardCentredThrows": {
+        "message": "Mechanische Ausschläge sind sauber eingestellt"
+    },
+    "servoWizardContinue": {
+        "message": "Weiter"
+    },
+    "servoWizardCentredHeader": {
+        "message": "Verantwortung des Nutzers:"
+    },
+    "servoWizardCamberFlaps": {
+        "message": "Wölbklappen"
+    },
+    "servoWizardSpoilers": {
+        "message": "Störklappen"
+    },
+    "servoWizardSpoilerNone": {
+        "message": "keine"
+    },
+    "servoWizardSpoilerWing": {
+        "message": "1 Servo je Flügel"
+    },
+    "servoWizardSpoilerCenter": {
+        "message": "1 zentrales Servo"
+    },
+    "servoWizardTailDrive": {
+        "message": "Leitwerk und Antrieb"
+    },
+    "servoWizardAirframe": {
+        "message": "Bauform und Fläche"
+    },
+    "servoWizardDriveLegend": {
+        "message": "Antrieb"
+    },
+    "servoWizardElevons": {
+        "message": "Elevons je Fläche"
+    },
+    "servoWizardAileronSingle": {
+        "message": "1 Servo für beide Querruder"
+    },
+    "servoWizardDiffNone": {
+        "message": "keine"
+    },
+    "servoWizardWingNote": {
+        "message": "Die Elevons mischen Roll und Nick. Klappen, Butterfly und Wölbung gibt es beim Nurflügel im Wizard nicht."
+    },
+    "servoWizardDrivePusher": {
+        "message": "ein Motor, drückend"
+    },
+    "servoWizardDriveTwin": {
+        "message": "zwei Motoren, drückend"
+    },
+    "servoWizardDriveTwinTractor": {
+        "message": "zwei Motoren, ziehend"
+    },
+    "servoWizardTwinNote": {
+        "message": "Der Wizard schreibt zwei Motorregeln mit Differenzialschub über Gieren, wie das INAV-Preset. Motor 1 ist der linke Motor."
+    },
+    "servoWizardMotorRulesChange": {
+        "message": "Der Motormischer ändert sich von $1 auf $2 Motoren. Damit verschieben sich die Servo-Ausgänge, deshalb speichert der Wizard die neuen Motorregeln mit dem vorläufigen Mischer und startet den FC neu, bevor er ein Servo bewegt."
+    },
+    "servoWizardMotorRulesRewrite": {
+        "message": "Der Wizard schreibt die Motorregeln des passenden INAV-Presets (Motor 1 mit positivem Gieren)."
+    },
+    "servoWizardControlTwin": {
+        "message": "Den Differenzialschub kann der Wizard hier nicht prüfen: Die Motoren laufen nur scharfgeschaltet, und der Wizard treibt nie einen Motor an. Prüfe ihn am Bench ohne Propeller: scharfgeschaltet muss Gieren rechts den linken Motor (Motor 1, bei motor_direction_inverted OFF) schneller machen."
+    },
+    "servoWizardApplyMotors": {
+        "message": "Der Motormischer wird mit $1 Motor(en) gespeichert."
+    },
+    "servoWizardDirRightUp": {
+        "message": "rechte Hinterkante hoch, linke runter"
+    },
+    "servoWizardDirRightDown": {
+        "message": "rechte Hinterkante runter, linke hoch"
+    },
+    "servoWizardRole_elevon": {
+        "message": "Elevon"
+    },
+    "servoWizardRole_aileronBoth": {
+        "message": "Querruder (ein Servo)"
+    },
+    "servoWizardPart_motorRules": {
+        "message": "Motormischer"
+    },
+    "servoWizardDrive": {
+        "message": "Antrieb"
+    },
+    "servoWizardDriveNone": {
+        "message": "keiner (reiner Segler)"
+    },
+    "servoWizardDriveNose": {
+        "message": "ein Motor, ziehend"
+    },
+    "servoWizardDriveMast": {
+        "message": "Klapptriebwerk"
+    },
+    "servoWizardDriveEdf": {
+        "message": "ausfahrbarer EDF"
+    },
+    "servoWizardMotorLock": {
+        "message": "Motorsperre bei eingefahrenem Mast"
+    },
+    "servoWizardMotorLockNote": {
+        "message": "Nutzt 4 Logic Conditions: Das Gas bleibt auf Leerlauf, bis der Mast-Kanal 2 s über 1700 µs war. Grenze: Das hält das Gas auf Leerlauf, es stoppt den Motor nicht. throttle_idle = 0 setzen, dann heißt Leerlauf Motor aus; sonst dreht der Motor bei eingefahrenem Mast im Leerlauf (Gas unten stoppt ihn, außer im Failsafe und in Auto-Modi)."
+    },
+    "servoWizardResult": {
+        "message": "Ergebnis"
+    },
+    "servoWizardOptions": {
+        "message": "Optionen"
+    },
+    "servoWizardGear": {
+        "message": "Einziehfahrwerk"
+    },
+    "servoWizardGimbal": {
+        "message": "Kamera-Gimbal"
+    },
+    "servoWizardGimbalNone": {
+        "message": "keins"
+    },
+    "servoWizardGimbal2": {
+        "message": "2 Achsen"
+    },
+    "servoWizardGimbal3": {
+        "message": "3 Achsen"
+    },
+    "servoWizardGimbalGoggles": {
+        "message": "Brillensteuerung (kein Servoausgang)"
+    },
+    "servoWizardGimbalGogglesNote": {
+        "message": "Die Gimbal belegt keinen Servoausgang des Flugcontrollers. In INAV ist das die serielle Gimbal an einem UART (Walksnail GM-Serie); das Head Tracking der Walksnail-Brille kommt über den VTX. Einrichten in den Tabs Anschlüsse und Konfiguration. Für DJI-Brillen hat INAV keinen Headtracker-Eingang."
+    },
+    "servoWizardGimbalSource": {
+        "message": "Gimbal gesteuert von"
+    },
+    "servoWizardGimbalHeadtracker": {
+        "message": "Headtracker"
+    },
+    "servoWizardGimbalStabilize": {
+        "message": "Fluglage (stabilisiert, CAMSTAB-Modus)"
+    },
+    "servoWizardGimbalRc": {
+        "message": "RC-Kanälen"
+    },
+    "servoWizardFree": {
+        "message": "Freie Kanäle (Namen, mit Komma getrennt)"
+    },
+    "servoWizardChannels": {
+        "message": "RC-Kanäle für die Optionen"
+    },
+    "servoWizardChannel_spoiler": {
+        "message": "Störklappen"
+    },
+    "servoWizardChannel_camber": {
+        "message": "Wölbung"
+    },
+    "servoWizardChannel_gear": {
+        "message": "Fahrwerk"
+    },
+    "servoWizardChannel_mast": {
+        "message": "Mast / EDF"
+    },
+    "servoWizardChannel_gimbalTilt": {
+        "message": "Gimbal Neigen"
+    },
+    "servoWizardChannel_gimbalPan": {
+        "message": "Gimbal Schwenken"
+    },
+    "servoWizardChannel_gimbalRoll": {
+        "message": "Gimbal Rollen"
+    },
+    "servoWizardBudgetServos": {
+        "message": "Servos"
+    },
+    "servoWizardBudgetRules": {
+        "message": "Mischerregeln"
+    },
+    "servoWizardBudgetOutputs": {
+        "message": "Ausgänge"
+    },
+    "servoWizardMissing": {
+        "message": "$1 fehlen"
+    },
+    "servoWizardSbusState": {
+        "message": "Servo-Protokoll am FC: $1. Über den SBUS-Ausgang lassen sich Servos über die PWM-Pins hinaus ansteuern (servo_protocol = SBUS_PWM und einen SBUS-Ausgangsport setzen)."
+    },
+    "servoWizardReplacesMixer": {
+        "message": "Der bestehende Servo-Mischer wird ersetzt. Eine Sicherung bleibt erhalten und wird bei Abbruch wiederhergestellt."
+    },
+    "servoWizardProblem_TOO_MANY_SERVOS": {
+        "message": "$1 Servos, die Firmware kann höchstens $2."
+    },
+    "servoWizardProblem_NO_AIRFRAME_PRESET": {
+        "message": "Zuerst im Mixer-Tab das Preset deines Flugzeugs wählen. Custom Airplane gibt dem Wizard keinen Aufbau vor."
+    },
+    "servoWizardProblem_TOO_MANY_RULES": {
+        "message": "$1 Mischerregeln, die Firmware kann höchstens $2."
+    },
+    "servoWizardProblem_NOT_ENOUGH_OUTPUTS": {
+        "message": "An diesem FC fehlen $1 Servo-Ausgänge."
+    },
+    "servoWizardProblem_SBUS_DIGITAL_ONLY": {
+        "message": "Über SBUS sind die Servo-Positionen $3 nur Ein/Aus."
+    },
+    "servoWizardProblem_CHANNEL_INVALID": {
+        "message": "RC-Kanal $1 ist nicht nutzbar, erlaubt sind 5 bis 24."
+    },
+    "servoWizardProblem_CHANNEL_ARMS": {
+        "message": "RC-Kanal $1 schaltet den Flugcontroller auch scharf (Modus $2): $3 zu schalten würde den Motor scharf schalten. Anderen Kanal wählen."
+    },
+    "servoWizardProblem_CHANNEL_USED_BY_MODE": {
+        "message": "RC-Kanal $1 schaltet auch den Modus $2. Wer $3 schaltet, schaltet diesen Modus mit. Anderen Kanal wählen, außer das ist so gewollt."
+    },
+    "servoWizardProblem_MOTOR_LOCK_IDLE": {
+        "message": "throttle_idle steht auf $1 %. Die Motorsperre hält nur den Leerlauf, und im Failsafe oder in Auto-Modi stoppt Gas unten den Motor nicht: Ein eingefahrener Prop würde mit $1 % drehen. Für Klapptriebwerk oder EDF throttle_idle = 0 setzen."
+    },
+    "servoWizardProblem_CHANNEL_RADIO_CORE": {
+        "message": "RC-Kanal $1 gehört zu den festen Schaltern des Radio Wizards (CH5 Arm, CH6 Stabilisierung, CH7 RTH): $3. Wähle CH8 oder höher."
+    },
+    "servoWizardProblem_CHANNEL_SHARED": {
+        "message": "RC-Kanal $1 ist mehrfach belegt: $3."
+    },
+    "servoWizardProblem_FREE_CHANNEL_UNNAMED": {
+        "message": "Ein freier Kanal hat keinen Namen."
+    },
+    "servoWizardProblem_INTERNAL_BAD_RULE": {
+        "message": "Interner Fehler: ungültige Mischerregel."
+    },
+    "servoWizardProblem_NO_FREE_LOGIC_CONDITIONS": {
+        "message": "Der Wizard braucht $1 freie Logic Conditions (Motorsperre, Stellungen des Wölbklappen-Schalters), frei sind nur $2."
+    },
+    "servoWizardProblem_DUPLICATE_SURFACE": {
+        "message": "$1 wurde für mehr als ein Servo angeklickt."
+    },
+    "servoWizardProblem_SURFACE_MISSING": {
+        "message": "$1 wurde an keinem Servo gefunden."
+    },
+    "servoWizardProblem_UNKNOWN_SURFACE": {
+        "message": "Unbekannte Fläche $1."
+    },
+    "servoWizardProblem_NO_DIRECTION": {
+        "message": "Keine Richtung für $1 angegeben."
+    },
+    "servoWizardSuggest_USE_ENDPOINT_DIFFERENTIAL": {
+        "message": "Querruder-Differenzierung über die Servo-Endpunkte machen."
+    },
+    "servoWizardSuggest_GIMBAL_OFF_FC": {
+        "message": "Gimbal über einen eigenen Controller statt über den FC ansteuern."
+    },
+    "servoWizardNext": {
+        "message": "Weiter"
+    },
+    "servoWizardBack": {
+        "message": "Zurück"
+    },
+    "servoWizardRebootIntro": {
+        "message": "Der FC legt seine Motor- und Servo-Ausgänge und den FLAPERON-Modus nur beim Start an. Der Wizard schreibt einen vorläufigen Mischer für $1 Servos, speichert ihn, startet den FC neu und macht nach dem Wiederverbinden weiter. Ab dann folgt keine Fläche den Knüppeln, auch nicht nach dem Stromlos-Machen, bis der Wizard fertig ist oder du „Abbrechen und wiederherstellen“ wählst. Der bisherige Mischer bleibt als Sicherung erhalten."
+    },
+    "servoWizardWriteProvisional": {
+        "message": "Vorläufigen Mischer schreiben und neu starten"
+    },
+    "servoWizardSafetyIntro": {
+        "message": "Jeder Servoausgang des Aufbaus pendelt nacheinander um seine Mitte und steht aus der Mitte, sobald du seine Fläche anklickst; wie weit, stellst du unten ein, weniger wenn ein Endpunkt näher liegt. Vor dem Start:"
+    },
+    "servoWizardSafetyProp": {
+        "message": "Propeller abgenommen"
+    },
+    "servoWizardDriveOffset": {
+        "message": "Servobewegung beim Identifizieren"
+    },
+    "servoWizardDriveOffset_100": {
+        "message": "klein (±100 µs)"
+    },
+    "servoWizardDriveOffset_175": {
+        "message": "mittel (±175 µs)"
+    },
+    "servoWizardDriveOffset_250": {
+        "message": "groß (±250 µs)"
+    },
+    "servoWizardDriveOffsetHelp": {
+        "message": "Wie weit sich jeder Servo aus der Mitte bewegt: Er pendelt in beide Richtungen, bis du seine Fläche anklickst, und steht dann um diesen Betrag aus der Mitte. Nie über die Endpunkte (min / max) im Tab Ausgänge hinaus. Klein anfangen; mehr nur, wenn die Bewegung nicht zu sehen ist."
+    },
+    "servoWizardSafetyBench": {
+        "message": "Modell auf dem Bench gesichert, Flugakku angeschlossen"
+    },
+    "servoWizardSafetyBenchHelp": {
+        "message": "Die Servos bekommen ihren Strom aus dem Flugakku (über das BEC). Nur mit USB spricht der Flight Controller mit dem Configurator, aber kein Servo bewegt sich."
+    },
+    "servoWizardSafetyCentredHelp": {
+        "message": "Servos und Steuerflächen vorher mechanisch sauber einstellen: jeden Servo in seiner Mitte (am besten mit einem Servotester) und das Gestänge so, dass die Fläche dort neutral steht. Das kann die Software nicht; es gehört zum Aufbau und zur Fertigstellung des Flugzeugs, und der Servo Wizard kennt dessen Mechanik nicht. Dafür bist du verantwortlich."
+    },
+    "servoWizardSafetyCentred": {
+        "message": "Jeder Servo ist genullt: Die Neutralstellung des Servos ist die Neutralstellung seiner Fläche"
+    },
+    "servoWizardSafetyEndStops": {
+        "message": "Spoiler, Einziehfahrwerk, Klapptriebwerk und freie Kanäle können sich ±$1 µs aus ihrer Mitte bewegen, ohne an einen Anschlag zu fahren (Endpunkte im Tab Ausgänge gesetzt oder Anlenkung ausgehängt). Elektrische Einziehfahrwerke schalten an der Mitte: Modell auf dem Bock oder Fahrwerk abgesteckt"
+    },
+    "servoWizardSafetyOutputs": {
+        "message": "Diese Ausgänge werden gefahren, Motorausgänge nie:"
+    },
+    "servoWizardSafetyRam": {
+        "message": "Alles bleibt im RAM, bis du übernimmst. Reißt die Verbindung ab, FC stromlos machen, dann ist nichts verändert."
+    },
+    "servoWizardStart": {
+        "message": "Start"
+    },
+    "servoWizardAbortRestore": {
+        "message": "Abbrechen und wiederherstellen"
+    },
+    "servoWizardIdentifyPrompt": {
+        "message": "Servo $1 (Ausgang $2) von $3 pendelt in beide Richtungen. Klicke die Fläche an, die sich bewegt; sie bleibt dann aus der Mitte stehen."
+    },
+    "servoWizardSitlSimulation": {
+        "message": "SITL: Es gibt kein Flugzeug zum Hinschauen. Das Modell spielt es: Die Fläche, die dieser Servo bei einem in Aufbau-Reihenfolge verkabelten Flugzeug bewegt, schlägt am Modell aus. Am echten Flugcontroller stattdessen auf das Flugzeug schauen."
+    },
+    "servoWizardClickSurface": {
+        "message": "Klicke im Modell die Fläche an, die sich bewegt."
+    },
+    "servoWizardWhichDirection": {
+        "message": "$1 steht jetzt aus der Mitte. In welche Richtung?"
+    },
+    "servoWizardDirUp": {
+        "message": "Endleiste hoch"
+    },
+    "servoWizardDirDown": {
+        "message": "Endleiste runter"
+    },
+    "servoWizardDirRight": {
+        "message": "rechts"
+    },
+    "servoWizardDirLeft": {
+        "message": "links"
+    },
+    "servoWizardDirOut": {
+        "message": "ausgefahren"
+    },
+    "servoWizardDirIn": {
+        "message": "eingefahren"
+    },
+    "servoWizardDirFollows": {
+        "message": "bewegt, Richtung passt"
+    },
+    "servoWizardDirReversed": {
+        "message": "bewegt, Richtung umgekehrt"
+    },
+    "servoWizardNothingMoved": {
+        "message": "Nichts bewegt"
+    },
+    "servoWizardAgain": {
+        "message": "Nochmal"
+    },
+    "servoWizardPrevious": {
+        "message": "Voriges Servo"
+    },
+    "servoWizardEmergencyStop": {
+        "message": "NOT-AUS"
+    },
+    "servoWizardLeft": {
+        "message": "links"
+    },
+    "servoWizardRight": {
+        "message": "rechts"
+    },
+    "servoWizardRole_aileron": {
+        "message": "Querruder"
+    },
+    "servoWizardRole_flap": {
+        "message": "Wölbklappe"
+    },
+    "servoWizardRole_spoiler": {
+        "message": "Störklappe"
+    },
+    "servoWizardRole_elevator": {
+        "message": "Höhenruder"
+    },
+    "servoWizardRole_rudder": {
+        "message": "Seitenruder"
+    },
+    "servoWizardRole_vtail": {
+        "message": "V-Leitwerk"
+    },
+    "servoWizardRole_gear": {
+        "message": "Fahrwerk"
+    },
+    "servoWizardRole_motorMast": {
+        "message": "Motormast"
+    },
+    "servoWizardRole_edfMast": {
+        "message": "EDF-Mast"
+    },
+    "servoWizardRole_gimbal_tilt": {
+        "message": "Gimbal Neigen"
+    },
+    "servoWizardRole_gimbal_pan": {
+        "message": "Gimbal Schwenken"
+    },
+    "servoWizardRole_gimbal_roll": {
+        "message": "Gimbal Rollen"
+    },
+    "servoWizardRole_free": {
+        "message": "Freier Kanal"
+    },
+    "servoWizardOutput": {
+        "message": "Ausgang"
+    },
+    "servoWizardSurface": {
+        "message": "Fläche"
+    },
+    "servoWizardMoved": {
+        "message": "Bewegung"
+    },
+    "servoWizardServoRate": {
+        "message": "Servo"
+    },
+    "servoWizardNormal": {
+        "message": "normal"
+    },
+    "servoWizardReversed": {
+        "message": "umgekehrt"
+    },
+    "servoWizardReviewBlocked": {
+        "message": "Weiter geht es nicht:"
+    },
+    "servoWizardReviewOk": {
+        "message": "Jede Fläche genau einmal gefunden, links und rechts getrennt."
+    },
+    "servoWizardRedo": {
+        "message": "Neu durchschalten"
+    },
+    "servoWizardToControl": {
+        "message": "Weiter: Kontrolle mit der Funke"
+    },
+    "servoWizardPoseRelease": {
+        "message": "Servos freigeben (Funke)"
+    },
+    "servoWizardPoseHeld": {
+        "message": "Die Servos halten die gewählte Prüfung. Die Knüppel einer Funke wirken erst nach dem Freigeben."
+    },
+    "servoWizardPoseReleased": {
+        "message": "Die Servos folgen dem Mischer: Eine Funke bewegt sie. Klicke eine Funktion an, um sie wieder an den Servos zu zeigen."
+    },
+    "servoWizardPoseArmed": {
+        "message": "Der Flugcontroller ist scharf: keine Servostellungen vom Wizard."
+    },
+    "servoWizardPoseArmedReleased": {
+        "message": "Der Flugcontroller wurde scharf geschaltet: Die Servos folgen wieder dem Mischer."
+    },
+    "servoWizardPoseLost": {
+        "message": "Kein Status vom Flugcontroller: Die Servos wurden freigegeben und folgen dem Mischer."
+    },
+    "servoWizardControlIntro": {
+        "message": "Der neue Mischer ist im RAM aktiv. Klicke eine Funktion an: Die Servos stellen sich so, wie der Mischer sie dafür bewegt, begrenzt auf $1 µs aus der Mitte (Safety-Seite) und nie über die Endpunkte hinaus, und das Modell zeigt, wohin jede Fläche muss. Vergleiche und bestätige jede Funktion. Eine Funke ist nicht nötig; ist sie schon eingerichtet, gib die Servos frei und prüfe zusätzlich Knüppel und Schalter."
+    },
+    "servoWizardCheck_rollRight": {
+        "message": "Querruderknüppel rechts"
+    },
+    "servoWizardCheck_rollLeft": {
+        "message": "Querruderknüppel links"
+    },
+    "servoWizardCheck_pitchDown": {
+        "message": "Höhenknüppel nach vorn (runter)"
+    },
+    "servoWizardCheck_yawRight": {
+        "message": "Seitenknüppel rechts"
+    },
+    "servoWizardCheck_butterfly": {
+        "message": "Butterfly an (Crow-Bremse)"
+    },
+    "servoWizardCheck_camberSpeed": {
+        "message": "Wölbklappen-Geber hoch (Speed)"
+    },
+    "servoWizardCheck_camberThermal": {
+        "message": "Wölbklappen-Geber unten (Thermik)"
+    },
+    "servoWizardCheck_spoiler": {
+        "message": "Störklappen raus"
+    },
+    "servoWizardCheck_gear": {
+        "message": "Fahrwerksschalter"
+    },
+    "servoWizardCheck_mast": {
+        "message": "Mastschalter"
+    },
+    "servoWizardCorrect": {
+        "message": "stimmt"
+    },
+    "servoWizardControlMotorLock": {
+        "message": "Die Motorsperre ist im RAM aktiv: Bei eingefahrenem Mast bleibt das Gas auf Leerlauf (Motor weiter ohne Propeller)."
+    },
+    "servoWizardApplySummary": {
+        "message": "$1 Servos, $2 Mischerregeln, $3 Logic Conditions. „Übernehmen“ schreibt sie ins EEPROM und startet den FC neu."
+    },
+    "servoWizardApplyLogic": {
+        "message": "Vom Wizard genutzte Logic Conditions (Motorsperre, Stellungen des Wölbklappen-Schalters): $1"
+    },
+    "servoWizardApplyNote": {
+        "message": "Feinabstimmung von Ausschlägen und Endpunkten bleibt im Outputs- und Mixer-Tab."
+    },
+    "servoWizardApplyNoteButterfly": {
+        "message": "Der Höhenruder-Ausgleich bei Butterfly ist ein Platzhalter und muss am Modell erflogen werden."
+    },
+    "servoWizardApply": {
+        "message": "Übernehmen, speichern und neu starten"
+    },
+    "servoWizardInterrupted": {
+        "message": "Für diesen FC gibt es einen abgebrochenen Lauf des Servo-Wizards. Fortsetzen oder den Mischer von vor dem Lauf wiederherstellen?"
+    },
+    "servoWizardResume": {
+        "message": "Fortsetzen"
+    },
+    "servoWizardProblem_LEFTOVER": {
+        "message": "Servo 1 und 2 haben Rate 0: Der Flugcontroller hat vermutlich noch den Fahrzustand eines abgebrochenen Servo-Wizard-Laufs. Einmal stromlos machen, dann neu starten. Ist Rate 0 gewollt, erst im Outputs-Tab eine andere Rate setzen."
+    },
+    "servoWizardProblem_PWM_OUTPUT_DISABLED": {
+        "message": "PWM-Ausgabe ist aus (Feature PWM_OUTPUT_ENABLE): Der Flugcontroller hält die Servoausgänge auf Low, kein Servo bewegt sich. Im Tab Ausgänge einschalten, speichern und neu starten, dann den Wizard neu starten."
+    },
+    "servoWizardRamRestored": {
+        "message": "Servo-Wizard: Servo-Einstellungen wiederhergestellt (RAM)."
+    },
+    "servoWizardInterruptedOnConnect": {
+        "message": "Servo-Wizard: Für diesen Flugcontroller gibt es einen abgebrochenen Lauf. Der Mixer-Tab öffnet sich zum Fortsetzen oder Wiederherstellen."
+    },
+    "servoWizardArmed": {
+        "message": "Der FC ist scharf. Erst unscharf schalten."
+    },
+    "servoWizardArmedAbort": {
+        "message": "Der FC wurde scharf geschaltet. Der Wizard hat angehalten und die Servo-Einstellungen wiederhergestellt."
+    },
+    "servoWizardRestoreMismatch": {
+        "message": "Die Wiederherstellung liest sich nicht identisch zurück ($1). „Abbrechen und wiederherstellen“ erneut versuchen; nicht fliegen, bevor es klappt."
+    },
+    "servoWizardRestored": {
+        "message": "Servo-Wizard: bisheriger Mischer wiederhergestellt."
+    },
+    "servoWizardProvisionalNoBackup": {
+        "message": "Servo-Wizard: Der FC hat den vorläufigen Mischer des Wizards, aber keine Sicherung wurde gefunden. Wizard erneut ausführen oder den Mischer von Hand einrichten."
+    },
+    "servoWizardErrorGeneric": {
+        "message": "Fehler: $1"
+    },
+    "servoWizardOutputsUnknown": {
+        "message": "Der FC meldet keine Ausgangsdaten (z. B. SITL), die Zahl der Servo-Ausgänge lässt sich nicht prüfen."
+    },
+    "servoWizardApplyLogicCleared": {
+        "message": "Logic Conditions des letzten Wizard-Laufs geleert: $1"
+    },
+    "servoWizardSafetyProvisional": {
+        "message": "Der vorläufige Mischer ist auf dem FC gespeichert: Keine Fläche folgt den Knüppeln, auch nicht nach dem Stromlos-Machen; Motoren folgen weiter dem Gas. „Abbrechen und wiederherstellen“ holt den bisherigen Mischer zurück. Reißt die Verbindung ab, neu verbinden: Der Wizard bietet Fortsetzen oder Wiederherstellen an."
+    },
+    "servoWizardProvisionalStillSaved": {
+        "message": "Der vorläufige Mischer ist noch gespeichert: Keine Fläche folgt den Knüppeln, bis der Wizard fertig ist oder „Abbrechen und wiederherstellen“ gewählt wird."
+    },
+    "servoWizardProblem_NOT_AIRPLANE": {
+        "message": "Der FC ist nicht als Flugzeug gespeichert. Im Mixer-Tab die Plattform Flugzeug wählen, speichern und neu starten, dann den Wizard wieder öffnen."
+    },
+    "servoWizardProblem_THROTTLE_ON_SERVO": {
+        "message": "Servo $3 hat eine Gas-Regel (Regler an einem Servo-Ausgang). Während des Wizards könnte dieser Ausgang Halbgas oder mehr bekommen: erst die Regel löschen und den Regler abstecken."
+    },
+    "servoWizardProblem_GIMBAL_NEEDS_CAMSTAB": {
+        "message": "Der stabilisierte Gimbal bewegt sich nur bei aktivem CAMSTAB-Modus: im Modes-Tab einen Schalter dafür einrichten."
+    },
+    "servoWizardStatusLost": {
+        "message": "Kein Scharf-Status vom FC. Der Wizard hat angehalten und die Servo-Einstellungen wiederhergestellt."
+    },
+    "servoWizardWatchdogFailed": {
+        "message": "Keine Antwort vom FC, die Servo-Einstellungen ließen sich nicht wiederherstellen. Vor allem anderen stromlos machen."
+    },
+    "servoWizardClosedRestored": {
+        "message": "Servo-Wizard verlassen: Mischer, Servo-Einstellungen und Logic Conditions sind wieder wie vor dem Lauf (RAM)."
+    },
+    "servoWizardCloseRestoreFailed": {
+        "message": "Servo-Wizard verlassen, aber die Wiederherstellung ist fehlgeschlagen ($1). Wizard erneut öffnen und „Abbrechen und wiederherstellen“ wählen oder den FC stromlos machen; vorher nicht fliegen."
+    },
+    "servoWizardLogicRestored": {
+        "message": "Servo-Wizard: Logic Conditions $1 des abgebrochenen Laufs wiederhergestellt (RAM)."
+    },
+    "servoWizardNoBackup": {
+        "message": "Keine Sicherung dieses Laufs gefunden, nichts wiederhergestellt."
+    },
+    "servoWizardPart_mixer": {
+        "message": "Mischer-Einstellungen"
+    },
+    "servoWizardPart_servoRules": {
+        "message": "Servo-Mischer"
+    },
+    "servoWizardPart_servoConfig": {
+        "message": "Servo-Einstellungen"
+    },
+    "servoWizardPart_logicConditions": {
+        "message": "Logic Conditions"
+    },
+    "servoWizardBackToMixer": {
+        "message": "Zurück zum Mixer"
+    },
+    "servoWizardViewDefault": {
+        "message": "Standard"
+    },
+    "servoWizardViewTop": {
+        "message": "Draufsicht"
+    },
+    "servoWizardViewRear": {
+        "message": "Von hinten"
+    },
+    "servoWizardRebootMissing": {
+        "message": "Der FC wurde seit dem vorläufigen Mischer nicht neu gestartet, oder der Mischer ist nicht mehr auf dem FC. Die Servo-Ausgänge entstehen erst beim Start: zuerst den Mischer schreiben und neu starten."
+    },
+    "servoWizardViewHint": {
+        "message": "Ziehen dreht, Mausrad zoomt, Doppelklick setzt die Ansicht zurück."
+    },
+    "servoWizardNo3d": {
+        "message": "3D-Ansicht nicht verfügbar (WebGL ließ sich nicht starten), dafür die Draufsicht. Dort die Flächen anklicken."
+    },
+    "servoWizardLoading": {
+        "message": "Lese den Flugcontroller …"
+    },
+    "servoWizardLockNote": {
+        "message": "Der FC hat Änderungen dieses Laufs im RAM. Tab-Wechsel oder Trennen stellen zuerst den Stand von vor dem Lauf wieder her."
+    },
+    "servoWizardLeaving": {
+        "message": "Stelle den Stand von vor dem Lauf wieder her …"
+    },
+    "servoWizardLeaveRestoring": {
+        "message": "Servo-Wizard: Stelle zuerst den Stand von vor dem Lauf wieder her, bitte warten."
+    },
+    "servoWizardRebootPending": {
+        "message": "Servo-Wizard: gespeichert, aber der FC wurde nicht neu gestartet. Ausgänge und FLAPERON ändern sich erst nach einem Neustart."
+    },
+    "servoWizardCliPlanned": {
+        "message": "wird in den RAM geschrieben"
+    },
+    "servoWizardCliRam": {
+        "message": "nur RAM, nicht gespeichert"
+    },
+    "servoWizardCliSaved": {
+        "message": "gespeichert, dann Neustart"
+    },
+    "servoWizardModelHintControl": {
+        "message": "Prüfung wählen: Modell und Servos zeigen, wohin sich die Flächen bewegen müssen."
+    },
+    "servoWizardSummaryBuild": {
+        "message": "$1 Servos, $2 Mischerregeln"
+    },
+    "servoWizardSummarySafety": {
+        "message": "Prop ab und unscharf bestätigt."
+    },
+    "servoWizardSummarySafetyProvisional": {
+        "message": "Vorläufiger Mischer gespeichert, Prop ab und unscharf bestätigt."
+    },
+    "servoWizardSummaryIdentify": {
+        "message": "$1 von $2 Servos zugeordnet"
+    },
+    "servoWizardSummaryControl": {
+        "message": "$1 von $2 Prüfungen bestätigt"
+    },
+    "servoWizardStepInfo_build": {
+        "message": "Flügel, Leitwerk, Antrieb und Optionen."
+    },
+    "servoWizardStepInfo_safety": {
+        "message": "Prop ab, unscharf, Ausgänge sehen."
+    },
+    "servoWizardStepInfo_identify": {
+        "message": "Ein Servo nach dem anderen fährt aus; du klickst Fläche und Richtung."
+    },
+    "servoWizardStepInfo_review": {
+        "message": "Jede Fläche genau einmal, links und rechts getrennt."
+    },
+    "servoWizardStepInfo_control": {
+        "message": "Der neue Mischer im RAM, Kontrolle an den Servos, mit oder ohne Funke."
+    },
+    "servoWizardStepInfo_apply": {
+        "message": "Speichern und neu starten."
     }
 }

@@ -42,3 +42,25 @@
 .logic_cell__activator {
     width: 145px;
 }
+/* Logic conditions of the servo wizard (js/servoWizardLcOwners.js): locked and labelled */
+.logic-row--wizard td {
+    background: rgba(55, 168, 219, 0.05);   /* as #tabs .nav-toggle-all a */
+}
+
+.logic_cell__owner {
+    font-size: 0.8em;
+    opacity: 0.8;
+    white-space: nowrap;
+}
+
+.logic__free {
+    margin: 0.5em 0;
+    opacity: 0.85;
+}
+
+.logic-row--wizard input:disabled,
+.logic-row--wizard select:disabled,
+.logic-row--wizard .switchery {
+    opacity: 0.6;
+    pointer-events: none;
+}
