@@ -133,7 +133,7 @@ function extractValue(expr, options = {}) {
   if (expr.type === 'CallExpression') {
     return options.onCallExpression
       ? options.onCallExpression(expr)
-      : { type: 'CallExpression', callee: expr.callee, arguments: expr.arguments };
+      : { type: 'CallExpression', callee: expr.callee, arguments: expr.arguments, loc: expr.loc };
   }
 
   // Handle ternary expressions: a ? b : c

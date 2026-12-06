@@ -82,4 +82,10 @@ describe('error reporting', () => {
         const result = fail('if (inav.gvar[0] ** 2 > 3) {\n  inav.gvar[1] = 2;\n} else {\n  inav.gvar[1] = 3;\n}');
         assert.deepEqual(lines(result), [1], result.error);
     });
+
+    test('two unknown calls in one statement are each marked', () => {
+        const result = fail('inav.gvar[0] = Foo.a(1) + Bar.b(2);');
+        assert.deepEqual(result.diagnostics.map(({ column, endColumn }) => ({ column, endColumn })),
+            [{ column: 16, endColumn: 24 }, { column: 27, endColumn: 35 }], result.error);
+    });
 });

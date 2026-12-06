@@ -587,7 +587,8 @@ class JavaScriptParser {
       return {
         type: 'CallExpression',
         callee: expr.callee,
-        arguments: expr.arguments.map(arg => this.transformCondition(arg))
+        arguments: expr.arguments.map(arg => this.transformCondition(arg)),
+        loc: expr.loc
       };
     }
 
@@ -632,7 +633,8 @@ class JavaScriptParser {
       return {
         type: 'CallExpression',
         callee: expr.callee,
-        arguments: expr.arguments
+        arguments: expr.arguments,
+        loc: expr.loc
       };
     }
 
