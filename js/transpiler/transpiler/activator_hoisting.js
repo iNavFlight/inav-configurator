@@ -170,6 +170,11 @@ export class ActivatorHoistingManager {
         continue;
       }
 
+      // A nested if: its body is rendered inside it, which a hoisted const would leave out
+      if (lc.activatorId !== -1 && conditions.some(c => !c._gap && c.activatorId === lc.index)) {
+        continue;
+      }
+
       // Skip LCs that read from GVARs that are written by root-level LCs
       // Hoisting these would cause them to use OLD GVAR values instead of NEW values.
       // But if a GVAR is only READ (never written), hoisting is safe.

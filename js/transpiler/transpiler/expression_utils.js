@@ -9,6 +9,9 @@
 
 'use strict';
 
+/** Stands in for an index expression that has no single-operand form, e.g. gvar[<expression>] */
+const COMPLEX_INDEX = '<expression>';
+
 /**
  * Extract identifier/property path from expression
  *
@@ -34,7 +37,8 @@ function extractIdentifier(expr, extractValueFn) {
     if (expr.computed) {
       // Computed access: gvar[0] or rc[5]
       const property = extractValueFn(expr.property);
-      return `${object}[${property}]`;
+      const index = property !== null && typeof property === 'object' ? COMPLEX_INDEX : property;
+      return `${object}[${index}]`;
     } else {
       // Dot access: flight.altitude or override.vtx.power
       const property = expr.property && expr.property.name ?
@@ -60,7 +64,8 @@ function extractIdentifier(expr, extractValueFn) {
  * @param {Object} expr - AST expression node
  * @param {Object} options - Optional callbacks for class-specific behavior
  * @param {Function} options.onCallExpression - Handler for CallExpression (used by parser)
- * @returns {*} The extracted value, or null if not extractable
+ * @returns {*} The extracted value; an Unsupported node, with the source node's location, if
+ *   the expression cannot be compiled
  */
 function extractValue(expr, options = {}) {
   if (!expr) return null;
@@ -81,7 +86,8 @@ function extractValue(expr, options = {}) {
   if (expr.type === 'UnaryExpression' && expr.operator === '-') {
     // Handle negative numbers
     const val = extractValue(expr.argument, options);
-    return typeof val === 'number' ? -val : val;
+    // Only a constant folds; anything else stays a node for codegen
+    return typeof val === 'number' ? -val : { type: 'UnaryExpression', operator: '-', argument: val };
   }
 
   // Handle binary expressions: (50 * 28), ((50 * 28) - flight.airSpeed)
@@ -123,9 +129,11 @@ function extractValue(expr, options = {}) {
     return extractValue(newExpr, options);
   }
 
-  // Handle call expressions (e.g., Math.min, Math.max) - parser-specific
-  if (expr.type === 'CallExpression' && options.onCallExpression) {
-    return options.onCallExpression(expr);
+  // Call expressions (Math.min, Math.max, ...) stay nodes for codegen
+  if (expr.type === 'CallExpression') {
+    return options.onCallExpression
+      ? options.onCallExpression(expr)
+      : { type: 'CallExpression', callee: expr.callee, arguments: expr.arguments, loc: expr.loc };
   }
 
   // Handle ternary expressions: a ? b : c
@@ -138,7 +146,62 @@ function extractValue(expr, options = {}) {
     };
   }
 
-  return null;
+  return { type: 'Unsupported', node: expr, loc: expr.loc };
+}
+
+const ARITHMETIC_OPS = ['+', '-', '*', '/', '%'];
+const COMPARISON_OPS = ['===', '==', '!==', '!=', '<', '>', '<=', '>='];
+
+/**
+ * Whether an expression's JS value is a boolean, so the 0/1 result of compiling it as a
+ * condition is also its value. A number used as a condition is not: its condition LC is
+ * 0/1 but its value is the number.
+ * @param {Object|string|number} expr - parser expression (node, identifier string or literal)
+ */
+function isBooleanExpression(expr) {
+  if (!expr || typeof expr !== 'object') return typeof expr === 'boolean';
+  switch (expr.type) {
+    case 'Literal': return typeof expr.value === 'boolean';
+    case 'LogicalExpression': return true;
+    case 'UnaryExpression': return expr.operator === '!';
+    case 'BinaryExpression': return COMPARISON_OPS.includes(expr.operator);
+    case 'MemberExpression': return /\.(high|low|mid)$/.test(expr.value ?? '');
+    default: return false;
+  }
+}
+
+/**
+ * Build the Assignment node for `target = value`, shared by top-level code, if bodies
+ * (parser) and event handler bodies (arrow helper) so they accept the same values.
+ *
+ * `a op= b` is `a = a op b`. An operator INAV has no operation for (e.g. `<<=`) reaches
+ * codegen as that binary operator and is reported there.
+ *
+ * `target = a op b` keeps operation/left/right so codegen can emit GVAR_INC/GVAR_DEC.
+ *
+ * @param {Object} expr - Acorn AssignmentExpression
+ * @param {Function} extractIdentifierFn
+ * @param {Function} extractValueFn
+ */
+function buildAssignment(expr, loc, range, extractIdentifierFn, extractValueFn) {
+  const right = expr.operator === '='
+    ? expr.right
+    : { type: 'BinaryExpression', operator: expr.operator.slice(0, -1), left: expr.left, right: expr.right };
+  const target = extractIdentifierFn(expr.left);
+
+  if (right.type === 'BinaryExpression' && ARITHMETIC_OPS.includes(right.operator)) {
+    return {
+      type: 'Assignment',
+      target,
+      operation: right.operator,
+      left: extractValueFn(right.left),
+      right: extractValueFn(right.right),
+      loc,
+      range
+    };
+  }
+
+  return { type: 'Assignment', target, value: extractValueFn(right), loc, range };
 }
 
 /**
@@ -160,4 +223,4 @@ function createExtractionHelpers(options = {}) {
   };
 }
 
-export { extractValue, extractIdentifier, createExtractionHelpers };
+export { extractValue, extractIdentifier, buildAssignment, isBooleanExpression, createExtractionHelpers, COMPARISON_OPS, COMPLEX_INDEX };

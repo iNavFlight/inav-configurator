@@ -10,7 +10,7 @@
 
 import * as acorn from 'acorn';
 import { VariableHandler } from './variable_handler.js';
-import { extractValue as sharedExtractValue, extractIdentifier as sharedExtractIdentifier } from './expression_utils.js';
+import { extractValue as sharedExtractValue, extractIdentifier as sharedExtractIdentifier, buildAssignment } from './expression_utils.js';
 
 /**
  * JavaScript Parser for INAV subset
@@ -36,7 +36,9 @@ class JavaScriptParser {
    * @returns {Object} Simple AST with statements and warnings
    */
   parse(code) {
+    this.source = code;
     this.warnings = [];
+    this.nextIfId = 0;
     this.variableHandler = new VariableHandler();  // Fresh handler for each parse
 
     try {
@@ -56,9 +58,14 @@ class JavaScriptParser {
     } catch (error) {
       // Enhance error message with location info
       if (error.loc) {
-        throw new Error(
-          `Parse error at line ${error.loc.line}, column ${error.loc.column}: ${error.message}`
+        // Acorn appends "(line:column)", in lines that count the auto-added import
+        const message = error.message.replace(/ \(\d+:\d+\)$/, '');
+        const parseError = new Error(
+          `Parse error at line ${error.loc.line}, column ${error.loc.column}: ${message}`
         );
+        const at = { line: error.loc.line, column: error.loc.column };
+        parseError.diagnostics = [{ message, line: at.line, loc: { start: at, end: at } }];
+        throw parseError;
       }
       throw new Error(`Parse error: ${error.message}`);
     }
@@ -89,7 +96,34 @@ class JavaScriptParser {
    */
   transformNode(node) {
     if (!node) return null;
+    return this.requireCompiled(node, () => this.transformTopLevelNode(node));
+  }
 
+  /**
+   * A statement that compiles to nothing is an error, unless it is meant to be a no-op
+   * (an import, an empty statement, `const { ... } = inav`) or its transform already
+   * reported an error.
+   * @private
+   */
+  requireCompiled(node, transform) {
+    const warningsBefore = this.warnings.length;
+    const result = transform();
+    if (result) return result;
+    const isNoOp = node.type === 'ImportDeclaration' || node.type === 'EmptyStatement' ||
+      (node.type === 'VariableDeclaration' && node.declarations.every(d =>
+        d.id?.type === 'ObjectPattern' && d.init?.type === 'Identifier' && d.init.name === 'inav'));
+    const reported = this.warnings.slice(warningsBefore).some(w => w.type === 'error');
+    if (!isNoOp && !reported) {
+      const text = (this.source || '').slice(node.start, node.end).split('\n')[0].slice(0, 60);
+      this.addWarning('error',
+        `Unsupported statement '${text}'. Supported: if/else, assignments to inav.gvar/inav.rc/inav.override, const/let/var, and inav.events.* calls`,
+        node.loc ? node.loc.start.line : 0);
+    }
+    return result;
+  }
+
+  /** @private */
+  transformTopLevelNode(node) {
     switch (node.type) {
       case 'VariableDeclaration':
         return this.transformVariableDeclaration(node);
@@ -146,17 +180,22 @@ class JavaScriptParser {
     // that other logic conditions can reference. The decompiler generates:
     //   if (condition) { // Condition can be read by logicCondition[N] }
     // and we need to handle this round-trip correctly.
-    if (condition) {
-      results.push({
-        type: 'EventHandler',
-        handler: 'ifthen',
-        condition,
-        body: thenBody,  // May be empty, that's OK
-        loc: node.loc,
-        range: node.range,
-        comment: 'Generated from if statement'
-      });
+    if (!condition) {
+      this.addWarning('error', 'Unsupported if condition', node.loc ? node.loc.start.line : 0);
+      return results;
     }
+    const ifId = this.nextIfId++;
+    results.push({
+      type: 'EventHandler',
+      handler: 'ifthen',
+      condition,
+      conditionLoc: node.test.loc,
+      ifId,
+      body: thenBody,  // May be empty, that's OK
+      loc: node.loc,
+      range: node.range,
+      comment: 'Generated from if statement'
+    });
 
     // Handle else block
     if (node.alternate) {
@@ -174,9 +213,8 @@ class JavaScriptParser {
           }
         }
       } else if (node.alternate.type === 'IfStatement') {
-        // else if - recursively transform
-        const elseIfResult = this.transformIfStatement(node.alternate);
-        return [...results, ...elseIfResult];
+        // else if (b) is else { if (b) }
+        elseBody.push(...this.transformIfStatement(node.alternate));
       } else {
         // Single statement
         const transformed = this.transformBodyStatement(node.alternate);
@@ -197,6 +235,8 @@ class JavaScriptParser {
           type: 'EventHandler',
           handler: 'ifthen',
           condition: this.invertCondition(condition),
+          conditionLoc: node.test.loc,
+          elseOf: ifId,
           body: elseBody,
           loc: node.alternate.loc,
           range: node.alternate.range,
@@ -547,7 +587,8 @@ class JavaScriptParser {
       return {
         type: 'CallExpression',
         callee: expr.callee,
-        arguments: expr.arguments.map(arg => this.transformCondition(arg))
+        arguments: expr.arguments.map(arg => this.transformCondition(arg)),
+        loc: expr.loc
       };
     }
 
@@ -592,7 +633,8 @@ class JavaScriptParser {
       return {
         type: 'CallExpression',
         callee: expr.callee,
-        arguments: expr.arguments
+        arguments: expr.arguments,
+        loc: expr.loc
       };
     }
 
@@ -649,6 +691,11 @@ class JavaScriptParser {
    */
   transformBodyStatement(stmt) {
     if (!stmt) return null;
+    return this.requireCompiled(stmt, () => this.transformBodyNode(stmt));
+  }
+
+  /** @private */
+  transformBodyNode(stmt) {
 
     if (stmt.type === 'ExpressionStatement') {
       const expr = stmt.expression;
@@ -686,7 +733,7 @@ class JavaScriptParser {
     const rightExpr = expr.right;
 
     // Check if right side is sticky({on: ..., off: ...}) or inav.events.sticky({on: ..., off: ...}) call
-    if (rightExpr.type === 'CallExpression' && rightExpr.callee) {
+    if (expr.operator === '=' && rightExpr.type === 'CallExpression' && rightExpr.callee) {
       const isStickyCall =
         (rightExpr.callee.type === 'Identifier' && rightExpr.callee.name === 'sticky') ||
         (rightExpr.callee.type === 'MemberExpression' &&
@@ -706,38 +753,7 @@ class JavaScriptParser {
       }
     }
 
-    // Check if right side is binary expression (could be arithmetic or comparison)
-    if (rightExpr.type === 'BinaryExpression') {
-      const operator = rightExpr.operator;
-      const arithmeticOps = ['+', '-', '*', '/', '%'];
-
-      if (arithmeticOps.includes(operator)) {
-        // For complex expressions (CallExpression, etc.), preserve the full AST node
-        // rather than trying to extract just an identifier string
-        const leftValue = rightExpr.left.type === 'CallExpression'
-          ? rightExpr.left  // Preserve full AST for function calls
-          : this.extractIdentifier(rightExpr.left);
-
-        return {
-          type: 'Assignment',
-          target,
-          operation: operator,
-          left: leftValue,
-          right: this.extractValue(rightExpr.right),
-          loc,
-          range
-        };
-      }
-    }
-
-    // Simple assignment
-    return {
-      type: 'Assignment',
-      target,
-      value: this.extractValue(rightExpr),
-      loc,
-      range
-    };
+    return buildAssignment(expr, loc, range, (e) => this.extractIdentifier(e), (e) => this.extractValue(e));
   }
 
   /**

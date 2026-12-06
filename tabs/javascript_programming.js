@@ -417,10 +417,49 @@ if (inav.flight.homeDistance > 100) {
                 this.showError(result.error);
                 GUI.log('Transpilation failed: ' + result.error);
             }
+            this.markErrors(result, true);
 
         } catch (error) {
             this.showError(error.message);
             console.error('Transpilation error:', error);
+        }
+    },
+
+    /**
+     * Mark the compile errors in the editor as the code is edited
+     */
+    lintCode: function() {
+        if (!this.editor || !this.transpiler) {
+            return;
+        }
+        this.markErrors(this.transpiler.transpile(this.editor.getValue()), false);
+    },
+
+    /**
+     * Mark a transpile result's errors in the editor, replacing the previous marks
+     * @param {Object} result - Result of transpiler.transpile()
+     * @param {boolean} reveal - Scroll the first error into view
+     */
+    markErrors: function(result, reveal) {
+        const model = this.editor?.getModel();
+        if (!model || !this.monaco) {
+            return;
+        }
+        const located = result.success ? [] : (result.diagnostics || []).filter(d => d.line);
+        const markers = located.map(d => {
+            const endLine = d.endLine ?? d.line;
+            return {
+                severity: this.monaco.MarkerSeverity.Error,
+                message: d.message,
+                startLineNumber: d.line,
+                startColumn: d.column ?? 1,
+                endLineNumber: endLine,
+                endColumn: d.endColumn ?? model.getLineMaxColumn(endLine)
+            };
+        });
+        this.monaco.editor.setModelMarkers(model, 'inav-transpile', markers);
+        if (reveal && markers.length > 0) {
+            this.editor.revealLineInCenterIfOutsideViewport(markers[0].startLineNumber);
         }
     },
 
@@ -696,6 +735,7 @@ if (inav.flight.homeDistance > 100) {
         GUI.log(i18n.getMessage('transpilingBeforeSave') || 'Transpiling before save...');
         const result = this.transpiler.transpile(code);
 
+        this.markErrors(result, true);
         if (!result.success) {
             this.showError('Cannot save: Transpilation failed - ' + result.error);
             return;

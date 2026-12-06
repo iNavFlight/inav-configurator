@@ -193,15 +193,15 @@ describe('extractValue() - Parser implementation', () => {
       expect(result).toBe(-15);
     });
 
-    test('should pass through non-numeric values unchanged', () => {
+    test('should keep the negation of a non-numeric value (not drop the sign)', () => {
       const parser = new JavaScriptParser();
       const result = parser.extractValue({
         type: 'UnaryExpression',
         operator: '-',
         argument: { type: 'Identifier', name: 'x' }
       });
-      // When argument is not a number, returns the value as-is
-      expect(result).toBe('x');
+      // Returning 'x' compiled -x as x; codegen reports the node as unsupported instead
+      expect(JSON.stringify(result)).toBe(JSON.stringify({ type: 'UnaryExpression', operator: '-', argument: 'x' }));
     });
   });
 });
@@ -316,14 +316,15 @@ describe('extractValue() - Consistency between implementations', () => {
     expect(helperResult).toBe(25);
   });
 
-  test('both should return null for unknown expression types', () => {
-    const expr = { type: 'UnknownType', foo: 'bar' };
+  test('both should mark unknown expression types Unsupported, keeping the node and its location', () => {
+    const loc = { start: { line: 2, column: 4 }, end: { line: 2, column: 9 } };
+    const expr = { type: 'UnknownType', foo: 'bar', loc };
 
     const parser = new JavaScriptParser();
     const helper = new ArrowFunctionHelper({});
 
-    expect(parser.extractValue(expr)).toBe(null);
-    expect(helper.extractValue(expr)).toBe(null);
+    expect(parser.extractValue(expr)).toEqual({ type: 'Unsupported', node: expr, loc });
+    expect(helper.extractValue(expr)).toEqual({ type: 'Unsupported', node: expr, loc });
   });
 });
 
