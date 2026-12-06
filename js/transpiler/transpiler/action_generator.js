@@ -31,46 +31,53 @@ class ActionGenerator {
     this.getArithmeticOperation = context.getArithmeticOperation;
     this.getOverrideOperation = context.getOverrideOperation;
     this.errorHandler = context.errorHandler;
-    this.variableHandler = context.variableHandler;
+    this.context = context;
     this.conditionGenerator = context.conditionGenerator;
+    // Called before an LC that writes gvar[index] (null = any gvar) is emitted
+    this.beforeGvarWrite = context.beforeGvarWrite || (() => {});
+  }
+
+  get variableHandler() {
+    return this.context.variableHandler;
   }
 
   /**
    * Generate action logic condition
    * @param {Object} action - Action AST node
    * @param {number} activatorId - Activator LC index
+   * @returns {number|undefined} index of the action's LC, undefined after an error
    */
   generate(action, activatorId) {
     if (!action || action.type !== 'Assignment') return;
 
     const target = action.target;
-    const value = action.value;
+    // The parser splits `target = a op b` into operation/left/right (gvar uses it for
+    // INC/DEC); for any other target it is just the value expression
+    const value = action.operation
+      ? { type: 'BinaryExpression', operator: action.operation, left: action.left, right: action.right }
+      : action.value;
 
     // Normalize target (strip 'inav.' prefix if present for internal checks)
     const normalizedTarget = target.startsWith('inav.') ? target.substring(5) : target;
 
     // Handle gvar assignment (with or without inav. prefix)
     if (normalizedTarget.startsWith('gvar[')) {
-      this.generateGvarAssignment(action, activatorId);
-      return;
+      return this.generateGvarAssignment(action, activatorId);
     }
 
     // Handle RC channel assignment: rc[5] = 1500 (with or without inav. prefix)
     if (normalizedTarget.startsWith('rc[')) {
-      this.generateRcAssignment(target, value, activatorId);
-      return;
+      return this.generateRcAssignment(target, value, activatorId);
     }
 
     // Handle override operations (expects inav.override. prefix)
     if (target.startsWith('inav.override.') || normalizedTarget.startsWith('override.')) {
-      this.generateOverride(target, value, activatorId);
-      return;
+      return this.generateOverride(target, value, activatorId);
     }
 
     // Handle variable assignment (var variables resolve to gvar[N])
     if (this.variableHandler && this.variableHandler.isVariable(normalizedTarget)) {
-      this.generateVariableAssignment(action, activatorId);
-      return;
+      return this.generateVariableAssignment(action, activatorId);
     }
 
     this.errorHandler.addError(
@@ -85,77 +92,87 @@ class ActionGenerator {
    * @private
    */
   generateGvarAssignment(action, activatorId) {
-    const target = action.target;
-    const value = action.value;
-    const index = parseInt(target.match(/\d+/)[0]);
+    const gvar = this.resolveGvarTarget(action.target);
+    if (!gvar) return;
+    this.beforeGvarWrite(gvar.isLiteral ? gvar.index : null);
 
-    // Invalidate CSE cache for expressions referencing this gvar
-    // This is critical for correctness: after gvar[N] is mutated,
-    // any cached condition like "gvar[N] < 2" must be re-evaluated
+    // Invalidate CSE cache for expressions referencing this gvar.
+    // After gvar[N] is mutated, a cached condition like "gvar[N] < 2" must be re-evaluated.
+    // A dynamic index may hit any gvar, so invalidate them all.
     if (this.conditionGenerator) {
-      this.conditionGenerator.invalidateCacheForVariable(target);
+      const keys = gvar.isLiteral ? [gvar.key] : Array.from({ length: 8 }, (_, i) => `gvar[${i}]`);
+      keys.forEach(key => this.conditionGenerator.invalidateCacheForVariable(key));
     }
 
     if (action.operation) {
-      // Arithmetic: gvar[0] = gvar[0] + 10
-      const left = this.getOperand(action.left);
-      const right = this.getOperand(action.right);
-
-      // Optimize gvar[n] = gvar[n] +/- value to use GVAR_INC/GVAR_DEC
-      const isLeftSameGvar = left.type === OPERAND_TYPE.GVAR && left.value === index;
-      const isRightSameGvar = right.type === OPERAND_TYPE.GVAR && right.value === index;
-
-      if (action.operation === '+' && isLeftSameGvar) {
-        // gvar[n] = gvar[n] + value → GVAR_INC
-        this.pushLogicCommand(OPERATION.GVAR_INC,
-          { type: OPERAND_TYPE.VALUE, value: index },
-          right,
-          activatorId
-        );
-        return;
-      }
-
-      if (action.operation === '-' && isLeftSameGvar) {
-        // gvar[n] = gvar[n] - value → GVAR_DEC
-        this.pushLogicCommand(OPERATION.GVAR_DEC,
-          { type: OPERAND_TYPE.VALUE, value: index },
-          right,
-          activatorId
-        );
-        return;
-      }
-
-      if (action.operation === '+' && isRightSameGvar) {
-        // gvar[n] = value + gvar[n] → GVAR_INC (addition is commutative)
-        this.pushLogicCommand(OPERATION.GVAR_INC,
-          { type: OPERAND_TYPE.VALUE, value: index },
-          left,
-          activatorId
-        );
-        return;
-      }
-
-      // Fall back to compute + set for other operations
-      const op = this.getArithmeticOperation(action.operation);
-
-      // First compute the result
-      const resultId = this.pushLogicCommand(op, left, right, activatorId);
-
-      // Then assign to gvar
-      this.pushLogicCommand(OPERATION.GVAR_SET,
-        { type: OPERAND_TYPE.VALUE, value: index },
-        { type: OPERAND_TYPE.LC, value: resultId },
-        activatorId
-      );
-    } else {
-      // Simple assignment: gvar[0] = 100
-      const valueOperand = this.getOperand(value);
-      this.pushLogicCommand(OPERATION.GVAR_SET,
-        { type: OPERAND_TYPE.VALUE, value: index },
-        valueOperand,
-        activatorId
-      );
+      return this.generateGvarArithmetic(action, gvar, activatorId);
     }
+    return this.pushLogicCommand(OPERATION.GVAR_SET, gvar.indexOperand, this.getOperand(action.value), activatorId);
+  }
+
+  /**
+   * Resolve the index of a gvar assignment target. A write may index with any operand
+   * (firmware evaluates operandA of GVAR_SET), e.g. gvar[rc[1]] = 0. Reads (gvar[N] as an
+   * operand) only take a literal index.
+   * @returns {{isLiteral: boolean, index: number|null, indexOperand: Object, key: string}|null}
+   * @private
+   */
+  resolveGvarTarget(target) {
+    const match = target.match(/^(?:inav\.)?gvar\[(.+)\]$/);
+    if (!match) {
+      this.errorHandler.addError(`Invalid gvar assignment target '${target}'`, null, 'invalid_gvar');
+      return null;
+    }
+    const isLiteral = /^\d+$/.test(match[1]);
+    const indexOperand = isLiteral
+      ? { type: OPERAND_TYPE.VALUE, value: parseInt(match[1], 10) }
+      : this.getOperand(match[1]);
+    return { isLiteral, index: isLiteral ? indexOperand.value : null, indexOperand, key: `gvar[${match[1]}]` };
+  }
+
+  /**
+   * gvar[i] = a op b. gvar[i] = gvar[i] +/- v becomes GVAR_INC/GVAR_DEC. With a dynamic index
+   * the self-read cannot be compiled as an operand (reads need a literal index), so it is
+   * recognised textually and is only valid in that INC/DEC form.
+   * @private
+   */
+  generateGvarArithmetic(action, gvar, activatorId) {
+    const isDynamicSelfRead = (v) => !gvar.isLiteral && typeof v === 'string' && v.replace(/^inav\./, '') === gvar.key;
+    const left = isDynamicSelfRead(action.left) ? null : this.getOperand(action.left);
+    const right = isDynamicSelfRead(action.right) ? null : this.getOperand(action.right);
+    const isSelf = (operand, node) => gvar.isLiteral
+      ? operand.type === OPERAND_TYPE.GVAR && operand.value === gvar.index
+      : isDynamicSelfRead(node);
+    const leftIsSelf = isSelf(left, action.left);
+    const rightIsSelf = isSelf(right, action.right);
+    const op = action.operation;
+
+    if (op === '+' && leftIsSelf && right) return this.pushGvarIncDec(OPERATION.GVAR_INC, gvar, right, activatorId);
+    if (op === '-' && leftIsSelf && right) return this.pushGvarIncDec(OPERATION.GVAR_DEC, gvar, right, activatorId);
+    if (op === '+' && rightIsSelf && left) return this.pushGvarIncDec(OPERATION.GVAR_INC, gvar, left, activatorId);
+
+    if (!left || !right) {
+      this.errorHandler.addError(
+        `Cannot read '${action.target}' here: a gvar read needs a literal index. Only gvar[i] = gvar[i] + x or - x is supported with a dynamic index.`,
+        null,
+        'invalid_gvar'
+      );
+      return;
+    }
+
+    // Fall back to compute + set for other operations
+    const arithmetic = this.getArithmeticOperation(op);
+    if (arithmetic === undefined) {
+      this.errorHandler.addError(`Unsupported operator '${op}'. Use +, -, *, / or %`, null, 'unsupported_operator');
+      return;
+    }
+    const resultId = this.pushLogicCommand(arithmetic, left, right, activatorId);
+    return this.pushLogicCommand(OPERATION.GVAR_SET, gvar.indexOperand, { type: OPERAND_TYPE.LC, value: resultId }, activatorId);
+  }
+
+  /** @private */
+  pushGvarIncDec(operation, gvar, amount, activatorId) {
+    return this.pushLogicCommand(operation, gvar.indexOperand, amount, activatorId);
   }
 
   /**
@@ -191,7 +208,7 @@ class ActionGenerator {
 
     // Generate RC_CHANNEL_OVERRIDE operation (38)
     // operandA = channel number (1-based), operandB = value
-    this.pushLogicCommand(OPERATION.RC_CHANNEL_OVERRIDE,
+    return this.pushLogicCommand(OPERATION.RC_CHANNEL_OVERRIDE,
       { type: OPERAND_TYPE.VALUE, value: channel },
       valueOperand,
       activatorId
@@ -204,7 +221,12 @@ class ActionGenerator {
    */
   generateOverride(target, value, activatorId) {
     const operation = this.getOverrideOperation(target);
-    const valueOperand = this.getOperand(value);
+    // The firmware enables DISABLE_GPS_FIX when operand A > 0, so `disableGpsFix = (x) > 0`
+    // (as the decompiler writes it) is operand A = x, with no comparison LC of its own
+    const isPositiveTest = (v) => v?.type === 'BinaryExpression' && v.operator === '>' && v.right === 0;
+    const valueOperand = operation === OPERATION.DISABLE_GPS_FIX && isPositiveTest(value)
+      ? this.getOperand(value.left)
+      : this.getOperand(value);
 
     // Normalize target (strip 'inav.' prefix if present for consistent matching)
     const normalizedTarget = target.startsWith('inav.') ? target.substring(5) : target;
@@ -215,14 +237,14 @@ class ActionGenerator {
       const axisMap = { 'roll': 0, 'pitch': 1, 'yaw': 2 };
       const axisIndex = axisMap[flightAxisMatch[1]];
 
-      this.pushLogicCommand(operation,
+      return this.pushLogicCommand(operation,
         { type: 0, value: axisIndex },  // operandA = axis index
         valueOperand,                    // operandB = angle/rate value
         activatorId
       );
     } else {
       // Standard INAV pattern: operandA = value, operandB = 0 (matches firmware)
-      this.pushLogicCommand(operation,
+      return this.pushLogicCommand(operation,
         valueOperand,
         { type: 0, value: 0 },
         activatorId
@@ -243,6 +265,7 @@ class ActionGenerator {
       // Resolve to gvar[N] and generate gvar assignment
       const gvarRef = resolution.gvarRef;
       const index = parseInt(gvarRef.match(/\d+/)[0]);
+      this.beforeGvarWrite(index);
 
       // Invalidate CSE cache for expressions referencing this gvar
       if (this.conditionGenerator) {
@@ -266,7 +289,7 @@ class ActionGenerator {
 
         const resultId = this.pushLogicCommand(op, left, right, activatorId);
 
-        this.pushLogicCommand(OPERATION.GVAR_SET,
+        return this.pushLogicCommand(OPERATION.GVAR_SET,
           { type: OPERAND_TYPE.VALUE, value: index },
           { type: OPERAND_TYPE.LC, value: resultId },
           activatorId
@@ -274,7 +297,7 @@ class ActionGenerator {
       } else {
         // Simple assignment
         const valueOperand = this.getOperand(value);
-        this.pushLogicCommand(OPERATION.GVAR_SET,
+        return this.pushLogicCommand(OPERATION.GVAR_SET,
           { type: OPERAND_TYPE.VALUE, value: index },
           valueOperand,
           activatorId

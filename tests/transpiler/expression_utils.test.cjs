@@ -193,15 +193,15 @@ describe('extractValue() - Parser implementation', () => {
       expect(result).toBe(-15);
     });
 
-    test('should pass through non-numeric values unchanged', () => {
+    test('should keep the negation of a non-numeric value (not drop the sign)', () => {
       const parser = new JavaScriptParser();
       const result = parser.extractValue({
         type: 'UnaryExpression',
         operator: '-',
         argument: { type: 'Identifier', name: 'x' }
       });
-      // When argument is not a number, returns the value as-is
-      expect(result).toBe('x');
+      // Returning 'x' compiled -x as x; codegen reports the node as unsupported instead
+      expect(JSON.stringify(result)).toBe(JSON.stringify({ type: 'UnaryExpression', operator: '-', argument: 'x' }));
     });
   });
 });

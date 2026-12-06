@@ -8,7 +8,7 @@
 import { Transpiler } from '../../js/transpiler/transpiler/index.js';
 import { Decompiler } from '../../js/transpiler/transpiler/decompiler.js';
 import { buildForwardMapping } from '../../js/transpiler/transpiler/api_mapping_utility.js';
-import apiDefinitions from '../../api/definitions/index.js';
+import apiDefinitions from '../../js/transpiler/api/definitions/index.js';
 import { OPERATION } from '../../js/transpiler/transpiler/inav_constants.js';
 
 // Test utilities
