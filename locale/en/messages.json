@@ -2251,7 +2251,7 @@
         "message": "Mixer not saved"
     },
     "servoMixerNotSaved": {
-        "message": "The settings were not written to the flight controller's permanent memory, and it was not rebooted. Change or remove the rule, then save again."
+        "message": "The settings were not written to the flight controller's permanent memory, and it was not rebooted. Until it reboots, it uses the rules it accepted. Change or remove the refused rule, then save again."
     },
     "mixerWizard": {
         "message": "Motor Mixer Wizard"
