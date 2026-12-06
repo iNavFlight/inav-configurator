@@ -271,7 +271,13 @@ var defaultsDialog = (function () {
             
             chain = chain.concat([
                 mspHelper.saveMixerConfig,
-                mspHelper.sendServoMixer,
+                function (callback) {
+                    mspHelper.sendServoMixer(callback, function () {
+                        savingDefaultsModal.close();
+                        periodicStatusUpdater.resume();
+                        $container.show();
+                    });
+                },
                 mspHelper.sendMotorMixer
             ]);
         }

@@ -114,6 +114,7 @@ const inertGeozoneUrl = dataModule(`
 
 const realMspHelperUrl = rewriteAndWrite('js/msp/MSPHelper.js', [
     [/^import semver from 'semver';$/m, `import semver from '${inertDefaultUrl}';`, "import semver"],
+    [/^import jBox from 'jbox';$/m, `import jBox from '${inertDefaultUrl}';`, "import jBox"],
     [/^import '\.\/\.\.\/injected_methods';$/m, `import '${realInjectedMethodsUrl}';`, "import injected_methods"],
     [/^import GUI from '\.\/\.\.\/gui';$/m, `import GUI from '${guiStubUrl}';`, "import GUI"],
     [/^import i18n from '\.\/\.\.\/localization';$/m, `import i18n from '${i18nStubUrl}';`, "import i18n"],

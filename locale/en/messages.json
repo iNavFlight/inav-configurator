@@ -2244,6 +2244,15 @@
     "mixerSaved": {
         "message": "Mixer <span style=\"color: #37a8db\">saved</span>"
     },
+    "servoMixerRuleRefused": {
+        "message": "The flight controller refused servo mixer rule $1, input \"$2\". This board may not support that input."
+    },
+    "servoMixerNotSavedTitle": {
+        "message": "Mixer not saved"
+    },
+    "servoMixerNotSaved": {
+        "message": "The settings were not written to the flight controller's permanent memory, and it was not rebooted. Change or remove the rule, then save again."
+    },
     "mixerWizard": {
         "message": "Motor Mixer Wizard"
     },
