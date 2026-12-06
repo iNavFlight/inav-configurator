@@ -10,6 +10,7 @@
 'use strict';
 
 import { OPERATION, OPERAND_TYPE } from './inav_constants.js';
+import { extractIdentifier, extractValue, isBooleanExpression, COMPARISON_OPS } from './expression_utils.js';
 
 /**
  * Helper class for generating condition logic
@@ -29,8 +30,12 @@ class ConditionGenerator {
     this.validateFunctionArgs = context.validateFunctionArgs;
     this.errorHandler = context.errorHandler;
     this.getLcIndex = context.getLcIndex;
+    this.getLcActivator = context.getLcActivator;
     this.latchVariables = context.latchVariables; // Map variable name -> LC index for sticky/timer
     this.context = context; // Store context for dynamic variableHandler access
+    // Shared let/const value cache in codegen (see INAVCodeGenerator.keepBindingsBeforeGvarWrite)
+    this.getBindingOperand = context.getBindingOperand;
+    this.setBindingOperand = context.setBindingOperand;
 
     // Cache for generated conditions (CSE - Common Subexpression Elimination)
     // Maps condition key -> LC index
@@ -124,7 +129,35 @@ class ConditionGenerator {
    * @returns {number} The LC index of the final condition result
    */
   generate(condition, activatorId) {
-    if (!condition) return this.getLcIndex();
+    return this.gate(this.compile(condition, activatorId), activatorId);
+  }
+
+  /**
+   * An LC that is shared (a let/const, a sticky latch, a cached condition) may not be gated by
+   * activatorId, and would then be true where the activator is false.
+   * @private
+   */
+  gate(lcIndex, activatorId) {
+    if (activatorId === -1 || lcIndex >= this.getLcIndex()) return lcIndex;
+    // An activator at or after the LC it gates holds the previous cycle's value, so says nothing
+    // about this cycle
+    for (let lc = lcIndex; lc !== -1 && lc < this.getLcIndex(); ) {
+      if (lc === activatorId) return lcIndex;
+      const next = this.getLcActivator(lc);
+      if (next >= lc) break;
+      lc = next;
+    }
+    return this.pushLogicCommand(OPERATION.AND,
+      { type: OPERAND_TYPE.LC, value: lcIndex }, { type: OPERAND_TYPE.VALUE, value: 1 }, activatorId);
+  }
+
+  /** @private */
+  compile(condition, activatorId) {
+    if (!condition) {
+      // The error fails the compile, so the returned index is never used
+      this.errorHandler.addError('Missing or unsupported condition', null, 'unsupported_condition');
+      return this.getLcIndex();
+    }
 
     switch (condition.type) {
       case 'BinaryExpression':
@@ -181,6 +214,14 @@ class ConditionGenerator {
         const hasSideEffects = this.expressionHasSideEffects(resolution.ast);
         const targetActivator = hasSideEffects ? activatorId : -1;
 
+        // Test the value codegen already compiled (or pinned before a gvar write); evaluating
+        // the expression here could read a gvar written since the declaration
+        const compiled = hasSideEffects ? null : this.getBindingOperand?.(varName);
+        if (compiled) {
+          if (compiled.type === OPERAND_TYPE.LC) return compiled.value;
+          return this.generateNonzero(compiled, activatorId);
+        }
+
         const cacheKey = this.getCacheKey('let_var', varName, targetActivator);
         if (this.conditionCache.has(cacheKey)) {
           return this.conditionCache.get(cacheKey);
@@ -189,6 +230,10 @@ class ConditionGenerator {
         // Generate with appropriate activator and cache the result
         const resultId = this.generate(resolution.ast, targetActivator);
         this.conditionCache.set(cacheKey, resultId);
+        // A boolean binding's condition LC is also its value (0/1), so value reads share it
+        if (!hasSideEffects && isBooleanExpression(resolution.ast)) {
+          this.setBindingOperand?.(varName, { type: OPERAND_TYPE.LC, value: resultId });
+        }
 
         // Track LC index for this let variable (for variable map)
         if (this.variableHandler && this.variableHandler.setLetVariableLCIndex) {
@@ -307,6 +352,10 @@ class ConditionGenerator {
           right: { type: 'Literal', value: constValue + 1 }
         }, activatorId);
       }
+    }
+
+    if (!COMPARISON_OPS.includes(operator)) {
+      return this.generateNonzero(this.getOperand(condition, activatorId), activatorId);
     }
 
     const left = this.getOperand(condition.left);
@@ -622,6 +671,10 @@ class ConditionGenerator {
    * @private
    */
   generateMember(condition, activatorId) {
+    // A raw parser node (object/property, no value), e.g. the test of a value ternary
+    if (condition.value === undefined && condition.object) {
+      condition = { ...condition, value: extractIdentifier(condition, extractValue) };
+    }
     // RC channel LOW/MID/HIGH state detection: rc[1].low, rc[2].mid, rc[3].high
     // Also handles namespaced version: inav.rc[1].low, inav.rc[2].mid, inav.rc[3].high
     if (typeof condition.value === 'string' && (condition.value.startsWith('rc[') || condition.value.startsWith('inav.rc['))) {
@@ -645,7 +698,7 @@ class ConditionGenerator {
     }
 
     const operand = this.getOperand(condition.value);
-    const valueStr = typeof condition.value === 'string' ? condition.value : '';
+    const valueStr = typeof condition.value === 'string' ? condition.value.replace(/^inav\./, '') : '';
 
     // gvar truthy: use != 0 to handle any non-zero value (compiled as NOT(gvar === 0))
     if (valueStr.startsWith('gvar[')) {
@@ -684,8 +737,8 @@ class ConditionGenerator {
    * @private
    */
   generateLiteral(condition, activatorId) {
-    // Literal true/false
-    if (condition.value === true) {
+    // A constant condition is its JS truthiness
+    if (condition.value) {
       return this.pushLogicCommand(OPERATION.TRUE,
         { type: OPERAND_TYPE.VALUE, value: 0 },
         { type: OPERAND_TYPE.VALUE, value: 0 },
@@ -715,10 +768,9 @@ class ConditionGenerator {
       funcName = condition.callee.property?.name;
     }
 
-    // If not a helper function call, unknown function
+    // A value call (Math.min, ...) is true when nonzero; getOperand reports one it cannot compile
     if (!funcName) {
-      this.errorHandler.addError('Unknown function call');
-      return this.getLcIndex();
+      return this.generateNonzero(this.getOperand(condition, activatorId), activatorId);
     }
 
     // Handle xor(a, b) - Exclusive OR
@@ -920,7 +972,12 @@ class ConditionGenerator {
       '<': OPERATION.LOWER_THAN
     };
 
-    return ops[operator] || OPERATION.EQUAL;
+    return ops[operator];
+  }
+
+  /** @private */
+  generateNonzero(operand, activatorId) {
+    return this.pushLogicCommand(OPERATION.AND, operand, { type: OPERAND_TYPE.VALUE, value: 1 }, activatorId);
   }
 }
 

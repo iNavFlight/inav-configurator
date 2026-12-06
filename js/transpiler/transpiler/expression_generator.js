@@ -10,6 +10,9 @@
 'use strict';
 
 import { OPERATION, OPERAND_TYPE } from './inav_constants.js';
+import { isBooleanExpression } from './expression_utils.js';
+
+const COMPARISON_OPERATORS = ['===', '==', '!==', '!=', '<', '>', '<=', '>='];
 
 /**
  * Helper class for generating expression logic
@@ -33,6 +36,7 @@ class ExpressionGenerator {
     this.errorHandler = context.errorHandler;
     this.arrowHelper = context.arrowHelper;
     this.conditionGenerator = context.conditionGenerator;
+    this.getLcActivator = context.getLcActivator;
   }
 
   /**
@@ -43,6 +47,7 @@ class ExpressionGenerator {
    */
   generate(expr, activatorId) {
     if (!expr || !expr.type) {
+      this.errorHandler.addError('Unsupported value expression', expr || null, 'unsupported_expression');
       return { type: OPERAND_TYPE.VALUE, value: 0 };
     }
 
@@ -60,6 +65,20 @@ class ExpressionGenerator {
         return this.getOperand(expr, activatorId);
       case 'ConditionalExpression':
         return this.generateConditional(expr, activatorId);
+      case 'UnaryExpression': {
+        // A negative constant, e.g. a raw -300 in a call argument
+        const arg = expr.argument;
+        const n = typeof arg === 'number' ? arg : (arg?.type === 'Literal' && typeof arg.value === 'number' ? arg.value : undefined);
+        if (expr.operator === '-' && n !== undefined) {
+          return { type: OPERAND_TYPE.VALUE, value: -n };
+        }
+        this.errorHandler.addError(
+          `Unary '${expr.operator}' is not supported on a non-constant value${expr.operator === '-' ? '. Write 0 - x' : ''}`,
+          expr,
+          'unsupported_expression'
+        );
+        return { type: OPERAND_TYPE.VALUE, value: 0 };
+      }
       default:
         this.errorHandler.addError(
           `Unsupported expression type: ${expr.type}. Use arithmetic operators (+, -, *, /) or supported functions`,
@@ -71,67 +90,44 @@ class ExpressionGenerator {
   }
 
   /**
-   * Generate conditional (ternary) expression as value
-   * Patterns:
-   *   cond ? val : 0   → val with cond as activator
-   *   a ? b : c        → general ternary using ADD to combine
+   * Generate conditional (ternary) expression as value.
+   * An inactive LC has the value 0, so each branch is a value LC gated by its condition:
+   *   cond ? val : 0   ->  ADD(val, 0) [activator cond]
+   *   cond ? a : b     ->  ADD(a, 0) [cond] + ADD(b, 0) [NOT cond]
+   * A branch value that is already an LC with this condition as its activator is used as is;
+   * any other LC (a const, a cached comparison) is wrapped, as it is not gated by the condition.
    * @private
    */
   generateConditional(expr, activatorId) {
     const { test, consequent, alternate } = expr;
+    const condLcIndex = this.conditionGenerator.generate(test, activatorId ?? -1);
+    const gatedValue = (node, gate) => {
+      // The parser gives a property in an assigned value as its path string
+      const ast = typeof node === 'string' ? { type: 'MemberExpression', value: node } : node;
+      if (isBooleanExpression(ast)) return this.conditionGenerator.generate(ast, gate);
+      const operand = this.getOperand(node, gate);
+      if (operand.type === OPERAND_TYPE.LC && this.getLcActivator(operand.value) === gate) return operand.value;
+      return this.pushLogicCommand(OPERATION.ADD, operand, { type: OPERAND_TYPE.VALUE, value: 0 }, gate);
+    };
 
-    // Pattern: cond ? val : 0 → val with cond as activator
+    const consequentLcIndex = gatedValue(consequent, condLcIndex);
     if (alternate === 0 || (alternate.type === 'Literal' && alternate.value === 0)) {
-      // Generate the condition using conditionGenerator
-      const condLcIndex = this.conditionGenerator.generate(test, activatorId);
-
-      // Generate the value with the condition as activator
-      return this.generate(consequent, condLcIndex);
+      return { type: OPERAND_TYPE.LC, value: consequentLcIndex };
     }
 
-    // General ternary: a ? b : c
-    // Implemented as:
-    //   LC_COND: test condition
-    //   LC_CONS: consequent value with LC_COND as activator (value when true, 0 when false)
-    //   LC_NOT:  NOT(LC_COND)
-    //   LC_ALT:  alternate value with LC_NOT as activator (value when false, 0 when true)
-    //   LC_RES:  ADD(LC_CONS, LC_ALT) - combines (one is always 0)
-    const condLcIndex = this.conditionGenerator.generate(test, activatorId);
-
-    // Generate consequent value with condition as activator
-    const consequentOperand = this.generate(consequent, condLcIndex);
-    const consequentLcIndex = consequentOperand.type === OPERAND_TYPE.LC
-      ? consequentOperand.value
-      : this.pushLogicCommand(OPERATION.SET,
-          { type: OPERAND_TYPE.VALUE, value: 0 },
-          consequentOperand,
-          condLcIndex
-        );
-
-    // Generate NOT(condition)
     const notCondLcIndex = this.pushLogicCommand(OPERATION.NOT,
       { type: OPERAND_TYPE.LC, value: condLcIndex },
       { type: OPERAND_TYPE.VALUE, value: 0 },
       activatorId
     );
+    const alternateLcIndex = gatedValue(alternate, notCondLcIndex);
 
-    // Generate alternate value with NOT(condition) as activator
-    const alternateOperand = this.generate(alternate, notCondLcIndex);
-    const alternateLcIndex = alternateOperand.type === OPERAND_TYPE.LC
-      ? alternateOperand.value
-      : this.pushLogicCommand(OPERATION.SET,
-          { type: OPERAND_TYPE.VALUE, value: 0 },
-          alternateOperand,
-          notCondLcIndex
-        );
-
-    // Combine with ADD - exactly one will be non-zero
+    // Exactly one branch is active, the other is 0
     const resultLcIndex = this.pushLogicCommand(OPERATION.ADD,
       { type: OPERAND_TYPE.LC, value: consequentLcIndex },
       { type: OPERAND_TYPE.LC, value: alternateLcIndex },
       activatorId
     );
-
     return { type: OPERAND_TYPE.LC, value: resultLcIndex };
   }
 
@@ -301,11 +297,24 @@ class ExpressionGenerator {
    * @private
    */
   generateBinary(expr, activatorId) {
-    // Handle arithmetic: a + b, a - b, etc.
+    // A comparison used as a value is a condition LC, whose value is 1 or 0
+    if (COMPARISON_OPERATORS.includes(expr.operator)) {
+      return { type: OPERAND_TYPE.LC, value: this.conditionGenerator.generate(expr, activatorId ?? -1) };
+    }
+
+    const op = this.getArithmeticOperation(expr.operator);
+    if (op === undefined) {
+      this.errorHandler.addError(
+        `Unsupported operator '${expr.operator}'. Use +, -, *, /, % or a comparison (===, !==, <, >, <=, >=)`,
+        expr,
+        'unsupported_operator'
+      );
+      return { type: OPERAND_TYPE.VALUE, value: 0 };
+    }
+
+    // Arithmetic: a + b, a - b, etc.
     const left = this.getOperand(this.arrowHelper.extractIdentifier(expr.left) || expr.left, activatorId);
     const right = this.getOperand(this.arrowHelper.extractIdentifier(expr.right) || expr.right, activatorId);
-    const op = this.getArithmeticOperation(expr.operator);
-
     return { type: OPERAND_TYPE.LC, value: this.pushLogicCommand(op, left, right, activatorId) };
   }
 }

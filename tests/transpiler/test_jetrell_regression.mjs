@@ -4,7 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const fileContent = fs.readFileSync(path.join(__dirname, '../../../../../claude/projects/transpiler-pid-support/jetrell-logic.txt'), 'utf8');
+const fileContent = fs.readFileSync(path.join(__dirname, 'test-data/jetrell-logic.txt'), 'utf8');
 
 const lcLines = fileContent
   .split('\n')
