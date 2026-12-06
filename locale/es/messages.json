@@ -3787,7 +3787,7 @@
         "message": "Altitud máx. de navegación"
     },
     "navMaxAltitudeHelp": {
-        "message": "Altitud máxima permitida (sobre el punto de inicio) que se aplica a todos los modos NAV (incluido el mantenimiento de altitud). 0 significa que el límite está desactivado"
+        "message": "Altitud máxima permitida (sobre el punto de inicio) que se aplica a todos los modos NAV (incluido el modo Altitude Hold). 0 significa que el límite está desactivado"
     },
     "rthHomeAltitudeLabel": {
         "message": "Altitud en casa del RTH"
