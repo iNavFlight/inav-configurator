@@ -59,7 +59,7 @@ class JavaScriptParser {
       // Enhance error message with location info
       if (error.loc) {
         // Acorn appends "(line:column)", in lines that count the auto-added import
-        const message = error.message.replace(/\s*\(\d+:\d+\)$/, '');
+        const message = error.message.replace(/ \(\d+:\d+\)$/, '');
         const parseError = new Error(
           `Parse error at line ${error.loc.line}, column ${error.loc.column}: ${message}`
         );

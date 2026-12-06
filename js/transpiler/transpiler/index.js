@@ -381,9 +381,9 @@ class Transpiler {
    * @param {number} lineOffset - Lines added by the auto-added import
    * @returns {Array} {message, line, column?, endLine?, endColumn?}; line is null if unknown
    */
-  editorDiagnostics(diagnostics = [], lineOffset) {
+  editorDiagnostics(diagnostics, lineOffset) {
     const editorLine = (line) => Math.max(1, line - lineOffset);
-    return diagnostics.map(({ message, line, loc }) => {
+    return (diagnostics || []).map(({ message, line, loc }) => {
       if (loc?.start) {
         return {
           message,
