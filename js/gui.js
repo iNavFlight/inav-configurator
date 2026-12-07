@@ -11,7 +11,7 @@ import mspQueue from './serial_queue';
 var GUI_control = function () {
     this.connecting_to = false;
     this.connected_to = false;
-    this.connect_lock = false;
+    this._connect_lock = false;
     this.active_tab;
     this.tab_switch_in_progress = false;
     this.operating_system;
@@ -69,6 +69,21 @@ var GUI_control = function () {
     else this.operating_system = "Unknown";
 
 };
+
+// connect_lock is held for the whole firmware flashing. While it is held the renderer must not
+// be throttled, otherwise flashing breaks when the window is unfocused, minimized or covered.
+Object.defineProperty(GUI_control.prototype, 'connect_lock', {
+    get: function () {
+        return this._connect_lock;
+    },
+    set: function (locked) {
+        locked = !!locked;
+        if (locked !== this._connect_lock) {
+            this._connect_lock = locked;
+            window.electronAPI.setBackgroundThrottling(!locked);
+        }
+    }
+});
 
 // message = string
 GUI_control.prototype.log = function (message) {
