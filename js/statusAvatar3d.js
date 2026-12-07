@@ -22,17 +22,14 @@
  */
 
 import * as THREE from 'three';
-import { describePreset, describeBuild } from './vehicle3dModel.js';
 import { createVehicleModel } from './vehicle3dScene.js';
-import { previewSource } from './mixerPreviewModel.js';
+import { previewSource, previewDescription } from './mixerPreviewModel.js';
 
 function createStatusAvatar({ preset, servoRules, motorRules, wizard, reversed }, size) {
     if (!preset) return null;
     const src = previewSource({ preset, loadedPresetId: preset.id, servoRules, motorRules, wizard, reversed });
     if (!src) return null;
-    const description = src.kind === 'build'
-        ? describeBuild(src.build, { labels: src.labels })
-        : describePreset(src.preset, { servoMixer: src.servoMixer, motorMixer: src.motorMixer, reversed: src.reversed });
+    const description = previewDescription(src);
     const model = createVehicleModel(description, { labels: false });
     model.resetDeflections();
     const sphere = tightSphere(model.object, model.bounds());
@@ -64,6 +61,20 @@ function createStatusAvatar({ preset, servoRules, motorRules, wizard, reversed }
     };
 }
 
+// Calls visit(v) for every mesh vertex under root, v in the frame of the object `frame` (v is reused)
+function eachVertex(root, frame, visit) {
+    frame.updateMatrixWorld(true);
+    const toFrame = frame.matrixWorld.clone().invert();
+    const m = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    root.traverse((o) => {
+        if (!o.isMesh || !o.geometry.attributes.position) return;
+        m.multiplyMatrices(toFrame, o.matrixWorld);
+        const pos = o.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) visit(v.fromBufferAttribute(pos, i).applyMatrix4(m));
+    });
+}
+
 /*
  * The box sphere (half the diagonal) is loose for an airplane: the corners of its box
  * are empty. Same centre, radius = the farthest vertex, so the model fills the view and
@@ -71,17 +82,8 @@ function createStatusAvatar({ preset, servoRules, motorRules, wizard, reversed }
  */
 function tightSphere(modelObject, boxSphere) {
     if (!(boxSphere.radius > 0)) return boxSphere;
-    modelObject.updateMatrixWorld(true);
-    const toModel = modelObject.matrixWorld.clone().invert();
-    const m = new THREE.Matrix4();
-    const v = new THREE.Vector3();
     let r2 = 0;
-    modelObject.traverse((o) => {
-        if (!o.isMesh || !o.geometry.attributes.position) return;
-        m.multiplyMatrices(toModel, o.matrixWorld);
-        const pos = o.geometry.attributes.position;
-        for (let i = 0; i < pos.count; i++) r2 = Math.max(r2, v.fromBufferAttribute(pos, i).applyMatrix4(m).distanceToSquared(boxSphere.center));
-    });
+    eachVertex(modelObject, modelObject, (v) => { r2 = Math.max(r2, v.distanceToSquared(boxSphere.center)); });
     return r2 > 0 ? new THREE.Sphere(boxSphere.center.clone(), Math.sqrt(r2)) : boxSphere;
 }
 
@@ -90,26 +92,10 @@ const FIT_POINTS = 4000;
 
 // Vertices of the model in the frame of object at scale 1 (x, y, z flat), every few
 function framePoints(object, modelObject) {
-    object.updateMatrixWorld(true);
-    const toFrame = object.matrixWorld.clone().invert();
-    let count = 0;
-    modelObject.traverse((o) => { if (o.isMesh && o.geometry.attributes.position) count += o.geometry.attributes.position.count; });
-    const step = Math.max(1, Math.ceil(count / FIT_POINTS));
-    const out = [];
-    const m = new THREE.Matrix4();
-    const v = new THREE.Vector3();
-    let n = 0;
-    modelObject.traverse((o) => {
-        if (!o.isMesh || !o.geometry.attributes.position) return;
-        m.multiplyMatrices(toFrame, o.matrixWorld);
-        const pos = o.geometry.attributes.position;
-        for (let i = 0; i < pos.count; i++, n++) {
-            if (n % step) continue;
-            v.fromBufferAttribute(pos, i).applyMatrix4(m);
-            out.push(v.x, v.y, v.z);
-        }
-    });
-    return new Float32Array(out);
+    const all = [];
+    eachVertex(modelObject, object, (v) => all.push([v.x, v.y, v.z]));
+    const step = Math.max(1, Math.ceil(all.length / FIT_POINTS));
+    return new Float32Array(all.filter((_, n) => n % step === 0).flat());
 }
 
 // Width and height (NDC, 2 = the full view) of the points at scale s, level and heading 0

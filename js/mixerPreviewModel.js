@@ -10,37 +10,30 @@
  * rules, as "Load mixer" would write them.
  */
 
-const value = (r, getter, field) => Number(typeof r[getter] === 'function' ? r[getter]() : r[field]) || 0;
+import { describePreset, describeBuild, motorRule, servoRule } from './vehicle3dModel.js';
+
+// Rules as plain objects, up to the first one whose `key` is 0
+function usedRules(rules, read, key) {
+    const out = [];
+    for (const r of rules || []) {
+        const rule = read(r);
+        if (!rule[key]) break;
+        out.push(rule);
+    }
+    return out;
+}
 
 // Servo rules as the firmware uses them: the list ends at the first rate 0 (servos.c:170)
-function usedServoRules(rules) {
-    const out = [];
-    for (const r of rules || []) {
-        const rule = { target: value(r, 'getTarget', 'target'), input: value(r, 'getInput', 'input'), rate: value(r, 'getRate', 'rate') };
-        if (!rule.rate) break;
-        out.push(rule);
-    }
-    return out;
-}
+const usedServoRules = (rules) => usedRules(rules, servoRule, 'rate');
 
 // Motor rules as the firmware counts motors: up to the first throttle 0 (mixer.c:132-143)
-function usedMotorRules(rules) {
-    const out = [];
-    for (const r of rules || []) {
-        const rule = { throttle: value(r, 'getThrottle', 'throttle'), roll: value(r, 'getRoll', 'roll'),
-            pitch: value(r, 'getPitch', 'pitch'), yaw: value(r, 'getYaw', 'yaw') };
-        if (!rule.throttle) break;
-        out.push(rule);
-    }
-    return out;
-}
+const usedMotorRules = (rules) => usedRules(rules, motorRule, 'throttle');
 
 /*
  * input: { preset (js/model.js), loadedPresetId, servoRules, motorRules (FC.*_RULES.get()),
  *          wizard: { build, labels } | null (js/servoWizardUi.js wizardPreview), reversed }
  * Returns null (nothing to show), { kind: 'build', build, labels, key } or
- * { kind: 'preset', preset, servoMixer, motorMixer, reversed, source: { servos, motors }, key }
- * with source 'fc' | 'preset' | 'none' per kind.
+ * { kind: 'preset', preset, servoMixer, motorMixer, reversed, key }.
  */
 function previewSource({ preset, loadedPresetId, servoRules, motorRules, wizard, reversed }) {
     if (wizard && wizard.build) {
@@ -48,25 +41,25 @@ function previewSource({ preset, loadedPresetId, servoRules, motorRules, wizard,
     }
     if (!preset) return null;
     const fromFc = Number(preset.id) === Number(loadedPresetId); // the tab compares with ==
+    // the FC's rules if it has any for this preset, else the preset's own
     const fcServos = fromFc ? usedServoRules(servoRules) : [];
     const fcMotors = fromFc ? usedMotorRules(motorRules) : [];
-    const presetServos = usedServoRules(preset.servoMixer);
-    const presetMotors = usedMotorRules(preset.motorMixer);
-    const pick = (fc, own) => {
-        if (fc.length) return { rules: fc, source: 'fc' };
-        return { rules: own, source: own.length ? 'preset' : 'none' };
-    };
-    const servos = pick(fcServos, presetServos);
-    const motors = pick(fcMotors, presetMotors);
+    const servoMixer = fcServos.length ? fcServos : usedServoRules(preset.servoMixer);
+    const motorMixer = fcMotors.length ? fcMotors : usedMotorRules(preset.motorMixer);
     return {
         kind: 'preset',
         preset,
-        servoMixer: servos.rules,
-        motorMixer: motors.rules,
+        servoMixer,
+        motorMixer,
         reversed: !!reversed,
-        source: { servos: servos.source, motors: motors.source },
-        key: JSON.stringify(['preset', preset.id, servos.rules, motors.rules, !!reversed]),
+        key: JSON.stringify(['preset', preset.id, servoMixer, motorMixer, !!reversed]),
     };
 }
 
-export { usedServoRules, usedMotorRules, previewSource };
+// The model (js/vehicle3dModel.js description) of a previewSource() result
+function previewDescription(src) {
+    if (src.kind === 'build') return describeBuild(src.build, { labels: src.labels });
+    return describePreset(src.preset, { servoMixer: src.servoMixer, motorMixer: src.motorMixer, reversed: src.reversed });
+}
+
+export { usedServoRules, usedMotorRules, previewSource, previewDescription };

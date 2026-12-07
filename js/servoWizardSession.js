@@ -19,14 +19,14 @@
  *   io.isArmed()                  -> Promise<boolean>
  */
 
+import { SW_INPUT, ruleActive, inputValue, sameLogicCondition as sameLogicConditionFields } from './servoWizardGenerator.js';
+
 // Distance from middle a servo is driven to while identifying, chosen on the safety page.
 // Small by default: a servo that is not centred, or a function whose end stop is near 1500 us
 // (spoiler closed, gear retracted), must not be driven hard into its stop. Never beyond the
 // endpoints min / max of the Outputs tab (the firmware clamps there too, servos.c:874).
 const DRIVE_OFFSETS_US = [100, 175, 250];
 const DRIVE_OFFSET_US = DRIVE_OFFSETS_US[0];
-// Mixer input MAX, constant 500 (src/main/flight/servos.h:56, servos.c:694)
-const MAX_INPUT = 29;
 // Searching a surface (oscillate): the servo swings by DRIVE_OFFSET_US to both sides of its
 // middle, one period in OSCILLATE_PERIOD_MS, a new middle written about every OSCILLATE_STEP_MS
 // (plus the time the FC takes to answer)
@@ -48,6 +48,26 @@ const PLATFORM_AIRPLANE = 1;   // src/main/flight/mixer.h:39
 function sameConfig(a, b) {
     return a.length === b.length && a.every((x, i) =>
         x.min === b[i].min && x.max === b[i].max && x.middle === b[i].middle && x.rate === b[i].rate);
+}
+
+// Used rules only: the firmware list ends at the first rule with rate 0 (servos.c:170)
+function usedRules(rules) {
+    const out = [];
+    for (const r of rules || []) {
+        if (!r.rate) break;
+        out.push(r);
+    }
+    return out;
+}
+
+// The arming status for a watchdog: true, false, or null if the FC did not answer (a stale
+// status must not count as disarmed)
+async function readArmed(io) {
+    try {
+        return await io.isArmed();
+    } catch (e) {
+        return null;
+    }
 }
 
 /*
@@ -80,7 +100,7 @@ class ServoWizardSession {
     constructor(io, opts = {}) {
         this.io = io;
         this.firstServo = opts.firstServo ?? 1;
-        // Only the servos of the build are ever touched (S1); undefined = up to the last servo
+        // Only the servos of the build are ever touched; undefined = up to the last servo
         this.count = opts.count;
         this.snapshot = null;
         this.driven = null;
@@ -115,7 +135,7 @@ class ServoWizardSession {
         }
         const current = (await this.io.readServoConfig()).map((c) => ({ ...c }));
         // Taking the driving state as the snapshot would make "restore" keep the servos
-        // without stick control, and a shifted middle (S2).
+        // without stick control, and a shifted middle.
         if (isLeftover(current, this.firstServo)) throw new Error('LEFTOVER');
         this.snapshot = current;
         this.active = true;
@@ -125,7 +145,7 @@ class ServoWizardSession {
         this.driven = null;
     }
 
-    // Every write of a run checks first that no restore has started since (B10)
+    // Every write of a run checks first that no restore has started since
     async write(index, cfg) {
         this.assertActive();
         await this.io.writeServoConfig(index, cfg);
@@ -232,16 +252,11 @@ class ServoWizardSession {
         return sameConfig(after, this.snapshot);
     }
 
-    // Called by the UI on a timer: aborts and restores as soon as the FC is armed (S5),
+    // Called by the UI on a timer: aborts and restores as soon as the FC is armed,
     // or when the arming status cannot be read (a stale status must not count as disarmed).
     async watchdog() {
         if (!this.active) return 'idle';
-        let armed = null;
-        try {
-            armed = await this.io.isArmed();
-        } catch (e) {
-            armed = null;
-        }
+        const armed = await readArmed(this.io);
         if (armed === false) return 'ok';
         await this.restore();
         return armed ? 'aborted' : 'lost';
@@ -263,13 +278,10 @@ class ServoWizardSession {
  */
 function poseTargets(mixer, inputs, offset = DRIVE_OFFSET_US) {
     return mixer.servos.map((s) => {
-        // a rule with a switch condition acts only in its switch position (whenSign 0 neutral,
-        // +1 high, -1 low); input MAX is always full (servos.c:694)
-        // unlessInput: rests while that input is high (camber rules while butterfly is on)
-        const sum = mixer.rules.filter((r) => r.target === s.index
-            && !(r.unlessInput !== undefined && (inputs[r.unlessInput] || 0) > 0)
-            && (r.whenInput === undefined || Math.sign(inputs[r.whenInput] || 0) === (r.whenSign || 0)))
-            .reduce((v, r) => v + (r.input === MAX_INPUT ? 1 : inputs[r.input] || 0) * r.rate / 100, 0);
+        // a rule with a switch condition acts only in its switch position, input MAX is always
+        // full (ruleActive, inputValue: as the expected directions of the checks)
+        const sum = mixer.rules.filter((r) => r.target === s.index && ruleActive(r, inputs))
+            .reduce((v, r) => v + inputValue(r.input, inputs) * r.rate / 100, 0);
         const u = Math.max(-1, Math.min(1, sum * s.rate / 100));
         const us = Math.round(s.middle + u * offset);
         return { index: s.index, us: Math.max(s.min, Math.min(s.max, us)) };
@@ -318,12 +330,7 @@ class ControlPose {
 
     async watchdog() {
         if (!this.posed) return 'idle';
-        let armed = null;
-        try {
-            armed = await this.io.isArmed();
-        } catch (e) {
-            armed = null;
-        }
+        const armed = await readArmed(this.io);
         if (armed === false) return 'ok';
         await this.release();
         return armed ? 'released' : 'lost';
@@ -457,18 +464,14 @@ function preflight({ platformType, rules, otherRules, servoConfig, pwmOutput, si
 
 // Is the saved mixer the wizard's provisional one (wizard interrupted)?
 function isProvisionalMixer(rules) {
-    const used = [];
-    for (const r of rules) {
-        if (!r.rate) break;
-        used.push(r);
-    }
+    const used = usedRules(rules);
     if (used.length === 0) return false;
-    return used.every((r, i) => r.input === 14 && r.rate === 1 && r.target === used[0].target + i);
+    return used.every((r, i) => r.input === SW_INPUT.FEATURE_FLAPS && r.rate === 1 && r.target === used[0].target + i);
 }
 
 /*
  * What to do when the mixer tab opens and the configurator store may hold an
- * interrupted run (S2). The servo config is never changed by the provisional
+ * interrupted run. The servo config is never changed by the provisional
  * mixer, so the backup's servo config is the true baseline: if the FC differs
  * from it, the FC still has the wizard's RAM state (rate 0, middle 1750, or the
  * unsaved final config) and gets the backup back before anything else happens.
@@ -499,10 +502,9 @@ function sameRule(a, b) {
         && (a.speed || 0) === (b.speed || 0) && (a.condition ?? -1) === (b.condition ?? -1);
 }
 
+// Field by field, flags included
 function sameLogicCondition(a, b) {
-    return !!a && !!b && !!a.enabled === !!b.enabled && a.activatorId === b.activatorId && a.operation === b.operation
-        && a.operandAType === b.operandAType && a.operandAValue === b.operandAValue
-        && a.operandBType === b.operandBType && a.operandBValue === b.operandBValue && (a.flags || 0) === (b.flags || 0);
+    return sameLogicConditionFields(a, b) && (a.flags || 0) === (b.flags || 0);
 }
 
 // Motor rules as the configurator reads them back (MotorMixRule.fromMsp: 3 decimals)
@@ -568,6 +570,45 @@ function motorRestoreWrites(backupRules, slots) {
     }
     return out;
 }
+
+/*
+ * Logic conditions as they were before the run: the slots the run wrote (touched) from its
+ * backup, the others as read. A second pass ("identify again") plans from these.
+ */
+function logicBeforeRun(current, touched, backup) {
+    return current.map((c, i) => (touched.includes(i) ? { ...backup[i] } : c));
+}
+
+/*
+ * Logic condition writes that put the backup back into the slots the run wrote (touched),
+ * without those that get a condition of the new plan (planned: [{ index, ... }]).
+ */
+function logicRestoreWrites(backup, touched, planned = []) {
+    const taken = new Set(planned.map((c) => c.index));
+    return touched.filter((i) => !taken.has(i)).map((i) => ({ index: i, ...backup[i] }));
+}
+
+/*
+ * Servo configs of the final mixer for every servo of the build (indexes): the identified
+ * ones as planned, the others (nothing moved) as before the run, since an earlier pass may
+ * have written them. planned: buildMixer().servos; backup: servo configs by servo number.
+ */
+function finalServoConfigs(indexes, planned, backup) {
+    return indexes.map((index) => {
+        const { min, max, middle, rate } = planned.find((s) => s.index === index) || backup[index];
+        return { index, min, max, middle, rate };
+    });
+}
+
+// Identification answers by servo position: undefined = not asked yet, null = nothing moved.
+// The next position without an answer after pos, else the first one; undefined when all have one
+function nextOpenPosition(assignment, count, pos) {
+    const open = Array.from({ length: count }, (_, p) => p).filter((p) => assignment[p] === undefined);
+    return open.find((p) => p > pos) ?? open[0];
+}
+
+// Every "nothing moved" asked again: a skipped element taken back may be on any of them
+const reopenEmpty = (assignment) => assignment.map((a) => a ?? undefined);
 
 /*
  * MSP.promise resolves with false when the request was never sent (queue busy,
@@ -648,7 +689,8 @@ function continuePage({ provisionalSaved, provisionalOnFc, booted }) {
 export {
     ServoWizardSession, needsProvisionalMixer, isProvisionalMixer, makeBackup, resumePlan, isLeftover,
     driveTarget, servoRange, preflight, restoreMismatches, mspResult, closePlan, safetyNote, DRIVE_OFFSET_US, DRIVE_OFFSETS_US,
-    oscillateTarget, OSCILLATE_PERIOD_MS, OSCILLATE_STEP_MS, poseTargets, ControlPose,
-    bootedSince, continuePage, BOOT_TOLERANCE_S, motorRestoreWrites, sameMotorRule, provisionalNeeded, motorRulePayload,
-    holdRecoveryPlan, isHoldPattern,
+    oscillateTarget, OSCILLATE_PERIOD_MS, poseTargets, ControlPose,
+    bootedSince, continuePage, BOOT_TOLERANCE_S, motorRestoreWrites, provisionalNeeded, motorRulePayload,
+    holdRecoveryPlan, usedRules, readArmed,
+    logicBeforeRun, logicRestoreWrites, finalServoConfigs, nextOpenPosition, reopenEmpty,
 };

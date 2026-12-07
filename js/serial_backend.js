@@ -354,28 +354,32 @@ var SerialBackend = (function () {
                 CONFIGURATOR.connectionValid = true;
                 GUI.allowedTabs = GUI.defaultAllowedTabsWhenConnected.slice();
                 privateScope.onConnect();
-
-                // A MANUAL slot or held servo the servo wizards left in RAM when the connection
-                // was lost is undone before any tab can save it (servoHoldRecovery never rejects)
-                defaultsDialog.init().then(() => servoHoldRecovery()).then( () => {
-
-                    if (servoWizardRunPending()) {
-                        // An interrupted servo wizard run may have left the servos without
-                        // stick control in RAM; the mixer tab resumes and restores it
-                        GUI.log(i18n.getMessage('servoWizardInterruptedOnConnect'));
-                        $(`#tabs ul.mode-connected .tab_mixer a`).trigger('click');
-                    } else if (privateScope.reopenTab) {
-                        privateScope.reopenTab.trigger('click');
-                    } else {
-                        $(`#tabs ul.mode-connected .tab_setup a`).trigger('click');
-                    }
-
-                    update.firmwareVersion();
-                }).catch((error) => console.error('Defaults dialog init failed:', error));
+                privateScope.openFirstTab();
             });
         });
     });
 }
+
+    // After the defaults dialog: the first tab of the connection
+    privateScope.openFirstTab = function () {
+        // A MANUAL slot or held servo the servo wizards left in RAM when the connection
+        // was lost is undone before any tab can save it (servoHoldRecovery never rejects)
+        defaultsDialog.init().then(() => servoHoldRecovery()).then( () => {
+
+            if (servoWizardRunPending()) {
+                // An interrupted servo wizard run may have left the servos without
+                // stick control in RAM; the mixer tab resumes and restores it
+                GUI.log(i18n.getMessage('servoWizardInterruptedOnConnect'));
+                $(`#tabs ul.mode-connected .tab_mixer a`).trigger('click');
+            } else if (privateScope.reopenTab) {
+                privateScope.reopenTab.trigger('click');
+            } else {
+                $(`#tabs ul.mode-connected .tab_setup a`).trigger('click');
+            }
+
+            update.firmwareVersion();
+        }).catch((error) => console.error('Defaults dialog init failed:', error));
+    };
 
     privateScope.onInvalidFirmwareVariant = function ()
     {

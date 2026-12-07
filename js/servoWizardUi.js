@@ -13,7 +13,7 @@
  *   set <name> = <value>                                      cliSet
  */
 
-import { closePlan } from './servoWizardSession.js';
+import { closePlan, usedRules } from './servoWizardSession.js';
 import { normalizeBuild, buildSurfaces } from './servoWizardGenerator.js';
 
 // The numbered boxes of the page, in order
@@ -47,17 +47,8 @@ function stepStates(page) {
 
 /* ---------------- CLI lines ---------------- */
 
-// Used rules only: the firmware list ends at the first rule with rate 0 (cli.c printServoMix)
-function usedRules(rules) {
-    const out = [];
-    for (const r of rules || []) {
-        if (!r.rate) break;
-        out.push(r);
-    }
-    return out;
-}
-
-// The wizard replaces the whole servo mixer of the current profile: reset, then every rule
+// The wizard replaces the whole servo mixer of the current profile: reset, then every used
+// rule (cli.c printServoMix)
 function smixLines(rules) {
     return ['smix reset', ...usedRules(rules).map((r, i) =>
         `smix ${i} ${r.target} ${r.input} ${r.rate} ${r.speed || 0} ${r.condition ?? -1}`)];
@@ -169,10 +160,16 @@ function leavePlan({ busy, applied, sessionActive, ramDirty }) {
     return { hold: !!busy || restoreSession || restoreBackup, restoreSession, restoreBackup };
 }
 
+// A servo rule of the FC (js/servoMixRule.js) or a plain one as { target, input, rate }
+const plainRule = (r) => (typeof r.getTarget === 'function'
+    ? { target: r.getTarget(), input: r.getInput(), rate: r.getRate() }
+    : { target: r.target, input: r.input, rate: r.rate });
+
 /*
- * The servo wizard build for the mixer tab preview, while it is still what the FC has:
- * a saved result, the FC's mixer preset is the one the wizard records for the build,
- * and the FC's used servo rules are exactly the rules the wizard wrote.
+ * The servo wizard build while it is still what the FC has (mixer tab preview, Throws Wizard,
+ * radio plan): a saved result, the FC's mixer preset is the one the wizard records for the
+ * build, and the FC's used servo rules are the rules the wizard wrote, by servo and input.
+ * Their weights do not count: they are set on the Mixer tab.
  *   entry:        stored { build, result: { rules: [[target, input, rate]], servos?, labels? } }
  *   appliedPreset: FC.MIXER_CONFIG.appliedMixerPreset (follows the preset dropdown)
  *   rules:        the FC's servo rules (FC.SERVO_RULES.get() or plain)
@@ -181,15 +178,12 @@ function leavePlan({ busy, applied, sessionActive, ramDirty }) {
  * Labels: "S<servo>" from result.servos; results saved before that field hold pad labels.
  */
 function wizardPreview({ entry, appliedPreset, rules, presetFor }) {
-    if (!entry || !entry.result || !entry.build) return null;
+    if (!entry || !entry.result || !entry.build || !Array.isArray(entry.result.rules)) return null;
     const build = normalizeBuild(entry.build);
     if (Number(appliedPreset) !== Number(presetFor(build))) return null;
-    const onFc = usedRules((rules || []).map((r) => ({
-        target: typeof r.getTarget === 'function' ? r.getTarget() : r.target,
-        input: typeof r.getInput === 'function' ? r.getInput() : r.input,
-        rate: typeof r.getRate === 'function' ? r.getRate() : r.rate,
-    }))).map((r) => [r.target, r.input, r.rate]);
-    if (JSON.stringify(onFc) !== JSON.stringify(entry.result.rules)) return null;
+    const onFc = usedRules((rules || []).map(plainRule)).map((r) => [r.target, r.input]);
+    const written = entry.result.rules.map(([target, input]) => [target, input]);
+    if (JSON.stringify(onFc) !== JSON.stringify(written)) return null;
     const labels = {};
     buildSurfaces(build).surfaces.forEach((s) => {
         const servo = entry.result.servos && entry.result.servos[s.id];
@@ -237,7 +231,7 @@ async function leaveSequence({ connected, hold, begin, waitIdle, undo, end, done
 }
 
 export {
-    STEPS, PAGE_STEP, stepStates, usedRules, smixLines, servoLines, logicLines, mixerSetLines, drivingServos,
+    stepStates, smixLines, servoLines, logicLines, mixerSetLines, drivingServos,
     surfaceLabels, checkDeflections, problemSurfaces, leavePlan, leaveSequence, wizardPreview,
     mmixLines, DIRECTIONS, directionsFor,
 };

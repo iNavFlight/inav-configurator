@@ -328,33 +328,43 @@ setupTab.initialize3D = function () {
     // modelWrapper adds an extra axis of rotation to avoid gimbal lock with the euler angles
     modelWrapper = new THREE.Object3D();
 
+    // load the model including materials
+    if (useWebGlRenderer) {
+        if (FC.MIXER_CONFIG.appliedMixerPreset === -1) {
+            model_file = 'custom';
+            GUI.log("<span style='color: red; font-weight: bolder'><strong>" + i18n.getMessage("mixerNotConfigured") + "</strong></span>");
+        } else {
+            model_file = mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset).model;
+        }
+    } else {
+        model_file = 'fallback'
+    }
+
+    // Temporary workaround for 'custom' model until akfreak's custom model is merged.
+    if (model_file == 'custom') {
+        model_file = 'fallback';
+    }
+
     // setup scene
     scene = new THREE.Scene();
 
+    // stationary camera
+    camera = new THREE.PerspectiveCamera(50, wrapper.width() / wrapper.height(), 1, 10000);
+
     // the avatar of the mixer tab for the preset on the FC; the glTF model if there is none
-    if (self.avatar) self.avatar.dispose();
-    self.avatar = null;
-    const preset = FC.MIXER_CONFIG.appliedMixerPreset === -1 ? null : mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset);
+    self.avatar?.dispose();
     self.avatar = createFcAvatar(AVATAR_RADIUS);
 
     if (self.avatar) {
         model = self.avatar.object;
         modelWrapper.add(model);
         addDefaultLights(scene);
+
+        // camera behind the model and a little above it, so a wing is not a line
+        camera.position.set(0, CAMERA_DISTANCE * Math.sin(AVATAR_ELEVATION), CAMERA_DISTANCE * Math.cos(AVATAR_ELEVATION));
+        camera.lookAt(0, 0, 0);
+        fitSpan(self.avatar, camera, { width: AVATAR_SPAN_SHARE });
     } else {
-        // load the model including materials
-        if (FC.MIXER_CONFIG.appliedMixerPreset === -1) {
-            model_file = 'custom';
-            GUI.log("<span style='color: red; font-weight: bolder'><strong>" + i18n.getMessage("mixerNotConfigured") + "</strong></span>");
-        } else {
-            model_file = preset.model;
-        }
-
-        // Temporary workaround for 'custom' model until akfreak's custom model is merged.
-        if (model_file == 'custom') {
-            model_file = 'fallback';
-        }
-
         const manager = new THREE.LoadingManager();
         loader = new GLTFLoader(manager);
         import(`./../resources/models/model_${model_file}.gltf`).then(({default: gltf}) => {
@@ -363,7 +373,7 @@ setupTab.initialize3D = function () {
                 model.scale.set(15, 15, 15);
                 modelWrapper.add(model);
             });
-        });
+        }).catch((e) => console.error('[3D] Failed to load the model:', e));
 
         // some light
         light = new THREE.AmbientLight(0x404040);
@@ -371,15 +381,7 @@ setupTab.initialize3D = function () {
         light2.position.set(0, 1, 0);
         scene.add(light);
         scene.add(light2);
-    }
 
-    // stationary camera, behind the model; a little above it for the avatar, so a wing is not a line
-    camera = new THREE.PerspectiveCamera(50, wrapper.width() / wrapper.height(), 1, 10000);
-    if (self.avatar) {
-        camera.position.set(0, CAMERA_DISTANCE * Math.sin(AVATAR_ELEVATION), CAMERA_DISTANCE * Math.cos(AVATAR_ELEVATION));
-        camera.lookAt(0, 0, 0);
-        fitSpan(self.avatar, camera, { width: AVATAR_SPAN_SHARE });
-    } else {
         // move camera away from the model
         camera.position.z = CAMERA_DISTANCE;
     }
@@ -417,7 +419,7 @@ setupTab.initialize3D = function () {
 
 setupTab.cleanup = function (callback) {
     $(window).off('resize', this.resize3D);
-    if (this.avatar) this.avatar.dispose();
+    this.avatar?.dispose();
     this.avatar = null;
 
     if (callback) callback();

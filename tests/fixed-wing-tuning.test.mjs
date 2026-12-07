@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { FIXED_WING_TUNING, PROFILE_SETTINGS, fixedWingKind, tuningChanges, applyFixedWingTuning, formatTuningChanges } from '../js/fixedWingTuning.js';
+import { FIXED_WING_TUNING, PROFILE_SETTINGS, fixedWingKind, tuningChanges, applyFixedWingTuning, formatTuningChanges, tuningLog } from '../js/fixedWingTuning.js';
 import entries from '../js/defaults_dialog_entries.js';
 
 test('one fixed wing entry, with the tail mixer and the tail values', () => {
@@ -180,4 +180,16 @@ test('log text: rounded values, one entry per value pair with its profiles', () 
         { key: 'fw_d_yaw', to: 0, profile: 1 },
     ], name), 'nav_wp_radius 800 → 1000, fw_p_yaw 50 → 20 (Control Profile 1, Control Profile 3), fw_p_yaw 38 → 20 (Control Profile 2), fw_d_yaw → 0 (Control Profile 2)');
     assert.equal(formatTuningChanges(tuningChanges('wing', { fw_turn_assist_pitch_gain: 0.4000000059604645 })), 'fw_turn_assist_pitch_gain 0.4 → 0.3');
+});
+
+test('log lines: the written changes with the kind, then the rejected ones; none without changes', () => {
+    const translate = (key, params) => (params ? `${key}[${params.join('; ')}]` : key);
+    const result = (written, rejected) => Object.defineProperty(written, 'rejected', { value: rejected });
+    assert.deepEqual(tuningLog('wing', result([], []), translate), []);
+    assert.deepEqual(tuningLog('wing', result([{ key: 'fw_p_yaw', from: 50, to: 20, profile: 1 }], []), translate),
+        ['fixedWingTuningApplied[fixedWingKind_wing; fw_p_yaw 50 → 20 (sensorProfile2)]']);
+    assert.deepEqual(tuningLog('tail', result([{ key: 'nav_wp_radius', from: 1000, to: 800 }], [{ key: 'fw_d_yaw', to: 20, profile: 2 }]), translate),
+        ['fixedWingTuningApplied[fixedWingKind_tail; nav_wp_radius 1000 → 800]', 'fixedWingTuningRejected[fw_d_yaw → 20 (sensorProfile3)]']);
+    assert.deepEqual(tuningLog('tail', result([], [{ key: 'fw_d_yaw', to: 20, profile: 0 }]), translate),
+        ['fixedWingTuningRejected[fw_d_yaw → 20 (sensorProfile1)]']);
 });

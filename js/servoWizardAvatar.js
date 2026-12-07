@@ -35,13 +35,10 @@ function escapeXml(text) {
     return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Elevons as the ailerons; a surface without a side as the right one; roles without a colour as options
 function colorOf(s) {
-    if (s.role === 'elevon') return COLORS['aileron' + s.side];
-    if ((s.role === 'aileron' || s.role === 'flap') && !s.side) return COLORS[s.role + 'R'];
-    if (s.role === 'aileron' || s.role === 'flap') return COLORS[s.role + s.side];
-    if (s.role === 'vtail') return COLORS['vtail' + s.side];
-    if (s.role === 'elevator' || s.role === 'rudder' || s.role === 'spoiler' || s.role === 'gimbal' || s.role === 'free') return COLORS[s.role];
-    return COLORS.option;
+    const role = s.role === 'elevon' ? 'aileron' : s.role;
+    return COLORS[role + (s.side || 'R')] || COLORS[role] || COLORS.option;
 }
 
 // x on the half wing for a span fraction, side 'L' grows to the left
@@ -92,6 +89,7 @@ function shapeOf(s, index) {
 }
 
 const GIMBAL_SHORT = { tilt: 'T', pan: 'P', roll: 'R' };
+const STATE_CLASSES = { selected: 'is-selected', assigned: 'is-assigned', pending: 'is-pending', error: 'is-error', deflection: 'is-moving' };
 
 function arrowFor(s, deflection) {
     if (!deflection) return '';
@@ -99,6 +97,43 @@ function arrowFor(s, deflection) {
     if (s.kind === 'side' || s.kind === 'pan' || s.kind === 'roll') return deflection > 0 ? '▶' : '◀';
     if (s.kind === 'ext') return deflection > 0 ? '⬇' : '⬆';
     return deflection > 0 ? '+' : '−';
+}
+
+// Text on a surface: its label, else the axis of a gimbal or the name of a free channel
+function textOf(s, st) {
+    if (st.label) return st.label;
+    if (s.role === 'gimbal') return GIMBAL_SHORT[s.kind];
+    return s.role === 'free' ? s.name : '';
+}
+
+// Where the arrow of a surface with shape r goes: behind the trailing edge for wing and tail,
+// right of the fin, else above
+function arrowAt(s, r) {
+    const zone = s.avatar?.zone;
+    if (zone === 'fin') return [r.x + r.w + 10, r.y + r.h / 2 + 4];
+    return [r.x + r.w / 2, zone === 'wing' || zone === 'tail' ? r.y + r.h + 13 : r.y - 3];
+}
+
+const rectSvg = (r, fill) => `<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${Math.max(4, r.w).toFixed(1)}" height="${r.h.toFixed(1)}" rx="2" fill="${fill}"/>`;
+const textSvg = (kind, [x, y], text) => (text
+    ? `<text class="servo-wizard-surface-${kind}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle">${text}</text>`
+    : '');
+
+// One surface: a clickable group with its rectangle, text and motion arrow; st: its state
+function surfaceSvg(s, st, index) {
+    const r = shapeOf(s, index);
+    const classes = Object.keys(STATE_CLASSES).filter((k) => st[k]).map((k) => STATE_CLASSES[k]);
+    const out = [`<g class="${['servo-wizard-surface', ...classes].join(' ')}" data-surface="${escapeXml(s.id)}" tabindex="0" role="button">`];
+    // one servo for both ailerons: the left one too, its arrow the other way (+1 = right up, left down)
+    if (s.avatar?.both) {
+        const l = shapeOf({ ...s, side: 'L' }, index);
+        out.push(rectSvg(l, COLORS.aileronL), textSvg('arrow', arrowAt(s, l), arrowFor(s, -(st.deflection || 0))));
+    }
+    out.push(rectSvg(r, colorOf(s)),
+        textSvg('label', [r.x + r.w / 2, r.y + r.h / 2 + 4], escapeXml(textOf(s, st) || '')),
+        textSvg('arrow', arrowAt(s, r), arrowFor(s, st.deflection)),
+        '</g>');
+    return out.join('');
 }
 
 /*
@@ -125,48 +160,16 @@ function renderAvatar(surfaces, opts = {}) {
     // flying wing: elevons and no tail plane (with a yaw servo the rudder sits at the end of the body, in the fin)
     const tailless = surfaces.some((s) => s.role === 'elevon') && !surfaces.some((s) => ['elevator', 'vtail'].includes(s.role));
     if (!tailless) {
-        out.push(`<path d="M${cx - TAIL.HALF_SPAN} ${tailY + (vtail ? 6 : 4)} L${cx + TAIL.HALF_SPAN} ${tailY + (vtail ? 6 : 4)} L${cx + TAIL.HALF_SPAN} ${tailY + TAIL.DEPTH} L${cx - TAIL.HALF_SPAN} ${tailY + TAIL.DEPTH} Z"/>`);
+        const top = tailY + (vtail ? 6 : 4);
+        out.push(`<path d="M${cx - TAIL.HALF_SPAN} ${top} L${cx + TAIL.HALF_SPAN} ${top} L${cx + TAIL.HALF_SPAN} ${tailY + TAIL.DEPTH} L${cx - TAIL.HALF_SPAN} ${tailY + TAIL.DEPTH} Z"/>`);
     }
     out.push('</g>');
     // Flight direction arrow, as in the preset images
     out.push(`<path fill="#ffffff" d="M${cx} 34 l9 14 h-5 v16 h-8 v-16 h-5 z"/>`);
 
-    surfaces.forEach((s, i) => {
-        const st = state[s.id] || {};
-        const r = shapeOf(s, i);
-        const cls = ['servo-wizard-surface'];
-        if (st.selected) cls.push('is-selected');
-        if (st.assigned) cls.push('is-assigned');
-        if (st.pending) cls.push('is-pending');
-        if (st.error) cls.push('is-error');
-        if (st.deflection) cls.push('is-moving');
-        out.push(`<g class="${cls.join(' ')}" data-surface="${escapeXml(s.id)}" tabindex="0" role="button">`);
-        // one servo for both ailerons: the left one too, its arrow the other way (+1 = right up, left down)
-        if (s.avatar && s.avatar.both) {
-            const l = shapeOf(Object.assign({}, s, { side: 'L' }), i);
-            out.push(`<rect x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" width="${Math.max(4, l.w).toFixed(1)}" height="${l.h.toFixed(1)}" rx="2" fill="${COLORS.aileronL}"/>`);
-            const la = arrowFor(s, -(st.deflection || 0));
-            if (la) out.push(`<text class="servo-wizard-surface-arrow" x="${(l.x + l.w / 2).toFixed(1)}" y="${(l.y + l.h + 13).toFixed(1)}" text-anchor="middle">${la}</text>`);
-        }
-        out.push(`<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${Math.max(4, r.w).toFixed(1)}" height="${r.h.toFixed(1)}" rx="2" fill="${colorOf(s)}"/>`);
-        let text = st.label || '';
-        if (!text && s.role === 'gimbal') text = GIMBAL_SHORT[s.kind];
-        if (!text && s.role === 'free') text = s.name || '';
-        const arrow = arrowFor(s, st.deflection);
-        const tx = r.x + r.w / 2, ty = r.y + r.h / 2 + 4;
-        if (text) out.push(`<text class="servo-wizard-surface-label" x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle">${escapeXml(text)}</text>`);
-        if (arrow) {
-            // arrow next to the surface: behind the trailing edge for wing and tail, else above
-            const zone = s.avatar && s.avatar.zone;
-            let ax = tx, ay = r.y - 3;
-            if (zone === 'wing' || zone === 'tail') ay = r.y + r.h + 13;
-            if (zone === 'fin') { ax = r.x + r.w + 10; ay = ty; }
-            out.push(`<text class="servo-wizard-surface-arrow" x="${ax.toFixed(1)}" y="${ay.toFixed(1)}" text-anchor="middle">${arrow}</text>`);
-        }
-        out.push('</g>');
-    });
+    surfaces.forEach((s, i) => out.push(surfaceSvg(s, state[s.id] || {}, i)));
     out.push('</svg>');
     return out.join('');
 }
 
-export { renderAvatar, COLORS as AVATAR_COLORS, VIEW as AVATAR_VIEW };
+export { renderAvatar, COLORS as AVATAR_COLORS };

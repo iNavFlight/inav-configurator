@@ -6915,7 +6915,7 @@
         "message": "Throws-Wizard öffnen"
     },
     "servoDeflectionsOpenHint": {
-        "message": "Die Ausschläge aller Steuerflächen in %, je Fläche mit einem Schieber eingestellt und am Flugzeug gemessen. Verfügbar, sobald der Servo Wizard durchgelaufen ist; lässt sich jederzeit wieder öffnen, um erflogene Ausschläge einzustellen."
+        "message": "Neutralpunkte und Ausschläge aller Steuerflächen in %, je Fläche mit einem Schieber eingestellt und am Flugzeug gemessen. Verfügbar, sobald der Servo Wizard durchgelaufen ist; lässt sich jederzeit wieder öffnen, um erflogene Ausschläge einzustellen."
     },
     "servoDeflectionsTitle": {
         "message": "Throws-Wizard"
@@ -6924,7 +6924,7 @@
         "message": "Die Fläche des entsperrten Schiebers ist markiert. Ein Klick auf eine Fläche springt zu ihrem Kästchen."
     },
     "servoDeflectionsIntro": {
-        "message": "Schieber entsperren, um die Steuerfläche in die gewünschte Position zu fahren."
+        "message": "Schieber entsperren, um die Steuerfläche in die gewünschte Position zu fahren. Zuerst den Neutralpunkt einstellen: Die Ausschläge zählen ab dort und wandern mit."
     },
     "servoDeflectionsSaveTitle": {
         "message": "Speichern"
@@ -6933,16 +6933,19 @@
         "message": "Auf den Flight Controller schreiben"
     },
     "servoDeflectionsSaveNote": {
-        "message": "Speichern schreibt die Mixer-Gewichte und die Endpunkte (min / max) dieser Servos, liest sie zurück und speichert ins EEPROM. Die Endpunkte werden die äußersten der hier eingestellten Werte."
+        "message": "Speichern schreibt Neutralpunkte (Mitte) und Endpunkte (min / max) dieser Servos, liest sie zurück und speichert ins EEPROM; danach gehen die Flächen auf den neuen Neutralpunkt. Die Mixer-Gewichte bleiben, wie sie sind; sie werden im Mixer-Tab eingestellt."
     },
     "servoDeflectionsSaved": {
         "message": "Ruderausschläge auf den Flight Controller geschrieben."
     },
     "servoDeflectionsNoBuild": {
-        "message": "Erst den Servo Wizard durchlaufen: Der Throws-Wizard arbeitet auf dem Mixer, den er geschrieben hat (dessen Regeln dürfen seitdem nicht geändert sein)."
+        "message": "Erst den Servo Wizard durchlaufen: Der Throws Wizard arbeitet auf den Servos des Mixers, den er geschrieben hat."
     },
     "servoDeflectionsLock": {
         "message": "Sperre"
+    },
+    "servoDeflectionsFn_neutral": {
+        "message": "Neutralpunkt"
     },
     "servoDeflectionsFn_up": {
         "message": "Hoch"
@@ -6950,41 +6953,11 @@
     "servoDeflectionsFn_down": {
         "message": "Runter"
     },
-    "servoDeflectionsFn_rollUp": {
-        "message": "Rollen hoch"
-    },
-    "servoDeflectionsFn_rollDown": {
-        "message": "Rollen runter"
-    },
     "servoDeflectionsFn_left": {
         "message": "Links"
     },
     "servoDeflectionsFn_right": {
         "message": "Rechts"
-    },
-    "servoDeflectionsFn_yawLeft": {
-        "message": "Gieren links"
-    },
-    "servoDeflectionsFn_yawRight": {
-        "message": "Gieren rechts"
-    },
-    "servoDeflectionsFn_fullSpan": {
-        "message": "Full Span Ailerons"
-    },
-    "servoDeflectionsFn_snap": {
-        "message": "Snap Flaps"
-    },
-    "servoDeflectionsFn_speed": {
-        "message": "Speed"
-    },
-    "servoDeflectionsFn_thermal": {
-        "message": "Thermik"
-    },
-    "servoDeflectionsFn_brakeFlap": {
-        "message": "Butterfly runter"
-    },
-    "servoDeflectionsFn_brakeAileron": {
-        "message": "Butterfly hoch"
     },
     "servoDeflectionsFn_retracted": {
         "message": "Eingefahren"
@@ -6992,17 +6965,11 @@
     "servoDeflectionsFn_extended": {
         "message": "Ausgefahren"
     },
-    "servoDeflectionsProblem_NOT_REACHED": {
-        "message": "$1: Der Mixer auf dem FC hat für diesen Wert keine Regel (erreicht: $2). Servo Wizard neu durchlaufen."
-    },
-    "servoDeflectionsProblem_WRONG_SIDE": {
-        "message": "$1: Dieser Wert liegt auf der anderen Seite der Mitte, als sich die Fläche dafür bewegt. Servo Wizard neu durchlaufen."
-    },
-    "servoDeflectionsProblem_TOO_MANY_RULES": {
-        "message": "Unterschiedliche Ausschläge hoch und runter brauchen zwei Regeln je Achse: $2 Regeln, der FC nimmt $3. Bei einigen Flächen hoch und runter gleich setzen."
+    "servoDeflectionsProblem_MIDDLE_RANGE": {
+        "message": "$1: Die Mitte ($2 µs) liegt außerhalb 1000..2000 µs; zuerst im Outputs-Tab setzen."
     },
     "servoDeflectionsSidesDiffer": {
-        "message": "Links und rechts sind gerade verschieden (angezeigt: Mittelwert). Speichern macht sie gleich."
+        "message": "Links und rechts sind gerade verschieden (angezeigt: Mittelwert). Speichern gleicht eine Richtung an, sobald du ihren Schieber bewegst."
     },
     "servoDeflectionsNoOutput": {
         "message": "Der Flight Controller hat die Servostellungen nicht gemeldet; es wird nichts gehalten."
@@ -7011,10 +6978,10 @@
         "message": "Ein Servo konnte nicht freigegeben werden ($1). Erneut versuchen; solange ein Servo gehalten wird, wird nichts gespeichert."
     },
     "servoDeflectionsRestored": {
-        "message": "Ausschläge nicht gespeichert: Mischer und Servoeinstellungen von vorher wurden zurückgeschrieben (RAM)."
+        "message": "Ausschläge nicht gespeichert: Die vorherigen Neutral- und Endpunkte wurden zurückgeschrieben (RAM)."
     },
     "servoDeflectionsRestoreFailed": {
-        "message": "Zurückschreiben des vorherigen Mischers fehlgeschlagen ($1): Der Flight Controller kann einen halb geschriebenen Mischer im RAM haben. Nicht speichern; neu verbinden oder neu starten."
+        "message": "Zurückschreiben der vorherigen Neutral- und Endpunkte fehlgeschlagen ($1): Der Flight Controller kann halb geschriebene Werte im RAM haben. Nicht speichern; neu verbinden oder neu starten."
     },
     "servoWizardHeldNoSave": {
         "message": "Nicht gespeichert: Ein Servo wird noch gehalten oder MANUAL ist noch gesetzt. Freigeben (oder neu verbinden) und erneut speichern."
@@ -7160,9 +7127,6 @@
     "servoWizardSpoilerCenter": {
         "message": "1 zentrales Servo"
     },
-    "servoWizardTailDrive": {
-        "message": "Leitwerk und Antrieb"
-    },
     "servoWizardAirframe": {
         "message": "Bauform und Fläche"
     },
@@ -7292,6 +7256,9 @@
     "servoWizardChannel_camber": {
         "message": "Wölbung"
     },
+    "servoWizardChannel_butterfly": {
+        "message": "Butterfly (Crow)"
+    },
     "servoWizardChannel_gear": {
         "message": "Fahrwerk"
     },
@@ -7391,8 +7358,11 @@
     "servoWizardBack": {
         "message": "Zurück"
     },
+    "servoWizardRebootTitle": {
+        "message": "Neustart für die Servo-Ausgänge"
+    },
     "servoWizardRebootIntro": {
-        "message": "Der FC legt seine Motor- und Servo-Ausgänge und den FLAPERON-Modus nur beim Start an. Der Wizard schreibt einen vorläufigen Mischer für $1 Servos, speichert ihn, startet den FC neu und macht nach dem Wiederverbinden weiter. Ab dann folgt keine Fläche den Knüppeln, auch nicht nach dem Stromlos-Machen, bis der Wizard fertig ist oder du „Abbrechen und wiederherstellen“ wählst. Der bisherige Mischer bleibt als Sicherung erhalten."
+        "message": "Dieser Aufbau braucht $1 Servo-Ausgänge, und der FC legt seine Motor- und Servo-Ausgänge nur beim Start an. Der Wizard schreibt einen vorläufigen Mischer für diese Servos, speichert ihn, startet den FC neu und macht nach dem Wiederverbinden weiter. Ab dann folgt keine Fläche den Knüppeln, auch nicht nach dem Stromlos-Machen, bis der Wizard fertig ist oder du „Abbrechen und wiederherstellen“ wählst. Der bisherige Mischer bleibt als Sicherung erhalten."
     },
     "servoWizardWriteProvisional": {
         "message": "Vorläufigen Mischer schreiben und neu starten"
@@ -7456,6 +7426,51 @@
     },
     "servoWizardWhichDirection": {
         "message": "$1 steht jetzt aus der Mitte. In welche Richtung?"
+    },
+    "servoWizardDirCameraUp": {
+        "message": "Kamera hoch"
+    },
+    "servoWizardDirCameraDown": {
+        "message": "Kamera runter"
+    },
+    "servoWizardDirCameraLeft": {
+        "message": "Kamera links"
+    },
+    "servoWizardDirCameraRight": {
+        "message": "Kamera rechts"
+    },
+    "servoWizardDirCameraRollLeft": {
+        "message": "Kamera rollt links"
+    },
+    "servoWizardDirCameraRollRight": {
+        "message": "Kamera rollt rechts"
+    },
+    "servoWizardWhichGimbalAxis": {
+        "message": "Die Kamera steht jetzt aus der Mitte. Welche Achse hat sich bewegt, und wohin? Rollen von hinten gesehen, aus Sicht des Piloten."
+    },
+    "servoWizardSkipElement": {
+        "message": "Noch nicht eingebautes Element"
+    },
+    "servoWizardSkipHelp": {
+        "message": "Lässt dieses Element im Lauf aus: keine Servo-Regel, keine Endpunkte, sein Ausgang bleibt, wie er ist. Der nächste Lauf bietet es wieder an."
+    },
+    "servoWizardSkip": {
+        "message": "Element überspringen"
+    },
+    "servoWizardSkippedList": {
+        "message": "Übersprungen: $1"
+    },
+    "servoWizardSkipped": {
+        "message": "übersprungen"
+    },
+    "servoWizardUnskip": {
+        "message": "Rückgängig"
+    },
+    "servoWizardSkippedPrimary": {
+        "message": "Übersprungen: $1. Ohne diese Steuerfläche ist das Modell nicht steuerbar."
+    },
+    "servoWizardReviewAllSkipped": {
+        "message": "Alle Elemente wurden übersprungen, es gibt nichts zu schreiben."
     },
     "servoWizardDirUp": {
         "message": "Endleiste hoch"
@@ -7566,7 +7581,10 @@
         "message": "Neu durchschalten"
     },
     "servoWizardToControl": {
-        "message": "Weiter: Kontrolle mit der Funke"
+        "message": "Weiter: Bewegungen prüfen"
+    },
+    "servoWizardNoFcId": {
+        "message": "Die eindeutige ID des Flight Controllers wurde nicht gelesen. Der Servo Wizard speichert seine Daten je physischem Flight Controller und startet ohne sie nicht; neu verbinden."
     },
     "servoWizardPoseRelease": {
         "message": "Servos freigeben (Funke)"
@@ -7632,7 +7650,7 @@
         "message": "Vom Wizard genutzte Logic Conditions (Motorsperre, Stellungen des Wölbklappen-Schalters): $1"
     },
     "servoWizardApplyNote": {
-        "message": "Feinabstimmung von Ausschlägen und Endpunkten bleibt im Outputs- und Mixer-Tab."
+        "message": "Feinabstimmung danach: Ausschläge (Endpunkte) im Throws Wizard, Gewichte im Mixer-Tab."
     },
     "servoWizardApplyNoteButterfly": {
         "message": "Der Höhenruder-Ausgleich bei Butterfly ist ein Platzhalter und muss am Modell erflogen werden."

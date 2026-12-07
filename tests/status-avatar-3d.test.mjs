@@ -11,24 +11,13 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
-import { makeHarness } from './helpers/harness.mjs';
+import { loadMixerModel } from './helpers/mixerModel.mjs';
 import { createStatusAvatar, fitSpan } from '../js/statusAvatar3d.js';
 
-const { repoRoot, rewriteAndWrite } = makeHarness(import.meta.url, 'status-avatar-3d.test.mjs', 'status-avatar-');
-const fileUrl = (rel) => pathToFileURL(join(repoRoot, rel)).href;
-const motorMixRuleUrl = rewriteAndWrite('js/motorMixRule.js', [
-    [/from '\.\/helpers'/, `from '${fileUrl('js/helpers.js')}'`, 'helpers import'],
-], 'motorMixRule');
-const modelUrl = rewriteAndWrite('js/model.js', [
-    [/from '\.\/motorMixRule'/, `from '${motorMixRuleUrl}'`, 'motorMixRule import'],
-    [/from '\.\/servoMixRule'/, `from '${fileUrl('js/servoMixRule.js')}'`, 'servoMixRule import'],
-], 'model');
-const { mixer } = await import(modelUrl);
-const allPresets = mixer.getLegacyList().concat(mixer.getList().filter((p) => !p.legacy));
+const { allPresets, repoRoot } = await loadMixerModel(import.meta.url, 'status-avatar-3d.test.mjs', 'status-avatar-');
 
 // As tabs/setup.js
 const CAMERA_DISTANCE = 125;
@@ -186,9 +175,11 @@ describe('alignment tool avatar size', () => {
     const [small] = num(/const AVATAR_RADIUS = (\d+);/);
     const [cx, cy, cz] = num(/camera\.position\.set\((-?\d+), (-?\d+), (-?\d+)\)/);
     const [fov, near] = num(/new THREE\.PerspectiveCamera\((\d+), [^,]+, (\d+), \d+\)/);
-    assert.ok(/createFcAvatar\(AVATAR_RADIUS_ON_AIRFRAME\);\s*if \(self\.avatar && !self\.avatar\.mount\) self\.avatar\.setRadius\(AVATAR_RADIUS\);/.test(src),
-        'tab: large radius, small one without a mount');
-    assert.deepEqual([onAirframe, small], [252, 42]);
+
+    test('tab: large radius, small one without a mount', () => {
+        assert.match(src, /createFcAvatar\(AVATAR_RADIUS_ON_AIRFRAME\);\s*if \(avatar && !avatar\.mount\) avatar\.setRadius\(AVATAR_RADIUS\);/);
+        assert.deepEqual([onAirframe, small], [252, 42]);
+    });
 
     for (const preset of allPresets) {
         test(`${preset.id} ${preset.name}`, () => {

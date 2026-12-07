@@ -13,9 +13,8 @@
  *   mixerPreview3d.dispose()   on tab cleanup
  */
 
-import { describePreset, describeBuild } from './vehicle3dModel.js';
 import { createVehicleViewer } from './vehicle3dViewer.js';
-import { previewSource } from './mixerPreviewModel.js';
+import { previewSource, previewDescription } from './mixerPreviewModel.js';
 
 // Labels in the small preview: smaller than on the wizard page (vehicle3dScene.js default 20 px)
 const LABEL_PIXELS = 13;
@@ -58,10 +57,7 @@ const mixerPreview3d = {
                 return false;
             }
         }
-        const description = src.kind === 'build'
-            ? describeBuild(src.build, { labels: src.labels })
-            : describePreset(src.preset, { servoMixer: src.servoMixer, motorMixer: src.motorMixer, reversed: src.reversed });
-        state.viewer.setDescription(description, src.key);
+        state.viewer.setDescription(previewDescription(src), src.key);
         // build: every surface gets its label or none (describeBuild would number the rest)
         state.viewer.show({ labels: src.kind === 'build' ? src.labels : undefined });
         $preview.addClass('has-3d');

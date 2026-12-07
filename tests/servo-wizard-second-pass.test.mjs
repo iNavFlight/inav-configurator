@@ -1,0 +1,309 @@
+#!/usr/bin/env node
+/**
+ * Servo wizard: what is left on the FC and in the store after "identify again", a skipped
+ * element, a skipped element taken back, and a Throws Wizard save before the next run.
+ * The page's own functions (tabs/servoWizard.js, cut out of the source: the module needs the
+ * browser) run against a simulated FC. Expected values by hand, servos 1000..2000 around 1500
+ * unless noted.
+ */
+
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as G from '../js/servoWizardGenerator.js';
+import * as S from '../js/servoWizardSession.js';
+
+const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
+
+function cut(start, end) {
+    const from = tab.indexOf(start);
+    assert.ok(from >= 0, start);
+    return tab.slice(from, tab.indexOf(end, from) + end.length);
+}
+const SOURCE = [
+    ...['function planFinal() {', 'async function writeLogicConditionSlots(', 'async function writeFinalToRam() {',
+        'async function writeRunServoConfigs() {', 'async function unskip(', 'async function nextPosition() {',
+        'async function open(', 'function rememberThrows(', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
+    ...['const runGen = ', 'const runServoConfigs = ', 'const buildIndexes = '].map((s) => cut(s, ';\n')),
+    `async function ${cut('writeDeflections(plan, backup) {', '\n    }')}`,
+].join('\n');
+
+const lcOf = (patch = {}) => ({ ...G.EMPTY_LOGIC_CONDITION, ...patch });
+const servoOf = (patch = {}) => ({ min: 1000, max: 2000, middle: 1500, rate: 100, ...patch });
+const ans = (surface, measured = 1) => ({ surface, seen: measured, measured });
+
+/* A run on a simulated FC. servos / lcs: patches by index of the FC before the run. */
+function wizard(build, { servos = {}, lcs = {}, result = null, key = 'FC-1' } = {}) {
+    const fc = {
+        servo: Array.from({ length: 18 }, (_, i) => servoOf(servos[i])),
+        lc: Array.from({ length: 64 }, (_, i) => lcOf(lcs[i])),
+        rules: [], calls: [], log: [],
+    };
+    const copy = (x) => JSON.parse(JSON.stringify(x));
+    const gen = G.generate(build);
+    let lcAsLoaded = copy(fc.lc);
+    const W = { build: gen.build, gen, skipped: [], assignment: [], checks: {}, pos: 0, page: 'review', lcTouched: [], lcWrites: [], motorSlots: 0,
+        backup: { servoConfig: copy(fc.servo), logicConditions: copy(fc.lc) }, session: { restore: async () => true, center: async () => {} } };
+    const db = { entry: { build: gen.build, result } };
+    const noop = async () => {};
+    const call = (name) => async () => { fc.calls.push(name); };
+    const env = { ...G, ...S, W, FIRST_SERVO: 1, FC: { SERVO_CONFIG: copy(fc.servo), MIXER_CONFIG: {} }, MSPCodes: {},
+        GUI: { log: (m) => fc.log.push(m) }, t: (k) => k, errorText: String, logError: (e) => { throw e; },
+        savedEntry: () => db.entry, saveBuild: (b, r) => { db.entry = copy({ build: b, result: r || db.entry.result }); },
+        // the page's copy of the logic conditions: as loaded before the run, until reload()
+        readLogicConditionsPlain: () => copy(lcAsLoaded),
+        logicConditionPayload: (c) => c,
+        mspCall: async (_, { index, role, ...c }) => { fc.lc[index] = { ...c }; },
+        fcIo: { writeServoConfig: async (i, c) => { fc.servo[i] = { ...c }; }, readServoConfig: async () => copy(fc.servo) },
+        putServoRules: (r) => { fc.rules = r; }, motorPlanFor: () => ({ write: false }), ControlPose: function Pose() {},
+        servoOutputs: (n) => ({ positions: Array.from({ length: n }, (_, p) => ({ label: `S${p + 1}` })) }),
+        saveToEeprom: async () => {
+            if (fc.refuses) throw new Error('refused');
+            fc.eeprom = copy({ servo: fc.servo, lc: fc.lc });
+        },
+        fcKey: () => key, showView: call('showView'), guarded: call('guarded'), ensureSession: call('session'),
+        gotoPosition: async (p) => { W.pos = p; }, fixedWingKind: () => null, problemText: (p) => p.code,
+        restoreDeflectionBackup: call('restore'), render: () => {},
+    };
+    for (const name of ['setMixerConfigForBuild', 'saveMixerConfig', 'sendServoRules', 'stopWatchdog', 'startWatchdog', 'saveRun', 'showCheck',
+        'releasePose', 'clearRun', 'applyTuning', 'rebootFc']) env[name] = noop;
+    const page = new Function(...Object.keys(env), `${SOURCE}\nreturn { ACTIONS, unskip, nextPosition, open, writeDeflections };`)(...Object.values(env));
+    const pass = async (assignment, skipped = []) => {
+        W.assignment = assignment;
+        W.skipped = skipped;
+        await page.ACTIONS['to-control']();
+    };
+    const reload = () => { lcAsLoaded = copy(fc.lc); };
+    return { W, fc, db, page, pass, reload, apply: () => page.ACTIONS.apply() };
+}
+
+const four = [ans('aileron1L'), ans('aileron1R'), ans('elevator'), ans('rudder')];
+
+describe('identify again: nothing of the pass before stays on the FC', () => {
+    test('mast skipped in the second pass: the motor lock of the first pass is gone, other conditions stay', async () => {
+        const user = { enabled: 1, operation: 2, operandAType: 1, operandAValue: 12, operandBValue: 1500 };
+        const w = wizard({ ailerons: 1, drive: 'mast' }, { lcs: { 1: user } });
+        await w.pass([...four, ans('mast')]);
+        // slots 0, 2, 3, 4 (1 is taken): the lock ends in OVERRIDE_THROTTLE (29)
+        assert.deepEqual(w.W.lcTouched, [0, 2, 3, 4]);
+        assert.equal(w.fc.lc[4].operation, 29);
+        await w.pass([...four, null], ['mast']);
+        await w.apply();
+        assert.deepEqual(w.fc.eeprom.lc, Array.from({ length: 64 }, (_, i) => lcOf(i === 1 ? user : {})));
+        assert.deepEqual(w.db.entry.result.lc, []);
+    });
+
+    test('the same pass twice: the same slots, each written once, also after the page read them anew (failed restore)', async () => {
+        const w = wizard({ ailerons: 1, drive: 'mast' });
+        await w.pass([...four, ans('mast')]);
+        w.reload();
+        await w.pass([...four, ans('mast')]);
+        assert.deepEqual(w.W.lcWrites.map((c) => c.index), [0, 1, 2, 3]);
+        assert.deepEqual(w.fc.lc.map((c, i) => (c.enabled ? i : -1)).filter((i) => i >= 0), [0, 1, 2, 3]);
+    });
+
+    test('the motor lock of an earlier run, skipped, then taken back: the lock is on the FC again', async () => {
+        const first = wizard({ ailerons: 1, drive: 'mast' });
+        await first.pass([...four, ans('mast')]);
+        await first.apply();
+        const lock = first.fc.eeprom.lc.slice(0, 4);
+        const w = wizard({ ailerons: 1, drive: 'mast' }, { lcs: lock, result: first.db.entry.result });
+        await w.pass([...four, null], ['mast']);
+        assert.deepEqual(w.fc.lc.slice(0, 4), [lcOf(), lcOf(), lcOf(), lcOf()]);
+        await w.pass([...four, ans('mast')]);
+        assert.deepEqual(w.fc.lc.slice(0, 4), lock);
+    });
+
+    test('camber conditions set on the Modes tab survive flaps skipped in the first pass only', async () => {
+        const build = { ailerons: 1, flaps: 1, butterfly: false };
+        const full = [ans('flap1L'), ans('aileron1L'), ans('flap1R'), ans('aileron1R'), ans('elevator'), ans('rudder')];
+        const first = wizard(build);
+        await first.pass(full);
+        await first.apply();
+        const lcs = first.fc.eeprom.lc.slice(0, 3);
+        lcs[0].operandBValue = 1800; // speed threshold, Modes tab
+        const w = wizard(build, { lcs, result: first.db.entry.result });
+        await w.pass([null, ans('aileron1L'), null, ans('aileron1R'), ans('elevator'), ans('rudder')], ['flap1L', 'flap1R']);
+        assert.equal(w.fc.lc[0].enabled, 0);
+        await w.pass(full);
+        assert.deepEqual(w.fc.lc.slice(0, 3), lcs);
+    });
+
+    test('a servo empty in the second pass has its config from before the run, in RAM and in the EEPROM', async () => {
+        const before = servoOf({ min: 1100, max: 1950, middle: 1520, rate: 70 });
+        const w = wizard({ ailerons: 1, gear: true }, { servos: { 5: before } });
+        // pass 1: the right aileron on servo 5, reversed: symmetric with the smaller side, 420 us
+        await w.pass([ans('aileron1L'), ans('gear'), ans('elevator'), ans('rudder'), ans('aileron1R', -1)]);
+        assert.deepEqual(w.fc.servo[5], { min: 1100, max: 1940, middle: 1520, rate: -100 });
+        await w.pass([...four, null], ['gear']);
+        assert.deepEqual(w.fc.servo[5], before);
+        // whatever is in RAM by then
+        w.fc.servo[5] = servoOf({ rate: 0 });
+        await w.apply();
+        assert.deepEqual(w.fc.eeprom.servo[5], before);
+    });
+});
+
+describe('skipped element taken back', () => {
+    test('two skipped, one taken back: every servo where nothing moved is asked again, the others are not', async () => {
+        const w = wizard({ ailerons: 1, gear: true, spoilers: 'center' });
+        // build order: ailerons, spoiler, elevator, rudder, gear; servos 2 and 5 are empty
+        Object.assign(w.W, { skipped: ['spoiler', 'gear'],
+            assignment: [ans('aileron1L'), null, ans('aileron1R'), ans('elevator'), null, ans('rudder')] });
+        await w.page.unskip('gear');
+        assert.deepEqual([w.W.page, w.W.pos, w.W.skipped], ['identify', 1, ['spoiler']]);
+        w.W.assignment[1] = null;       // nothing there: on to servo 5, not to the review
+        await w.page.nextPosition();
+        assert.deepEqual([w.W.page, w.W.pos], ['identify', 4]);
+        w.W.assignment[4] = ans('gear');
+        await w.page.nextPosition();
+        assert.equal(w.W.page, 'review');
+        assert.deepEqual(G.checkAssignment(G.skipElements(w.W.gen, w.W.skipped).surfaces, w.W.assignment), []);
+    });
+});
+
+describe('without the unique ID of the FC', () => {
+    test('the wizard does not open: no view (MANUAL slot), no read, only a message', async () => {
+        const w = wizard({ ailerons: 1 }, { key: null });
+        await w.page.open('build');
+        assert.deepEqual([w.fc.calls, w.fc.log], [[], ['servoWizardNoFcId']]);
+    });
+});
+
+describe('endpoint memory over a run with a skipped aileron', () => {
+    test('the full run after it does not shorten the differential a second time', async () => {
+        const build = { ailerons: 1, differential: 'endpoints' }; // ratio 0.6
+        const run = async (from, assignment, skipped) => {
+            const w = wizard(build, { servos: from?.fc.eeprom.servo, result: from?.db.entry.result });
+            await w.pass(assignment, skipped);
+            await w.apply();
+            return w;
+        };
+        const r1 = await run(null, four);
+        // measured +1: down is below the middle, 500 x 0.6 = 300 us
+        assert.deepEqual(r1.fc.eeprom.servo[1], servoOf({ min: 1200 }));
+        const r2 = await run(r1, [null, ...four.slice(1)], ['aileron1L']);
+        assert.deepEqual(r2.fc.eeprom.servo[1], servoOf({ min: 1200 }));
+        const r3 = await run(r2, four);
+        assert.deepEqual(r3.fc.eeprom.servo[1], servoOf({ min: 1200 }));
+    });
+});
+
+describe('first servo without a rule', () => {
+    test('a flap without any function on servo 1: the placeholder keeps the outputs where they are', () => {
+        const g = G.generate({ ailerons: 1, flaps: 1, butterfly: false, camberFlaps: false, fullSpanAilerons: false, snapFlaps: false });
+        const m = G.buildMixer(g, [ans('flap1L'), ans('flap1R'), ...four]);
+        assert.deepEqual(m.problems, []);
+        // FEATURE_FLAPS (14) at 1 %, once; the flap on servo 2 needs none
+        assert.deepEqual(m.rules.filter((r) => r.target < 3).map((r) => [r.target, r.input, r.rate]), [[1, 14, 1]]);
+        assert.equal(Math.min(...m.rules.map((r) => r.target)), 1);
+    });
+});
+
+describe('throws set in the Throws Wizard survive the next run', () => {
+    // up 90 % / down 40 %: servo 1 (left, measured +1) max 1950 / min 1300; servo 2 (right,
+    // measured -1) mirrored: min 1050 / max 1700
+    const answers = [ans('aileron1L'), ans('aileron1R', -1), ans('elevator'), ans('rudder')];
+    const set = [{ index: 1, min: 1300, max: 1950, middle: 1500, rate: 100 }, { index: 2, min: 1050, max: 1700, middle: 1500, rate: -100 }];
+    const ends = (w) => [1, 2].map((i) => [w.fc.eeprom.servo[i].min, w.fc.eeprom.servo[i].max]);
+    const KEPT = [[1300, 1950], [1050, 1700]];
+    const NEW = [[1300, 1700], [1300, 1700]]; // symmetric with the smaller side, 200 us
+
+    async function afterThrows(change = () => {}) {
+        const w = wizard({ ailerons: 1 });
+        await w.pass(answers);
+        await w.apply();
+        change(w.db.entry);
+        await w.page.writeDeflections({ servos: set }, null);
+        return w;
+    }
+    async function nextRun(from, { build = { ailerons: 1 }, assignment = answers, patch = {}, skipped = [] } = {}) {
+        const servos = from.fc.eeprom.servo.map((c, i) => ({ ...c, ...patch[i] }));
+        const w = wizard(build, { servos, result: from.db.entry.result });
+        await w.pass(assignment, skipped);
+        await w.apply();
+        return w;
+    }
+
+    test('kept, also over a third run, a trimmed middle and a run with the aileron skipped', async () => {
+        const second = await nextRun(await afterThrows());
+        assert.deepEqual(ends(second), KEPT);
+        assert.deepEqual(ends(await nextRun(second)), KEPT);
+        assert.deepEqual(ends(await nextRun(second, { patch: { 1: { middle: 1530 } } })), KEPT);
+        const skipped = await nextRun(second, { assignment: [null, ...answers.slice(1)], skipped: ['aileron1L'] });
+        assert.deepEqual(ends(skipped), KEPT);
+        assert.deepEqual(ends(await nextRun(skipped)), KEPT);
+    });
+
+    test('the rest of the result stays (rules, servos, build)', async () => {
+        const { build, result } = (await afterThrows()).db.entry;
+        assert.deepEqual(result.servos, { aileron1L: 1, aileron1R: 2, elevator: 3, rudder: 4 });
+        assert.equal(result.rules.length, 6);
+        assert.equal(build.ailerons, 1);
+        assert.deepEqual(Object.keys(result.throws), ['1', '2']);
+    });
+
+    test('one side changed since (Outputs tab): neither side is kept, both symmetric with their smaller side', async () => {
+        assert.deepEqual(ends(await nextRun(await afterThrows(), { patch: { 1: { max: 1900 } } })), NEW);
+        assert.deepEqual(ends(await nextRun(await afterThrows(), { patch: { 2: { min: 1100 } } })), NEW);
+        assert.deepEqual(ends(await nextRun(await afterThrows(), { patch: { 1: { min: 1350 } } })), [[1350, 1650], NEW[1]]);
+    });
+
+    test('each aileron segment on its own: the inner pair changed, the outer pair stays', () => {
+        const g = G.generate({ ailerons: 2 });
+        // left inner, left outer, right inner, right outer on servos 1..4, all measured +1
+        const a = [...['aileron1L', 'aileron2L', 'aileron1R', 'aileron2R'].map((id) => ans(id)), ans('elevator'), ans('rudder')];
+        const cfg = Object.fromEntries([1, 2, 3, 4].map((i) => [i, servoOf({ min: 1300, max: 1950 })]));
+        const throws = G.throwsMemory([1, 2, 3, 4].map((index) => ({ index, ...cfg[index] })),
+            { aileron1L: 1, aileron2L: 2, aileron1R: 3, aileron2R: 4 }, G.differentialOf(g.build));
+        cfg[3].max = 1900;
+        assert.deepEqual(G.buildMixer(g, a, { servoConfig: cfg, throws }).servos.slice(0, 4).map((s) => [s.min, s.max]),
+            [[1300, 1700], [1300, 1950], [1300, 1700], [1300, 1950]]);
+    });
+
+    test('one servo for both ailerons decides alone', () => {
+        const g = G.generate({ ailerons: 1, singleAileron: true });
+        const throws = G.throwsMemory([{ index: 1, min: 1300, max: 1950, rate: 100 }], { aileron: 1 }, G.differentialOf(g.build));
+        const run = (max) => G.buildMixer(g, [ans('aileron'), ans('elevator'), ans('rudder')],
+            { servoConfig: { 1: servoOf({ min: 1300, max }) }, throws }).servos[0];
+        assert.deepEqual([run(1950).min, run(1950).max], [1300, 1950]);
+        assert.deepEqual([run(1900).min, run(1900).max], [1300, 1700]);
+    });
+
+    test('not kept: the servos drive the other aileron', async () => {
+        const assignment = [ans('aileron1R'), ans('aileron1L', -1), ...answers.slice(2)];
+        assert.deepEqual(ends(await nextRun(await afterThrows(), { assignment })), NEW);
+    });
+
+    test('not kept: the servo turns the other way', async () => {
+        const assignment = [ans('aileron1L', -1), ...answers.slice(1)];
+        assert.deepEqual(ends(await nextRun(await afterThrows(), { assignment })), NEW);
+    });
+
+    test('not kept: another differential ratio or kind', async () => {
+        assert.deepEqual(ends(await nextRun(await afterThrows(), { build: { ailerons: 1, differentialRatio: 0.5 } })), NEW);
+        // by endpoints: down 200 x 0.6 = 120 us, below the middle on servo 1, above it on servo 2
+        assert.deepEqual(ends(await nextRun(await afterThrows(), { build: { ailerons: 1, differential: 'endpoints' } })),
+            [[1380, 1700], [1300, 1620]]);
+    });
+
+    test('the differential is the applied run\'s, not the one of a build edited since without a run', async () => {
+        const from = await afterThrows((entry) => { entry.build.differentialRatio = 0.5; });
+        assert.deepEqual(ends(await nextRun(from, { build: { ailerons: 1, differentialRatio: 0.5 } })), NEW);
+        assert.deepEqual(ends(await nextRun(from)), KEPT);
+    });
+
+    test('a result from before the differential was recorded: the build\'s', async () => {
+        assert.deepEqual(ends(await nextRun(await afterThrows((entry) => { delete entry.result.differential; }))), KEPT);
+    });
+
+    test('a failed save records nothing', async () => {
+        const w = wizard({ ailerons: 1 });
+        await w.pass(answers);
+        await w.apply();
+        w.fc.refuses = true;
+        await assert.rejects(w.page.writeDeflections({ servos: set }, { servoConfig: {} }), /refused/);
+        assert.equal(w.db.entry.result.throws, undefined);
+        assert.ok(w.fc.calls.includes('restore'));
+    });
+});

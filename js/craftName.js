@@ -33,7 +33,10 @@ function isValidCraftName(name) {
 
 // For the header and the radio: the name without trailing spaces
 function craftNameForDisplay(name) {
-    return String(name || '').replace(/ +$/, '');
+    const text = String(name || '');
+    let end = text.length;
+    while (end > 0 && text[end - 1] === ' ') end--;
+    return text.slice(0, end);
 }
 
 // MSP_SET_NAME payload: one byte per character (the name is plain ASCII after cleanCraftName)

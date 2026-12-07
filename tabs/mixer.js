@@ -20,7 +20,7 @@ import servoWizard from './servoWizard';
 import servoDeflections from './servoDeflections';
 import { applyWizardLcOwners } from './../js/servoWizardLcOwners';
 import mixerPreview3d from './../js/mixerPreview3d';
-import { applyFixedWingTuning, fixedWingKind, formatTuningChanges } from './../js/fixedWingTuning.js';
+import { applyFixedWingTuning, fixedWingKind, tuningLog } from './../js/fixedWingTuning.js';
 import periodicStatusUpdater from './../js/periodicStatusUpdater';
 import { presetAirframe } from './../js/servoWizardGenerator';
 
@@ -95,17 +95,10 @@ mixerTab.initialize = function (callback, scrollPosition) {
         if (!armed) {
             helper.selectProfile = (i) => MSP.promise(MSPCodes.MSP_SELECT_SETTING, [i]).then((r) => r !== false);
         }
-        const profileName = (i) => i18n.getMessage('sensorProfile' + (i + 1));
         // a status poll that saw a temporary profile would reload this tab mid-save
         periodicStatusUpdater.stop();
         applyFixedWingTuning(helper, kind).then((changes) => {
-            if (changes.length) {
-                GUI.log(i18n.getMessage('fixedWingTuningApplied', [i18n.getMessage('fixedWingKind_' + kind),
-                    formatTuningChanges(changes, profileName)]));
-            }
-            if (changes.rejected.length) {
-                GUI.log(i18n.getMessage('fixedWingTuningRejected', [formatTuningChanges(changes.rejected, profileName)]));
-            }
+            tuningLog(kind, changes, (key, params) => i18n.getMessage(key, params)).forEach((line) => GUI.log(line));
         }).catch((e) => {
             console.error('fixed wing tuning', e);
             GUI.log(i18n.getMessage('fixedWingTuningFailed', [String(e && e.message || e)]));

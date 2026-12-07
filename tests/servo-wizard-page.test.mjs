@@ -292,7 +292,8 @@ describe('reboot and hidden view (SITL findings)', () => {
 
     test('a reboot asked for inside an action waits until the action is over', () => {
         // Otherwise the tab cleanup of the reboot sees the action as busy and logs a restore that never happens
-        assert.match(fn('rebootFc'), /if \(W\.working\) \{\s*W\.rebootDue = true;\s*return;\s*\}\s*W\.ctx\.reboot\(\);/);
+        // and the MANUAL slot goes off the FC before it reboots
+        assert.match(fn('rebootFc'), /if \(W\.working\) \{\s*W\.rebootDue = true;\s*return;\s*\}\s*manualMode\.want\('servoWizard', false\)\.catch\(logError\)\.finally\(\(\) => W\.ctx\.reboot\(\)\);/);
         const guarded = fn('guarded');
         const finallyPart = guarded.slice(guarded.indexOf('finally'));
         assert.ok(finallyPart.indexOf('W.working = false') < finallyPart.indexOf('rebootFc()'), 'reboot after working is cleared');
@@ -354,7 +355,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
 
     test('apply: pose released, final configs, mixer saved and the run applied first; then tuning with all profiles, a failure only logged', () => {
         const apply = block(tab, '    apply: async () => {');
-        const order = ['await releasePose()', 'await fcIo.writeServoConfig(sv.index', 'await saveMixerConfig()', 'await saveToEeprom()',
+        const order = ['await releasePose()', 'await writeRunServoConfigs()', 'await saveMixerConfig()', 'await saveToEeprom()',
             'W.applied = true', 'clearRun()', 'await applyTuning(kind)', "GUI.log(t('fixedWingTuningFailed'", 'rebootFc()'];
         let at = -1;
         for (const part of order) {
@@ -389,9 +390,47 @@ describe('nothing held or half written reaches the EEPROM', () => {
         assert.match(throws, /Promise\.resolve\(D\.saving\)\.catch\(\(\) => \{\}\)\s*\.then\(\(\) => releaseAll\(\)\)/);
         assert.match(throws, /\$v\.find\('\[data-action="leave"\]'\)\.toggleClass\('is-disabled', D\.working \|\| D\.closing\);/);
         assert.match(throws, /async function leave\(\) \{\s*if \(D\.working \|\| D\.closing\) return;/);
-        assert.match(throws, /writeDeflections\(plan, plan\.ref, \{ rules: D\.fc\.rules, servoConfig: D\.fc\.servoConfig \}\)/);
-        const write = block(tab, '    async writeDeflections(plan, ref, backup) {');
+        assert.match(throws, /writeDeflections\(plan, \{ servoConfig: D\.fc\.servoConfig \}\)/);
+        const write = block(tab, '    async writeDeflections(plan, backup) {');
         assert.match(write, /catch \(e\) \{\s*if \(backup\) await restoreDeflectionBackup\(backup, plan\.servos\.map\(\(sv\) => sv\.index\)\);\s*throw e;/);
+    });
+
+    test('Throws Wizard: only values the user set are planned; loading sets none, without one there is nothing to save', () => {
+        assert.match(throws, /D\.groups = deflectionGroups\(D\.fc\);\s*D\.targets = \{\};/);
+        assert.deepEqual(throws.match(/D\.targets(\[key\])? = .*/g), ['D.targets = {};', 'D.targets[key] = { ...D.targets[key], [fn]: +this.value };']);
+        assert.match(throws, /if \(plan\.problems\.length \|\| !plan\.servos\.length\) return D\.saving;/);
+    });
+
+    test('Throws Wizard writes servo configs only: min / max from the plan, middle and rate as loaded, read back, EEPROM through saveToEeprom', () => {
+        const write = block(tab, '    async writeDeflections(plan, backup) {');
+        assert.match(write, /fcIo\.writeServoConfig\(sv\.index, \{ min: sv\.min, max: sv\.max, middle: sv\.middle, rate: sv\.rate \}\)/);
+        assert.ok(write.indexOf('await fcIo.readServoConfig()') < write.indexOf('await saveToEeprom()'));
+        assert.match(write, /\['min', 'max', 'middle', 'rate'\]\.every\(\(k\) => back\[sv\.index\]\[k\] === sv\[k\]\)/);
+    });
+
+    test('no servo rule write from the Throws Wizard (page, save, restore), and nothing loads the mixer for it', () => {
+        const write = block(tab, '    async writeDeflections(plan, backup) {');
+        const restore = tab.slice(tab.indexOf('async function restoreDeflectionBackup('), tab.indexOf('/* ---------------- entry points for the mixer tab'));
+        assert.ok(restore.length > 0);
+        const ruleWrites = /putServoRules|sendServoRules|SERVO_RULES|SET_SERVO_MIX|SERVO_MIXER|saveBuild/;
+        for (const [name, src] of [['writeDeflections', write], ['restoreDeflectionBackup', restore], ['tabs/servoDeflections.js', throws]]) {
+            assert.doesNotMatch(src, ruleWrites, name);
+        }
+        assert.doesNotMatch(throws, /loadMixer|rules:/);
+        assert.doesNotMatch(tab, /async loadMixer\(\)/);
+    });
+
+    test('Throws Wizard source: the run\'s rules by servo and input, the weights may differ (set on the Mixer tab)', () => {
+        // one check for the mixer tab preview, the radio plan and the Throws Wizard (wizardPreview)
+        const src = block(tab, '    deflectionSource() {');
+        assert.match(src, /entry\.result\.servos \? this\.previewBuild\(\) : null;/);
+        assert.doesNotMatch(src, /result\.deflectionRef|ref:/);
+        assert.match(block(tab, '    previewBuild() {'), /return wizardPreview\(\{ entry: savedEntry\(\)/);
+        const ui = readFileSync(new URL('../js/servoWizardUi.js', import.meta.url), 'utf8');
+        const preview = ui.slice(ui.indexOf('function wizardPreview('), ui.indexOf('async function leaveSequence('));
+        assert.match(preview, /\.map\(\(r\) => \[r\.target, r\.input\]\);/);
+        assert.match(preview, /entry\.result\.rules\.map\(\(\[target, input\]\) => \[target, input\]\);/);
+        assert.doesNotMatch(preview, /rate/);
     });
 
     test('a recorded slot or servo holds the connection and the profile selects; a recorded slot is read back and adopted', () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Mixer presets 35 "Flying Wing with rudder", 36 "Flying Wing with differential thrust
- * and rudder", 37 "Airplane with differential thrust without rudder" (W6), the servo
+ * and rudder", 37 "Airplane with differential thrust without rudder", the servo
  * wizard's tail option "flying wing with rudder" and its rudder in a fin on the rear
  * centre body (3D model and 2D avatar); the winglets stay static wing tips.
  *
@@ -19,10 +19,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
-import { join } from 'node:path';
-import * as THREE from 'three';
-import { makeHarness } from './helpers/harness.mjs';
+import { loadMixerModel } from './helpers/mixerModel.mjs';
+import { stubTexture, turn, v3 } from './helpers/vehicle3d.mjs';
 import {
     normalizeBuild, generate, buildMixer, controlChecks, presetFor, motorRulesFor, isFlyingWing, TAIL, DIFFERENTIAL,
 } from '../js/servoWizardGenerator.js';
@@ -30,17 +28,7 @@ import { describePreset, describeBuild, jointAngle } from '../js/vehicle3dModel.
 import { createVehicleModel } from '../js/vehicle3dScene.js';
 import { renderAvatar } from '../js/servoWizardAvatar.js';
 
-// js/model.js uses Vite-style extensionless imports; load it through rewritten copies.
-const { repoRoot, rewriteAndWrite } = makeHarness(import.meta.url, 'servo-wizard-wing-rudder.test.mjs', 'wing-rudder-');
-const fileUrl = (rel) => pathToFileURL(join(repoRoot, rel)).href;
-const motorMixRuleUrl = rewriteAndWrite('js/motorMixRule.js', [
-    [/from '\.\/helpers'/, `from '${fileUrl('js/helpers.js')}'`, 'helpers import'],
-], 'motorMixRule');
-const modelUrl = rewriteAndWrite('js/model.js', [
-    [/from '\.\/motorMixRule'/, `from '${motorMixRuleUrl}'`, 'motorMixRule import'],
-    [/from '\.\/servoMixRule'/, `from '${fileUrl('js/servoMixRule.js')}'`, 'servoMixRule import'],
-], 'model');
-const { mixer, PLATFORM } = await import(modelUrl);
+const { mixer, PLATFORM } = await loadMixerModel(import.meta.url, 'servo-wizard-wing-rudder.test.mjs', 'wing-rudder-');
 
 const en = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url)));
 const de = JSON.parse(readFileSync(new URL('../locale/de/messages.json', import.meta.url)));
@@ -49,10 +37,6 @@ const ROLL = 0, PITCH = 1, YAW = 2, THROTTLE = 3;
 const preset = (id) => mixer.getById(id);
 const motorRules = (p) => p.motorMixer.map((r) => [r.getThrottle(), r.getRoll(), r.getPitch(), r.getYaw()]);
 const servoRules = (p) => p.servoMixer.map((r) => [r.getTarget(), r.getInput(), r.getRate()]);
-const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
-const turn = (point, joint, deg) => v3(point).sub(v3(joint.origin))
-    .applyAxisAngle(v3(joint.axis).normalize(), THREE.MathUtils.degToRad(deg)).add(v3(joint.origin));
-const stubTexture = () => new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 const movableIds = (d) => d.parts.filter((p) => p.movable).map((p) => p.id).sort();
 
 describe('presets 35, 36, 37 in js/model.js', () => {
@@ -282,7 +266,9 @@ describe('3D: rudder in a fin on the rear centre body', () => {
             assert.deepEqual([r.id, r.kind, r.servo, r.label], ['rudder', 'side', 3, 'S3'], name);
             assert.equal(r.joints.length, 1, name);
             const [j] = r.joints;
-            const hinge = [j.hinge.from, j.hinge.to];
+            // hinge line: 60 % chord of the fin at the rudder's root and tip sections; the joint starts on it
+            const hinge = [j.meshes[0].root, j.meshes[0].tip].map((sec) => v3(sec.le).lerp(v3(sec.te), 0.6).toArray());
+            assert.ok(v3(j.origin).distanceTo(v3(hinge[0])) < 1e-9, `${name}: joint on the hinge line`);
             for (const p of hinge) assert.ok(Math.abs(p[0]) < 1e-9, `${name}: hinge on the centre line ${p}`);
             // wing root: leading edge z -0.17, trailing edge z 0.19; body end z 0.20
             for (const p of hinge) assert.ok(p[2] > 0.1 && p[2] < 0.2, `${name}: hinge on the rear body ${p}`);

@@ -129,22 +129,24 @@ function defaultBuild() {
         motorLock: true,                // only effective with a motor mast or retractable EDF
         gimbal: { axes: 0, source: GIMBAL_SOURCE.HEADTRACKER },
         free: [],                       // [{ name, channel? }]
-        channels: {},                   // spoiler, gear, mast, camber, gimbalTilt, gimbalPan, gimbalRoll
+        channels: {},                   // spoiler, gear, mast, camber, butterfly, gimbalTilt, gimbalPan, gimbalRoll
     };
 }
 
-// RC channel number (5..24) -> mixer input source, servos.h:35-38, :42-49, :69-76
+// RC channels 5..24 and their mixer input sources: [first channel, last channel, input of
+// the first], servos.h:35-38, :42-49, :69-76
+const RC_INPUT_RANGES = [[5, 8, SW_INPUT.RC_CH5], [9, 16, SW_INPUT.RC_CH9], [17, 24, SW_INPUT.RC_CH17]];
+
+// RC channel number (5..24) -> mixer input source, or null
 function rcChannelInput(channel) {
-    if (channel >= 5 && channel <= 8) {
-        return SW_INPUT.RC_CH5 + channel - 5;
-    }
-    if (channel >= 9 && channel <= 16) {
-        return SW_INPUT.RC_CH9 + channel - 9;
-    }
-    if (channel >= 17 && channel <= 24) {
-        return SW_INPUT.RC_CH17 + channel - 17;
-    }
-    return null;
+    const range = RC_INPUT_RANGES.find(([first, last]) => channel >= first && channel <= last);
+    return range ? range[2] + channel - range[0] : null;
+}
+
+// Mixer input source -> RC channel number (5..24), or null: the inverse of rcChannelInput
+function inputRcChannel(input) {
+    const range = RC_INPUT_RANGES.find(([first, last, base]) => input >= base && input <= base + last - first);
+    return range ? range[0] + input - range[2] : null;
 }
 
 function clampInt(value, min, max, fallback) {
@@ -156,15 +158,14 @@ function oneOf(value, values, fallback) {
     return Object.values(values).includes(value) ? value : fallback;
 }
 
+const isSet = (value) => value !== undefined && value !== null;
+
 // A camber switch: camber flaps, or flaperons (the ailerons as flaps)
 const hasCamberSwitch = (b) => !!(b.camberFlaps || b.flaperons);
 
-// Fill defaults, clamp ranges, hand out RC channels. Never throws.
-function normalizeBuild(input) {
-    const d = defaultBuild();
-    const b = Object.assign({}, d, input || {});
-
-    b.tail = oneOf(b.tail, TAIL, d.tail);
+// Wing of a build with a valid tail: segments, single aileron servo, differential, flaps
+// and what runs on them
+function normalizeWing(b, d) {
     const wing = isFlyingWing(b.tail);
     // A flying wing needs at least one elevon per side
     b.ailerons = clampInt(b.ailerons, wing ? 1 : 0, 4, d.ailerons);
@@ -172,10 +173,7 @@ function normalizeBuild(input) {
     b.singleAileron = !!b.singleAileron && !wing && b.ailerons > 0;
     if (b.singleAileron) b.ailerons = 1;
     const factors = Array.isArray(b.aileronFactors) ? b.aileronFactors : [];
-    b.aileronFactors = [];
-    for (let i = 0; i < b.ailerons; i++) {
-        b.aileronFactors.push(clampInt(factors[i], 10, 100, 100));
-    }
+    b.aileronFactors = Array.from({ length: b.ailerons }, (_, i) => clampInt(factors[i], 10, 100, 100));
     b.differential = oneOf(b.differential, DIFFERENTIAL, d.differential);
     // Elevons and a single aileron servo have no differential: the elevons also carry pitch,
     // and one servo cannot move the two ailerons by different amounts.
@@ -183,30 +181,24 @@ function normalizeBuild(input) {
     b.differentialRatio = Math.min(1, Math.max(0, Number.isFinite(+b.differentialRatio) ? +b.differentialRatio : d.differentialRatio));
     // No flaps, butterfly or camber on a flying wing: the elevons are the only wing surfaces
     b.flaps = wing ? 0 : clampInt(b.flaps, 0, 2, d.flaps);
-    b.butterfly = !!b.butterfly && b.flaps > 0;
-    b.camberFlaps = !!b.camberFlaps && b.flaps > 0;
+    const withFlaps = (option) => !!option && b.flaps > 0;
+    b.butterfly = withFlaps(b.butterfly);
+    b.camberFlaps = withFlaps(b.camberFlaps);
     b.flaperons = !!b.flaperons && b.ailerons > 0 && !wing && !b.singleAileron;
-    b.fullSpanAilerons = !!b.fullSpanAilerons && b.flaps > 0;
-    b.snapFlaps = !!b.snapFlaps && b.flaps > 0;
-    delete b.camberAilerons; // former option (camber on the ailerons), replaced by full span ailerons
-    b.spoilers = oneOf(b.spoilers, SPOILER, d.spoilers);
-    b.drive = oneOf(b.drive, DRIVE, d.drive);
-    // A flying wing has no fuselage for a retractable mast or EDF: it pushes
-    if (wing && isMast(b.drive)) b.drive = DRIVE.PUSHER;
-    b.gear = !!b.gear;
-    b.motorLock = !!b.motorLock && isMast(b.drive);
+    b.fullSpanAilerons = withFlaps(b.fullSpanAilerons);
+    b.snapFlaps = withFlaps(b.snapFlaps);
+}
 
-    const g = Object.assign({}, d.gimbal, b.gimbal || {});
+function normalizeGimbal(gimbal, d) {
+    const g = { ...d, ...gimbal };
     g.axes = [0, 2, 3].includes(+g.axes) ? +g.axes : 0;
-    g.source = oneOf(g.source, GIMBAL_SOURCE, d.gimbal.source);
-    if (g.axes > 0 && g.source === GIMBAL_SOURCE.GOGGLES) g.source = d.gimbal.source;
-    b.gimbal = g;
+    g.source = oneOf(g.source, GIMBAL_SOURCE, d.source);
+    if (g.axes > 0 && g.source === GIMBAL_SOURCE.GOGGLES) g.source = d.source;
+    return g;
+}
 
-    b.free = (Array.isArray(b.free) ? b.free : [])
-        .map((f) => (typeof f === 'string' ? { name: f } : Object.assign({}, f)))
-        .map((f) => ({ name: String(f.name || '').trim(), channel: f.channel }));
-
-    // Which functions need an RC channel
+// Functions of a build that need an RC channel, in the order the channels are handed out
+function channelFunctions(b) {
     const needs = [];
     if (b.spoilers !== SPOILER.NONE) needs.push('spoiler');
     if (hasCamberSwitch(b)) needs.push('camber');
@@ -214,22 +206,26 @@ function normalizeBuild(input) {
     if (b.butterfly) needs.push('butterfly');
     if (b.gear) needs.push('gear');
     if (isMast(b.drive)) needs.push('mast');
-    if (b.gimbal.axes > 0) {
-        for (const axis of gimbalAxes(b.gimbal)) {
-            if (gimbalAxisInput(b.gimbal.source, axis) === null) needs.push(gimbalChannelKey(axis));
-        }
+    for (const axis of gimbalAxes(b.gimbal)) {
+        if (gimbalAxisInput(b.gimbal.source, axis) === null) needs.push(gimbalChannelKey(axis));
     }
+    return needs;
+}
 
-    const given = Object.assign({}, b.channels || {});
+// RC channel of every function: a given one stays, the others get the next free channel from
+// AUTO_CHANNEL_START on, the functions first, then the free channels (b.free, set in place)
+function assignChannels(b) {
+    const needs = channelFunctions(b);
+    const given = b.channels || {};
     const channels = {};
     const taken = new Set();
     for (const key of needs) {
-        if (given[key] !== undefined && given[key] !== null) {
+        if (isSet(given[key])) {
             channels[key] = +given[key];
             taken.add(+given[key]);
         }
     }
-    b.free.forEach((f) => { if (f.channel !== undefined && f.channel !== null) taken.add(+f.channel); });
+    b.free.forEach((f) => { if (isSet(f.channel)) taken.add(+f.channel); });
 
     let next = AUTO_CHANNEL_START;
     const nextFree = () => {
@@ -240,10 +236,29 @@ function normalizeBuild(input) {
     for (const key of needs) {
         if (channels[key] === undefined) channels[key] = nextFree();
     }
-    b.free.forEach((f) => {
-        f.channel = (f.channel === undefined || f.channel === null) ? nextFree() : +f.channel;
-    });
-    b.channels = channels;
+    b.free.forEach((f) => { f.channel = isSet(f.channel) ? +f.channel : nextFree(); });
+    return channels;
+}
+
+// Fill defaults, clamp ranges, hand out RC channels. Never throws.
+function normalizeBuild(input) {
+    const d = defaultBuild();
+    const b = { ...d, ...input };
+
+    b.tail = oneOf(b.tail, TAIL, d.tail);
+    normalizeWing(b, d);
+    delete b.camberAilerons; // former option (camber on the ailerons), replaced by full span ailerons
+    b.spoilers = oneOf(b.spoilers, SPOILER, d.spoilers);
+    b.drive = oneOf(b.drive, DRIVE, d.drive);
+    // A flying wing has no fuselage for a retractable mast or EDF: it pushes
+    if (isFlyingWing(b.tail) && isMast(b.drive)) b.drive = DRIVE.PUSHER;
+    b.gear = !!b.gear;
+    b.motorLock = !!b.motorLock && isMast(b.drive);
+    b.gimbal = normalizeGimbal(b.gimbal, d.gimbal);
+    b.free = (Array.isArray(b.free) ? b.free : [])
+        .map((f) => (typeof f === 'string' ? { name: f } : { ...f }))
+        .map((f) => ({ name: String(f.name || '').trim(), channel: f.channel }));
+    b.channels = assignChannels(b);
     return b;
 }
 
@@ -288,8 +303,167 @@ function wingLayout(b) {
     return { flaps, ailerons, spoiler: [0.25, 0.55] };
 }
 
-function round(v) {
-    return Math.round(v);
+const rollSign = (side) => (side === 'R' ? 1 : -1); // roll right: right trailing edge up
+
+// A surface moved by one RC channel at full weight (spoiler, gear, mast, free channel)
+const channelRules = (channel) => [{ input: rcChannelInput(channel), weight: 100 }];
+
+/*
+ * Switch conditions of the camber and butterfly rules.
+ * Full span ailerons and snap flaps: with a camber switch only while it is in neutral.
+ * The camber positions are fixed offsets (input MAX) while the switch is high (speed) or
+ * low (thermal), so they do not depend on the radio's end points; butterfly likewise
+ * while its trigger is on, and then the camber rules rest (butterfly before camber).
+ * The conditions are logic conditions with fixed roles (wizardLogicConditions); here the
+ * rules carry when (the role) and, for the checks, the switch input and its position:
+ * whenSign 0 neutral, +1 high, -1 low; unlessInput: rests while that input is high.
+ * Returns { butterfly: fields of a butterfly rule, camber(when, whenSign): fields of a camber rule }.
+ */
+function switchRules(b) {
+    const camberInput = hasCamberSwitch(b) ? rcChannelInput(b.channels.camber) : null;
+    const butterflyInput = b.butterfly ? rcChannelInput(b.channels.butterfly) : null;
+    const unless = butterflyInput === null ? {} : { unlessInput: butterflyInput };
+    return {
+        butterfly: b.butterfly ? { when: 'butterfly', whenInput: butterflyInput, whenSign: 1 } : {},
+        camber: (when, whenSign) => (hasCamberSwitch(b) ? { when, whenInput: camberInput, whenSign, ...unless } : {}),
+    };
+}
+
+// Elevons of one side, js/model.js presets 8 and 27: roll and pitch 50 % each. Pitch down
+// (stick forward) = trailing edges down on both sides.
+function elevonSurfaces(b, layout, side) {
+    return b.aileronFactors.map((f, k) => {
+        const w = Math.max(1, Math.round(f * SW_WEIGHTS.ELEVON));
+        return { id: `elevon${k + 1}${side}`, role: 'elevon', kind: 'flap', side, segment: k + 1,
+            rules: [{ input: SW_INPUT.STABILIZED_ROLL, weight: rollSign(side) * w }, { input: SW_INPUT.STABILIZED_PITCH, weight: -w }],
+            avatar: { zone: 'wing', span: layout.ailerons[k] }, factor: f };
+    });
+}
+
+function flapRules(b, side, switches) {
+    const camberMid = switches.camber('camberMid', 0);
+    const rules = [];
+    if (b.fullSpanAilerons) rules.push({ input: SW_INPUT.STABILIZED_ROLL, weight: rollSign(side) * SW_WEIGHTS.FLAP_ROLL, ...camberMid });
+    // pitch +1 = stick forward (elevator trailing edge down): flaps up, stick back: flaps down
+    if (b.snapFlaps) rules.push({ input: SW_INPUT.STABILIZED_PITCH, weight: SW_WEIGHTS.SNAP_FLAP, ...camberMid });
+    if (b.butterfly) rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.FLAP_BUTTERFLY, ...switches.butterfly });
+    if (b.camberFlaps) {
+        rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.CAMBER_SPEED, ...switches.camber('camberSpeed', 1) });
+        rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.CAMBER_THERMAL, ...switches.camber('camberThermal', -1) });
+    }
+    return rules;
+}
+
+// f: factor of the segment in %
+function aileronRules(b, side, f, switches) {
+    const sg = rollSign(side);
+    const rules = [];
+    if (b.differential === DIFFERENTIAL.RULES) {
+        // Up-going side gets the full throw, down-going side the reduced one.
+        // ROLL_PLUS carries roll >= 0, ROLL_MINUS roll <= 0 (signed), servos.c:677-678.
+        const [upInput, downInput] = side === 'R'
+            ? [SW_INPUT.STABILIZED_ROLL_PLUS, SW_INPUT.STABILIZED_ROLL_MINUS]
+            : [SW_INPUT.STABILIZED_ROLL_MINUS, SW_INPUT.STABILIZED_ROLL_PLUS];
+        rules.push({ input: upInput, weight: sg * f });
+        rules.push({ input: downInput, weight: sg * Math.max(1, Math.round(f * b.differentialRatio)) });
+    } else {
+        rules.push({ input: SW_INPUT.STABILIZED_ROLL, weight: sg * f });
+    }
+    if (b.butterfly) rules.push({ input: SW_INPUT.MAX, weight: Math.max(1, Math.round(f * SW_WEIGHTS.AILERON_BUTTERFLY)), ...switches.butterfly });
+    if (b.flaperons) {
+        // the camber positions of the flaps, times the segment factor
+        const fw = (w) => Math.sign(w) * Math.max(1, Math.round(Math.abs(w) * f / 100));
+        rules.push({ input: SW_INPUT.MAX, weight: fw(SW_WEIGHTS.CAMBER_SPEED), ...switches.camber('camberSpeed', 1) });
+        rules.push({ input: SW_INPUT.MAX, weight: fw(SW_WEIGHTS.CAMBER_THERMAL), ...switches.camber('camberThermal', -1) });
+    }
+    return rules;
+}
+
+// One side of a wing with a tail: flaps inboard, then the aileron segments
+function halfWingSurfaces(b, layout, side, switches) {
+    const flaps = layout.flaps.map((span, k) => ({ id: `flap${k + 1}${side}`, role: 'flap', kind: 'flap', side, segment: k + 1,
+        rules: flapRules(b, side, switches), avatar: { zone: 'wing', span } }));
+    const ailerons = b.singleAileron ? [] : b.aileronFactors.map((f, k) => ({ id: `aileron${k + 1}${side}`, role: 'aileron',
+        kind: 'flap', side, segment: k + 1, rules: aileronRules(b, side, f, switches),
+        avatar: { zone: 'wing', span: layout.ailerons[k] }, factor: f }));
+    return [...flaps, ...ailerons];
+}
+
+// Wing surfaces, left then right, each inboard to outboard, then the spoilers
+function wingSurfaces(b, switches) {
+    const layout = wingLayout(b);
+    const out = [];
+    for (const side of ['L', 'R']) {
+        if (isFlyingWing(b.tail)) {
+            out.push(...elevonSurfaces(b, layout, side));
+        } else {
+            if (b.singleAileron && side === 'L') {
+                // One servo, both ailerons (js/model.js preset 29): +1 = right trailing edge up = roll right.
+                // Listed first, as the left surfaces of the wing.
+                const f = b.aileronFactors[0];
+                out.push({ id: 'aileron', role: 'aileron', kind: 'flap', side: null, segment: null,
+                    rules: [{ input: SW_INPUT.STABILIZED_ROLL, weight: f }], both: true,
+                    avatar: { zone: 'wing', span: layout.ailerons[0], both: true }, factor: f });
+            }
+            out.push(...halfWingSurfaces(b, layout, side, switches));
+        }
+        if (b.spoilers === SPOILER.WING) {
+            out.push({ id: `spoiler${side}`, role: 'spoiler', kind: 'ext', side, rules: channelRules(b.channels.spoiler),
+                avatar: { zone: 'wingTop', span: layout.spoiler } });
+        }
+    }
+    if (b.spoilers === SPOILER.CENTER) {
+        out.push({ id: 'spoiler', role: 'spoiler', kind: 'ext', rules: channelRules(b.channels.spoiler), avatar: { zone: 'fuselageTop' } });
+    }
+    return out;
+}
+
+const rudderSurface = () => ({ id: 'rudder', role: 'rudder', kind: 'side',
+    rules: [{ input: SW_INPUT.STABILIZED_YAW, weight: -100 }], avatar: { zone: 'fin' } });
+
+function tailSurfaces(b, switches) {
+    if (b.tail === TAIL.VTAIL) {
+        return ['L', 'R'].map((side) => {
+            // pitch down: both panels down; yaw right: right panel down, left up (seen from behind)
+            const rules = [
+                { input: SW_INPUT.STABILIZED_PITCH, weight: -50 },
+                { input: SW_INPUT.STABILIZED_YAW, weight: side === 'R' ? 50 : -50 },
+            ];
+            if (b.butterfly) rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.VTAIL_BUTTERFLY, ...switches.butterfly });
+            return { id: `vtail${side}`, role: 'vtail', kind: 'flap', side, rules, avatar: { zone: 'tail' } };
+        });
+    }
+    // Flying wing with rudder (js/model.js presets 35, 36): one servo, after the elevons
+    if (isFlyingWing(b.tail)) return b.tail === TAIL.WING_RUDDER ? [rudderSurface()] : [];
+    const rules = [{ input: SW_INPUT.STABILIZED_PITCH, weight: -100 }];
+    if (b.butterfly) rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.ELEVATOR_BUTTERFLY, ...switches.butterfly });
+    const elevator = { id: 'elevator', role: 'elevator', kind: 'flap', rules, avatar: { zone: 'tail' } };
+    // NO_RUDDER: fin without rudder (js/model.js preset 30)
+    return b.tail === TAIL.NO_RUDDER ? [elevator] : [elevator, rudderSurface()];
+}
+
+// Gear, motor mast, gimbal axes and free channels
+function optionSurfaces(b) {
+    const out = [];
+    if (b.gear) {
+        out.push({ id: 'gear', role: 'gear', kind: 'ext', rules: channelRules(b.channels.gear), avatar: { zone: 'fuselageBottom' } });
+    }
+    if (isMast(b.drive)) {
+        out.push({ id: 'mast', role: b.drive === DRIVE.EDF ? 'edfMast' : 'motorMast', kind: 'ext',
+            rules: channelRules(b.channels.mast), avatar: { zone: 'fuselageTop' } });
+    }
+    for (const axis of gimbalAxes(b.gimbal)) {
+        const fixed = gimbalAxisInput(b.gimbal.source, axis);
+        const input = fixed === null ? rcChannelInput(b.channels[gimbalChannelKey(axis)]) : fixed;
+        // Direction of the attitude and head tracker inputs is not verified yet (bench).
+        out.push({ id: `gimbal${axis}`, role: 'gimbal', kind: axis, segment: null,
+            rules: [{ input, weight: 100 }], avatar: { zone: 'cockpit' }, signVerified: fixed === null });
+    }
+    b.free.forEach((f, i) => {
+        out.push({ id: `free${i + 1}`, role: 'free', kind: 'free', name: f.name,
+            rules: channelRules(f.channel), avatar: { zone: 'extra', index: i } });
+    });
+    return out;
 }
 
 /*
@@ -301,147 +475,69 @@ function round(v) {
  */
 function buildSurfaces(build) {
     const b = normalizeBuild(build);
-    const layout = wingLayout(b);
-    const surfaces = [];
-    const add = (s) => surfaces.push(Object.assign({ side: null, segment: null, signVerified: true }, s));
-
-    const wing = isFlyingWing(b.tail);
     // switch inputs of the camber and butterfly triggers (the checks set them; on the FC the
     // rules' conditions are the logic conditions of wizardLogicConditions)
-    const camberInput = hasCamberSwitch(b) ? rcChannelInput(b.channels.camber) : null;
-    const butterflyInput = b.butterfly ? rcChannelInput(b.channels.butterfly) : null;
-    const butterflyRule = b.butterfly ? { when: 'butterfly', whenInput: butterflyInput, whenSign: 1 } : {};
-    for (const side of ['L', 'R']) {
-        const sg = side === 'R' ? 1 : -1; // roll right: right trailing edge up
-        if (wing) {
-            // Elevons, js/model.js presets 8 and 27: roll and pitch 50 % each. Pitch down
-            // (stick forward) = trailing edges down on both sides.
-            for (let i = 1; i <= b.ailerons; i++) {
-                const f = b.aileronFactors[i - 1];
-                const w = Math.max(1, round(f * SW_WEIGHTS.ELEVON));
-                add({ id: `elevon${i}${side}`, role: 'elevon', kind: 'flap', side, segment: i,
-                    rules: [{ input: SW_INPUT.STABILIZED_ROLL, weight: sg * w }, { input: SW_INPUT.STABILIZED_PITCH, weight: -w }],
-                    avatar: { zone: 'wing', span: layout.ailerons[i - 1] }, factor: f });
-            }
-            if (b.spoilers === SPOILER.WING) {
-                add({ id: `spoiler${side}`, role: 'spoiler', kind: 'ext', side,
-                    rules: [{ input: rcChannelInput(b.channels.spoiler), weight: 100 }],
-                    avatar: { zone: 'wingTop', span: layout.spoiler } });
-            }
-            continue;
-        }
-        if (b.singleAileron && side === 'L') {
-            // One servo, both ailerons (js/model.js preset 29): +1 = right trailing edge up = roll right.
-            // Listed first, as the left surfaces of the wing.
-            const f = b.aileronFactors[0];
-            const rules = [{ input: SW_INPUT.STABILIZED_ROLL, weight: f }];
-            add({ id: 'aileron', role: 'aileron', kind: 'flap', side: null, segment: null, rules, both: true,
-                avatar: { zone: 'wing', span: layout.ailerons[0], both: true }, factor: f });
-        }
-        // Full span ailerons and snap flaps: with a camber switch only while it is in neutral.
-        // The camber positions are fixed offsets (input MAX) while the switch is high (speed) or
-        // low (thermal), so they do not depend on the radio's end points; butterfly likewise
-        // while its trigger is on, and then the camber rules rest (butterfly before camber).
-        // The conditions are logic conditions with fixed roles (wizardLogicConditions); here the
-        // rules carry when (the role) and, for the checks, the switch input and its position:
-        // whenSign 0 neutral, +1 high, -1 low; unlessInput: rests while that input is high.
-        const camberRule = (when, whenSign) => (hasCamberSwitch(b) ? Object.assign({ when, whenInput: camberInput, whenSign },
-            butterflyInput !== null ? { unlessInput: butterflyInput } : {}) : {});
-        const camberMid = camberRule('camberMid', 0);
-        for (let i = 1; i <= b.flaps; i++) {
-            const rules = [];
-            if (b.fullSpanAilerons) rules.push({ input: SW_INPUT.STABILIZED_ROLL, weight: sg * SW_WEIGHTS.FLAP_ROLL, ...camberMid });
-            // pitch +1 = stick forward (elevator trailing edge down): flaps up, stick back: flaps down
-            if (b.snapFlaps) rules.push({ input: SW_INPUT.STABILIZED_PITCH, weight: SW_WEIGHTS.SNAP_FLAP, ...camberMid });
-            if (b.butterfly) rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.FLAP_BUTTERFLY, ...butterflyRule });
-            if (b.camberFlaps) {
-                rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.CAMBER_SPEED, ...camberRule('camberSpeed', 1) });
-                rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.CAMBER_THERMAL, ...camberRule('camberThermal', -1) });
-            }
-            add({ id: `flap${i}${side}`, role: 'flap', kind: 'flap', side, segment: i, rules,
-                avatar: { zone: 'wing', span: layout.flaps[i - 1] } });
-        }
-        for (let i = 1; i <= (b.singleAileron ? 0 : b.ailerons); i++) {
-            const f = b.aileronFactors[i - 1];
-            const rules = [];
-            if (b.differential === DIFFERENTIAL.RULES) {
-                // Up-going side gets the full throw, down-going side the reduced one.
-                // ROLL_PLUS carries roll >= 0, ROLL_MINUS roll <= 0 (signed), servos.c:677-678.
-                const upInput = side === 'R' ? SW_INPUT.STABILIZED_ROLL_PLUS : SW_INPUT.STABILIZED_ROLL_MINUS;
-                const downInput = side === 'R' ? SW_INPUT.STABILIZED_ROLL_MINUS : SW_INPUT.STABILIZED_ROLL_PLUS;
-                rules.push({ input: upInput, weight: sg * f });
-                rules.push({ input: downInput, weight: sg * Math.max(1, round(f * b.differentialRatio)) });
-            } else {
-                rules.push({ input: SW_INPUT.STABILIZED_ROLL, weight: sg * f });
-            }
-            if (b.butterfly) rules.push({ input: SW_INPUT.MAX, weight: Math.max(1, round(f * SW_WEIGHTS.AILERON_BUTTERFLY)), ...butterflyRule });
-            if (b.flaperons) {
-                // the camber positions of the flaps, times the segment factor
-                const fw = (w) => Math.sign(w) * Math.max(1, round(Math.abs(w) * f / 100));
-                rules.push({ input: SW_INPUT.MAX, weight: fw(SW_WEIGHTS.CAMBER_SPEED), ...camberRule('camberSpeed', 1) });
-                rules.push({ input: SW_INPUT.MAX, weight: fw(SW_WEIGHTS.CAMBER_THERMAL), ...camberRule('camberThermal', -1) });
-            }
-            add({ id: `aileron${i}${side}`, role: 'aileron', kind: 'flap', side, segment: i, rules,
-                avatar: { zone: 'wing', span: layout.ailerons[i - 1] }, factor: f });
-        }
-        if (b.spoilers === SPOILER.WING) {
-            add({ id: `spoiler${side}`, role: 'spoiler', kind: 'ext', side,
-                rules: [{ input: rcChannelInput(b.channels.spoiler), weight: 100 }],
-                avatar: { zone: 'wingTop', span: layout.spoiler } });
-        }
-    }
-    if (b.spoilers === SPOILER.CENTER) {
-        add({ id: 'spoiler', role: 'spoiler', kind: 'ext',
-            rules: [{ input: rcChannelInput(b.channels.spoiler), weight: 100 }],
-            avatar: { zone: 'fuselageTop' } });
-    }
-
-    if (b.tail === TAIL.VTAIL) {
-        for (const side of ['L', 'R']) {
-            // pitch down: both panels down; yaw right: right panel down, left up (seen from behind)
-            const rules = [
-                { input: SW_INPUT.STABILIZED_PITCH, weight: -50 },
-                { input: SW_INPUT.STABILIZED_YAW, weight: side === 'R' ? 50 : -50 },
-            ];
-            if (b.butterfly) rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.VTAIL_BUTTERFLY, ...butterflyRule });
-            add({ id: `vtail${side}`, role: 'vtail', kind: 'flap', side, rules, avatar: { zone: 'tail' } });
-        }
-    } else if (!wing) {
-        const rules = [{ input: SW_INPUT.STABILIZED_PITCH, weight: -100 }];
-        if (b.butterfly) rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.ELEVATOR_BUTTERFLY, ...butterflyRule });
-        add({ id: 'elevator', role: 'elevator', kind: 'flap', rules, avatar: { zone: 'tail' } });
-        // NO_RUDDER: fin without rudder (js/model.js preset 30)
-        if (b.tail !== TAIL.NO_RUDDER) {
-            add({ id: 'rudder', role: 'rudder', kind: 'side',
-                rules: [{ input: SW_INPUT.STABILIZED_YAW, weight: -100 }], avatar: { zone: 'fin' } });
-        }
-    } else if (b.tail === TAIL.WING_RUDDER) {
-        // Flying wing with rudder (js/model.js presets 35, 36): one servo, after the elevons
-        add({ id: 'rudder', role: 'rudder', kind: 'side',
-            rules: [{ input: SW_INPUT.STABILIZED_YAW, weight: -100 }], avatar: { zone: 'fin' } });
-    }
-
-    if (b.gear) {
-        add({ id: 'gear', role: 'gear', kind: 'ext',
-            rules: [{ input: rcChannelInput(b.channels.gear), weight: 100 }], avatar: { zone: 'fuselageBottom' } });
-    }
-    if (isMast(b.drive)) {
-        add({ id: 'mast', role: b.drive === DRIVE.EDF ? 'edfMast' : 'motorMast', kind: 'ext',
-            rules: [{ input: rcChannelInput(b.channels.mast), weight: 100 }], avatar: { zone: 'fuselageTop' } });
-    }
-    for (const axis of gimbalAxes(b.gimbal)) {
-        const fixed = gimbalAxisInput(b.gimbal.source, axis);
-        const input = fixed !== null ? fixed : rcChannelInput(b.channels[gimbalChannelKey(axis)]);
-        // Direction of the attitude and head tracker inputs is not verified yet (bench).
-        add({ id: `gimbal${axis}`, role: 'gimbal', kind: axis, segment: null,
-            rules: [{ input, weight: 100 }], avatar: { zone: 'cockpit' }, signVerified: fixed === null });
-    }
-    b.free.forEach((f, i) => {
-        add({ id: `free${i + 1}`, role: 'free', kind: 'free', name: f.name,
-            rules: [{ input: rcChannelInput(f.channel), weight: 100 }], avatar: { zone: 'extra', index: i } });
-    });
-
+    const switches = switchRules(b);
+    const surfaces = [...wingSurfaces(b, switches), ...tailSurfaces(b, switches), ...optionSurfaces(b)]
+        .map((s) => ({ side: null, segment: null, signVerified: true, ...s }));
     return { build: b, surfaces };
+}
+
+// Problems of the RC channels of a build: invalid, shared, on the radio wizard's core
+// channels, unnamed free channels, and option channels that also switch a mode
+function channelProblems(b, modeRanges) {
+    const problems = [];
+    const used = {};
+    const noteChannel = (ch, what) => {
+        if (!(ch >= SW_LIMITS.RC_CHANNEL_MIN && ch <= SW_LIMITS.RC_CHANNEL_MAX) || !Number.isInteger(ch)) {
+            problems.push({ code: 'CHANNEL_INVALID', severity: 'error', function: what, channel: ch });
+            return;
+        }
+        used[ch] = used[ch] || [];
+        used[ch].push(what);
+    };
+    Object.entries(b.channels).forEach(([key, ch]) => noteChannel(ch, key));
+    b.free.forEach((f, i) => noteChannel(f.channel, `free${i + 1}`));
+    Object.entries(used).forEach(([ch, list]) => {
+        if (list.length > 1) problems.push({ code: 'CHANNEL_SHARED', severity: 'warning', channel: +ch, functions: list });
+        // CH5-7: the fixed core of the radio wizard (ARM, stabilisation, RTH), see AUTO_CHANNEL_START
+        if (+ch < AUTO_CHANNEL_START) problems.push({ code: 'CHANNEL_RADIO_CORE', severity: 'warning', channel: +ch, functions: list });
+    });
+    b.free.forEach((f, i) => {
+        if (!f.name) problems.push({ code: 'FREE_CHANNEL_UNNAMED', severity: 'warning', index: i + 1 });
+    });
+    // Option channels that also switch a mode. A gear switch on the ARM channel
+    // would arm the motor: error. Any other mode: warning, it may be intended (e.g. FLAPERON).
+    const modeSeen = {};
+    modeRanges.forEach((m) => {
+        const list = used[m.channel];
+        const key = `${m.channel}/${m.permanentId}`;
+        if (!list || modeSeen[key]) return;
+        modeSeen[key] = true;
+        const arms = m.permanentId === BOX_ARM;
+        problems.push({ code: arms ? 'CHANNEL_ARMS' : 'CHANNEL_USED_BY_MODE', severity: arms ? 'error' : 'warning',
+            channel: m.channel, mode: m.name, functions: list });
+    });
+    return problems;
+}
+
+// More rules than a mixer profile holds: the problem with what would save rules
+function ruleLimitProblem(b, ruleCount) {
+    const p = { code: 'TOO_MANY_RULES', severity: 'error', count: ruleCount, limit: SW_LIMITS.MAX_RULES, suggestions: [] };
+    if (b.differential === DIFFERENTIAL.RULES && b.ailerons > 0) {
+        const saved = 2 * b.ailerons;
+        p.suggestions.push({ code: 'USE_ENDPOINT_DIFFERENTIAL', saves: saved, fits: ruleCount - saved <= SW_LIMITS.MAX_RULES });
+    }
+    if (b.gimbal.axes > 0) p.suggestions.push({ code: 'GIMBAL_OFF_FC', saves: b.gimbal.axes });
+    return p;
+}
+
+// Servos on PWM outputs, on SBUS and without an output; servoOutputs undefined: all on PWM
+function outputBudget(servoCount, servoOutputs, sbus) {
+    if (!Number.isInteger(servoOutputs)) return { pwm: servoCount, sbus: 0, missing: 0 };
+    const pwm = Math.min(servoCount, Math.max(0, servoOutputs));
+    const rest = servoCount - pwm;
+    return rest > 0 && sbus ? { pwm, sbus: rest, missing: 0 } : { pwm, sbus: 0, missing: rest };
 }
 
 /*
@@ -458,65 +554,16 @@ function generate(build, opts = {}) {
     const { build: b, surfaces } = buildSurfaces(build);
     const servoCount = surfaces.length;
     const ruleCount = surfaces.reduce((n, s) => n + s.rules.length, 0);
-    const problems = [];
-
-    // RC channels
-    const used = {};
-    const noteChannel = (ch, what) => {
-        if (!(ch >= SW_LIMITS.RC_CHANNEL_MIN && ch <= SW_LIMITS.RC_CHANNEL_MAX) || !Number.isInteger(ch)) {
-            problems.push({ code: 'CHANNEL_INVALID', severity: 'error', function: what, channel: ch });
-            return;
-        }
-        (used[ch] = used[ch] || []).push(what);
-    };
-    Object.entries(b.channels).forEach(([key, ch]) => noteChannel(ch, key));
-    b.free.forEach((f, i) => noteChannel(f.channel, `free${i + 1}`));
-    Object.entries(used).forEach(([ch, list]) => {
-        if (list.length > 1) problems.push({ code: 'CHANNEL_SHARED', severity: 'warning', channel: +ch, functions: list });
-        // CH5-7: the fixed core of the radio wizard (ARM, stabilisation, RTH), see AUTO_CHANNEL_START
-        if (+ch < AUTO_CHANNEL_START) problems.push({ code: 'CHANNEL_RADIO_CORE', severity: 'warning', channel: +ch, functions: list });
-    });
-    b.free.forEach((f, i) => {
-        if (!f.name) problems.push({ code: 'FREE_CHANNEL_UNNAMED', severity: 'warning', index: i + 1 });
-    });
-    // Option channels that also switch a mode (S7). A gear switch on the ARM channel
-    // would arm the motor: error. Any other mode: warning, it may be intended (e.g. FLAPERON).
-    const modeSeen = {};
-    (opts.modeRanges || []).forEach((m) => {
-        const list = used[m.channel];
-        const key = `${m.channel}/${m.permanentId}`;
-        if (!list || modeSeen[key]) return;
-        modeSeen[key] = true;
-        const arms = m.permanentId === BOX_ARM;
-        problems.push({ code: arms ? 'CHANNEL_ARMS' : 'CHANNEL_USED_BY_MODE', severity: arms ? 'error' : 'warning',
-            channel: m.channel, mode: m.name, functions: list });
-    });
+    const problems = channelProblems(b, opts.modeRanges || []);
 
     if (servoCount > SW_LIMITS.MAX_SERVOS) {
         problems.push({ code: 'TOO_MANY_SERVOS', severity: 'error', count: servoCount, limit: SW_LIMITS.MAX_SERVOS });
     }
-    if (ruleCount > SW_LIMITS.MAX_RULES) {
-        const p = { code: 'TOO_MANY_RULES', severity: 'error', count: ruleCount, limit: SW_LIMITS.MAX_RULES, suggestions: [] };
-        if (b.differential === DIFFERENTIAL.RULES && b.ailerons > 0) {
-            const saved = 2 * b.ailerons;
-            p.suggestions.push({ code: 'USE_ENDPOINT_DIFFERENTIAL', saves: saved, fits: ruleCount - saved <= SW_LIMITS.MAX_RULES });
-        }
-        if (b.gimbal.axes > 0) p.suggestions.push({ code: 'GIMBAL_OFF_FC', saves: b.gimbal.axes });
-        problems.push(p);
-    }
+    if (ruleCount > SW_LIMITS.MAX_RULES) problems.push(ruleLimitProblem(b, ruleCount));
 
-    const outputs = { pwm: servoCount, sbus: 0, missing: 0 };
-    if (Number.isInteger(opts.servoOutputs)) {
-        outputs.pwm = Math.min(servoCount, Math.max(0, opts.servoOutputs));
-        const rest = servoCount - outputs.pwm;
-        if (rest > 0 && opts.sbus) {
-            outputs.sbus = rest;
-        } else {
-            outputs.missing = rest;
-        }
-        if (outputs.missing > 0) {
-            problems.push({ code: 'NOT_ENOUGH_OUTPUTS', severity: 'error', missing: outputs.missing, sbusPossible: !opts.sbus });
-        }
+    const outputs = outputBudget(servoCount, opts.servoOutputs, opts.sbus);
+    if (outputs.missing > 0) {
+        problems.push({ code: 'NOT_ENOUGH_OUTPUTS', severity: 'error', missing: outputs.missing, sbusPossible: !opts.sbus });
     }
     if (opts.sbus && servoCount > SW_LIMITS.SBUS_PROPORTIONAL) {
         // SBUS channel = servo position; positions 16 and 17 are on/off only
@@ -725,13 +772,15 @@ function checkAssignment(surfaces, assignment) {
         if (a.measured !== 1 && a.measured !== -1) {
             problems.push({ code: 'NO_DIRECTION', severity: 'error', position: pos, surface: a.surface });
         }
-        (seen[a.surface] = seen[a.surface] || []).push(pos);
+        seen[a.surface] = seen[a.surface] || [];
+        seen[a.surface].push(pos);
     });
     Object.entries(seen).forEach(([id, positions]) => {
         if (positions.length > 1) problems.push({ code: 'DUPLICATE_SURFACE', severity: 'error', surface: id, positions });
     });
     // A servo where "nothing moved" always leaves a surface missing: there are as many
-    // servos as surfaces, so no separate check for unused outputs.
+    // servos as surfaces, so no separate check for unused outputs. Skipped elements
+    // (skipElements) are not in surfaces: their servo stays unused.
     surfaces.forEach((s) => {
         if (!seen[s.id]) problems.push({ code: 'SURFACE_MISSING', severity: 'error', surface: s.id });
     });
@@ -742,12 +791,94 @@ function checkAssignment(surfaces, assignment) {
  * Endpoints the wizard wrote, by servo number, with the limits they were made from.
  * Kept with the result of an applied run so the next run starts from the same limits.
  */
-function endpointMemory(servos) {
-    const out = {};
+// previous: the memory of the run before; its entries stay for servos this run did not write
+// (skipped elements), whose endpoints are still that run's.
+function endpointMemory(servos, previous) {
+    const out = { ...previous };
     servos.forEach((s) => {
         out[s.index] = { written: { min: s.min, max: s.max, middle: s.middle }, source: { ...s.source } };
     });
     return out;
+}
+
+// Aileron differential of a build, as kept with the result of an applied run
+function differentialOf(build) {
+    const b = normalizeBuild(build);
+    return { mode: b.differential, ratio: b.differentialRatio };
+}
+
+/*
+ * Endpoints the Throws Wizard saved, by servo number, with what they were set for (keepsThrows).
+ * servos: [{ index, min, max, rate }]; servoOf: { surfaceId: servo number };
+ * differential: differentialOf() the build on the FC.
+ */
+function throwsMemory(servos, servoOf, differential) {
+    const surfaceOf = new Map(Object.entries(servoOf).map(([id, index]) => [index, id]));
+    return Object.fromEntries(servos.map((s) => [s.index,
+        { surface: surfaceOf.get(s.index), direction: Math.sign(s.rate) || 1, min: s.min, max: s.max, differential }]));
+}
+
+// Are the endpoints in cfg still the ones set in the Throws Wizard (saved: its throwsMemory
+// entry), for the same surface, servo direction and differential? The middle may have changed (trim).
+function keepsThrows(saved, cfg, a, build) {
+    if (!saved || saved.min !== cfg.min || saved.max !== cfg.max) return false;
+    return saved.surface === a.surface && saved.direction === a.measured
+        && saved.differential.mode === build.differential && saved.differential.ratio === build.differentialRatio;
+}
+
+/*
+ * Aileron segments whose endpoints stay as the Throws Wizard set them: decided for left and
+ * right together, else the two sides would get different throws and the model would roll
+ * unevenly. A skipped side is not written and does not count; one servo for both ailerons
+ * (segment null) decides alone. identified: [{ index, a, surface, cfg }]
+ */
+function segmentsWithThrows(identified, throws, build) {
+    const ailerons = identified.filter((x) => x.surface.role === 'aileron');
+    const changed = new Set(ailerons.filter((x) => !keepsThrows(throws?.[x.index], x.cfg, x.a, build)).map((x) => x.surface.segment));
+    return new Set(ailerons.map((x) => x.surface.segment).filter((segment) => !changed.has(segment)));
+}
+
+// Aileron endpoints from the limits in source: symmetric, with the smaller side, so never
+// beyond the user's limits
+function aileronEndpoints(cfg, source, measured, build) {
+    const span = Math.max(0, Math.min(cfg.middle - source.min, source.max - cfg.middle));
+    const out = { min: cfg.middle - span, max: cfg.middle + span };
+    if (build.differential !== DIFFERENTIAL.ENDPOINTS) return out;
+    // Output above middle moves the surface in the measured direction.
+    // Up is the full throw, down is reduced by the differential ratio (servos.c:155-156).
+    if (measured === 1) out.min = Math.round(cfg.middle - span * build.differentialRatio);
+    else out.max = Math.round(cfg.middle + span * build.differentialRatio);
+    return out;
+}
+
+/*
+ * { min, max, source } of an identified servo. Only ailerons get new endpoints, and only
+ * unless they were set in the Throws Wizard; every other servo keeps its own.
+ * previous: this servo's entry of endpointMemory(); kept: segmentsWithThrows()
+ */
+function servoEndpoints({ a, surface, cfg }, build, previous, kept) {
+    const now = { min: cfg.min, max: cfg.max };
+    if (surface.role !== 'aileron') return { ...now, source: now };
+    // Endpoints still exactly as the last run wrote them: start from that run's limits,
+    // so a second run neither shrinks the throw again nor widens it beyond them.
+    const own = previous && ['min', 'max', 'middle'].every((k) => previous.written[k] === cfg[k]);
+    const source = own ? { min: previous.source.min, max: previous.source.max } : now;
+    const ends = kept.has(surface.segment) ? now : aileronEndpoints(cfg, source, a.measured, build);
+    return { ...ends, source };
+}
+
+// Rule of the final mixer for surface rule r on servo target. condition: the logic condition
+// of a rule that only acts in a switch position (conditions[when], -1 = always); whenInput:
+// the input outside whose middle it rests
+function mixerRule(target, r, conditions) {
+    const rule = { target, input: r.input, rate: r.weight, speed: 0, condition: -1 };
+    if (r.when) {
+        rule.condition = (conditions || {})[r.when] ?? -1;
+        rule.whenInput = r.whenInput;
+        rule.whenSign = r.whenSign;
+    }
+    if (r.unlessInput !== undefined) rule.unlessInput = r.unlessInput;
+    return rule;
 }
 
 /*
@@ -756,6 +887,7 @@ function endpointMemory(servos) {
  * opts.servoConfig:  current servo config by servo number { min, max, middle }
  *                    (default 1000/2000/1500)
  * opts.previous:     endpointMemory() of the last applied run, or null
+ * opts.throws:       throwsMemory() of the Throws Wizard since, or null
  * opts.conditions:   logic condition index per rule condition, { camberMid, camberSpeed,
  *                    camberThermal } (planLogicConditions)
  * Returns { rules: [{ target, input, rate, speed, condition, whenInput?, whenSign? }],
@@ -769,44 +901,88 @@ function buildMixer(generated, assignment, opts = {}) {
         return { rules: [], servos: [], problems };
     }
     const byId = Object.fromEntries(generated.surfaces.map((s) => [s.id, s]));
-    const b = generated.build;
-    const rules = [];
-    const servos = [];
-    assignment.forEach((a, pos) => {
-        const index = firstServo + pos;
-        const cfg = Object.assign({ min: 1000, max: 2000, middle: 1500 }, (opts.servoConfig || {})[index] || {});
-        const s = byId[a.surface];
-        // condition: the logic condition of a rule that only acts in a switch position
-        // (opts.conditions[when], -1 = always); whenInput: the input outside whose middle it rests
-        s.rules.forEach((r) => rules.push(Object.assign({ target: index, input: r.input, rate: r.weight, speed: 0,
-            condition: r.when ? (opts.conditions || {})[r.when] ?? -1 : -1 },
-            r.when ? { whenInput: r.whenInput, whenSign: r.whenSign } : {}, r.unlessInput !== undefined ? { unlessInput: r.unlessInput } : {})));
-        // Endpoints still exactly as the last run wrote them: start from that run's limits,
-        // so a second run neither shrinks the throw again nor widens it beyond them.
-        // Only ailerons get new endpoints, every other servo keeps its own.
-        const prev = (opts.previous || {})[index];
-        const own = s.role === 'aileron' && prev && prev.written.min === cfg.min && prev.written.max === cfg.max
-            && prev.written.middle === cfg.middle;
-        const source = own ? { min: prev.source.min, max: prev.source.max } : { min: cfg.min, max: cfg.max };
-        let { min, max } = source;
-        if (s.role === 'aileron') {
-            // Ailerons start symmetric, with the smaller side: never beyond the user's limits.
-            const span = Math.max(0, Math.min(cfg.middle - source.min, source.max - cfg.middle));
-            min = cfg.middle - span;
-            max = cfg.middle + span;
-            if (b.differential === DIFFERENTIAL.ENDPOINTS) {
-                // Output above middle moves the surface in the measured direction.
-                // Up is the full throw, down is reduced by the differential ratio (servos.c:155-156).
-                if (a.measured === 1) {
-                    min = round(cfg.middle - span * b.differentialRatio);
-                } else {
-                    max = round(cfg.middle + span * b.differentialRatio);
-                }
-            }
-        }
-        servos.push({ index, min, max, middle: cfg.middle, rate: 100 * a.measured, source });
-    });
+    // without the servos where nothing moved (only possible with a skipped element, skipElements)
+    const identified = assignment.map((a, pos) => ({ a, index: firstServo + pos })).filter((x) => x.a)
+        .map(({ a, index }) => ({ a, index, surface: byId[a.surface],
+            cfg: { min: 1000, max: 2000, middle: 1500, ...opts.servoConfig?.[index] } }));
+    const kept = segmentsWithThrows(identified, opts.throws, generated.build);
+    const rules = identified.flatMap((x) => x.surface.rules.map((r) => mixerRule(x.index, r, opts.conditions)));
+    const servos = identified.map((x) => ({ index: x.index, middle: x.cfg.middle, rate: 100 * x.a.measured,
+        ...servoEndpoints(x, generated.build, opts.previous?.[x.index], kept) }));
+    // No rule on the first servo (nothing moved there, or its surface has no function): the lowest
+    // servo of all rules sets where the servo outputs start (servos.c:159-183, getServoCount
+    // 1 + max - min), so without a rule there every other servo would move one pad down. A rule
+    // that never moves the servo keeps the range, as the provisional mixer does: FEATURE_FLAPS
+    // acts only in the FLAPERON mode, which the wizard leaves off (has_flaps).
+    // Outputs above the highest identified one need nothing: the servos below keep their pads.
+    if (rules.length && !rules.some((r) => r.target === firstServo)) {
+        rules.unshift({ target: firstServo, input: SW_INPUT.FEATURE_FLAPS, rate: 1, speed: 0, condition: -1, placeholder: true });
+    }
     return { rules, servos, problems };
+}
+
+/*
+ * Elements left out of a run (not installed yet, e.g. the landing gear): the run goes on
+ * without them, they get no servo rule and no endpoints, their output stays as it is. The
+ * build keeps them, so the next run offers them again.
+ * generated: generate(); skipped: surface ids.
+ * Returns generate()'s fields with only the remaining surfaces, plus
+ *   skipped:     the skipped ids that are surfaces of the build, in build order
+ *   functions:   RC channel functions still needed (radioChannelPlan: keys of build.channels
+ *                and free<n>); a channel only a skipped element read is left out
+ *   lcBuild:     the build for planLogicConditions: camber, butterfly, camber middle and motor
+ *                lock only while a remaining element needs them
+ *   primaryMissing: skipped primary control surfaces (the model cannot be controlled without)
+ */
+const PRIMARY_ROLES = ['aileron', 'elevator', 'rudder', 'elevon', 'vtail'];
+
+function skipElements(generated, skipped) {
+    const ids = new Set(skipped || []);
+    const surfaces = generated.surfaces.filter((s) => !ids.has(s.id));
+    const left = generated.surfaces.filter((s) => ids.has(s.id));
+    const b = generated.build;
+    const whens = new Set(surfaces.flatMap((s) => s.rules.map((r) => r.when).filter(Boolean)));
+    const has = (id) => surfaces.some((s) => s.id === id);
+    const camber = ['camberSpeed', 'camberThermal', 'camberMid'].some((w) => whens.has(w));
+    const needs = {
+        camber,
+        butterfly: whens.has('butterfly'),
+        spoiler: surfaces.some((s) => s.role === 'spoiler'),
+        gear: has('gear'),
+        mast: has('mast'),
+        gimbalTilt: has('gimbaltilt'),
+        gimbalPan: has('gimbalpan'),
+        gimbalRoll: has('gimbalroll'),
+    };
+    const functions = [...Object.keys(b.channels).filter((k) => needs[k] !== false),
+        ...b.free.map((f, i) => `free${i + 1}`).filter(has)];
+    const lcBuild = { ...b, camberFlaps: b.camberFlaps && camber, flaperons: b.flaperons && camber,
+        butterfly: b.butterfly && needs.butterfly, fullSpanAilerons: b.fullSpanAilerons && whens.has('camberMid'),
+        snapFlaps: b.snapFlaps && whens.has('camberMid'), motorLock: b.motorLock && needs.mast };
+    return { ...generated, surfaces, ruleCount: surfaces.reduce((n, s) => n + s.rules.length, 0), skipped: left.map((s) => s.id),
+        functions, lcBuild, primaryMissing: left.filter((s) => PRIMARY_ROLES.includes(s.role)).map((s) => s.id) };
+}
+
+// Elements that can be skipped at servo position pos: not skipped yet and not identified on another servo
+function skipChoices(surfaces, assignment, pos, skipped = []) {
+    const skip = new Set(skipped);
+    return surfaces.filter((s) => !skip.has(s.id)
+        && !(assignment || []).some((a, p) => p !== pos && a && a.surface === s.id)).map((s) => s.id);
+}
+
+/*
+ * The gimbal on the identification page: the camera is clicked once per servo, then one answer
+ * names the axis and its direction. The axes of the build (tilt, pan, roll), skipped ones left
+ * out; taken: another servo already has that axis.
+ */
+const GIMBAL_AXES = ['tilt', 'pan', 'roll'];
+
+function gimbalAxisChoices(surfaces, assignment, pos, skipped = []) {
+    const skip = new Set(skipped);
+    return surfaces.filter((s) => s.role === 'gimbal' && !skip.has(s.id))
+        .sort((x, y) => GIMBAL_AXES.indexOf(x.kind) - GIMBAL_AXES.indexOf(y.kind))
+        .map((s) => ({ surface: s.id, axis: s.kind,
+            taken: (assignment || []).some((a, p) => p !== pos && a && a.surface === s.id) }));
 }
 
 // Logic condition operations and operand types, src/main/programming/logic_condition.h:34-81, :100-108
@@ -872,65 +1048,72 @@ function isFreeLogicCondition(c) {
 const CAMBER_SPEED_US = 1666;
 const CAMBER_THERMAL_US = 1333;
 const BUTTERFLY_ON_US = 1666;
-const LC_ROLES = ['camberSpeed', 'camberThermal', 'camberMid', 'butterfly'];
+const CAMBER_ROLES = ['camberSpeed', 'camberThermal', 'camberMid'];
 
 // Roles a build needs: the camber three with any camber switch (camber flaps or flaperons)
-const wantedLogicRoles = (b) => [...(hasCamberSwitch(b) ? ['camberSpeed', 'camberThermal', 'camberMid'] : []),
-    ...(b.butterfly ? ['butterfly'] : [])];
+const wantedLogicRoles = (b) => [...(hasCamberSwitch(b) ? CAMBER_ROLES : []), ...(b.butterfly ? ['butterfly'] : [])];
+
+// Operands of a logic condition as [type, value]
+const operand = {
+    value: (v) => [LC.OPERAND_VALUE, v],
+    channel: (channel) => [LC.OPERAND_RC_CHANNEL, channel],
+    lc: (index) => [LC.OPERAND_LC, index],
+};
+
+// An enabled logic condition at slot index; a, b: operands; role: its fixed role, if any
+function logicCondition(index, activatorId, operation, a, b, role) {
+    const c = { index, enabled: 1, activatorId, operation, operandAType: a[0], operandAValue: a[1],
+        operandBType: b[0], operandBValue: b[1], flags: 0 };
+    return role ? { ...c, role } : c;
+}
+
+// The motor lock in four slots (A, B, C, D above)
+function motorLockConditions([a, b, c, d], mastChannel) {
+    return [
+        logicCondition(a, -1, LC.OP_GREATER_THAN, operand.channel(mastChannel), operand.value(MOTOR_LOCK.THRESHOLD_US)),
+        logicCondition(b, -1, LC.OP_DELAY, operand.lc(a), operand.value(MOTOR_LOCK.DELAY_MS)),
+        logicCondition(c, -1, LC.OP_NOT, operand.lc(b), operand.value(0)),
+        logicCondition(d, c, LC.OP_OVERRIDE_THROTTLE, operand.value(0), operand.value(0)),
+    ];
+}
+
+// Operation and operands of each role condition; roles: the slot of every role
+const ROLE_CONDITION = {
+    camberSpeed: (b) => [LC.OP_GREATER_THAN, operand.channel(b.channels.camber), operand.value(CAMBER_SPEED_US)],
+    camberThermal: (b) => [LC.OP_LOWER_THAN, operand.channel(b.channels.camber), operand.value(CAMBER_THERMAL_US)],
+    camberMid: (b, roles) => [LC.OP_NOR, operand.lc(roles.camberSpeed), operand.lc(roles.camberThermal)],
+    butterfly: (b) => [LC.OP_GREATER_THAN, operand.channel(b.channels.butterfly), operand.value(BUTTERFLY_ON_US)],
+};
 
 function wizardLogicConditions(build, existing, fixed = {}) {
     const b = normalizeBuild(build);
     const camber = hasCamberSwitch(b);
     // full span / snap rules carry when 'camberMid' whenever there is a camber switch
-    // (buildSurfaces camberRule), so their condition must exist then, flaperons alone included
+    // (buildSurfaces switchRules), so their condition must exist then, flaperons alone included
     const mid = camber && (b.fullSpanAilerons || b.snapFlaps);
     const wantRoles = wantedLogicRoles(b);
-    const helpers = camber && b.butterfly ? ['notButterfly', 'speed', 'thermal', ...(mid ? ['mid'] : [])] : [];
+    // butterfly before camber: one helper per camber role with rules, plus notButterfly
+    const helperRoles = camber && b.butterfly ? CAMBER_ROLES.filter((r) => mid || r !== 'camberMid') : [];
     const keepRoles = wantRoles.filter((r) => fixed[r] !== undefined && r !== 'camberMid');
-    const needed = (b.motorLock ? MOTOR_LOCK.COUNT : 0) + wantRoles.length - keepRoles.length + helpers.length
-        - (fixed.camberMid !== undefined && wantRoles.includes('camberMid') ? 1 : 0);
+    const needed = (b.motorLock ? MOTOR_LOCK.COUNT : 0) + wantRoles.filter((r) => fixed[r] === undefined).length
+        + (helperRoles.length ? helperRoles.length + 1 : 0);
     const reserved = new Set(Object.values(fixed));
     const free = [];
     existing.forEach((c, i) => { if (free.length < needed && !reserved.has(i) && isFreeLogicCondition(c)) free.push(i); });
     if (free.length < needed) {
         return { conditions: [], roles: {}, ruleConditions: {}, keep: [], problems: [{ code: 'NO_FREE_LOGIC_CONDITIONS', severity: 'error', needed, free: free.length }] };
     }
-    const lc = (index, activatorId, operation, aType, aValue, bType, bValue, role) => Object.assign(
-        { index, enabled: 1, activatorId, operation, operandAType: aType, operandAValue: aValue, operandBType: bType, operandBValue: bValue, flags: 0 },
-        role ? { role } : {});
-    const conditions = [];
+    const conditions = b.motorLock ? motorLockConditions(free.splice(0, MOTOR_LOCK.COUNT), b.channels.mast) : [];
     const roles = {};
-    const take = (role) => (fixed[role] !== undefined ? fixed[role] : free.shift());
-    if (b.motorLock) {
-        const [a, bIdx, c, d] = free.splice(0, MOTOR_LOCK.COUNT);
-        conditions.push(
-            lc(a, -1, LC.OP_GREATER_THAN, LC.OPERAND_RC_CHANNEL, b.channels.mast, LC.OPERAND_VALUE, MOTOR_LOCK.THRESHOLD_US),
-            lc(bIdx, -1, LC.OP_DELAY, LC.OPERAND_LC, a, LC.OPERAND_VALUE, MOTOR_LOCK.DELAY_MS),
-            lc(c, -1, LC.OP_NOT, LC.OPERAND_LC, bIdx, LC.OPERAND_VALUE, 0),
-            lc(d, c, LC.OP_OVERRIDE_THROTTLE, LC.OPERAND_VALUE, 0, LC.OPERAND_VALUE, 0),
-        );
-    }
-    if (camber) {
-        roles.camberSpeed = take('camberSpeed');
-        roles.camberThermal = take('camberThermal');
-        roles.camberMid = take('camberMid');
-        conditions.push(lc(roles.camberSpeed, -1, LC.OP_GREATER_THAN, LC.OPERAND_RC_CHANNEL, b.channels.camber, LC.OPERAND_VALUE, CAMBER_SPEED_US, 'camberSpeed'));
-        conditions.push(lc(roles.camberThermal, -1, LC.OP_LOWER_THAN, LC.OPERAND_RC_CHANNEL, b.channels.camber, LC.OPERAND_VALUE, CAMBER_THERMAL_US, 'camberThermal'));
-        conditions.push(lc(roles.camberMid, -1, LC.OP_NOR, LC.OPERAND_LC, roles.camberSpeed, LC.OPERAND_LC, roles.camberThermal, 'camberMid'));
-    }
-    if (b.butterfly) {
-        roles.butterfly = take('butterfly');
-        conditions.push(lc(roles.butterfly, -1, LC.OP_GREATER_THAN, LC.OPERAND_RC_CHANNEL, b.channels.butterfly, LC.OPERAND_VALUE, BUTTERFLY_ON_US, 'butterfly'));
-    }
+    wantRoles.forEach((role) => { roles[role] = fixed[role] !== undefined ? fixed[role] : free.shift(); });
+    conditions.push(...wantRoles.map((role) => logicCondition(roles[role], -1, ...ROLE_CONDITION[role](b, roles), role)));
     const ruleConditions = { ...roles };
-    if (helpers.length) {
+    if (helperRoles.length) {
         const not = free.shift();
-        conditions.push(lc(not, -1, LC.OP_NOT, LC.OPERAND_LC, roles.butterfly, LC.OPERAND_VALUE, 0));
-        for (const [role, key] of [['camberSpeed', 'speed'], ['camberThermal', 'thermal'], ['camberMid', 'mid']]) {
-            if (!helpers.includes(key)) continue;
-            const i = free.shift();
-            conditions.push(lc(i, -1, LC.OP_AND, LC.OPERAND_LC, roles[role], LC.OPERAND_LC, not));
-            ruleConditions[role] = i;
+        conditions.push(logicCondition(not, -1, LC.OP_NOT, operand.lc(roles.butterfly), operand.value(0)));
+        for (const role of helperRoles) {
+            ruleConditions[role] = free.shift();
+            conditions.push(logicCondition(ruleConditions[role], -1, LC.OP_AND, operand.lc(roles[role]), operand.lc(not)));
         }
     }
     if (!mid) delete ruleConditions.camberMid;
@@ -1046,15 +1229,18 @@ const RADIO_CHANNEL = {
     gimbalRoll: { control: 'proportional', high: 'right' },
 };
 
-function radioChannelPlan(build) {
+// only: functions to keep (skipElements().functions), default all
+function radioChannelPlan(build, only) {
     const b = normalizeBuild(build);
     const out = Object.entries(b.channels).map(([key, channel]) => ({ channel, function: key, ...RADIO_CHANNEL[key] }));
     b.free.forEach((f, i) => out.push({ channel: f.channel, function: `free${i + 1}`, name: f.name || '', control: 'proportional', high: 'follows' }));
-    return out.sort((x, y) => x.channel - y.channel || x.function.localeCompare(y.function));
+    const keep = only ? new Set(only) : null;
+    return out.filter((c) => !keep || keep.has(c.function))
+        .sort((x, y) => x.channel - y.channel || x.function.localeCompare(y.function));
 }
 
 // RC channel numbers (5..24) a servo mixer reads (rules of the FC, without names): for a
-// mixer the wizard did not write, or written on another computer. Inverse of rcChannelInput.
+// mixer the wizard did not write, or written on another computer.
 // With logicConditions (by index): also the RC channel a rule's condition tests (the camber
 // switch, whose positions are MAX rules with a condition on that channel).
 function rcChannelsInRules(rules, logicConditions) {
@@ -1073,10 +1259,8 @@ function rcChannelsInRules(rules, logicConditions) {
     (rules || []).forEach((r) => {
         if (!r || !r.rate) return;
         fromCondition(r.condition);
-        const i = r.input;
-        if (i >= SW_INPUT.RC_CH5 && i < SW_INPUT.RC_CH5 + 4) channels.add(5 + i - SW_INPUT.RC_CH5);
-        else if (i >= SW_INPUT.RC_CH9 && i < SW_INPUT.RC_CH9 + 8) channels.add(9 + i - SW_INPUT.RC_CH9);
-        else if (i >= SW_INPUT.RC_CH17 && i < SW_INPUT.RC_CH17 + 8) channels.add(17 + i - SW_INPUT.RC_CH17);
+        const channel = inputRcChannel(r.input);
+        if (channel !== null) channels.add(channel);
     });
     return [...channels].sort((a, b) => a - b);
 }
@@ -1131,7 +1315,6 @@ function expectedDeflection(surfaces, inputs) {
 export {
     SW_INPUT,
     SW_LIMITS,
-    SW_WEIGHTS,
     LC,
     MOTOR_LOCK,
     DIFFERENTIAL,
@@ -1140,7 +1323,6 @@ export {
     SPOILER,
     DRIVE,
     GIMBAL_SOURCE,
-    defaultBuild,
     normalizeBuild,
     rcChannelInput,
     buildSurfaces,
@@ -1148,9 +1330,17 @@ export {
     provisionalMixer,
     checkAssignment,
     buildMixer,
+    skipElements,
+    skipChoices,
+    gimbalAxisChoices,
+    PRIMARY_ROLES,
     endpointMemory,
+    throwsMemory,
+    differentialOf,
     controlChecks,
     expectedDeflection,
+    ruleActive,
+    inputValue,
     radioChannelPlan,
     rcChannelsInRules,
     AUTO_CHANNEL_START,
@@ -1158,10 +1348,7 @@ export {
     planLogicConditions,
     logicRoleMatches,
     sameLogicCondition,
-    LC_ROLES,
     EMPTY_LOGIC_CONDITION,
-    PRESET,
-    TWIN_YAW,
     isTwin,
     isMast,
     drivesFor,

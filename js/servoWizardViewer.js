@@ -8,12 +8,13 @@
  *   const viewer = createServoWizardViewer(element, { onPick: (id) => ... });
  *   if (!viewer) -> no WebGL, the page shows the 2D avatar instead
  *   viewer.show(build, { labels, marked, markColor, deflections, animate, arrows, pick })
+ *   viewer.setDefaultDirection([x, y, z] | null)
  *   viewer.setView('default' | 'top' | 'rear')
  *   viewer.dispose()
  */
 
 import { describeBuild } from './vehicle3dModel.js';
-import { createVehicleViewer, webglAvailable } from './vehicle3dViewer.js';
+import { createVehicleViewer } from './vehicle3dViewer.js';
 
 function createServoWizardViewer(container, opts = {}) {
     let surfaces = {};
@@ -31,13 +32,10 @@ function createServoWizardViewer(container, opts = {}) {
             viewer.setDescription(describeBuild(build, { labels: state.labels }), JSON.stringify(build));
             viewer.show(state);
         },
-        preview: (id, f) => viewer.preview(id, f),
-        setDefaultDirection: (dir) => viewer.setDefaultDirection(dir),
-        setView: (name) => viewer.setView(name),
-        resetView: () => viewer.resetView(),
-        get view() { return viewer.view; },
-        dispose: () => viewer.dispose(),
+        setDefaultDirection: viewer.setDefaultDirection,
+        setView: viewer.setView,
+        dispose: viewer.dispose,
     };
 }
 
-export { createServoWizardViewer, webglAvailable };
+export { createServoWizardViewer };

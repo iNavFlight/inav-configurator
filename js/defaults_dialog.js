@@ -332,7 +332,7 @@ var defaultsDialog = (function () {
             return;
         }
         privateScope.applying = true;
-        const preset = $(event.currentTarget);
+        const { currentTarget } = event;
         // the name goes to the FC first; the preset's EEPROM save keeps it. A write the FC
         // never got (refused, or dropped after the retries) stops here; the dialog stays open
         MSP.promise(MSPCodes.MSP_SET_NAME, craftNamePayload(name)).then((r) => r !== false, () => false).then((landed) => {
@@ -344,8 +344,8 @@ var defaultsDialog = (function () {
             }
             FC.CONFIG.name = name;
             periodicStatusUpdater.updateCraftName();
-            privateScope.applyPreset({ currentTarget: preset[0] });
-        });
+            privateScope.applyPreset({ currentTarget });
+        }).catch((error) => console.error('Applying the preset failed:', error));
     };
 
     privateScope.applyPreset = function (event) {

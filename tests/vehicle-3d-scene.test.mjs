@@ -2,7 +2,7 @@
 /**
  * Tests for the three.js scene of the procedural vehicles (js/vehicle3dScene.js),
  * without a WebGL renderer: scene graph and part names, deflection turns the
- * hinged meshes about the hinge axis by the expected angle, highlight, labels,
+ * hinged meshes about the hinge axis by the expected angle, labels,
  * picking a part by screen position, motor direction arrows.
  */
 
@@ -11,9 +11,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { describeBuild, describePreset } from '../js/vehicle3dModel.js';
 import { createVehicleModel } from '../js/vehicle3dScene.js';
+import { stubTexture } from './helpers/vehicle3d.mjs';
 
-// Labels need a canvas in the browser; in Node a 1x1 texture stands in.
-const stubTexture = () => new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 const quadX = { id: 3, name: 'Quad X', platform: 0, servoMixer: [], motorMixer: [
     { throttle: 1, roll: -1, pitch: 1, yaw: -1 }, { throttle: 1, roll: -1, pitch: -1, yaw: 1 },
     { throttle: 1, roll: 1, pitch: 1, yaw: 1 }, { throttle: 1, roll: 1, pitch: -1, yaw: -1 }] };
@@ -34,7 +33,7 @@ function centroid(model, id, meshIndex) {
 }
 
 describe('vehicle 3D scene', () => {
-    const build = { ailerons: 2, flaps: 1, tail: 'conventional', drive: 'mast', gear: true, gimbal: { axes: 3 }, free: ['Licht'] };
+    const build = { ailerons: 2, flaps: 1, tail: 'conventional', drive: 'mast', gear: true, gimbal: { axes: 3 }, free: ['Light'] };
 
     test('scene graph: root, content, labels, one group per part, one pivot per joint, meshes tagged with the part id', () => {
         const d = describeBuild(build);
@@ -92,21 +91,6 @@ describe('vehicle 3D scene', () => {
         assert.equal(model.getDeflection('mast'), -1, 'mast rests retracted');
     });
 
-    test('highlight sets the emissive colour of exactly the chosen part', () => {
-        const model = createVehicleModel(describeBuild(build), { labelTexture: stubTexture });
-        const emissive = (id) => model.parts.get(id).meshes[0].material.emissive.getHex();
-        assert.equal(emissive('aileron1L'), 0);
-        model.setHighlight('aileron1L');
-        assert.notEqual(emissive('aileron1L'), 0);
-        assert.equal(emissive('aileron1R'), 0);
-        model.setHighlight(['aileron1R', 'rudder']);
-        assert.equal(emissive('aileron1L'), 0);
-        assert.notEqual(emissive('rudder'), 0);
-        model.clearHighlight();
-        assert.equal(emissive('rudder'), 0);
-        assert.deepEqual(model.highlighted, []);
-    });
-
     test('labels: one sprite per labelled part, toggle, replace text', () => {
         const d = describeBuild(build);
         const model = createVehicleModel(d, { labelTexture: stubTexture });
@@ -160,7 +144,7 @@ describe('vehicle 3D scene', () => {
         assert.ok(max <= 1 && max > 0.7, `largest NDC ${max}`);
     });
 
-    test('motors: direction arrows mirrored for clockwise, props spin about the thrust axis', () => {
+    test('motors: direction arrows mirrored for clockwise', () => {
         const model = createVehicleModel(describePreset(quadX), { labelTexture: stubTexture });
         const arrows = [];
         model.object.traverse((o) => { if (o.name === 'spinArrow') arrows.push(o); });
@@ -168,13 +152,6 @@ describe('vehicle 3D scene', () => {
         // M1 rear right: yaw -1 = clockwise -> mirrored arrow
         assert.equal(model.parts.get('motor1').arrow.children[0].scale.x, -1);
         assert.equal(model.parts.get('motor2').arrow.children[0].scale.x, 1);
-        model.setSpinArrowsVisible(false);
-        assert.ok(arrows.every((a) => !a.visible));
-        model.spinProps(0.5);
-        const q1 = model.parts.get('motor1').rotor.quaternion, q2 = model.parts.get('motor2').rotor.quaternion;
-        const up = new THREE.Vector3(0, 1, 0);
-        assert.ok(q1.angleTo(new THREE.Quaternion().setFromAxisAngle(up, -0.5)) < 1e-6, 'cw turns negative about +y');
-        assert.ok(q2.angleTo(new THREE.Quaternion().setFromAxisAngle(up, 0.5)) < 1e-6, 'ccw turns positive about +y');
     });
 
     test('every geometry is finite and dispose() detaches the model', () => {

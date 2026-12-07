@@ -2,14 +2,14 @@
 
 /*
  * three.js scene for a vehicle description from js/vehicle3dModel.js:
- * hinged surfaces that deflect, highlighting, servo / motor labels, picking a
+ * hinged surfaces that deflect, marking, servo / motor labels, picking a
  * part by screen position and the motor direction arrows.
  *
  *   const model = createVehicleModel(describePreset(preset));
  *   scene.add(model.object);
  *   model.frame(camera);
  *   model.setDeflection('aileron1L', 0.5);
- *   model.setHighlight('aileron1L');
+ *   model.setMarked('aileron1L');
  *   const id = model.pickAt(event.clientX, event.clientY, camera, canvas);
  *
  * Works without a WebGL renderer (geometry only); labels need a DOM canvas
@@ -28,17 +28,26 @@ const BASE_MATERIALS = {
     motor: { color: 0x5c636a, roughness: 0.4, metalness: 0.3 },
     blade: { color: 0x343a40, roughness: 0.5 },
     prop: { color: 0x868e96, transparent: true, opacity: 0.16, depthWrite: false },
+    // click volume: never drawn (no colour, no depth), but picked; no edges, no mark, not framed
+    hit: { color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, colorWrite: false },
     lens: { color: 0x101418, roughness: 0.1, metalness: 0.2 },
     tyre: { color: 0x2b2b2b, roughness: 0.9 },
     accent: { color: 0x2f6f9f, roughness: 0.5 },
 };
 const EDGE_COLOR = 0x495057;
-const WHITE = new THREE.Color(0xffffff);
 const NEUTRAL_SPIN_COLOR = 0x868e96;
 // Named camera directions for frame(); 'default' is the description's own view. 'top' shows the nose up.
 const VIEW_DIRECTIONS = { top: [0, 1, 0], side: [1, 0.05, 0], front: [0, 0.15, -1], rear: [0, 0.15, 1] };
 const LEADER_COLOR = 0x495057;
-const NO_EDGES = new Set(['prop', 'lens']);
+// Label height as a share of the view height, until updateLabels() knows the canvas
+const LABEL_SIZE = 0.034;
+const NO_EDGES = new Set(['prop', 'lens', 'hit']);
+// Colours of the mark (setMarked) and the motion arrows (setMotionArrows)
+const MARK_COLOR = 0xffd400;
+const MARK_OUTLINE = 0x111111;
+// Motion arrows as the configurator draws its buttons: blue outline (#37a8db), white fill
+const ARROW_COLOR = 0x37a8db;
+const ARROW_FILL = 0xffffff;
 
 // ---------------------------------------------------------------- geometry
 
@@ -55,6 +64,14 @@ function ringPoint(s, a, profile) {
     const t = Math.abs(c);
     const y = t > 0.8 ? s.y - 0.4 * s.h * (1 - t) / 0.2 : s.y - 0.4 * s.h - 0.6 * s.h * (0.8 - t) / 0.8;
     return [x, y, s.z];
+}
+
+function indexedGeometry(positions, index) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    return g;
 }
 
 function loftGeometry(shape, segments = 28) {
@@ -82,11 +99,7 @@ function loftGeometry(shape, segments = 28) {
             if (k === 0) idx.push(centre, b, a); else idx.push(centre, a, b);
         }
     });
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    return g;
+    return indexedGeometry(pos, idx);
 }
 
 // Panel: airfoil (or flat plate) section lofted from root to tip, between chord fractions cut[0]..cut[1]
@@ -128,22 +141,20 @@ function panelGeometry(shape) {
     };
     cap(r, false);
     cap(t, true);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    return g;
+    return indexedGeometry(pos, idx);
 }
 
 const Y = new THREE.Vector3(0, 1, 0);
 const Z = new THREE.Vector3(0, 0, 1);
 const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+// raycast of objects a click passes through (edges, outlines, arrows)
+const noRaycast = () => {};
 
-function placeAlong(obj, from, to, ref = Y) {
-    const a = v3(from), b = v3(to);
-    const dir = b.clone().sub(a);
+// Turn obj so its +Y points from -> to; returns the distance
+function placeAlong(obj, from, to) {
+    const dir = v3(to).sub(v3(from));
     const length = dir.length();
-    obj.quaternion.setFromUnitVectors(ref, dir.normalize());
+    obj.quaternion.setFromUnitVectors(Y, dir.normalize());
     return length;
 }
 
@@ -159,7 +170,7 @@ function shapeMesh(shape, material) {
             break;
         case 'cylinder': {
             const length = placeAlong(mesh, shape.from, shape.to);
-            geometry = new THREE.CylinderGeometry(shape.r2 ?? shape.r, shape.r, length, 20);
+            geometry = new THREE.CylinderGeometry(shape.r, shape.r, length, 20);
             mesh.position.copy(v3(shape.from).add(v3(shape.to)).multiplyScalar(0.5));
             break;
         }
@@ -170,10 +181,6 @@ function shapeMesh(shape, material) {
         case 'disc':
             geometry = new THREE.CircleGeometry(shape.r, 48);
             mesh.quaternion.setFromUnitVectors(Z, v3(shape.normal).normalize());
-            mesh.position.copy(v3(shape.center));
-            break;
-        case 'sphere':
-            geometry = new THREE.SphereGeometry(shape.r, 24, 16);
             mesh.position.copy(v3(shape.center));
             break;
         case 'duct': {
@@ -266,24 +273,22 @@ function spinArrow(rotor, spin, color) {
 /*
  * description: from describePreset() / describeBuild().
  * opts: { labelTexture(text, color) -> THREE.Texture|null, labels (default true),
- *         spinArrows (default true), edges (default true), highlightIntensity (default 0.8) }
+ *         labelPixels (default 20) }
  */
 function createVehicleModel(description, opts = {}) {
     const labelTexture = opts.labelTexture || defaultLabelTexture;
-    const highlightIntensity = opts.highlightIntensity ?? 0.8;
     const root = new THREE.Group();
     root.name = 'vehicle';
     const content = new THREE.Group();
     content.name = 'content';
     const labelLayer = new THREE.Group();
     labelLayer.name = 'labels';
-    const arrowLayer = [];
     root.add(content, labelLayer);
 
     const shared = {};
     const disposables = [];
     const baseMaterial = (name, color) => {
-        const spec = Object.assign({ side: THREE.DoubleSide }, BASE_MATERIALS[name] || BASE_MATERIALS.body);
+        const spec = { side: THREE.DoubleSide, ...(BASE_MATERIALS[name] || BASE_MATERIALS.body) };
         if (color !== undefined) spec.color = color;
         const m = new THREE.MeshStandardMaterial(spec);
         disposables.push(m);
@@ -296,11 +301,12 @@ function createVehicleModel(description, opts = {}) {
     const addShape = (parent, shape, material, partId) => {
         const mesh = shapeMesh(shape, material);
         mesh.userData.partId = partId;
+        if (shape.material === 'hit') mesh.userData.hit = true;
         mesh.name = partId ? `mesh:${partId}` : 'mesh:airframe';
         disposables.push(mesh.geometry);
-        if (opts.edges !== false && !NO_EDGES.has(shape.material)) {
+        if (!NO_EDGES.has(shape.material)) {
             const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 28), edgeMaterial);
-            edges.raycast = () => {};
+            edges.raycast = noRaycast;
             disposables.push(edges.geometry);
             mesh.add(edges);
         }
@@ -322,12 +328,11 @@ function createVehicleModel(description, opts = {}) {
         const group = new THREE.Group();
         group.name = `part:${part.id}`;
         parts.set(part.id, { part, group, pivots: [], inner: [], meshes: [], materials: {}, deflection: part.rest || 0,
-            rotor: null, arrow: null, label: null, labelText: part.label });
+            arrow: null, label: null, labelText: part.label });
     }
     const materialFor = (entry, key) => {
         if (!entry.materials[key]) {
             entry.materials[key] = key === 'part' ? baseMaterial('body', new THREE.Color(entry.part.color)) : baseMaterial(key);
-            entry.materials[key].userData.baseEmissive = entry.materials[key].emissive.clone();
         }
         return entry.materials[key];
     };
@@ -362,32 +367,17 @@ function createVehicleModel(description, opts = {}) {
             entry.inner.push(inner);
             joint.meshes.forEach((shape) => entry.meshes.push(addShape(inner, shape, materialFor(entry, shape.material || 'part'), part.id)));
         });
-        let rotorGroup = null;
-        if (part.rotor) {
-            rotorGroup = new THREE.Group();
-            rotorGroup.name = `rotor:${part.id}`;
-            rotorGroup.position.copy(v3(part.rotor.origin));
-            const inner = new THREE.Group();
-            inner.position.copy(v3(part.rotor.origin)).multiplyScalar(-1);
-            rotorGroup.add(inner);
-            rotorGroup.userData.inner = inner;
-            entry.group.add(rotorGroup);
-            entry.rotor = rotorGroup;
-            if (part.spin || part.spinIrrelevant) {
-                entry.arrow = spinArrow(part.rotor, part.spin, VEHICLE_COLORS[part.spin]);
-                entry.group.add(entry.arrow);
-                arrowLayer.push(entry.arrow);
-            }
+        if (part.rotor && (part.spin || part.spinIrrelevant)) {
+            entry.arrow = spinArrow(part.rotor, part.spin, VEHICLE_COLORS[part.spin]);
+            entry.group.add(entry.arrow);
         }
         (part.meshes || []).forEach((shape) => {
-            const target = shape.rotor && rotorGroup ? rotorGroup.userData.inner : entry.group;
-            entry.meshes.push(addShape(target, shape, materialFor(entry, shape.material || 'part'), part.id));
+            entry.meshes.push(addShape(entry.group, shape, materialFor(entry, shape.material || 'part'), part.id));
         });
     }
 
     // Labels keep their size on screen. Until updateLabels() knows the canvas size they are
-    // labelSize x view height; afterwards labelPixels high (CSS pixels), decluttered, with leader lines.
-    const labelSize = opts.labelSize ?? 0.034;
+    // LABEL_SIZE x view height; afterwards labelPixels high (CSS pixels), decluttered, with leader lines.
     const labelPixels = opts.labelPixels ?? 20;
     const leaderMaterial = new THREE.LineBasicMaterial({ color: LEADER_COLOR, depthTest: false, transparent: true, opacity: 0.8 });
     disposables.push(leaderMaterial);
@@ -395,24 +385,26 @@ function createVehicleModel(description, opts = {}) {
         .setAttribute('position', new THREE.Float32BufferAttribute([], 3)), leaderMaterial);
     leaders.name = 'leaders';
     leaders.renderOrder = 9;
-    leaders.raycast = () => {};
+    leaders.raycast = noRaycast;
     leaders.frustumCulled = false;
     labelLayer.add(leaders);
     disposables.push(leaders.geometry);
 
+    const removeLabel = (entry) => {
+        if (!entry.label) return;
+        labelLayer.remove(entry.label);
+        entry.label.material.map?.dispose();
+        entry.label.material.dispose();
+        entry.label = null;
+    };
     const makeLabel = (entry) => {
-        if (entry.label) {
-            labelLayer.remove(entry.label);
-            if (entry.label.material.map) entry.label.material.map.dispose();
-            entry.label.material.dispose();
-            entry.label = null;
-        }
+        removeLabel(entry);
         if (!entry.labelText) return;
         const tex = labelTexture(entry.labelText, entry.part.color);
         if (!tex) return;
         const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true,
             sizeAttenuation: false }));
-        sprite.scale.set(labelSize * 2, labelSize, 1);
+        sprite.scale.set(LABEL_SIZE * 2, LABEL_SIZE, 1);
         entry.anchor = v3(entry.part.labelAt || entry.part.rotor?.origin || [0, 0, 0]);
         sprite.position.copy(entry.anchor);
         sprite.renderOrder = 10;
@@ -423,7 +415,6 @@ function createVehicleModel(description, opts = {}) {
     };
     parts.forEach(makeLabel);
     labelLayer.visible = opts.labels !== false;
-    arrowLayer.forEach((a) => { a.visible = opts.spinArrows !== false; });
 
     // ---------------------------------------------------------------- API
 
@@ -436,12 +427,11 @@ function createVehicleModel(description, opts = {}) {
     parts.forEach((e) => { if (e.part.movable) applyDeflection(e); });
 
     let labelView = null; // { camera, width, height } of the last updateLabels()
-    const labelFactor = (e) => (api.highlighted.includes(e.part.id) ? 1.35 : 1);
     // sprite scale for a label labelPixels high: NDC height = scale * P11 (sizeAttenuation off)
-    const labelScaleY = (e) => {
-        if (!labelView || !labelView.camera.isPerspectiveCamera) return labelSize * labelFactor(e);
+    const labelScaleY = () => {
+        if (!labelView.camera.isPerspectiveCamera) return LABEL_SIZE;
         const tanHalf = Math.tan(THREE.MathUtils.degToRad(labelView.camera.fov) / 2);
-        return 2 * labelPixels * labelFactor(e) * tanHalf / labelView.height;
+        return 2 * labelPixels * tanHalf / labelView.height;
     };
 
     const api = {
@@ -466,28 +456,6 @@ function createVehicleModel(description, opts = {}) {
         resetDeflections() {
             parts.forEach((e) => { if (e.part.movable) { e.deflection = e.part.rest || 0; applyDeflection(e); } });
         },
-        /** Highlight one part, several, or none (null). Replaces the previous highlight. */
-        setHighlight(ids) {
-            const set = new Set(ids === null || ids === undefined ? [] : [].concat(ids));
-            parts.forEach((e, id) => {
-                const on = set.has(id);
-                Object.values(e.materials).forEach((m) => {
-                    if (on) {
-                        // glow: the part colour lifted towards white, so it stands out on its own colour
-                        m.emissive.set(e.part.color).lerp(WHITE, 0.45);
-                        m.emissiveIntensity = highlightIntensity;
-                    } else {
-                        m.emissive.copy(m.userData.baseEmissive);
-                        m.emissiveIntensity = 1;
-                    }
-                });
-            });
-            api.highlighted = [...set];
-            parts.forEach((e) => { if (e.label) { const sy = labelScaleY(e); e.label.scale.set(2 * sy, sy, 1); } });
-            if (labelView) api.updateLabels(labelView.camera, labelView.width, labelView.height);
-        },
-        highlighted: [],
-        clearHighlight() { api.setHighlight(null); },
         setLabelsVisible(on) { labelLayer.visible = !!on; },
         /**
          * Size the labels to labelPixels on a canvas of width x height CSS pixels and move
@@ -502,14 +470,13 @@ function createVehicleModel(description, opts = {}) {
             root.updateMatrixWorld(true);
             camera.updateMatrixWorld();
             const items = [];
+            const sy = labelScaleY();
             parts.forEach((e) => {
                 if (!e.label) return;
-                const sy = labelScaleY(e);
                 e.label.scale.set(2 * sy, sy, 1);
                 const ndc = labelLayer.localToWorld(e.anchor.clone()).project(camera);
-                const k = labelFactor(e);
                 items.push({ e, id: e.part.id, ndc, ax: (ndc.x + 1) / 2 * width, ay: (1 - ndc.y) / 2 * height,
-                    w: 2 * labelPixels * k, h: labelPixels * k, behind: Math.abs(ndc.z) > 1 });
+                    w: 2 * labelPixels, h: labelPixels, behind: Math.abs(ndc.z) > 1 });
             });
             const visible = items.filter((i) => !i.behind);
             declutterLabels(visible, width, height, 3);
@@ -540,15 +507,6 @@ function createVehicleModel(description, opts = {}) {
             return true;
         },
         getLabel(id) { const e = parts.get(id); return e ? e.labelText : undefined; },
-        setSpinArrowsVisible(on) { arrowLayer.forEach((a) => { a.visible = !!on; }); },
-        /** Turn all propellers by an angle in radians, each in its own direction. */
-        spinProps(angle) {
-            parts.forEach((e) => {
-                if (!e.rotor) return;
-                const dir = e.part.spin === 'cw' ? -1 : 1; // counter-clockwise seen from above = + about the thrust axis
-                e.rotor.quaternion.setFromAxisAngle(v3(e.part.rotor.axis).normalize(), dir * angle);
-            });
-        },
         /** Part id at normalised device coordinates (-1..1), or null (nothing or airframe). */
         pick(ndc, camera) {
             const raycaster = new THREE.Raycaster();
@@ -570,14 +528,12 @@ function createVehicleModel(description, opts = {}) {
         },
         /** Place a perspective camera so the whole model is visible. Returns the target point. */
         frame(camera, view = 'default', margin = 1.12) {
-            const direction = typeof view === 'string'
-                ? (view === 'default' || !VIEW_DIRECTIONS[view] ? (description.view || [0.75, 0.7, 1.25]) : VIEW_DIRECTIONS[view])
-                : (view || description.view || [0.75, 0.7, 1.25]);
+            const direction = (typeof view === 'string' ? VIEW_DIRECTIONS[view] : view) || description.view;
             content.updateMatrixWorld(true);
             const pts = [];
             const tmp = new THREE.Vector3();
             content.traverse((o) => {
-                if (!o.isMesh || !isVisible(o)) return;
+                if (!o.isMesh || !isVisible(o) || o.userData.hit) return;
                 const a = o.geometry.attributes.position;
                 const step = Math.max(1, Math.floor(a.count / 400));
                 for (let i = 0; i < a.count; i += step) pts.push(tmp.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld).clone());
@@ -614,28 +570,28 @@ function createVehicleModel(description, opts = {}) {
             camera.near = dist / 100;
             camera.far = dist * 10;
             camera.lookAt(center);
-            camera.updateProjectionMatrix && camera.updateProjectionMatrix();
+            camera.updateProjectionMatrix();
             return center;
         },
         /**
-         * Strong mark for a selection, more than setHighlight(): a dark outline around every
-         * mesh of the parts, and their colour pulls towards opts.color (default yellow).
+         * Mark for a selection: a dark outline around every mesh of the parts, and their
+         * colour pulls towards opts.color (default yellow).
          * pulse(phase 0..1) makes it pulse; without pulse() calls the mark stays at full
          * strength. Replaces the previous mark; null / [] removes it.
          */
         setMarked(ids, markOpts = {}) {
             clearMark();
-            const set = new Set(ids === null || ids === undefined ? [] : [].concat(ids));
             mark.color.set(markOpts.color ?? MARK_COLOR);
             mark.width = markOpts.width ?? api.bounds().radius * 0.012;
-            set.forEach((id) => {
+            new Set([].concat(ids ?? [])).forEach((id) => {
                 const e = parts.get(id);
                 if (!e) return;
                 mark.ids.push(id);
                 e.meshes.forEach((m) => {
+                    if (m.userData.hit) return;
                     const shell = new THREE.Mesh(inflatedGeometry(m.geometry, mark.width), mark.outline);
                     shell.name = `mark:${id}`;
-                    shell.raycast = () => {};
+                    shell.raycast = noRaycast;
                     shell.renderOrder = -1;
                     m.add(shell);
                     mark.shells.push(shell);
@@ -655,7 +611,6 @@ function createVehicleModel(description, opts = {}) {
             mark.materials.forEach((mat) => {
                 mat.color.copy(mat.userData.baseColor).lerp(mark.color, 0.5 + 0.45 * k);
                 mat.emissive.copy(mark.color).multiplyScalar(0.35 * k);
-                mat.emissiveIntensity = 1;
             });
         },
         /**
@@ -670,7 +625,7 @@ function createVehicleModel(description, opts = {}) {
             const out = [];
             Object.entries(map || {}).forEach(([id, f]) => {
                 const e = parts.get(id);
-                if (!e || !e.part.movable || !e.part.joints || !e.part.joints.length || !f) return;
+                if (!e?.part.movable || !f) return;
                 const joint = e.part.joints[0];
                 const turn = jointAngle(joint, f) - jointAngle(joint, 0);
                 if (Math.abs(turn) < 1e-6) return;
@@ -705,8 +660,8 @@ function createVehicleModel(description, opts = {}) {
         dispose() {
             clearMark();
             clearArrows();
-            parts.forEach((e) => { if (e.label) { e.label.material.map?.dispose(); e.label.material.dispose(); } });
-            disposables.forEach((d) => d.dispose && d.dispose());
+            parts.forEach(removeLabel);
+            disposables.forEach((d) => d.dispose());
             root.removeFromParent();
         },
     };
@@ -719,14 +674,12 @@ function createVehicleModel(description, opts = {}) {
         mark.shells.forEach((s) => { s.removeFromParent(); s.geometry.dispose(); });
         mark.materials.forEach((mat) => {
             mat.color.copy(mat.userData.baseColor);
-            mat.emissive.copy(mat.userData.baseEmissive || new THREE.Color(0));
+            mat.emissive.set(0);
         });
         mark.ids = [];
         mark.shells = [];
         mark.materials = [];
         api.marked = [];
-        // setHighlight() owns the emissive of highlighted parts
-        if (api.highlighted.length) api.setHighlight(api.highlighted);
     }
     const arrows = {
         group: new THREE.Group(),
@@ -747,13 +700,6 @@ function createVehicleModel(description, opts = {}) {
 
     return api;
 }
-
-// Colours of the mark (setMarked) and the motion arrows (setMotionArrows)
-const MARK_COLOR = 0xffd400;
-const MARK_OUTLINE = 0x111111;
-// Motion arrows as the configurator draws its buttons: blue outline (#37a8db), white fill
-const ARROW_COLOR = 0x37a8db;
-const ARROW_FILL = 0xffffff;
 
 // Copy of a geometry with every vertex moved out along its normal (outline shell)
 function inflatedGeometry(geometry, width) {
@@ -798,7 +744,7 @@ function motionArrow(size, arrows) {
     [[arrows.outline, arrows.material, 12], [arrows.inner, arrows.fill, 13]].forEach(([geo, material, order]) => {
         const m = new THREE.Mesh(geo, material);
         m.renderOrder = order;
-        m.raycast = () => {};
+        m.raycast = noRaycast;
         flat.add(m);
     });
     holder.add(flat);
@@ -835,26 +781,34 @@ function declutterLabels(items, width, height, pad = 2) {
         let moved = false;
         for (let i = 0; i < items.length; i++) {
             for (let j = i + 1; j < items.length; j++) {
-                const a = items[i], b = items[j];
-                const dx = b.x - a.x, dy = b.y - a.y;
-                const ox = (a.w + b.w) / 2 + pad - Math.abs(dx);
-                const oy = (a.h + b.h) / 2 + pad - Math.abs(dy);
-                if (ox <= 0 || oy <= 0) continue;
+                if (!pushApart(items[i], items[j], j - i, pad)) continue;
                 moved = true;
-                const tie = (b.ay - a.ay) || (b.ax - a.ax) || (j - i);
-                if (oy <= ox) {
-                    const s = Math.sign(dy) || Math.sign(tie);
-                    a.y -= s * (oy / 2 + 0.01); b.y += s * (oy / 2 + 0.01);
-                } else {
-                    const s = Math.sign(dx) || Math.sign((b.ax - a.ax) || (j - i));
-                    a.x -= s * (ox / 2 + 0.01); b.x += s * (ox / 2 + 0.01);
-                }
-                clamp(a); clamp(b);
+                clamp(items[i]);
+                clamp(items[j]);
             }
         }
         if (!moved) break;
     }
     return items;
+}
+
+// Move two overlapping label rectangles apart (b after a in the list by `order` places, which
+// settles ties). Returns false when they do not overlap.
+function pushApart(a, b, order, pad) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const ox = (a.w + b.w) / 2 + pad - Math.abs(dx);
+    const oy = (a.h + b.h) / 2 + pad - Math.abs(dy);
+    if (ox <= 0 || oy <= 0) return false;
+    if (oy <= ox) {
+        const s = Math.sign(dy) || Math.sign((b.ay - a.ay) || (b.ax - a.ax) || order);
+        a.y -= s * (oy / 2 + 0.01);
+        b.y += s * (oy / 2 + 0.01);
+    } else {
+        const s = Math.sign(dx) || Math.sign((b.ax - a.ax) || order);
+        a.x -= s * (ox / 2 + 0.01);
+        b.x += s * (ox / 2 + 0.01);
+    }
+    return true;
 }
 
 function isVisible(obj) {
@@ -882,4 +836,4 @@ function addDefaultLights(scene) {
     return [hemi, key, fill];
 }
 
-export { createVehicleModel, addDefaultLights, declutterLabels, loftGeometry, panelGeometry, VIEW_DIRECTIONS, stepTowards, EASE_MS };
+export { createVehicleModel, addDefaultLights, declutterLabels, stepTowards, EASE_MS };

@@ -1,33 +1,22 @@
 #!/usr/bin/env node
 /**
- * Views of the 3D models (js/vehicle3dScene.js) for every model of the W4a
- * preview (31 presets and the wizard builds): frame() fills the view in the
+ * Views of the 3D models (js/vehicle3dScene.js) for every mixer preset and a set of
+ * wizard builds: frame() fills the view in the
  * target formats 4:3 and 16:10, for the standard view and the top view, and
  * after updateLabels() no two label rectangles overlap.
  */
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { pathToFileURL } from 'node:url';
-import { join } from 'node:path';
 import * as THREE from 'three';
-import { makeHarness } from './helpers/harness.mjs';
+import { loadMixerModel } from './helpers/mixerModel.mjs';
+import { stubTexture } from './helpers/vehicle3d.mjs';
 import { describePreset, describeBuild } from '../js/vehicle3dModel.js';
 import { createVehicleModel, declutterLabels } from '../js/vehicle3dScene.js';
 
-const { repoRoot, rewriteAndWrite } = makeHarness(import.meta.url, 'vehicle-3d-views.test.mjs', 'vehicle3d-views-');
-const fileUrl = (rel) => pathToFileURL(join(repoRoot, rel)).href;
-const motorMixRuleUrl = rewriteAndWrite('js/motorMixRule.js', [
-    [/from '\.\/helpers'/, `from '${fileUrl('js/helpers.js')}'`, 'helpers import'],
-], 'motorMixRule');
-const modelUrl = rewriteAndWrite('js/model.js', [
-    [/from '\.\/motorMixRule'/, `from '${motorMixRuleUrl}'`, 'motorMixRule import'],
-    [/from '\.\/servoMixRule'/, `from '${fileUrl('js/servoMixRule.js')}'`, 'servoMixRule import'],
-], 'model');
-const { mixer } = await import(modelUrl);
-const allPresets = mixer.getLegacyList().concat(mixer.getList().filter((p) => !p.legacy));
+const { allPresets } = await loadMixerModel(import.meta.url, 'vehicle-3d-views.test.mjs', 'vehicle3d-views-');
 
-// The builds of the preview page (glider-preset/w4/preview/preview.js)
+// Wizard builds: [build, describeBuild options]
 const BUILDS = {
     glider4: [{ ailerons: 1, flaps: 1, butterfly: true, tail: 'vtail', drive: 'none' }],
     glider6mast: [{ ailerons: 2, flaps: 1, butterfly: true, tail: 'conventional', drive: 'mast' }],
@@ -36,12 +25,11 @@ const BUILDS = {
         gimbal: { axes: 3, source: 'headtracker' } }, { style: 'jet' }],
     ventus: [{ ailerons: 3, flaps: 1, butterfly: true, spoilers: 'wing', tail: 'conventional', drive: 'edf' }],
     full: [{ ailerons: 2, flaps: 2, spoilers: 'center', tail: 'vtail', drive: 'mast', gear: true,
-        gimbal: { axes: 2, source: 'rc' }, free: ['Licht', 'Schlepp'] }],
+        gimbal: { axes: 2, source: 'rc' }, free: ['Light', 'Tow'] }],
 };
 const MODELS = allPresets.map((p) => [p.name, () => describePreset(p)])
     .concat(Object.entries(BUILDS).map(([k, [b, o]]) => [`build ${k}`, () => describeBuild(b, o)]));
 const FORMATS = [[800, 600], [1280, 800]];
-const stubTexture = () => new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 
 // Extent of all meshes in normalised device coordinates
 function ndcExtent(model, camera) {
@@ -120,14 +108,6 @@ describe('vehicle 3D views', () => {
             const moved = rects.filter((r) => Math.abs(r.x - r.ax) > r.w / 2 + 2 || Math.abs(r.y - r.ay) > r.h / 2 + 2).length;
             assert.ok(moved > 0, 'this build needs decluttering');
             assert.equal(leaders.geometry.attributes.position.count, 2 * moved, 'one leader line per moved label');
-            // the highlighted part's label grows by 35 %
-            model.setHighlight('rudder');
-            const big = model.updateLabels(camera, w, h).find((r) => r.id === 'vtailL' || r.id === 'rudder');
-            model.setHighlight('vtailL');
-            const hl = model.updateLabels(camera, w, h).find((r) => r.id === 'vtailL');
-            assert.ok(Math.abs(hl.h - 27) < 1e-9 && Math.abs(hl.w - 54) < 1e-9, `highlighted label ${hl.w}x${hl.h}`);
-            assert.ok(big, 'label found');
-            model.clearHighlight();
         }
     });
 

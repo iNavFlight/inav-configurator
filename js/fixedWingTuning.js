@@ -180,4 +180,21 @@ function formatTuningChanges(changes, profileName = (i) => String(i + 1)) {
     }).join(', ');
 }
 
-export { FIXED_WING_TUNING, PROFILE_SETTINGS, fixedWingKind, tuningChanges, applyFixedWingTuning, formatTuningChanges };
+/*
+ * Log lines for the result of applyFixedWingTuning: the written changes, then the ones that
+ * did not land. translate(key, params) gives the texts (fixedWingTuningApplied,
+ * fixedWingTuningRejected, fixedWingKind_<kind>, sensorProfile<n>).
+ */
+function tuningLog(kind, changes, translate) {
+    const profileName = (i) => translate('sensorProfile' + (i + 1));
+    const lines = [];
+    if (changes.length) {
+        lines.push(translate('fixedWingTuningApplied', [translate('fixedWingKind_' + kind), formatTuningChanges(changes, profileName)]));
+    }
+    if (changes.rejected.length) {
+        lines.push(translate('fixedWingTuningRejected', [formatTuningChanges(changes.rejected, profileName)]));
+    }
+    return lines;
+}
+
+export { FIXED_WING_TUNING, PROFILE_SETTINGS, fixedWingKind, tuningChanges, applyFixedWingTuning, formatTuningChanges, tuningLog };

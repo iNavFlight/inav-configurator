@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Servo wizard page, W4b follow-up: strong mark of the chosen surface and motion
+ * Servo wizard page: strong mark of the chosen surface and motion
  * arrows (js/vehicle3dScene.js setMarked / pulse / setMotionArrows), and the check
  * that "continue" only goes to identification after the boot with the provisional
  * mixer (js/servoWizardSession.js bootedSince / continuePage).

@@ -29,9 +29,10 @@ import {
     makeBackup, restoreMismatches, motorRestoreWrites, provisionalNeeded, resumePlan, motorRulePayload,
 } from '../js/servoWizardSession.js';
 import { mmixLines, directionsFor, wizardPreview, DIRECTIONS } from '../js/servoWizardUi.js';
-import { describeBuild, deflectPoint } from '../js/vehicle3dModel.js';
+import { describeBuild, jointAngle } from '../js/vehicle3dModel.js';
 import { createVehicleModel } from '../js/vehicle3dScene.js';
 import { renderAvatar } from '../js/servoWizardAvatar.js';
+import { turn } from './helpers/vehicle3d.mjs';
 
 const en = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url)));
 const de = JSON.parse(readFileSync(new URL('../locale/de/messages.json', import.meta.url)));
@@ -405,8 +406,8 @@ describe('3D model of the new builds', () => {
         const [right, left] = part.joints;
         assert.ok(right.origin[0] > 0 && left.origin[0] < 0);
         const te = (j) => j.meshes[0].tip.te;
-        assert.ok(deflectPoint(te(right), right, 1)[1] > te(right)[1] + 0.003, 'right up');
-        assert.ok(deflectPoint(te(left), left, 1)[1] < te(left)[1] - 0.003, 'left down');
+        assert.ok(turn(te(right), right, jointAngle(right, 1)).y > te(right)[1] + 0.003, 'right up');
+        assert.ok(turn(te(left), left, jointAngle(left, 1)).y < te(left)[1] - 0.003, 'left down');
         assert.equal(part.servo, 1);
     });
 
@@ -414,7 +415,7 @@ describe('3D model of the new builds', () => {
         const d = describeBuild({ tail: 'none' });
         for (const id of ['elevon1L', 'elevon1R']) {
             const j = d.parts.find((p) => p.id === id).joints[0];
-            assert.ok(deflectPoint(j.meshes[0].tip.te, j, 1)[1] > j.meshes[0].tip.te[1] + 0.01, id);
+            assert.ok(turn(j.meshes[0].tip.te, j, jointAngle(j, 1)).y > j.meshes[0].tip.te[1] + 0.01, id);
         }
     });
 
@@ -486,7 +487,8 @@ describe('texts after the W5 SITL run', () => {
     const en = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
     test('butterfly compensation note only with butterfly', () => {
         assert.doesNotMatch(en.servoWizardApplyNote.message, /[Bb]utterfly/);
-        assert.match(page, /W\.gen\.build\.butterfly \? ` \$\{t\('servoWizardApplyNoteButterfly'\)\}`/);
+        // butterfly of the run: not when every surface with a butterfly rule was skipped
+        assert.match(page, /runGen\(\)\.lcBuild\.butterfly \? ` \$\{t\('servoWizardApplyNoteButterfly'\)\}`/);
     });
     test('provisional mixer warning does not assume a single motor', () => {
         assert.doesNotMatch(en.servoWizardSafetyProvisional.message, /the motor does/);

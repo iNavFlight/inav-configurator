@@ -21,11 +21,11 @@ let motorDirectionInverted = false;
 
 // motor_direction_inverted for the spin arrows, as the mixer tab shows them
 function loadMotorDirection(callback) {
-    mspHelper.getSetting('motor_direction_inverted').then((s) => {
-        motorDirectionInverted = !!(s && s.value);
-    }).catch(() => {
-        motorDirectionInverted = false;
-    }).then(callback);
+    const done = (inverted) => {
+        motorDirectionInverted = inverted;
+        callback();
+    };
+    mspHelper.getSetting('motor_direction_inverted').then((s) => done(!!s?.value), () => done(false));
 }
 
 // MSP chain steps (after mspHelper.loadMixerConfig)

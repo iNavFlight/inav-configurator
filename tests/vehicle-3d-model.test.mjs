@@ -16,35 +16,16 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { pathToFileURL } from 'node:url';
-import { join } from 'node:path';
-import * as THREE from 'three';
-import { makeHarness } from './helpers/harness.mjs';
+import { loadMixerModel } from './helpers/mixerModel.mjs';
+import { v3, turn } from './helpers/vehicle3d.mjs';
 import { generate } from '../js/servoWizardGenerator.js';
 import { describePreset, describeBuild, jointAngle, deriveMotorLayout, airfoilOffsets } from '../js/vehicle3dModel.js';
 
-// js/model.js uses Vite-style extensionless imports; load it through rewritten copies.
-const { repoRoot, rewriteAndWrite } = makeHarness(import.meta.url, 'vehicle-3d-model.test.mjs', 'vehicle3d-');
-const fileUrl = (rel) => pathToFileURL(join(repoRoot, rel)).href;
-const motorMixRuleUrl = rewriteAndWrite('js/motorMixRule.js', [
-    [/from '\.\/helpers'/, `from '${fileUrl('js/helpers.js')}'`, 'helpers import'],
-], 'motorMixRule');
-const modelUrl = rewriteAndWrite('js/model.js', [
-    [/from '\.\/motorMixRule'/, `from '${motorMixRuleUrl}'`, 'motorMixRule import'],
-    [/from '\.\/servoMixRule'/, `from '${fileUrl('js/servoMixRule.js')}'`, 'servoMixRule import'],
-], 'model');
-const { mixer, PLATFORM } = await import(modelUrl);
+const { PLATFORM, allPresets } = await loadMixerModel(import.meta.url, 'vehicle-3d-model.test.mjs', 'vehicle3d-');
 
-const allPresets = mixer.getLegacyList().concat(mixer.getList().filter((p) => !p.legacy));
 const preset = (id) => allPresets.find((p) => p.id === id);
 const motors = (d) => d.parts.filter((p) => p.role === 'motor');
 const movable = (d) => d.parts.filter((p) => p.movable);
-const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
-
-// Independent rotation: three.js axis-angle about a joint, for deflection f
-function turn(point, joint, deg) {
-    return v3(point).sub(v3(joint.origin)).applyAxisAngle(v3(joint.axis).normalize(), THREE.MathUtils.degToRad(deg)).add(v3(joint.origin));
-}
 
 // x: r = right, l = left, 0 = centre line; z: f = front, b = back (aft), 0 = middle
 function place(m) {
@@ -115,7 +96,7 @@ const BUILDS = [
     { ailerons: 1, flaps: 1, butterfly: true, tail: 'vtail', drive: 'none' },
     { ailerons: 2, flaps: 1, tail: 'conventional', drive: 'mast' },
     { ailerons: 1, flaps: 0, drive: 'nose' },
-    { ailerons: 3, flaps: 2, spoilers: 'wing', drive: 'edf', gear: true, gimbal: { axes: 3, source: 'headtracker' }, free: ['Licht'] },
+    { ailerons: 3, flaps: 2, spoilers: 'wing', drive: 'edf', gear: true, gimbal: { axes: 3, source: 'headtracker' }, free: ['Light'] },
     { ailerons: 4, flaps: 2, spoilers: 'center', tail: 'vtail', drive: 'mast', gear: true, gimbal: { axes: 2, source: 'stabilize' },
         free: ['A', 'B', 'C'] },
     { ailerons: 0, flaps: 0, tail: 'conventional', drive: 'none' },

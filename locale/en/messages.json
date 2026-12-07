@@ -7924,7 +7924,7 @@
         "message": "Open throws wizard"
     },
     "servoDeflectionsOpenHint": {
-        "message": "The throws of all control surfaces in %, set per surface with a slider and measured on the airplane. Available once the servo wizard has run; can be opened any time later to set the throws found in flight."
+        "message": "The neutral points and throws of all control surfaces in %, set per surface with a slider and measured on the airplane. Available once the servo wizard has run; can be opened any time later to set the throws found in flight."
     },
     "servoDeflectionsTitle": {
         "message": "Throws Wizard"
@@ -7933,7 +7933,7 @@
         "message": "The surface of the unlocked slider is marked. Click a surface to go to its box."
     },
     "servoDeflectionsIntro": {
-        "message": "Unlock slider to move the control surface in required position."
+        "message": "Unlock slider to move the control surface in required position. Set the neutral point first: the throws count from it and move with it."
     },
     "servoDeflectionsSaveTitle": {
         "message": "Save"
@@ -7942,16 +7942,19 @@
         "message": "Save to flight controller"
     },
     "servoDeflectionsSaveNote": {
-        "message": "Saving writes the servo mixer weights and the endpoints (min / max) of these servos, reads them back and saves to EEPROM. Endpoints become the extremes of the values set here."
+        "message": "Saving writes the neutral points (middle) and endpoints (min / max) of these servos, reads them back and saves to EEPROM; the surfaces then go to the new neutral point. Mixer weights stay as they are; set them on the Mixer tab."
     },
     "servoDeflectionsSaved": {
         "message": "Control surface deflections saved to the flight controller."
     },
     "servoDeflectionsNoBuild": {
-        "message": "Run the servo wizard first: the Throws Wizard works on the mixer it wrote (and its rules must not have been changed since)."
+        "message": "Run the servo wizard first: the Throws Wizard works on the servos of the mixer it wrote."
     },
     "servoDeflectionsLock": {
         "message": "Lock"
+    },
+    "servoDeflectionsFn_neutral": {
+        "message": "Neutral point"
     },
     "servoDeflectionsFn_up": {
         "message": "Up"
@@ -7959,41 +7962,11 @@
     "servoDeflectionsFn_down": {
         "message": "Down"
     },
-    "servoDeflectionsFn_rollUp": {
-        "message": "Roll up"
-    },
-    "servoDeflectionsFn_rollDown": {
-        "message": "Roll down"
-    },
     "servoDeflectionsFn_left": {
         "message": "Left"
     },
     "servoDeflectionsFn_right": {
         "message": "Right"
-    },
-    "servoDeflectionsFn_yawLeft": {
-        "message": "Yaw left"
-    },
-    "servoDeflectionsFn_yawRight": {
-        "message": "Yaw right"
-    },
-    "servoDeflectionsFn_fullSpan": {
-        "message": "Full span ailerons"
-    },
-    "servoDeflectionsFn_snap": {
-        "message": "Snap flaps"
-    },
-    "servoDeflectionsFn_speed": {
-        "message": "Speed"
-    },
-    "servoDeflectionsFn_thermal": {
-        "message": "Thermal"
-    },
-    "servoDeflectionsFn_brakeFlap": {
-        "message": "Butterfly down"
-    },
-    "servoDeflectionsFn_brakeAileron": {
-        "message": "Butterfly up"
     },
     "servoDeflectionsFn_retracted": {
         "message": "Retracted"
@@ -8001,17 +7974,11 @@
     "servoDeflectionsFn_extended": {
         "message": "Extended"
     },
-    "servoDeflectionsProblem_NOT_REACHED": {
-        "message": "$1: the mixer on the FC has no rule for this value (reached $2). Run the servo wizard again."
-    },
-    "servoDeflectionsProblem_WRONG_SIDE": {
-        "message": "$1: this value lies on the other side of the middle than the surface moves for it. Run the servo wizard again."
-    },
-    "servoDeflectionsProblem_TOO_MANY_RULES": {
-        "message": "Different throws up and down need two rules per axis: $2 rules, the FC takes $3. Make up and down equal on some surfaces."
+    "servoDeflectionsProblem_MIDDLE_RANGE": {
+        "message": "$1: the middle ($2 us) lies outside 1000..2000 us; set it on the Outputs tab first."
     },
     "servoDeflectionsSidesDiffer": {
-        "message": "Left and right differ now (shown: the mean). Saving makes them equal."
+        "message": "Left and right differ now (shown: the mean). Saving makes a direction equal once you move its slider."
     },
     "servoDeflectionsNoOutput": {
         "message": "The flight controller did not report the servo positions; nothing is held."
@@ -8020,10 +7987,10 @@
         "message": "A servo could not be released ($1). Try again; nothing is saved while a servo is held."
     },
     "servoDeflectionsRestored": {
-        "message": "Throws not saved: the previous mixer and servo settings were written back (RAM)."
+        "message": "Throws not saved: the previous neutral points and endpoints were written back (RAM)."
     },
     "servoDeflectionsRestoreFailed": {
-        "message": "Writing back the previous mixer failed ($1): the flight controller may hold a partly written mixer in RAM. Do not save; reconnect or power-cycle it."
+        "message": "Writing back the previous neutral points and endpoints failed ($1): the flight controller may hold partly written values in RAM. Do not save; reconnect or power-cycle it."
     },
     "servoWizardHeldNoSave": {
         "message": "Not saved: a servo is still held or MANUAL is still set on the flight controller. Release it (or reconnect) and save again."
@@ -8169,9 +8136,6 @@
     "servoWizardSpoilerCenter": {
         "message": "one central servo"
     },
-    "servoWizardTailDrive": {
-        "message": "Tail and drive"
-    },
     "servoWizardAirframe": {
         "message": "Airframe and wing"
     },
@@ -8266,10 +8230,10 @@
         "message": "none"
     },
     "servoWizardGimbal2": {
-        "message": "2 axes"
+        "message": "2 Axis"
     },
     "servoWizardGimbal3": {
-        "message": "3 axes"
+        "message": "3 Axis"
     },
     "servoWizardGimbalGoggles": {
         "message": "goggle control (no servo output)"
@@ -8300,6 +8264,9 @@
     },
     "servoWizardChannel_camber": {
         "message": "Camber"
+    },
+    "servoWizardChannel_butterfly": {
+        "message": "Butterfly (crow)"
     },
     "servoWizardChannel_gear": {
         "message": "Landing gear"
@@ -8400,8 +8367,11 @@
     "servoWizardBack": {
         "message": "Back"
     },
+    "servoWizardRebootTitle": {
+        "message": "Reboot for the servo outputs"
+    },
     "servoWizardRebootIntro": {
-        "message": "The flight controller creates its motor and servo outputs and the FLAPERON mode only at boot. The wizard writes a provisional mixer for $1 servos, saves it, reboots and continues after the reconnect. From then on no surface follows the sticks, also after a power cycle, until the wizard finishes or you use \"Abort and restore\". Your current mixer is kept as a backup."
+        "message": "This build needs $1 servo outputs, and the flight controller sets up its motor and servo outputs only at boot. The wizard writes a provisional mixer for these servos, saves it, reboots and continues after the reconnect. From then on no surface follows the sticks, also after a power cycle, until the wizard finishes or you use \"Abort and restore\". Your current mixer is kept as a backup."
     },
     "servoWizardWriteProvisional": {
         "message": "Write provisional mixer and reboot"
@@ -8465,6 +8435,51 @@
     },
     "servoWizardWhichDirection": {
         "message": "$1 now stands off center. In which direction?"
+    },
+    "servoWizardDirCameraUp": {
+        "message": "Camera up"
+    },
+    "servoWizardDirCameraDown": {
+        "message": "Camera down"
+    },
+    "servoWizardDirCameraLeft": {
+        "message": "Camera left"
+    },
+    "servoWizardDirCameraRight": {
+        "message": "Camera right"
+    },
+    "servoWizardDirCameraRollLeft": {
+        "message": "Camera rolls left"
+    },
+    "servoWizardDirCameraRollRight": {
+        "message": "Camera rolls right"
+    },
+    "servoWizardWhichGimbalAxis": {
+        "message": "The camera now stands off center. Which axis moved, and which way? Roll as seen from behind, from the pilot's view."
+    },
+    "servoWizardSkipElement": {
+        "message": "Element not installed yet"
+    },
+    "servoWizardSkipHelp": {
+        "message": "Leaves this element out of the run: no servo rule, no endpoints, its output stays as it is. The next run offers it again."
+    },
+    "servoWizardSkip": {
+        "message": "Skip element"
+    },
+    "servoWizardSkippedList": {
+        "message": "Skipped: $1"
+    },
+    "servoWizardSkipped": {
+        "message": "skipped"
+    },
+    "servoWizardUnskip": {
+        "message": "Undo"
+    },
+    "servoWizardSkippedPrimary": {
+        "message": "Skipped: $1. Without this control surface the model cannot be controlled."
+    },
+    "servoWizardReviewAllSkipped": {
+        "message": "Every element was skipped: there is nothing to write."
     },
     "servoWizardDirUp": {
         "message": "trailing edge up"
@@ -8575,7 +8590,10 @@
         "message": "Identify again"
     },
     "servoWizardToControl": {
-        "message": "Next: check with the radio"
+        "message": "Next: Check Movements"
+    },
+    "servoWizardNoFcId": {
+        "message": "The flight controller's unique ID was not read. The servo wizard keeps its data per physical flight controller and does not start without it; reconnect."
     },
     "servoWizardPoseRelease": {
         "message": "Release servos (radio)"
@@ -8641,7 +8659,7 @@
         "message": "Logic conditions used by the wizard (motor lock, camber switch positions): $1"
     },
     "servoWizardApplyNote": {
-        "message": "Fine tuning of throws and endpoints stays in the Outputs and Mixer tabs."
+        "message": "Fine tuning afterwards: throws (endpoints) in the Throws Wizard, weights on the Mixer tab."
     },
     "servoWizardApplyNoteButterfly": {
         "message": "Butterfly elevator compensation is a placeholder; it has to be flown out on the model."

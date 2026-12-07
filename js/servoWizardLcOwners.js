@@ -15,14 +15,55 @@
  */
 
 import { logicRoleMatches, sameLogicCondition } from './servoWizardGenerator.js';
+import { readPerFc } from './fcIdentity.js';
 
 const STORE_BUILDS = 'servoWizardBuilds';
 const LC_COUNT = 64; // MAX_LOGIC_CONDITIONS, src/main/programming/logic_condition.h:29
 
-// Store key of the connected FC, as tabs/servoWizard.js fcKey()
-function fcStoreKey(FC) {
-    const uid = FC.CONFIG && FC.CONFIG.uid ? FC.CONFIG.uid.join('-') : 'unknown';
-    return `${(FC.CONFIG && FC.CONFIG.boardIdentifier) || 'fc'}-${uid}`;
+// { role: slot } -> { slot: role }
+const roleBySlot = (slots) => Object.fromEntries(Object.entries(slots || {}).map(([role, i]) => [i, role]));
+
+// Owner of the stored condition c while the FC still holds it, else null
+function storedOwner(c, lcAt, roles, roleAt, ruleAt) {
+    const role = roleAt[c.index];
+    if (role) return logicRoleMatches(role, lcAt(c.index), roles) ? { kind: 'role', role } : null;
+    if (!sameLogicCondition(lcAt(c.index), c)) return null;
+    if (ruleAt[c.index]) return { kind: 'helper', role: ruleAt[c.index] };
+    // NOT(butterfly) (operation 12 on the butterfly role) feeds the camber helpers
+    if (c.operation === 12 && c.operandAType === 4 && roleAt[c.operandAValue] === 'butterfly') {
+        return { kind: 'helper', role: 'notButterfly' };
+    }
+    return { kind: 'motorLock' };
+}
+
+/*
+ * RC failsafe (AUX channels hold their last value, rx.c:504-510): butterfly
+ * off and camber neutral. The Modes tab activates the butterfly, camberSpeed and
+ * camberThermal roles by one gate NOT(FLIGHT IS_FAILSAFE), operation 12 on operand type
+ * FLIGHT (2) value 24; a false activator gives 0 (logic_condition.c:568-597), so the NOR
+ * role camberMid turns true. The gate is the Modes tab's, also on a FC with camber only.
+ * roleOnFc(name): the owned role condition on the FC, or null.
+ */
+function addFailsafeGates(owners, roleOnFc, lcAt) {
+    for (const name of ['butterfly', 'camberSpeed', 'camberThermal']) {
+        const r = roleOnFc(name);
+        if (!r || !(r.activatorId >= 0) || owners.has(r.activatorId)) continue;
+        const g = lcAt(r.activatorId);
+        if (g && g.enabled && g.operation === 12 && g.operandAType === 2 && g.operandAValue === 24) {
+            owners.set(r.activatorId, { kind: 'modes', role: 'failsafeGate' });
+        }
+    }
+}
+
+// A butterfly role that is AND(7) of two conditions (operand type 4) has a range in the
+// middle: those two are the Modes tab's, the one testing GREATER_THAN (2) the low end
+function addButterflyRange(owners, butterfly, lcAt) {
+    if (!butterfly || butterfly.operation !== 7 || butterfly.operandAType !== 4 || butterfly.operandBType !== 4) return;
+    for (const i of [butterfly.operandAValue, butterfly.operandBValue]) {
+        const h = lcAt(i);
+        if (!h || !h.enabled || owners.has(i)) continue;
+        owners.set(i, { kind: 'modes', role: h.operation === 2 ? 'butterflyLow' : 'butterflyHigh' });
+    }
 }
 
 /*
@@ -32,54 +73,23 @@ function fcStoreKey(FC) {
  * 'role', for a helper the role whose rules it carries, for 'modes' butterflyLow / High /
  * failsafeGate).
  * The Modes tab's own helpers come from the FC, not the store (as agreed with the radio
- * wizard): a butterfly role that is AND(7) of two conditions (operand type 4) has a range in
- * the middle; those two are the Modes tab's, the one testing GREATER_THAN the low end.
+ * wizard): addFailsafeGates, addButterflyRange.
  */
 function lcOwners(result, lcAt) {
     const owners = new Map();
     if (!result || !Array.isArray(result.lc)) return owners;
     const roles = result.lcRoles || {};
-    const roleAt = {};
-    Object.entries(roles).forEach(([role, i]) => { roleAt[i] = role; });
-    const ruleAt = {};
-    Object.entries(result.lcRules || {}).forEach(([role, i]) => { ruleAt[i] = role; });
+    const roleAt = roleBySlot(roles);
+    const ruleAt = roleBySlot(result.lcRules);
     for (const c of result.lc) {
-        if (!c || !Number.isInteger(c.index)) continue;
-        if (roleAt[c.index]) {
-            if (logicRoleMatches(roleAt[c.index], lcAt(c.index), roles)) owners.set(c.index, { kind: 'role', role: roleAt[c.index] });
-            continue;
-        }
-        if (!sameLogicCondition(lcAt(c.index), c)) continue;
-        if (ruleAt[c.index]) owners.set(c.index, { kind: 'helper', role: ruleAt[c.index] });
-        // NOT(butterfly) (operation 12 on the butterfly role) feeds the camber helpers
-        else if (c.operation === 12 && c.operandAType === 4 && roleAt[c.operandAValue] === 'butterfly') {
-            owners.set(c.index, { kind: 'helper', role: 'notButterfly' });
-        }
-        else owners.set(c.index, { kind: 'motorLock' });
+        const owner = c && Number.isInteger(c.index) ? storedOwner(c, lcAt, roles, roleAt, ruleAt) : null;
+        if (owner) owners.set(c.index, owner);
     }
-    const bf = result.lcRoles && result.lcRoles.butterfly;
-    const role = bf !== undefined && owners.has(bf) ? lcAt(bf) : null;
-    // RC failsafe (AUX channels hold their last value, rx.c:504-510): butterfly
-    // off and camber neutral. The Modes tab activates the butterfly, camberSpeed and
-    // camberThermal roles by one gate NOT(FLIGHT IS_FAILSAFE), operation 12 on operand type
-    // FLIGHT (2) value 24; a false activator gives 0 (logic_condition.c:568-597), so the NOR
-    // role camberMid turns true. The gate is the Modes tab's, also on a FC with camber only.
-    for (const name of ['butterfly', 'camberSpeed', 'camberThermal']) {
-        const i = result.lcRoles && result.lcRoles[name];
-        const r = i !== undefined && owners.has(i) ? lcAt(i) : null;
-        if (!r || !(r.activatorId >= 0) || owners.has(r.activatorId)) continue;
-        const g = lcAt(r.activatorId);
-        if (g && g.enabled && g.operation === 12 && g.operandAType === 2 && g.operandAValue === 24) {
-            owners.set(r.activatorId, { kind: 'modes', role: 'failsafeGate' });
-        }
-    }
-    if (role && role.operation === 7 && role.operandAType === 4 && role.operandBType === 4) {
-        for (const i of [role.operandAValue, role.operandBValue]) {
-            const h = lcAt(i);
-            if (!h || !h.enabled || owners.has(i)) continue;
-            owners.set(i, { kind: 'modes', role: h.operation === 2 ? 'butterflyLow' : 'butterflyHigh' });
-        }
-    }
+    const roleOnFc = (name) => (roles[name] !== undefined && owners.has(roles[name]) ? lcAt(roles[name]) : null);
+    // read before the gates are added
+    const butterfly = roleOnFc('butterfly');
+    addFailsafeGates(owners, roleOnFc, lcAt);
+    addButterflyRange(owners, butterfly, lcAt);
     return owners;
 }
 
@@ -93,11 +103,10 @@ function fcLogicConditionAt(FC) {
     };
 }
 
-// The owners for the connected FC, from the configurator store and FC.LOGIC_CONDITIONS
-// (both passed in: js/store.js, js/fc.js)
+// The owners for the connected FC (by its unique ID, js/fcIdentity.js; none without it), from
+// the configurator store and FC.LOGIC_CONDITIONS (both passed in: js/store.js, js/fc.js)
 function wizardLcOwners(store, FC) {
-    const all = store.get(STORE_BUILDS, {}) || {};
-    const entry = all[fcStoreKey(FC)];
+    const entry = readPerFc(store, STORE_BUILDS, FC);
     return lcOwners(entry && entry.result, fcLogicConditionAt(FC));
 }
 
@@ -176,13 +185,18 @@ function remapLogicLines(lines, reserved, total = LC_COUNT) {
 
 // Hand the owners to a logic conditions collection (js/logicConditionsCollection.js) with
 // labels and the line of free slots; used by the Programming tab and the Mixer tab's overlay
+// i18n key of an owner's label, after 'logicWizardOwner_'
+function ownerLabelKey(o) {
+    if (o.kind === 'motorLock') return 'motorLock';
+    if (o.kind === 'modes') return `modes_${o.role}`;
+    return o.kind === 'helper' && o.role !== 'notButterfly' ? `${o.role}Helper` : o.role;
+}
+
 function applyWizardLcOwners(collection, store, FC, i18n) {
     const owners = wizardLcOwners(store, FC);
-    const key = (o) => (o.kind === 'motorLock' ? 'motorLock' : o.kind === 'helper' && o.role !== 'notButterfly' ? `${o.role}Helper`
-        : o.kind === 'modes' ? `modes_${o.role}` : o.role);
-    const labels = new Map([...owners].map(([i, o]) => [i, i18n.getMessage('logicWizardOwner_' + key(o))]));
+    const labels = new Map([...owners].map(([i, o]) => [i, i18n.getMessage('logicWizardOwner_' + ownerLabelKey(o))]));
     collection.setOwners(labels, (free, count, owned) => i18n.getMessage('logicFreeSlots', [free, count, owned]));
 }
 
-export { LC_COUNT, fcStoreKey, lcOwners, wizardLcOwners, fcLogicConditionAt, wizardLinkedSlots, placeAroundOwners,
+export { LC_COUNT, lcOwners, wizardLcOwners, fcLogicConditionAt, wizardLinkedSlots, placeAroundOwners,
     remapLogicLines, applyWizardLcOwners };

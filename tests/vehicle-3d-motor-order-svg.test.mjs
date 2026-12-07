@@ -15,22 +15,11 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
-import { makeHarness } from './helpers/harness.mjs';
+import { loadMixerModel } from './helpers/mixerModel.mjs';
 import { describePreset } from '../js/vehicle3dModel.js';
 
-const { repoRoot, rewriteAndWrite } = makeHarness(import.meta.url, 'vehicle-3d-motor-order-svg.test.mjs', 'vehicle3d-svg-');
-const fileUrl = (rel) => pathToFileURL(join(repoRoot, rel)).href;
-const motorMixRuleUrl = rewriteAndWrite('js/motorMixRule.js', [
-    [/from '\.\/helpers'/, `from '${fileUrl('js/helpers.js')}'`, 'helpers import'],
-], 'motorMixRule');
-const modelUrl = rewriteAndWrite('js/model.js', [
-    [/from '\.\/motorMixRule'/, `from '${motorMixRuleUrl}'`, 'motorMixRule import'],
-    [/from '\.\/servoMixRule'/, `from '${fileUrl('js/servoMixRule.js')}'`, 'servoMixRule import'],
-], 'model');
-const { mixer } = await import(modelUrl);
-const allPresets = mixer.getLegacyList().concat(mixer.getList().filter((p) => !p.legacy));
+const { allPresets, repoRoot } = await loadMixerModel(import.meta.url, 'vehicle-3d-motor-order-svg.test.mjs', 'vehicle3d-svg-');
 
 // ---------------------------------------------------------------- SVG reading
 
