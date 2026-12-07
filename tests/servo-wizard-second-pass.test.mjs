@@ -25,7 +25,7 @@ const SOURCE = [
         'async function writeRunServoConfigs() {', 'async function unskip(', 'async function nextPosition() {',
         'async function open(', 'function rememberThrows(', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
     ...['const runGen = ', 'const runServoConfigs = ', 'const buildIndexes = '].map((s) => cut(s, ';\n')),
-    `async function ${cut('writeDeflections(plan, backup) {', '\n    }')}`,
+    `async function ${cut('writeDeflections(servos, backup) {', '\n    }')}`,
 ].join('\n');
 
 const lcOf = (patch = {}) => ({ ...G.EMPTY_LOGIC_CONDITION, ...patch });
@@ -209,12 +209,12 @@ describe('throws set in the Throws Wizard survive the next run', () => {
     const KEPT = [[1300, 1950], [1050, 1700]];
     const NEW = [[1300, 1700], [1300, 1700]]; // symmetric with the smaller side, 200 us
 
-    async function afterThrows(change = () => {}) {
+    async function afterThrows(change = () => {}, servos = set) {
         const w = wizard({ ailerons: 1 });
         await w.pass(answers);
         await w.apply();
         change(w.db.entry);
-        await w.page.writeDeflections({ servos: set }, null);
+        await w.page.writeDeflections(servos, {});
         return w;
     }
     async function nextRun(from, { build = { ailerons: 1 }, assignment = answers, patch = {}, skipped = [] } = {}) {
@@ -235,12 +235,16 @@ describe('throws set in the Throws Wizard survive the next run', () => {
         assert.deepEqual(ends(await nextRun(skipped)), KEPT);
     });
 
+    test('only one side set: kept too, the other side as it was', async () => {
+        assert.deepEqual(ends(await nextRun(await afterThrows(undefined, [set[0]]))), [KEPT[0], [1000, 2000]]);
+    });
+
     test('the rest of the result stays (rules, servos, build)', async () => {
         const { build, result } = (await afterThrows()).db.entry;
         assert.deepEqual(result.servos, { aileron1L: 1, aileron1R: 2, elevator: 3, rudder: 4 });
         assert.equal(result.rules.length, 6);
         assert.equal(build.ailerons, 1);
-        assert.deepEqual(Object.keys(result.throws), ['1', '2']);
+        assert.deepEqual(Object.keys(result.throws), ['1', '2', '3', '4']);
     });
 
     test('one side changed since (Outputs tab): neither side is kept, both symmetric with their smaller side', async () => {
@@ -302,7 +306,7 @@ describe('throws set in the Throws Wizard survive the next run', () => {
         await w.pass(answers);
         await w.apply();
         w.fc.refuses = true;
-        await assert.rejects(w.page.writeDeflections({ servos: set }, { servoConfig: {} }), /refused/);
+        await assert.rejects(w.page.writeDeflections(set, {}), /refused/);
         assert.equal(w.db.entry.result.throws, undefined);
         assert.ok(w.fc.calls.includes('restore'));
     });

@@ -7,7 +7,7 @@
  * dropdown is the one the rules were loaded for, the same test the tab uses for
  * its motor numbers (tabs/mixer.js labelMotorNumbers: currentMixerPreset.id ==
  * loadedMixerPresetID). Browsing another preset shows that preset with its own
- * rules, as "Load mixer" would write them.
+ * rules, as "Load and apply" would write them.
  */
 
 import { describePreset, describeBuild, motorRule, servoRule } from './vehicle3dModel.js';

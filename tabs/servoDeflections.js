@@ -1,17 +1,17 @@
 'use strict';
 
 /*
- * Throws Wizard (Mixer tab, box "Mixer preset"): for a build of the servo wizard, one box
- * per control surface (both sides together: the throws are the same on both sides, the rest
- * is trim) with a slider for the neutral point (the servo's middle) and one per direction (up /
- * down, left / right, retracted / extended), each of these the servo endpoint of that direction
- * in % of the servo's half travel from the neutral point (js/servoDeflections.js). Every slider has its own lock; on opening all are locked and only
- * one can be unlocked at a time (two sliders of one surface would ask its servos for two
- * positions at once). The unlocked slider holds the servos of its surface on its position
- * (rate 0, middle = position, RAM only, as the servo wizard's identification), so the throw
- * can be measured on the airplane. "Save" writes middle, min and max of these servos and saves
- * them to EEPROM; servo rules and servo rate stay as they are (the rule weights are set on
- * the Mixer tab). Can be opened any time later, to set the throws found in flight.
+ * Throws Wizard (Mixer tab, box "Mixer preset"): for a build of the servo wizard, one box per
+ * control surface, left and right on their own, with its two endpoints (up / down, left / right,
+ * retracted / extended) and its neutral point: the servo's min, max and middle in us, as on the
+ * Outputs tab, each with a slider and a number field. No value changes another one
+ * (js/servoDeflections.js). Every value has its own lock; on opening all are locked and only
+ * one can be unlocked at a time (two values of one surface would ask its servo for two
+ * positions at once). The unlocked value holds its servo there (rate 0, middle = position, RAM
+ * only, as the servo wizard's identification), so the throw can be measured on the airplane.
+ * "Save" writes the changed servos and saves them to EEPROM; servo rules and servo rate stay as
+ * they are (the rule weights are set on the Mixer tab). Can be opened any time later, to set
+ * the throws found in flight.
  * The button stays greyed until the servo wizard has run (its rules are on the FC).
  *
  * Safety: nothing is driven while the FC is armed; while servos are held a watchdog reads
@@ -27,7 +27,7 @@ import GUI from './../js/gui';
 import i18n from './../js/localization';
 import { PLATFORM } from './../js/model';
 import { generate } from './../js/servoWizardGenerator';
-import { deflectionGroups, plannedGroups, planEndpoints, holdTargets, surfaceDeflections, ServoHolder } from './../js/servoDeflections';
+import { servoBoxes, limitValue, sliderRange, changedServos, beyondAutotrim, surfaceDeflection, ServoHolder } from './../js/servoDeflections';
 import { createServoWizardViewer } from './../js/servoWizardViewer';
 import servoWizard from './servoWizard';
 
@@ -40,10 +40,10 @@ const D = {
     error: null,
     note: null,
     src: null,          // servoWizard.deflectionSource()
-    fc: null,           // input of js/servoDeflections.js
-    groups: [],
-    targets: {},        // { groupKey: { fn: % } }: only what the user set since loading
-    unlocked: null,     // { key, fn }: the one unlocked slider
+    boxes: [],          // servoBoxes(): one per control surface
+    loaded: null,       // { servo index: config } as on the FC
+    edited: {},         // the same with the values set on the page
+    unlocked: null,     // { index, field }: the one unlocked value
     holder: null,       // ServoHolder: the held servos
     saving: null,       // promise of a running save (cleanup waits for it)
     closing: false,     // leaving the page, the tab or the connection: no new hold
@@ -60,50 +60,31 @@ const errorText = (e) => (e && e.message ? e.message : String(e));
 // Calls that are not awaited handle their own errors; anything that still escapes is logged
 const logError = (e) => console.error('throws wizard', e);
 
-const fnLabel = (fnId) => t('servoDeflectionsFn_' + fnId);
-
-// "Aileron 1", "Camber flap", "Elevator", ... (segment number only with more than one)
-function groupName(group) {
-    const name = t('servoDeflectionsGroup_' + group.role);
-    const several = D.groups.filter((g) => g.role === group.role).length > 1;
-    return several && group.segment ? `${name} ${group.segment}` : name;
-}
-
 /* ---------------- page ---------------- */
 
-// The box of a surface as it is after saving: a new neutral point also changes its throws' range
-const plannedGroup = (key) => plannedGroups(D.fc, D.targets).find((g) => g.key === key);
-const sliderValue = (key, fn) => plannedGroup(key).functions.find((f) => f.id === fn).value;
+const isUnlocked = (index, field) => D.unlocked?.index === index && D.unlocked.field === field;
 
-const sliderId = (key, fn) => `servo-deflections-${key}-${fn}`;
-const isNeutral = (fn) => fn === 'neutral';
-// "30 %"; the neutral point with its sign and in steps of 1 us: "+2.4 %"
-const valueText = (f) => (isNeutral(f.id) ? `${f.value > 0 ? '+' : ''}${f.value.toFixed(1)} %` : `${f.value} %`);
-
-const isUnlocked = (key, fn) => !!D.unlocked && D.unlocked.key === key && D.unlocked.fn === fn;
-
-function sliderRow(group, f) {
-    const id = sliderId(group.key, f.id);
-    const open = isUnlocked(group.key, f.id);
+function valueRow({ index }, { id, field }) {
+    const open = isUnlocked(index, field);
+    const name = `servo-deflections-${index}-${field}`;
+    const label = t('servoDeflectionsFn_' + id);
+    const value = `data-servo="${index}" data-field="${field}" ${open && !D.working ? '' : 'disabled'}`;
     return `<div class="servo-deflections-fn ${open ? 'is-selected' : ''}">
-      <label for="${id}">${esc(fnLabel(f.id))}</label>
-      <input type="range" class="servo-deflections-slider" id="${id}" min="${f.min}" max="${f.max}" step="${isNeutral(f.id) ? 0.2 : 1}" value="${f.value}"
-        data-group="${group.key}" data-fn="${f.id}" ${open && !D.working ? '' : 'disabled'}>
-      <output class="servo-deflections-value" for="${id}">${valueText(f)}</output>
-      <label class="servo-deflections-lock"><input type="checkbox" data-lock-group="${group.key}" data-lock-fn="${f.id}" ${open ? '' : 'checked'} ${D.working ? 'disabled' : ''}> ${t('servoDeflectionsLock')}</label>
+      <label for="${name}">${label}</label>
+      <input type="range" class="servo-deflections-slider" step="1" aria-label="${label}" ${value}>
+      <input type="number" class="servo-deflections-value" id="${name}" min="500" max="2500" step="1" ${value}>
+      <label class="servo-deflections-lock"><input type="checkbox" data-lock-servo="${index}" data-lock-field="${field}" ${open ? '' : 'checked'} ${D.working ? 'disabled' : ''}> ${t('servoDeflectionsLock')}</label>
     </div>`;
 }
 
-function groupBox(group) {
-    const differs = group.functions.some((f) => f.differs);
-    const servos = group.servos.map((s) => `S${s}`).join(' / ');
-    return `<div class="servo-wizard-box servo-deflections-box config-section gui_box grey" data-group="${group.key}">
+function surfaceBox(b) {
+    return `<div class="servo-wizard-box servo-deflections-box config-section gui_box grey" data-box="${b.index}">
       <div class="gui_box_titlebar"><div class="spacer_box_title">
-        ${esc(groupName(group))} <span class="servo-deflections-servo">${servos}</span>
+        ${esc(servoWizard.surfaceName(b.surface))} <span class="servo-deflections-servo">S${b.index}</span>
       </div></div>
       <div class="spacer_box">
-        ${group.functions.map((f) => sliderRow(group, f)).join('')}
-        ${differs ? `<p class="servo-wizard-note">${t('servoDeflectionsSidesDiffer')}</p>` : ''}
+        ${b.rows.map((row) => valueRow(b, row)).join('')}
+        <p class="servo-wizard-warning note note_spacer servo-deflections-autotrim">${t('servoDeflectionsAutotrim')}</p>
       </div>
     </div>`;
 }
@@ -115,11 +96,6 @@ function box(title, body) {
     </div>`;
 }
 
-function problemText(p) {
-    const group = p.surface ? D.groups.find((g) => g.surfaces.includes(p.surface)) : null;
-    return t('servoDeflectionsProblem_' + p.code, [group ? groupName(group) : '', p.value ?? '']);
-}
-
 const errorHtml = () => (D.error ? `<p class="servo-wizard-error">${esc(D.error)}</p>` : '');
 
 function render() {
@@ -128,46 +104,47 @@ function render() {
     $v.toggleClass('is-working', D.working);
     $v.find('[data-action="leave"]').toggleClass('is-disabled', D.working || D.closing);
     const $boxes = $v.find('.servo-wizard-boxes');
-    if (D.loading || !D.fc) {
+    if (D.loading || !D.loaded) {
         $boxes.html(`${errorHtml()}<p class="servo-wizard-note">${t(D.loading ? 'servoWizardLoading' : 'servoDeflectionsNoBuild')}</p>`);
         return;
     }
-    const plan = planEndpoints(D.fc, D.targets);
-    const savable = plan.servos.length > 0 && !plan.problems.length && !D.working;
     let html = errorHtml();
     if (D.note) html += `<p class="servo-wizard-status note note_spacer">${esc(D.note)}</p>`;
     html += `<p>${t('servoDeflectionsIntro')}</p>`;
-    html += plannedGroups(D.fc, D.targets).map(groupBox).join('');
+    html += D.boxes.map(surfaceBox).join('');
     html += box(t('servoDeflectionsSaveTitle'), `
-        ${plan.problems.map((p) => `<p class="servo-wizard-warning note note_spacer">${problemText(p)}</p>`).join('')}
         <div class="servo-wizard-buttons">
-          <a class="modal__button modal__button--main ${savable ? '' : 'is-disabled'}" data-action="save">${t('servoDeflectionsSave')}</a>
+          <a class="modal__button modal__button--main" data-action="save">${t('servoDeflectionsSave')}</a>
         </div>
         <p class="servo-wizard-note">${t('servoDeflectionsSaveNote')}</p>`);
     $boxes.html(html);
+    D.boxes.forEach((b) => updateBox(b));
     updateModel();
 }
 
-// While a slider moves: the values and ranges of its box (a render would end the drag)
-function updateValues(key) {
-    plannedGroup(key).functions.forEach((f) => {
-        $view().find(`#${sliderId(key, f.id)}`).attr('max', f.max).val(f.value).siblings('output').text(valueText(f));
-    });
+/*
+ * The values of a box as they are now, in place: a render would end a drag and take the focus
+ * from the field. dragged: the slider in use, whose range stays until it is let go.
+ */
+function updateBox(b, dragged) {
+    const cfg = D.edited[b.index];
+    const $b = $view().find(`[data-box="${b.index}"]`);
+    if (!dragged) $b.find('.servo-deflections-slider').attr(sliderRange(cfg));
+    $b.find('[data-field]').each(function () { this.value = cfg[this.dataset.field]; });
+    $b.find('.servo-deflections-autotrim').toggle(beyondAutotrim(b.surface, cfg));
+    const savable = changedServos(D.loaded, D.edited).length > 0 && !D.working;
+    $view().find('[data-action="save"]').toggleClass('is-disabled', !savable);
 }
 
 function updateModel() {
     if (!D.viewer || !D.src) return;
-    // the unlocked slider's surfaces at its position (the servos follow on the FC; SITL has none)
-    const deflections = D.unlocked
-        ? surfaceDeflections(D.fc, D.unlocked.key, D.unlocked.fn, sliderValue(D.unlocked.key, D.unlocked.fn)) : {};
-    // marked (pulsing): only the surfaces that move (ailerons: one side), not the whole pair
+    // the unlocked value's surface at its position (the servo follows on the FC; SITL has none)
+    const b = D.unlocked && D.boxes.find((x) => x.index === D.unlocked.index);
+    const deflections = b ? { [b.surface.id]: surfaceDeflection(D.edited[b.index], D.unlocked.field) } : {};
     D.viewer.show(D.src.build, { labels: D.src.labels || {}, marked: Object.keys(deflections), deflections, animate: true, pick: true });
 }
 
 /* ---------------- servos ---------------- */
-
-// The servos of a slider's surface on its value
-const holdSlider = ({ key, fn }) => requestHold(holdTargets(D.fc, key, fn, sliderValue(key, fn), D.targets[key]));
 
 // Held servos through the servo wizard's MSP calls, recorded for a lost connection
 function holder() {
@@ -191,19 +168,20 @@ function holder() {
 const isHeld = () => !!D.holder && D.holder.held;
 
 /*
- * The unlocked slider's surface goes to targets [{ index, us }], slowly; every other held
- * servo goes slowly back to where it stood and is released there. The first hold checks
- * that the FC is not armed; nothing is held without the servo positions from the FC.
+ * The servo of the unlocked value goes there, slowly; every other held servo goes slowly back
+ * to where it stood and is released there. The first hold checks that the FC is not armed;
+ * nothing is held without the servo positions from the FC.
  */
-async function requestHold(targets) {
-    if (D.closing || D.working || !D.shown || !D.fc) return;
-    const result = await holder().hold(targets, D.fc.servoConfig);
+async function holdUnlocked() {
+    if (D.closing || D.working || !D.shown || !D.unlocked) return;
+    const { index, field } = D.unlocked;
+    const result = await holder().hold([{ index, us: D.edited[index][field] }], D.loaded);
     if (result === 'held') {
         startWatchdog();
         return;
     }
     if (result === 'cancelled' || result === 'busy') return;
-    // refused: every slider locked, so nothing may stay held either
+    // refused: every value locked, so nothing may stay held either
     D.error = t({ armed: 'servoWizardPoseArmed', lost: 'servoWizardPoseLost', noOutput: 'servoDeflectionsNoOutput' }[result]);
     D.unlocked = null;
     render();
@@ -267,15 +245,12 @@ async function load() {
         await servoWizard.fc.recovered();
         D.src = servoWizard.deflectionSource();
         if (!D.src) throw new Error(t('servoDeflectionsNoBuild'));
-        // the values come from the servo configs alone (min / max / middle / servo rate)
         const cfg = await servoWizard.fc.readServoConfig();
-        const servoConfig = {};
-        Object.values(D.src.servos).forEach((i) => { servoConfig[i] = { ...cfg[i] }; });
-        D.fc = { surfaces: generate(D.src.build).surfaces, servoOf: D.src.servos, servoConfig };
-        D.groups = deflectionGroups(D.fc);
-        D.targets = {};
+        D.loaded = Object.fromEntries(Object.values(D.src.servos).map((i) => [i, { ...cfg[i] }]));
+        D.edited = structuredClone(D.loaded);
+        D.boxes = servoBoxes(generate(D.src.build).surfaces, D.src.servos, D.loaded);
     } catch (e) {
-        D.fc = null;
+        D.loaded = null;
         D.error = errorText(e);
     } finally {
         D.loading = false;
@@ -285,15 +260,15 @@ async function load() {
 
 /*
  * Save: every servo released first (nothing is written while one is held), then the servo
- * configs of the surfaces the user changed (servoWizard.writeDeflections, which writes the configs as
+ * configs the user changed (servoWizard.writeDeflections, which writes the configs as
  * loaded back on an error). No servo rule is written.
  * While it runs, the tab change and the disconnect wait (holdsConnection, cleanup) and
  * "back" is disabled.
  */
 function save() {
     if (D.working || D.closing) return D.saving;
-    const plan = planEndpoints(D.fc, D.targets);
-    if (plan.problems.length || !plan.servos.length) return D.saving;
+    const servos = changedServos(D.loaded, D.edited);
+    if (!servos.length) return D.saving;
     D.working = true;
     D.error = null;
     D.note = null;
@@ -303,7 +278,7 @@ function save() {
     D.saving = (async () => {
         try {
             await releaseAll();
-            await servoWizard.writeDeflections(plan, { servoConfig: D.fc.servoConfig });
+            await servoWizard.writeDeflections(servos, D.loaded);
             GUI.log(t('servoDeflectionsSaved'));
             if (!D.closing) await load();
             D.note = t('servoDeflectionsSaved');
@@ -321,17 +296,30 @@ function save() {
 }
 
 /*
- * One slider unlocked at a time: unlocking one locks every other at once (the page shows it
- * right away); its surface then goes slowly to that slider's value, servos of other
- * surfaces slowly back to where they stood. Locking it releases its servos. Any change of
- * the lock voids a hold still waiting for the FC's answer.
+ * One value unlocked at a time: unlocking one locks every other at once (the page shows it
+ * right away); its servo then goes slowly to that value, another held servo slowly back to
+ * where it stood. Locking it releases its servo. Any change of the lock voids a hold still
+ * waiting for the FC's answer.
  */
 function setUnlocked(next) {
     holder().cancel();
     D.unlocked = next;
+    D.error = null;
+    D.note = null;
     render();
-    if (!next) return releaseAll();
-    return holdSlider(next);
+    return next ? holdUnlocked() : releaseAll();
+}
+
+// A new value for the unlocked one, from its slider or its number field
+function setValue(input, dragged) {
+    const index = +input.dataset.servo;
+    const { field } = input.dataset;
+    if (!isUnlocked(index, field)) return;
+    const us = input.value === '' ? NaN : +input.value;
+    if (Number.isFinite(us)) D.edited[index][field] = limitValue(D.edited[index], field, us);
+    updateBox(D.boxes.find((b) => b.index === index), dragged);
+    updateModel();
+    holdUnlocked().catch(logError);
 }
 
 function show() {
@@ -341,7 +329,7 @@ function show() {
     D.shown = true;
     D.closing = false;
     holder().cancel();
-    D.unlocked = null;   // every slider locked on opening
+    D.unlocked = null;   // every value locked on opening
     D.note = null;
     const stage = $view().find('.servo-wizard-stage').empty()[0];
     D.viewer = stage ? createServoWizardViewer(stage, { onPick: pickSurface }) : null;
@@ -352,9 +340,8 @@ function show() {
 
 // A click on the model scrolls to that surface's box
 function pickSurface(id) {
-    const group = D.groups.find((g) => g.surfaces.includes(id));
-    if (!group) return;
-    const el = $view().find(`.servo-deflections-box[data-group="${group.key}"]`)[0];
+    const b = D.boxes.find((x) => x.surface.id === id);
+    const el = b && $view().find(`[data-box="${b.index}"]`)[0];
     if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
@@ -397,20 +384,11 @@ async function leave() {
 function bind() {
     const $v = $view();
     $v.off('.servoDeflections');
-    $v.on('input.servoDeflections', '.servo-deflections-slider', function () {
-        const key = this.dataset.group;
-        const fn = this.dataset.fn;
-        if (!isUnlocked(key, fn)) return;
-        D.targets[key] = { ...D.targets[key], [fn]: +this.value };
-        D.error = null;
-        updateValues(key);
-        updateModel();
-        holdSlider({ key, fn }).catch(logError);
-    });
-    // the end of a drag: the save box shows the problems of the new values
-    $v.on('change.servoDeflections', '.servo-deflections-slider', () => render());
-    $v.on('change.servoDeflections', '[data-lock-group]', function () {
-        const next = this.checked ? null : { key: this.dataset.lockGroup, fn: this.dataset.lockFn };
+    $v.on('input.servoDeflections', '.servo-deflections-slider', function () { setValue(this, true); });
+    // the end of a drag, and a number typed or stepped
+    $v.on('change.servoDeflections', '[data-field]', function () { setValue(this, false); });
+    $v.on('change.servoDeflections', '[data-lock-servo]', function () {
+        const next = this.checked ? null : { index: +this.dataset.lockServo, field: this.dataset.lockField };
         setUnlocked(next).catch(releaseFailed);
     });
     $v.on('click.servoDeflections', '[data-action]', function (e) {

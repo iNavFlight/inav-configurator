@@ -4942,13 +4942,7 @@
         "message": "ミキサープリセット"
     },
     "mixerNotLoaded": {
-        "message": "ミキサーが読み込まれていません。<br /><b>ロードして適用</b> または <b>ミキサーをロード</b> をクリックして選択したミキサーを使用してください。<br />または、現在のミキサーを使用するには <b>ミキサーを更新</b> をクリックしてください。"
-    },
-    "mixerLoadPresetRules": {
-        "message": "ミキサーをロード"
-    },
-    "mixerRefreshCurrentRules": {
-        "message": "ミキサーを更新"
+        "message": "ミキサーが読み込まれていません。<br /><b>ロードして適用</b> をクリックして選択したミキサーを使用してください。"
     },
     "mixerLoadAndApplyPresetRules": {
         "message": "ロードして適用"

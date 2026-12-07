@@ -708,7 +708,7 @@
 
 .servo-deflections-fn {
     display: grid;
-    grid-template-columns: minmax(8em, 30%) 1fr 4em auto;
+    grid-template-columns: minmax(6em, 20%) 1fr auto auto;
     align-items: center;
     gap: 0.8em;
     padding: 0.2em 0.3em;

@@ -5289,13 +5289,7 @@
         "message": "Mixer-Preset"
     },
     "mixerNotLoaded": {
-        "message": "Mixer nicht geladen.<br />Klicke auf <b>Laden und anwenden</b> oder <b>Mixer laden</b>, um den ausgewählten Mixer zu verwenden.<br />Oder klicke auf <b>Mixer aktualisieren</b>, um deinen aktuellen Mixer zu verwenden."
-    },
-    "mixerLoadPresetRules": {
-        "message": "Mixer laden"
-    },
-    "mixerRefreshCurrentRules": {
-        "message": "Mixer aktualisieren"
+        "message": "Mixer nicht geladen.<br />Klicke auf <b>Laden und anwenden</b>, um den ausgewählten Mixer zu verwenden."
     },
     "mixerLoadAndApplyPresetRules": {
         "message": "Laden und anwenden"
@@ -6915,7 +6909,7 @@
         "message": "Throws-Wizard öffnen"
     },
     "servoDeflectionsOpenHint": {
-        "message": "Neutralpunkte und Ausschläge aller Steuerflächen in %, je Fläche mit einem Schieber eingestellt und am Flugzeug gemessen. Verfügbar, sobald der Servo Wizard durchgelaufen ist; lässt sich jederzeit wieder öffnen, um erflogene Ausschläge einzustellen."
+        "message": "Endpunkte und Neutralpunkt jeder Steuerfläche, links und rechts einzeln, mit einem Schieber oder als Zahl in µs eingestellt und am Flugzeug gemessen. Verfügbar, sobald der Servo Wizard durchgelaufen ist; lässt sich jederzeit wieder öffnen, um erflogene Ausschläge einzustellen."
     },
     "servoDeflectionsTitle": {
         "message": "Throws-Wizard"
@@ -6924,7 +6918,7 @@
         "message": "Die Fläche des entsperrten Schiebers ist markiert. Ein Klick auf eine Fläche springt zu ihrem Kästchen."
     },
     "servoDeflectionsIntro": {
-        "message": "Schieber entsperren, um die Steuerfläche in die gewünschte Position zu fahren. Zuerst den Neutralpunkt einstellen: Die Ausschläge zählen ab dort und wandern mit."
+        "message": "Schieber entsperren, um die Steuerfläche in die gewünschte Position zu fahren. Werte außerhalb 1000..2000 µs als Zahl eingeben (500..2500 µs)."
     },
     "servoDeflectionsSaveTitle": {
         "message": "Speichern"
@@ -6933,7 +6927,7 @@
         "message": "Auf den Flight Controller schreiben"
     },
     "servoDeflectionsSaveNote": {
-        "message": "Speichern schreibt Neutralpunkte (Mitte) und Endpunkte (min / max) dieser Servos, liest sie zurück und speichert ins EEPROM; danach gehen die Flächen auf den neuen Neutralpunkt. Die Mixer-Gewichte bleiben, wie sie sind; sie werden im Mixer-Tab eingestellt."
+        "message": "Speichern schreibt Endpunkte (min / max) und Neutralpunkt (Mitte) der geänderten Servos, liest sie zurück und speichert ins EEPROM; danach gehen die Flächen auf ihren neuen Neutralpunkt. Die Mixer-Gewichte bleiben, wie sie sind; sie werden im Mixer-Tab eingestellt."
     },
     "servoDeflectionsSaved": {
         "message": "Ruderausschläge auf den Flight Controller geschrieben."
@@ -6943,6 +6937,9 @@
     },
     "servoDeflectionsLock": {
         "message": "Sperre"
+    },
+    "servoDeflectionsAutotrim": {
+        "message": "Außerhalb 1300..1700 µs: Ist „Servos bei Flächenmodellen kontinuierlich trimmen“ eingeschaltet, holt der Flight Controller diesen Neutralpunkt im Flug in diesen Bereich zurück."
     },
     "servoDeflectionsFn_neutral": {
         "message": "Neutralpunkt"
@@ -6965,12 +6962,6 @@
     "servoDeflectionsFn_extended": {
         "message": "Ausgefahren"
     },
-    "servoDeflectionsProblem_MIDDLE_RANGE": {
-        "message": "$1: Die Mitte ($2 µs) liegt außerhalb 1000..2000 µs; zuerst im Outputs-Tab setzen."
-    },
-    "servoDeflectionsSidesDiffer": {
-        "message": "Links und rechts sind gerade verschieden (angezeigt: Mittelwert). Speichern gleicht eine Richtung an, sobald du ihren Schieber bewegst."
-    },
     "servoDeflectionsNoOutput": {
         "message": "Der Flight Controller hat die Servostellungen nicht gemeldet; es wird nichts gehalten."
     },
@@ -6991,36 +6982,6 @@
     },
     "servoWizardRecoveryFailed": {
         "message": "Reste einer unterbrochenen Sitzung konnten nicht zurückgesetzt werden: $1. Vor dem Speichern neu verbinden."
-    },
-    "servoDeflectionsGroup_aileron": {
-        "message": "Querruder"
-    },
-    "servoDeflectionsGroup_flap": {
-        "message": "Wölbklappe"
-    },
-    "servoDeflectionsGroup_elevon": {
-        "message": "Elevon"
-    },
-    "servoDeflectionsGroup_spoiler": {
-        "message": "Spoiler"
-    },
-    "servoDeflectionsGroup_elevator": {
-        "message": "Höhenruder"
-    },
-    "servoDeflectionsGroup_rudder": {
-        "message": "Seitenruder"
-    },
-    "servoDeflectionsGroup_vtail": {
-        "message": "V-Leitwerk"
-    },
-    "servoDeflectionsGroup_gear": {
-        "message": "Fahrwerk"
-    },
-    "servoDeflectionsGroup_motorMast": {
-        "message": "Motormast"
-    },
-    "servoDeflectionsGroup_edfMast": {
-        "message": "EDF-Mast"
     },
     "servoWizardManualNoSlot": {
         "message": "Kein freier Modus-Slot: Der Flight Controller bleibt im Standardmodus (nicht MANUAL), solange der Wizard offen ist; volle Ausschläge nur mit MANUAL über die Funke."

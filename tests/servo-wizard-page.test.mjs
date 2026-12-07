@@ -390,26 +390,25 @@ describe('nothing held or half written reaches the EEPROM', () => {
         assert.match(throws, /Promise\.resolve\(D\.saving\)\.catch\(\(\) => \{\}\)\s*\.then\(\(\) => releaseAll\(\)\)/);
         assert.match(throws, /\$v\.find\('\[data-action="leave"\]'\)\.toggleClass\('is-disabled', D\.working \|\| D\.closing\);/);
         assert.match(throws, /async function leave\(\) \{\s*if \(D\.working \|\| D\.closing\) return;/);
-        assert.match(throws, /writeDeflections\(plan, \{ servoConfig: D\.fc\.servoConfig \}\)/);
-        const write = block(tab, '    async writeDeflections(plan, backup) {');
-        assert.match(write, /catch \(e\) \{\s*if \(backup\) await restoreDeflectionBackup\(backup, plan\.servos\.map\(\(sv\) => sv\.index\)\);\s*throw e;/);
+        assert.match(throws, /writeDeflections\(servos, D\.loaded\)/);
+        const write = block(tab, '    async writeDeflections(servos, backup) {');
+        assert.match(write, /catch \(e\) \{\s*await restoreDeflectionBackup\(backup, servos\.map\(\(sv\) => sv\.index\)\);\s*throw e;/);
     });
 
-    test('Throws Wizard: only values the user set are planned; loading sets none, without one there is nothing to save', () => {
-        assert.match(throws, /D\.groups = deflectionGroups\(D\.fc\);\s*D\.targets = \{\};/);
-        assert.deepEqual(throws.match(/D\.targets(\[key\])? = .*/g), ['D.targets = {};', 'D.targets[key] = { ...D.targets[key], [fn]: +this.value };']);
-        assert.match(throws, /if \(plan\.problems\.length \|\| !plan\.servos\.length\) return D\.saving;/);
+    test('Throws Wizard: one value changes at a time, limited by the others; without a change there is nothing to save', () => {
+        assert.deepEqual(throws.match(/D\.edited\S* = .*/g), ['D.edited[index][field] = limitValue(D.edited[index], field, us);', 'D.edited = structuredClone(D.loaded);'].sort((a, b) => throws.indexOf(a) - throws.indexOf(b)));
+        assert.match(throws, /const servos = changedServos\(D\.loaded, D\.edited\);\s*if \(!servos\.length\) return D\.saving;/);
     });
 
-    test('Throws Wizard writes servo configs only: min / max from the plan, middle and rate as loaded, read back, EEPROM through saveToEeprom', () => {
-        const write = block(tab, '    async writeDeflections(plan, backup) {');
-        assert.match(write, /fcIo\.writeServoConfig\(sv\.index, \{ min: sv\.min, max: sv\.max, middle: sv\.middle, rate: sv\.rate \}\)/);
+    test('Throws Wizard writes servo configs only: the changed servos, read back, EEPROM through saveToEeprom', () => {
+        const write = block(tab, '    async writeDeflections(servos, backup) {');
+        assert.match(write, /fcIo\.writeServoConfig\(index, \{ min, max, middle, rate \}\)/);
         assert.ok(write.indexOf('await fcIo.readServoConfig()') < write.indexOf('await saveToEeprom()'));
         assert.match(write, /\['min', 'max', 'middle', 'rate'\]\.every\(\(k\) => back\[sv\.index\]\[k\] === sv\[k\]\)/);
     });
 
     test('no servo rule write from the Throws Wizard (page, save, restore), and nothing loads the mixer for it', () => {
-        const write = block(tab, '    async writeDeflections(plan, backup) {');
+        const write = block(tab, '    async writeDeflections(servos, backup) {');
         const restore = tab.slice(tab.indexOf('async function restoreDeflectionBackup('), tab.indexOf('/* ---------------- entry points for the mixer tab'));
         assert.ok(restore.length > 0);
         const ruleWrites = /putServoRules|sendServoRules|SERVO_RULES|SET_SERVO_MIX|SERVO_MIXER|saveBuild/;

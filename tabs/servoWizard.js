@@ -2101,19 +2101,21 @@ async function open(page) {
     });
 }
 
-// Endpoints the Throws Wizard saved, kept with the result of the last run: the next run
-// leaves them as they are (buildMixer). An older result has no differential: the build's.
-function rememberThrows(servos) {
+// Endpoints as the Throws Wizard left them, kept with the result of the last run: the next run
+// leaves them as they are (buildMixer). Of every servo, also the ones not changed: a pair of
+// ailerons is only kept together. An older result has no differential: the build's.
+function rememberThrows(servoConfig) {
     const { build, result } = savedEntry();
-    const saved = throwsMemory(servos, result.servos, result.differential || differentialOf(build));
-    saveBuild(build, { ...result, throws: { ...result.throws, ...saved } });
+    const servos = Object.values(result.servos).map((index) => ({ index, ...servoConfig[index] }));
+    const throws = throwsMemory(servos, result.servos, result.differential || differentialOf(build));
+    saveBuild(build, { ...result, throws });
 }
 
 // Throws Wizard save failed: the servo configs as the page loaded them, back to RAM
 async function restoreDeflectionBackup(backup, indexes) {
     try {
         for (const i of indexes) {
-            if (backup.servoConfig[i]) await fcIo.writeServoConfig(i, backup.servoConfig[i]);
+            await fcIo.writeServoConfig(i, backup[i]);
         }
         await fcIo.readServoConfig();
         GUI.log(t('servoDeflectionsRestored'));
@@ -2275,29 +2277,31 @@ const servoWizard = {
         },
     },
 
+    // Name of a surface of a build, as everywhere in the servo wizard ("Aileron 1 left")
+    surfaceName,
+
     /*
-     * Write a Throws Wizard plan (js/servoDeflections.js planEndpoints): the servo configs of
-     * its servos (new middle, min and max, the servo rate as loaded) to RAM,
+     * Write the servos changed in the Throws Wizard, [{ index, min, max, middle, rate }], to RAM,
      * read back and compare, then save to EEPROM (saveToEeprom: MANUAL slot out, nothing held).
      * No servo rule is written. Throws on any difference or a missing answer; nothing is saved
-     * then, and the backup { servoConfig: { index: config } } (the FC as the page loaded it)
-     * is written back.
+     * then, and backup ({ index: config }, the FC as the page loaded it) is written back.
      */
-    async writeDeflections(plan, backup) {
+    async writeDeflections(servos, backup) {
+        let back;
         try {
-            for (const sv of plan.servos) {
-                await fcIo.writeServoConfig(sv.index, { min: sv.min, max: sv.max, middle: sv.middle, rate: sv.rate });
+            for (const { index, min, max, middle, rate } of servos) {
+                await fcIo.writeServoConfig(index, { min, max, middle, rate });
             }
-            const back = await fcIo.readServoConfig();
-            const cfgOk = plan.servos.every((sv) => ['min', 'max', 'middle', 'rate'].every((k) => back[sv.index][k] === sv[k]));
+            back = await fcIo.readServoConfig();
+            const cfgOk = servos.every((sv) => ['min', 'max', 'middle', 'rate'].every((k) => back[sv.index][k] === sv[k]));
             if (!cfgOk) throw new Error(t('servoWizardRestoreMismatch', [t('servoWizardPart_servoConfig')]));
             await saveToEeprom();
         } catch (e) {
-            if (backup) await restoreDeflectionBackup(backup, plan.servos.map((sv) => sv.index));
+            await restoreDeflectionBackup(backup, servos.map((sv) => sv.index));
             throw e;
         }
         // after the save, outside the try: an error here must not write the old configs back
-        rememberThrows(plan.servos);
+        rememberThrows(back);
     },
 
     // The disconnect waits for cleanup() while the FC holds the wizard's RAM state (js/serial_backend.js)

@@ -5920,13 +5920,7 @@
         "message": "Mixer Preset"
     },
     "mixerNotLoaded": {
-        "message": "Mixer not loaded.<br />Click <b>Load and apply</b> or <b>Load mixer</b> to use the selected mixer.<br />Or click <b>Refresh mixer</b> to use your current mixer."
-    },
-    "mixerLoadPresetRules": {
-        "message": "Load mixer"
-    },
-    "mixerRefreshCurrentRules": {
-        "message": "Refresh mixer"
+        "message": "Mixer not loaded.<br />Click <b>Load and apply</b> to use the selected mixer."
     },
     "mixerLoadAndApplyPresetRules": {
         "message": "Load and apply"
@@ -7924,7 +7918,7 @@
         "message": "Open throws wizard"
     },
     "servoDeflectionsOpenHint": {
-        "message": "The neutral points and throws of all control surfaces in %, set per surface with a slider and measured on the airplane. Available once the servo wizard has run; can be opened any time later to set the throws found in flight."
+        "message": "Endpoints and neutral point of every control surface, left and right on their own, set with a slider or as a number in us and measured on the airplane. Available once the servo wizard has run; can be opened any time later to set the throws found in flight."
     },
     "servoDeflectionsTitle": {
         "message": "Throws Wizard"
@@ -7933,7 +7927,7 @@
         "message": "The surface of the unlocked slider is marked. Click a surface to go to its box."
     },
     "servoDeflectionsIntro": {
-        "message": "Unlock slider to move the control surface in required position. Set the neutral point first: the throws count from it and move with it."
+        "message": "Unlock slider to move the control surface in required position. Beyond 1000..2000 us, enter the value as a number (500..2500 us)."
     },
     "servoDeflectionsSaveTitle": {
         "message": "Save"
@@ -7942,7 +7936,7 @@
         "message": "Save to flight controller"
     },
     "servoDeflectionsSaveNote": {
-        "message": "Saving writes the neutral points (middle) and endpoints (min / max) of these servos, reads them back and saves to EEPROM; the surfaces then go to the new neutral point. Mixer weights stay as they are; set them on the Mixer tab."
+        "message": "Saving writes endpoints (min / max) and neutral point (middle) of the changed servos, reads them back and saves to EEPROM; the surfaces then go to their new neutral point. Mixer weights stay as they are; set them on the Mixer tab."
     },
     "servoDeflectionsSaved": {
         "message": "Control surface deflections saved to the flight controller."
@@ -7952,6 +7946,9 @@
     },
     "servoDeflectionsLock": {
         "message": "Lock"
+    },
+    "servoDeflectionsAutotrim": {
+        "message": "Outside 1300..1700 us: with \"Continuously trim servos on Fixed Wing\" switched on, the flight controller moves this neutral point back into that range in flight."
     },
     "servoDeflectionsFn_neutral": {
         "message": "Neutral point"
@@ -7974,12 +7971,6 @@
     "servoDeflectionsFn_extended": {
         "message": "Extended"
     },
-    "servoDeflectionsProblem_MIDDLE_RANGE": {
-        "message": "$1: the middle ($2 us) lies outside 1000..2000 us; set it on the Outputs tab first."
-    },
-    "servoDeflectionsSidesDiffer": {
-        "message": "Left and right differ now (shown: the mean). Saving makes a direction equal once you move its slider."
-    },
     "servoDeflectionsNoOutput": {
         "message": "The flight controller did not report the servo positions; nothing is held."
     },
@@ -8000,36 +7991,6 @@
     },
     "servoWizardRecoveryFailed": {
         "message": "Leftovers of an interrupted session could not be undone: $1. Reconnect before saving anything."
-    },
-    "servoDeflectionsGroup_aileron": {
-        "message": "Aileron"
-    },
-    "servoDeflectionsGroup_flap": {
-        "message": "Camber flap"
-    },
-    "servoDeflectionsGroup_elevon": {
-        "message": "Elevon"
-    },
-    "servoDeflectionsGroup_spoiler": {
-        "message": "Spoiler"
-    },
-    "servoDeflectionsGroup_elevator": {
-        "message": "Elevator"
-    },
-    "servoDeflectionsGroup_rudder": {
-        "message": "Rudder"
-    },
-    "servoDeflectionsGroup_vtail": {
-        "message": "V-tail"
-    },
-    "servoDeflectionsGroup_gear": {
-        "message": "Landing gear"
-    },
-    "servoDeflectionsGroup_motorMast": {
-        "message": "Motor mast"
-    },
-    "servoDeflectionsGroup_edfMast": {
-        "message": "EDF mast"
     },
     "servoWizardManualNoSlot": {
         "message": "No free mode slot: the flight controller stays in its default mode (not MANUAL) while the wizard is open; full throws only with MANUAL on the radio."

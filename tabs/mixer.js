@@ -1051,7 +1051,6 @@ mixerTab.initialize = function (callback, scrollPosition) {
                 mspHelper.saveEzTune();
             }
 
-            updateRefreshButtonStatus();
             updateMotorDirection();
             servoWizard.updateVisibility();
             servoDeflections.updateVisibility();
@@ -1097,32 +1096,6 @@ mixerTab.initialize = function (callback, scrollPosition) {
             renderOutputMapping();
             modal.close();
             saveAndReboot();
-        });
-
-        $('#load-mixer-button').on('click', function () {
-            if (FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE) {
-                $("#needToUpdateMixerMessage").addClass("is-hidden");
-            }
-            loadedMixerPresetID = currentMixerPreset.id;
-            mixer.loadServoRules(FC, currentMixerPreset);
-            mixer.loadMotorRules(FC, currentMixerPreset);
-            FC.MIXER_CONFIG.hasFlaps = (currentMixerPreset.hasFlaps === true) ? true : false;
-            renderServoMixRules();
-            renderMotorMixRules();
-            FC.OUTPUT_MAPPING.invalidateDirectAssignment();
-            renderOutputMapping();
-            updateRefreshButtonStatus();
-        });
-
-        $('#refresh-mixer-button').on('click', function () {
-            currentMixerPreset = mixer.getById(loadedMixerPresetID);
-            FC.MIXER_CONFIG.platformType = currentMixerPreset.platform;
-            currentPlatform = platform.getById(FC.MIXER_CONFIG.platformType);
-            $platformSelect.val(FC.MIXER_CONFIG.platformType).trigger('change');
-            $mixerPreset.val(loadedMixerPresetID).trigger('change');
-            renderServoMixRules();
-            renderMotorMixRules();
-            renderOutputMapping();
         });
 
         $servoMixTableBody.on('click', "[data-role='role-servo-delete']", function (event) {
@@ -1204,17 +1177,6 @@ mixerTab.initialize = function (callback, scrollPosition) {
         GUI.content_ready(callback);
 
         servoWizard.resume().catch((error) => console.error('servo wizard resume failed:', error));
-    }
-
-    function updateRefreshButtonStatus() {
-        if (
-            (currentMixerPreset.id != loadedMixerPresetID && mixer.getById(loadedMixerPresetID).platform == PLATFORM.AIRPLANE) ||
-            (currentMixerPreset.id == loadedMixerPresetID && currentMixerPreset.platform == PLATFORM.AIRPLANE)
-           ) {
-            $("#refresh-mixer-button").parent().removeClass("is-hidden");
-        } else {
-            $("#refresh-mixer-button").parent().addClass("is-hidden");
-        }
     }
 
     function getLogicConditionsStatus() {
