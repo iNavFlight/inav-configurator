@@ -165,9 +165,17 @@ function loadSavedBuild() {
     return e ? e.build : null;
 }
 
+// Stored build that gives this preset: the one started last, else the one applied last
+function storedBuild(preset) {
+    const e = savedEntry();
+    return [e?.build, e?.result?.build].find((b) => b && presetFor(b) === preset);
+}
+
 function saveBuild(build, result) {
     const prev = readPerFc(store, STORE_BUILDS, FC) || {};
-    writePerFc(store, STORE_BUILDS, FC, { build, result: result || prev.result || null });
+    // a run that is only started keeps the last result, with the build that was applied
+    const kept = prev.result ? { build: prev.build, ...prev.result } : null;
+    writePerFc(store, STORE_BUILDS, FC, { build, result: result || kept });
 }
 
 function savedEntry() {
@@ -2079,10 +2087,10 @@ async function open(page) {
     // preset was last picked, stays (startBuild, js/servoWizardGenerator.js)
     const preset = Number(FC.MIXER_CONFIG.appliedMixerPreset);
     if (!W.build || W.buildFc !== fcKey()) {
-        W.build = W.page === 'build' ? startBuild(loadSavedBuild(), preset) : normalizeBuild(loadSavedBuild() || {});
+        W.build = W.page === 'build' ? startBuild(loadSavedBuild(), preset, storedBuild(preset)) : normalizeBuild(loadSavedBuild() || {});
         W.buildFc = fcKey();
     } else if (W.page === 'build' && W.buildPreset !== preset) {
-        W.build = startBuild(W.build, preset, loadSavedBuild());
+        W.build = startBuild(W.build, preset, storedBuild(preset));
     }
     W.buildPreset = preset;
     W.applied = false;
@@ -2107,7 +2115,7 @@ async function open(page) {
 function rememberThrows(servoConfig) {
     const { build, result } = savedEntry();
     const servos = Object.values(result.servos).map((index) => ({ index, ...servoConfig[index] }));
-    const throws = throwsMemory(servos, result.servos, result.differential || differentialOf(build));
+    const throws = throwsMemory(servos, result.servos, result.differential || differentialOf(result.build ?? build));
     saveBuild(build, { ...result, throws });
 }
 

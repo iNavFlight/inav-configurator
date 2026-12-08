@@ -311,3 +311,36 @@ describe('throws set in the Throws Wizard survive the next run', () => {
         assert.ok(w.fc.calls.includes('restore'));
     });
 });
+
+describe('a run that was started and aborted', () => {
+    const A = G.normalizeBuild({ ailerons: 1, flaps: 1, tail: 'conventional', drive: 'nose' });
+    const B = G.normalizeBuild({ ailerons: 1, flaps: 2, tail: 'conventional', drive: 'twin' });
+    const C = G.normalizeBuild({ ailerons: 1, tail: 'vtail', drive: 'nose' });
+    // the page's own store functions on one entry
+    const stored = (entry) => {
+        const env = { store: null, STORE_BUILDS: '', FC: {}, presetFor: G.presetFor, readPerFc: () => entry, writePerFc: (...a) => { entry = a[3]; } };
+        const source = ['function saveBuild(', 'function savedEntry(', 'function storedBuild('].map((f) => cut(f, '\n}')).join('\n');
+        return new Function(...Object.keys(env), `${source}\nreturn { saveBuild, savedEntry, storedBuild };`)(...Object.values(env));
+    };
+
+    test('the result keeps the build it was applied with, also after a second aborted run', () => {
+        const page = stored(null);
+        page.saveBuild(A, { rules: [] });
+        page.saveBuild(B);
+        assert.deepEqual(page.savedEntry(), { build: B, result: { build: A, rules: [] } });
+        page.saveBuild(C);
+        assert.deepEqual(page.savedEntry(), { build: C, result: { build: A, rules: [] } });
+        page.saveBuild(B, { rules: [1] });
+        assert.deepEqual(page.savedEntry(), { build: B, result: { rules: [1] } });
+    });
+
+    test('picking a preset again brings back the build started or applied with it', () => {
+        const page = stored(null);
+        assert.equal(page.storedBuild(14), undefined);
+        page.saveBuild(A, { rules: [] });
+        page.saveBuild(B);
+        assert.deepEqual(page.storedBuild(14), A);
+        assert.deepEqual(page.storedBuild(26), B);
+        assert.equal(page.storedBuild(28), undefined);
+    });
+});

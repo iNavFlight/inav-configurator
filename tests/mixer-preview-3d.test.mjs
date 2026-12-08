@@ -112,6 +112,14 @@ describe('wizard build still valid', () => {
         assert.equal(wizardPreview({ entry, appliedPreset: 28, rules: fcRules, presetFor }), null);
     });
 
+    test('a run for another build was aborted: the build that was written counts, not the one started last', () => {
+        const aborted = { build: { ...build, flaps: 1, drive: 'twin' }, result: { ...entry.result, build } };
+        const byBuild = (b) => (b.drive === 'twin' ? 26 : 14);
+        assert.deepEqual(wizardPreview({ entry: aborted, appliedPreset: 14, rules: fcRules, presetFor: byBuild }),
+            wizardPreview({ entry, appliedPreset: 14, rules: fcRules, presetFor }));
+        assert.equal(wizardPreview({ entry: aborted, appliedPreset: 26, rules: fcRules, presetFor: byBuild }), null);
+    });
+
     test('weights changed on the Mixer tab: still valid, the rules are the same by servo and input', () => {
         const changed = rules.map(([t, i, r], k) => s(t, i, k === 2 ? -r : 60));
         const p = wizardPreview({ entry, appliedPreset: 14, rules: changed, presetFor });

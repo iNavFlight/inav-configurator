@@ -665,7 +665,7 @@ function presetAirframe(presetId) {
  * spoilers ...). Otherwise the build starts from the preset's airframe and keeps only
  * the equipment that does not depend on it: gear, gimbal, free channels, channel
  * assignment, and the drive if it fits (one motor or two; a flying wing has no nose motor).
- * saved: the build last written to this FC; it comes back when the preset is picked
+ * saved: a build started or written on this FC before; it comes back when the preset is picked
  * again (e.g. after a look at another preset in the same session).
  * A preset without an airframe (other platform, -1) leaves the build alone.
  */

@@ -475,7 +475,8 @@
 
 /* Rows as in the Configuration tab (.config-section, tabs/configuration.css): control on the
    left, label, help icon on the right. Wider control column than there: the option texts
-   are longer, and a grid keeps the labels in one line for selects, inputs and switches. */
+   are longer, and a grid keeps the labels in one line for selects, inputs and switches. It
+   gives way where the longest word of a label would run into the help icon. */
 .servo-wizard-box.config-section .spacer_box {
     float: none;
     width: auto;
@@ -485,15 +486,23 @@
 .servo-wizard-box.config-section .number,
 .servo-wizard-box.config-section .checkbox {
     display: grid;
-    grid-template-columns: 280px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 280px) minmax(min-content, 1fr) auto;
     align-items: center;
     float: none;
     width: auto;
     margin-bottom: 0;
 }
 
+/* Next to the model there is not enough room for long switch texts after the wide control column */
+@media only screen and (min-width: 1056px) and (max-width: 1699px) {
+    .servo-wizard-box.config-section .checkbox {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+}
+
 .servo-wizard-box.config-section select {
     width: 270px;
+    max-width: calc(100% - 10px);
     margin-right: 0;
 }
 
@@ -506,6 +515,7 @@
 
 .servo-wizard-box.config-section .servo-wizard-text input {
     width: 264px;
+    max-width: calc(100% - 10px);
 }
 
 .servo-wizard-box.config-section .checkbox .ios7-switch {

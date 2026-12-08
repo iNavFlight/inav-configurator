@@ -170,7 +170,7 @@ const plainRule = (r) => (typeof r.getTarget === 'function'
  * radio plan): a saved result, the FC's mixer preset is the one the wizard records for the
  * build, and the FC's used servo rules are the rules the wizard wrote, by servo and input.
  * Their weights do not count: they are set on the Mixer tab.
- *   entry:        stored { build, result: { rules: [[target, input, rate]], servos?, labels? } }
+ *   entry:        stored { build, result: { build?, rules: [[target, input, rate]], servos?, labels? } }
  *   appliedPreset: FC.MIXER_CONFIG.appliedMixerPreset (follows the preset dropdown)
  *   rules:        the FC's servo rules (FC.SERVO_RULES.get() or plain)
  *   presetFor:    build -> preset id the wizard records
@@ -179,7 +179,7 @@ const plainRule = (r) => (typeof r.getTarget === 'function'
  */
 function wizardPreview({ entry, appliedPreset, rules, presetFor }) {
     if (!entry || !entry.result || !entry.build || !Array.isArray(entry.result.rules)) return null;
-    const build = normalizeBuild(entry.build);
+    const build = normalizeBuild(entry.result.build ?? entry.build);
     if (Number(appliedPreset) !== Number(presetFor(build))) return null;
     const onFc = usedRules((rules || []).map(plainRule)).map((r) => [r.target, r.input]);
     const written = entry.result.rules.map(([target, input]) => [target, input]);
