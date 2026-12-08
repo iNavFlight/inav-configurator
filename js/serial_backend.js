@@ -29,6 +29,7 @@ import createLtmProtocolGate from './ltmProtocolGate';
 import mspDeduplicationQueue from './msp/mspDeduplicationQueue';
 import store from './store';
 import dialog from './dialog';
+import { isServoTesterUnsupportedByTarget, isServoTesterOnlyFirmware } from './servoTester';
 import cliTab from '../tabs/cli';
 import javascriptProgrammingTab from '../tabs/javascript_programming';
 
@@ -47,6 +48,7 @@ var SerialBackend = (function () {
         requested: false,   // the session was started with the Servo Tester button; survives the reboot into it
         rebootSent: false,  // one reboot into the tester per click
         active: false,      // the board runs the tester and its view is open
+        remindOnClose: false, // the board left behind has no other firmware than the tester
     };
 
     privateScope.ltmProtocolGate = createLtmProtocolGate({
@@ -381,6 +383,11 @@ var SerialBackend = (function () {
                     return;
                 }
 
+                if (isServoTesterOnlyFirmware(FC.CONFIG.capabilities)) {
+                    privateScope.refuseConnection('servoTesterOnlyFirmware');
+                    return;
+                }
+
                 // continue as usually
                 CONFIGURATOR.connectionValid = true;
                 GUI.allowedTabs = GUI.defaultAllowedTabsWhenConnected.slice();
@@ -408,9 +415,14 @@ var SerialBackend = (function () {
      * next reset; disconnecting reboots the board normally.
      */
     privateScope.startServoTester = function () {
+        if (isServoTesterUnsupportedByTarget(FC.CONFIG.capabilities)) {
+            privateScope.refuseConnection('servoTesterTargetNotSupported');
+            return;
+        }
+
         MSP.send_message(MSPCodes.MSP2_INAV_SERVO_TESTER, false, false, function () {
             if (!FC.SERVO_TESTER.supported) {
-                privateScope.refuseServoTester('servoTesterNotSupported');
+                privateScope.refuseConnection('servoTesterNotSupported');
             } else if (!privateScope.servoTester.rebootSent) {
                 privateScope.servoTester.rebootSent = true;
                 GUI.log(i18n.getMessage('servoTesterRebooting'));
@@ -421,7 +433,7 @@ var SerialBackend = (function () {
                 privateScope.enterServoTester();
             } else {
                 // The board refuses the reboot while armed
-                privateScope.refuseServoTester('servoTesterStartFailed');
+                privateScope.refuseConnection('servoTesterStartFailed');
             }
         });
     };
@@ -436,7 +448,7 @@ var SerialBackend = (function () {
         update.firmwareVersion();
     };
 
-    privateScope.refuseServoTester = function (messageKey) {
+    privateScope.refuseConnection = function (messageKey) {
         const message = i18n.getMessage(messageKey);
         GUI.log(message);
         $('#connectbutton a.connect').trigger('click'); // disconnect
@@ -445,6 +457,7 @@ var SerialBackend = (function () {
 
     privateScope.leaveServoTester = function (done) {
         privateScope.servoTester.active = false;
+        privateScope.servoTester.remindOnClose = isServoTesterOnlyFirmware(FC.CONFIG.capabilities);
         // A normal reboot ends the tester. Without an answer (cable pulled) close anyway.
         timeout.add('servo_tester_leave', done, 1000);
         MSP.send_message(MSPCodes.MSP_SET_REBOOT, false, false, function () {
@@ -665,6 +678,14 @@ var SerialBackend = (function () {
         $('#profiles_wrapper_global').hide();
         $('#quad-status_wrapper').hide();
         privateScope.toggleForServoTester();
+
+        if (privateScope.servoTester.remindOnClose) {
+            privateScope.servoTester.remindOnClose = false;
+            const message = i18n.getMessage('servoTesterOnlyReminder');
+            GUI.log(message);
+            // The dialog stops all drawing, so let the tester view go first
+            setTimeout(() => dialog.alert(message), 100);
+        }
 
         //updateFirmwareVersion();
     }

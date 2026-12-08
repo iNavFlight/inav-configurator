@@ -14,6 +14,10 @@ import { constrain } from './helpers.js';
 export const SERVO_TESTER_OUTPUT_PWM = 0;
 export const SERVO_TESTER_OUTPUT_SBUS = 1;
 
+// MSP_BOARD_INFO capabilities. Firmware that predates them sends both as 0.
+const CAPABILITY_TARGET_UNSUPPORTED = 3;
+const CAPABILITY_SERVO_TESTER_ONLY = 4;
+
 // What the firmware accepts; it refuses the whole frame for one value outside
 const PULSE_RANGE = { min: 500, max: 2500 };
 // The firmware clips S.Bus outputs to 988..2012, see sbusEncodeChannelValue() in inav/src/main/rx/sbus_channels.c
@@ -25,6 +29,16 @@ export const SERVO_TESTER_DEFAULT_NEUTRAL = 1500;
 
 // Same pace as the motor sliders on the Outputs tab
 const SEND_DELAY_MS = 100;
+
+// The target cannot run the servo tester, whatever firmware variant is flashed
+export function isServoTesterUnsupportedByTarget(capabilities) {
+    return BitHelper.bit_check(capabilities, CAPABILITY_TARGET_UNSUPPORTED);
+}
+
+// The firmware is nothing but the servo tester
+export function isServoTesterOnlyFirmware(capabilities) {
+    return BitHelper.bit_check(capabilities, CAPABILITY_SERVO_TESTER_ONLY);
+}
 
 /**
  * Reads the MSP2_INAV_SERVO_TESTER reply. Throws on one shorter than it announces.

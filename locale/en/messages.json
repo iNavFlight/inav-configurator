@@ -3064,6 +3064,36 @@
     "firmwareFlasherOptionLabelSelectFirmwareVersionFor": {
         "message": "Choose a Firmware version for"
     },
+    "firmwareFlasherVariantFirmwareOnly": {
+        "message": "Firmware only"
+    },
+    "firmwareFlasherVariantWithServoTester": {
+        "message": "Firmware + Servotester"
+    },
+    "firmwareFlasherVariantServoTesterOnly": {
+        "message": "Servotester only"
+    },
+    "firmwareFlasherVariantDescription": {
+        "message": "<strong>$t(firmwareFlasherVariantFirmwareOnly.message)</strong> is the standard firmware. The other two include the servo tester for centering servos and setting up linkages. <strong>$t(firmwareFlasherVariantServoTesterOnly.message)</strong> cannot fly and leaves your settings as they are. Without settings from the same major version it does not know which outputs are motors, so disconnect the ESCs. When you are done, flash <strong>$t(firmwareFlasherVariantFirmwareOnly.message)</strong> in the version your settings are from."
+    },
+    "firmwareFlasherServoTesterKeepsSettings": {
+        "message": "Full chip erase skipped, the servo tester leaves your settings as they are."
+    },
+    "firmwareFlasherEraseWithoutBackup": {
+        "message": "The servo tester on this flight controller cannot back up your settings. Full chip erase deletes them. Continue?"
+    },
+    "firmwareFlasherFlashCancelled": {
+        "message": "Flashing cancelled"
+    },
+    "firmwareFlasherVariantTargetUnsupported": {
+        "message": "The target $1 does not support the servo tester. Choose \"$t(firmwareFlasherVariantFirmwareOnly.message)\"."
+    },
+    "firmwareFlasherVariantUnstableOnly": {
+        "message": "Only unstable releases include \"$2\" for $1. Enable \"$t(firmwareFlasherShowDevelopmentReleases.message)\" to see them."
+    },
+    "firmwareFlasherVariantNotReleased": {
+        "message": "No available release includes \"$2\" for $1 yet."
+    },
     "firmwareFlasherButtonAutoSelect": {
         "message": "Auto-select Target"
     },
@@ -7871,7 +7901,16 @@
         "message": "Rebooting the flight controller into the servo tester"
     },
     "servoTesterNotSupported": {
-        "message": "The firmware on this flight controller has no servo tester."
+        "message": "The firmware on this flight controller does not include the servo tester. Flash \"$t(firmwareFlasherVariantWithServoTester.message)\" or \"$t(firmwareFlasherVariantServoTesterOnly.message)\" in the Firmware Flasher."
+    },
+    "servoTesterTargetNotSupported": {
+        "message": "This flight controller target does not support the servo tester."
+    },
+    "servoTesterOnlyFirmware": {
+        "message": "This firmware only tests servos. Use the Servo Tester button, or flash \"$t(firmwareFlasherVariantFirmwareOnly.message)\" in the Firmware Flasher when you are done."
+    },
+    "servoTesterOnlyReminder": {
+        "message": "This flight controller still runs the servo tester firmware. Flash \"$t(firmwareFlasherVariantFirmwareOnly.message)\" in the Firmware Flasher before you set it up or fly."
     },
     "servoTesterStartFailed": {
         "message": "The flight controller did not start the servo tester. It refuses to while armed."
