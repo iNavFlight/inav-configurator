@@ -13,6 +13,10 @@ const LINE_DELAY_MS = 50;
 const PROFILE_SWITCH_DELAY_MS = 100;
 const REBOOT_WAIT_MS = 1500;
 
+// The prompt '# ' alone does not end the answer to 'diff all', every section heading starts like it.
+// The second form is from F3 boards (up to INAV 5): no headings and no 'save'.
+const DIFF_COMPLETE = /diff all([\s\S]*\n(save|### ERROR.*)|\r?\n# \S+\/[\s\S]*\ndefaults noreboot)\r?\n/;
+
 let lastAutoBackup = null;
 
 /**
@@ -35,7 +39,7 @@ const BackupRestore = {
     },
 
     /**
-     * Enter CLI mode by sending '#' and waiting for 'CLI' prompt.
+     * Enter CLI mode by sending '#' and waiting for the greeting and its prompt.
      * Returns a Promise that resolves when CLI is ready.
      */
     _enterCli() {
@@ -54,7 +58,7 @@ const BackupRestore = {
                     this._cliBuffer += ch;
                 }
 
-                if (this._cliBuffer.includes('CLI')) {
+                if (this._cliBuffer.includes('CLI') && this._cliBuffer.endsWith('\n# ')) {
                     this._cliReady = true;
                     if (timeoutHandle) {
                         clearTimeout(timeoutHandle);
@@ -79,7 +83,7 @@ const BackupRestore = {
 
     /**
      * Send a CLI command and wait for the prompt to return.
-     * The prompt is detected by a line ending with '# ' pattern.
+     * The prompt is a line that is just '# '.
      */
     _sendCommand(command) {
         return new Promise((resolve, reject) => {
@@ -102,7 +106,7 @@ const BackupRestore = {
                     }
                 }
 
-                if (this._cliBuffer.endsWith('# ') || this._cliBuffer === '# ') {
+                if (this._cliBuffer === '# ' && (command !== 'diff all' || DIFF_COMPLETE.test(this._outputHistory))) {
                     if (timeoutHandle) {
                         clearTimeout(timeoutHandle);
                     }
@@ -378,11 +382,9 @@ const BackupRestore = {
     },
 
     _cleanDiffOutput(raw) {
-        let lines = raw.split('\n');
-
-        if (lines.length > 0 && lines[0].includes('diff all')) {
-            lines.shift();
-        }
+        // Up to the echoed command it is the rest of the CLI greeting
+        let lines = raw.slice(raw.indexOf('diff all')).split('\n');
+        lines.shift();
 
         while (lines.length > 0) {
             const last = lines[lines.length - 1].trim();
@@ -448,7 +450,7 @@ const BackupRestore = {
                 }
             }
 
-            if (lineBuffer.endsWith('# ') && outputBuffer.length > 20) {
+            if (lineBuffer === '# ' && DIFF_COMPLETE.test(outputBuffer)) {
                 if (timeoutHandle) {
                     clearTimeout(timeoutHandle);
                 }
@@ -471,6 +473,7 @@ const BackupRestore = {
                     done();
                 }).catch(function(err) {
                     console.error('Auto-backup failed to save:', err);
+                    GUI.log(i18n.getMessage('backupRestoreBackupFailed'));
                     done();
                 });
             }
@@ -480,6 +483,7 @@ const BackupRestore = {
 
         timeoutHandle = setTimeout(function() {
             console.warn('Auto-backup timed out, proceeding with flash');
+            GUI.log(i18n.getMessage('backupRestoreBackupFailed'));
             connection.removeOnReceiveCallback(receiveCallback);
             done();
         }, BACKUP_TIMEOUT_MS);
