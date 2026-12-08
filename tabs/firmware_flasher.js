@@ -636,7 +636,11 @@ firmwareFlasherTab.initialize = function (callback) {
                         }
 
                         if (isMinorOrMajorUpdate && !options.erase_chip) {
-                            showVersionWarning(currentVersion, targetVersion, function onContinue() {
+                            showWarning({
+                                title: i18n.getMessage('firmwareFlasherVersionWarningTitle'),
+                                text: i18n.getMessage('firmwareFlasherVersionWarningText', [currentVersion, targetVersion]),
+                                button: i18n.getMessage('firmwareFlasherVersionWarningContinue'),
+                            }, function onContinue() {
                                 skipAutoRestore = true;
                                 proceedWithFlash();
                             });
@@ -646,15 +650,13 @@ firmwareFlasherTab.initialize = function (callback) {
                         proceedWithFlash();
                         return;
 
-                        function showVersionWarning(fromVer, toVer, onContinue) {
+                        function showWarning({ title, text, button }, onContinue, onCancel) {
                             var $warn = $('#version-warning-overlay');
-                            $warn.find('.version-warning-overlay__text').text(
-                                i18n.getMessage('firmwareFlasherVersionWarningText', [fromVer, toVer])
-                            );
+                            $warn.find('.version-warning-overlay__title').text(title);
+                            $warn.find('.version-warning-overlay__text').text(text);
                             $warn.removeClass('is-hidden');
-                            i18n.localize($warn);
 
-                            var $continueBtn = $warn.find('.version-warning-overlay__btn--continue');
+                            var $continueBtn = $warn.find('.version-warning-overlay__btn--continue').text(button);
                             var $cancelBtn = $warn.find('.version-warning-overlay__btn--cancel');
 
                             function cleanup() {
@@ -663,9 +665,13 @@ firmwareFlasherTab.initialize = function (callback) {
                                 $warn.addClass('is-hidden');
                             }
 
+                            // Enter triggers the flash button again while the warning is open
+                            $continueBtn.add($cancelBtn).off('click.versionWarn');
+
                             $cancelBtn.on('click.versionWarn', function(e) {
                                 e.preventDefault();
                                 cleanup();
+                                onCancel?.();
                             });
 
                             $continueBtn.on('click.versionWarn', function(e) {
@@ -718,6 +724,16 @@ firmwareFlasherTab.initialize = function (callback) {
                                 if (!options.no_reboot) {
                                     options.onCliReady = BackupRestore.createOnCliReadyHandler(function(msgKey) {
                                         $('span.progressLabel').text(i18n.getMessage(msgKey));
+                                    }, function(flash) {
+                                        showWarning({
+                                            title: i18n.getMessage('backupRestoreBackupFailed'),
+                                            text: i18n.getMessage('firmwareFlasherNoBackupText'),
+                                            button: i18n.getMessage('firmwareFlasherNoBackupContinue'),
+                                        }, flash, async function onCancel() {
+                                            $('span.progressLabel').text(i18n.getMessage('firmwareFlasherFlashCancelled'));
+                                            await BackupRestore._exitCli();
+                                            disconnectSafely(function() { GUI.connect_lock = false; });
+                                        });
                                     });
                                 }
 

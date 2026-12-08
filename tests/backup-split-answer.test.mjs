@@ -23,8 +23,9 @@ const F3_SETTINGS = '# INAV/SPRACINGF3 2.6.1 Jan  1 2021 / 12:00:00 (1234abcd)\r
     + 'servo 1 1000 2000 1480 90\r\nset name = A\r\n';
 
 /** A board that answers 'diff all' with `settings`. Its CLI output arrives in pieces of the given size. */
-function setup(pieceSize, settings = SETTINGS) {
+function setup(pieceSize, settings = SETTINGS, writeError = null) {
     const files = [];
+    const headers = [];
     const logged = [];
     const commands = [];
     const listeners = new Set();
@@ -73,43 +74,53 @@ function setup(pieceSize, settings = SETTINGS) {
         getBackupDir: async () => '',
         listBackups: async () => [],
         showSaveDialog: async () => ({ filePath: 'backup.txt' }),
-        writeFile: async (path, content) => { files.push(content.slice(content.indexOf('\n#\n') + 3).trimEnd()); },
+        writeFile: async (path, content) => {
+            if (writeError) return writeError;
+            headers.push(content.slice(0, content.indexOf('\n#\n')));
+            files.push(content.slice(content.indexOf('\n#\n') + 3).trimEnd());
+        },
     } };
+    // As after the start of the app: there is no CONFIG before the first connect
+    const FC = { CONFIG: null, resetState() { this.CONFIG = {}; } };
     const BackupRestore = new Function('CONFIGURATOR', 'FC', 'GUI', 'i18n', 'window', 'console', `${source}; return BackupRestore;`)(
-        { connection }, { CONFIG: {} }, { log: message => logged.push(message) }, { getMessage: key => key }, window, { log() {}, warn() {}, error() {} });
-    return { BackupRestore, connection, files, logged, commands, output };
+        { connection }, FC, { log: message => logged.push(message) }, { getMessage: key => key }, window, { log() {}, warn() {}, error() {} });
+    return { BackupRestore, connection, files, headers, logged, commands, output };
 }
 
 const PIECE_SIZES = Array.from({ length: 80 }, (_, i) => i + 1).concat(1000);
 
-/** The backup before flashing. The flasher goes on at the word CLI and has sent '####', so the rest of that is still to come. */
+/** The backup before flashing, returns whether the flasher was told that it failed. The flasher goes on at the word CLI and has sent '####', so the rest of that is still to come. */
 async function autoBackup({ BackupRestore, connection, output }) {
     connection.send(new ArrayBuffer(0));
     output('###\r\n\r\n# ');
-    await new Promise(done => BackupRestore.captureCliDiffAll(connection, null, done));
+    let failed = false;
+    await new Promise(flash => BackupRestore.createOnCliReadyHandler(null, done => { failed = true; done(); })(connection, flash));
+    return failed;
 }
 
-for (const [board, settings] of [['a board', SETTINGS], ['an F3 board', F3_SETTINGS]]) {
+for (const [board, settings, version] of [['a board', SETTINGS, '10.0.0'], ['an F3 board', F3_SETTINGS, '2.6.1']]) {
     test(`the automatic backup of ${board} holds all settings`, async () => {
         for (const size of PIECE_SIZES) {
             const env = setup(size, settings);
-            await autoBackup(env);
+            assert.equal(await autoBackup(env), false, `pieces of ${size}`);
             assert.deepEqual(env.files, [settings.trimEnd()], `pieces of ${size}`);
+            assert.match(env.headers[0], new RegExp(`^# Version: ${version}$`, 'm'));
             assert.deepEqual(env.logged, []);
         }
     });
 
     test(`the backup of ${board} to a file holds all settings`, async () => {
         for (const size of PIECE_SIZES) {
-            const { BackupRestore, files } = setup(size, settings);
+            const { BackupRestore, files, headers } = setup(size, settings);
             BackupRestore._exitCli = async () => {};
             await BackupRestore.performBackupToFile();
             assert.deepEqual(files, [settings.trimEnd()], `pieces of ${size}`);
+            assert.match(headers[0], new RegExp(`^# Version: ${version}$`, 'm')); // a restore to a newer version needs it
         }
     });
 }
 
-test('an incomplete answer is not saved, and the log says so', async (t) => {
+test('an incomplete answer is not saved, and the flasher is told', async (t) => {
     const env = setup(1000, SETTINGS.slice(0, SETTINGS.indexOf('master')));
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const finished = autoBackup(env);
@@ -117,8 +128,14 @@ test('an incomplete answer is not saved, and the log says so', async (t) => {
         await new Promise(setImmediate);
     }
     t.mock.timers.tick(15000);
-    await finished;
+    assert.equal(await finished, true);
     assert.deepEqual(env.files, []);
+    assert.deepEqual(env.logged, ['backupRestoreBackupFailed']);
+});
+
+test('the flasher is told when the file cannot be written', async () => {
+    const env = setup(1000, SETTINGS, 'ENOSPC');
+    assert.equal(await autoBackup(env), true);
     assert.deepEqual(env.logged, ['backupRestoreBackupFailed']);
 });
 

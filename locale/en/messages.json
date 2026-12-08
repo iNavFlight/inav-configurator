@@ -3124,6 +3124,15 @@
     "firmwareFlasherFailedToLoadOnlineFirmware": {
         "message": "Failed to load remote firmware"
     },
+    "firmwareFlasherNoBackupText": {
+        "message": "Your settings could not be backed up. Flashing can delete them, full chip erase always does."
+    },
+    "firmwareFlasherNoBackupContinue": {
+        "message": "Flash without backup"
+    },
+    "firmwareFlasherFlashCancelled": {
+        "message": "Flashing cancelled"
+    },
     "ledStripHelp": {
         "message": "The flight controller can control colors and effects of individual LEDs on a strip.<br />Configure LEDs on the grid, configure wiring order then attach LEDs on your aircraft according to grid positions. LEDs without wire ordering number will not be saved.<br />Double-click on a color to edit the HSV values."
     },

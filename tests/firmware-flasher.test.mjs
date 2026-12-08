@@ -8,6 +8,7 @@
  * plus:
  *   Bug 4 — restore's MSP version query ran against a null FC.CONFIG
  *   Bug 5 — the unstable-releases toggle threw before the nightly list had arrived
+ *   Bug 6 — the board was flashed without asking when the automatic backup had failed
  */
 
 import { test, describe } from 'node:test';
@@ -197,5 +198,57 @@ describe('buildBoardOptions tolerates a missing nightly list', () => {
         assert.match(body, /if \(GUI\.connect_lock\) \{\s*setTimeout\(applyLateNightlyReleases, \d+\);\s*return;/,
             'must retry instead of dropping the rebuild while connect_lock is held');
         assert.match(body, /\|\| localFirmwareLoaded \|\|/, 'must not rebuild over a loaded local hex');
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Bug 6 — a failed automatic backup must not be followed by flashing unasked
+// ---------------------------------------------------------------------------
+
+describe('a failed automatic backup', () => {
+    const src = readFileSync(resolve(root, 'tabs/firmware_flasher.js'), 'utf8');
+    const showWarning = /function showWarning\([\s\S]*?\n {24}\}/.exec(src)?.[0];
+    const onNoBackup = /\}, (function\(flash[^)]*\) \{[\s\S]*?\n {36}\})\);/.exec(src)?.[1];
+
+    /** Clicks a button of the warning, which was opened twice, and returns what the flasher did */
+    async function click(button) {
+        const did = [];
+        const handlers = { continue: [], cancel: [] };
+        const GUI = { connect_lock: true };
+        const $ = (...selectors) => ({
+            selectors,
+            find: $,
+            add: other => $(...selectors, ...other.selectors),
+            text(text) { did.push(text); return this; },
+            removeClass: () => did.push('shown'),
+            addClass: () => did.push('hidden'),
+            on: (event, handler) => selectors.forEach(selector => handlers[selector.split('--')[1]].push(handler)),
+            off: () => selectors.forEach(selector => { handlers[selector.split('--')[1]] = []; }),
+        });
+        const BackupRestore = { _exitCli: async () => did.push('exit') };
+        const disconnectSafely = callback => { did.push(`disconnect, locked: ${GUI.connect_lock}`); callback(); };
+
+        const noBackup = new Function('i18n', '$', 'BackupRestore', 'disconnectSafely', 'GUI', `${showWarning}; return ${onNoBackup};`)(
+            { getMessage: key => key }, $, BackupRestore, disconnectSafely, GUI);
+        noBackup(() => did.push('flash'));
+        did.length = 0;
+        noBackup(() => did.push('flash'));
+        assert.deepEqual(did.splice(0), ['backupRestoreBackupFailed', 'firmwareFlasherNoBackupText', 'shown', 'firmwareFlasherNoBackupContinue']);
+
+        handlers[button].forEach(handler => handler({ preventDefault() {} }));
+        await new Promise(setImmediate);
+        assert.deepEqual(handlers, { continue: [], cancel: [] });
+        return { did, locked: GUI.connect_lock };
+    }
+
+    test('is followed by flashing when the user continues', async () => {
+        assert.deepEqual(await click('continue'), { did: ['hidden', 'flash'], locked: true });
+    });
+
+    test('leaves the board as it is and frees the flasher when the user cancels', async () => {
+        assert.deepEqual(await click('cancel'), {
+            did: ['hidden', 'firmwareFlasherFlashCancelled', 'exit', 'disconnect, locked: true'],
+            locked: false,
+        });
     });
 });

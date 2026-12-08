@@ -16,6 +16,7 @@ const REBOOT_WAIT_MS = 1500;
 // The prompt '# ' alone does not end the answer to 'diff all', every section heading starts like it.
 // The second form is from F3 boards (up to INAV 5): no headings and no 'save'.
 const DIFF_COMPLETE = /diff all([\s\S]*\n(save|### ERROR.*)|\r?\n# \S+\/[\s\S]*\ndefaults noreboot)\r?\n/;
+const DIFF_VERSION = /INAV\/\S+\s+(\d+\.\d+\.\d+)/;
 
 let lastAutoBackup = null;
 
@@ -230,7 +231,8 @@ const BackupRestore = {
             throw new Error('Not connected to flight controller');
         }
 
-        const version = FC.CONFIG.flightControllerVersion;
+        this._ensureConfig();
+
         const backupDir = await window.electronAPI.getBackupDir();
         const filename = this.generateBackupFilename();
 
@@ -253,11 +255,12 @@ const BackupRestore = {
         if (onProgress) onProgress('backupRestoreStatusReadingConfig');
 
         const diffOutput = await this._sendCommand('diff all');
+        const version = DIFF_VERSION.exec(diffOutput)?.[1] || FC.CONFIG.flightControllerVersion;
         const cleanedOutput = this._cleanDiffOutput(diffOutput);
 
         if (onProgress) onProgress('backupRestoreStatusSavingFile');
 
-        const header = `# INAV Backup\n# Version: ${version}\n# Board: ${FC.CONFIG.target || FC.CONFIG.boardIdentifier}\n# Date: ${new Date().toISOString()}\n# Craft: ${FC.CONFIG.name || ''}\n#\n`;
+        const header = `# INAV Backup\n# Version: ${version}\n# Board: ${FC.CONFIG.target || FC.CONFIG.boardIdentifier || 'unknown'}\n# Date: ${new Date().toISOString()}\n# Craft: ${FC.CONFIG.name || ''}\n#\n`;
         const fileContent = header + cleanedOutput;
 
         const err = await window.electronAPI.writeFile(result.filePath, fileContent);
@@ -381,6 +384,13 @@ const BackupRestore = {
         return true;
     },
 
+    /** FC.CONFIG is null until the first connect */
+    _ensureConfig() {
+        if (!FC.CONFIG) {
+            FC.resetState();
+        }
+    },
+
     _cleanDiffOutput(raw) {
         // Up to the echoed command it is the rest of the CLI greeting
         let lines = raw.slice(raw.indexOf('diff all')).split('\n');
@@ -426,10 +436,12 @@ const BackupRestore = {
      *
      * @param {object} connection - The active serial connection
      * @param {function} onProgress - Optional progress callback: onProgress(messageKey)
-     * @param {function} done - Called when capture is complete
+     * @param {function} done - Called when the backup is saved
+     * @param {function} onNoBackup - Called with done when the backup failed
      */
-    captureCliDiffAll(connection, onProgress, done) {
+    captureCliDiffAll(connection, onProgress, done, onNoBackup) {
         const self = this;
+        self._ensureConfig();
         let outputBuffer = '';
         let lineBuffer = '';
         let receiveCallback = null;
@@ -456,7 +468,7 @@ const BackupRestore = {
                 }
                 connection.removeOnReceiveCallback(receiveCallback);
 
-                const versionMatch = outputBuffer.match(/INAV\/\S+\s+(\d+\.\d+\.\d+)/);
+                const versionMatch = DIFF_VERSION.exec(outputBuffer);
                 if (versionMatch) {
                     FC.CONFIG.flightControllerVersion = versionMatch[1];
                     console.log('FC version detected from diff output: ' + versionMatch[1]);
@@ -474,7 +486,7 @@ const BackupRestore = {
                 }).catch(function(err) {
                     console.error('Auto-backup failed to save:', err);
                     GUI.log(i18n.getMessage('backupRestoreBackupFailed'));
-                    done();
+                    onNoBackup(done);
                 });
             }
         };
@@ -482,10 +494,10 @@ const BackupRestore = {
         connection.addOnReceiveCallback(receiveCallback);
 
         timeoutHandle = setTimeout(function() {
-            console.warn('Auto-backup timed out, proceeding with flash');
+            console.warn('Auto-backup timed out');
             GUI.log(i18n.getMessage('backupRestoreBackupFailed'));
             connection.removeOnReceiveCallback(receiveCallback);
-            done();
+            onNoBackup(done);
         }, BACKUP_TIMEOUT_MS);
 
         const cmd = 'diff all\n';
@@ -541,10 +553,10 @@ const BackupRestore = {
         }
     },
 
-    createOnCliReadyHandler(onProgress) {
+    createOnCliReadyHandler(onProgress, onNoBackup) {
         const self = this;
         return function(connection, done) {
-            self.captureCliDiffAll(connection, onProgress, done);
+            self.captureCliDiffAll(connection, onProgress, done, onNoBackup);
         };
     },
 
