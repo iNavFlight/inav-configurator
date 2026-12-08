@@ -7833,5 +7833,47 @@
     },
     "magCalibOrientationNotDetected": {
         "message": "The compass alignment setting didn't change during that calibration spin. This usually means INAV wasn't confident enough to detect the mounting orientation -- but if it was already set correctly (e.g. from a previous run of this wizard), this is also what a successful, unchanged detection looks like. If your compass heading looks wrong on the Status tab, use the auto alignment wizard on the <b>Alignment</b> tab to set it manually."
+    },
+    "servoTester": {
+        "message": "Servo Tester"
+    },
+    "servoTesterButtonTitle": {
+        "message": "Connect and reboot the flight controller into the servo tester"
+    },
+    "servoTesterConfirm": {
+        "message": "Remove all propellers. The flight controller reboots and drives its outputs from S3 on. An ESC connected to one of them receives the pulses."
+    },
+    "servoTesterHelp": {
+        "message": "Turn any FC with PWM out/S.Bus and an INAV target into a simple servo tester without position saving or export to help with your initial mechanical setup. PWM channels can be edited between 500 and 2500 µs, S.Bus between 1000 and 2000 µs."
+    },
+    "servoTesterNoChannels": {
+        "message": "The flight controller reports no output the servo tester can drive."
+    },
+    "servoTesterSbusChannel": {
+        "message": "S.Bus $1"
+    },
+    "servoTesterNeutral": {
+        "message": "Neutral"
+    },
+    "servoTesterNeutralTitle": {
+        "message": "Neutral position in µs. The slider snaps to it, the button moves the servo there"
+    },
+    "servoTesterPulseTitle": {
+        "message": "Pulse in µs, sent on Enter or as you move the slider"
+    },
+    "servoTesterLowEndTitle": {
+        "message": "Low end of the slider in µs"
+    },
+    "servoTesterHighEndTitle": {
+        "message": "High end of the slider in µs"
+    },
+    "servoTesterRebooting": {
+        "message": "Rebooting the flight controller into the servo tester"
+    },
+    "servoTesterNotSupported": {
+        "message": "The firmware on this flight controller has no servo tester."
+    },
+    "servoTesterStartFailed": {
+        "message": "The flight controller did not start the servo tester. It refuses to while armed."
     }
 }

@@ -53,7 +53,7 @@ PortHandler.check = function () {
             if (GUI.connected_to) {
                 for (var i = 0; i < removed_ports.length; i++) {
                     if (removed_ports[i] == GUI.connected_to) {
-                        $('div#port-picker a.connect').trigger( "click" );
+                        $('#connectbutton a.connect').trigger( "click" );
                     }
                 }
             }
