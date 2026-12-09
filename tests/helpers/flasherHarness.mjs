@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as firmwareReleases from '../../js/firmwareReleases.js';
 import { isServoTesterOnlyFirmware } from '../../js/servoTester.js';
+import { dataModule } from './dataModule.mjs';
 
 /**
  * Runs the real tabs/firmware_flasher.js without a browser. The tab imports the
@@ -146,8 +147,9 @@ export async function openFlasher(source, html) {
     const flashed = [];
     const flashOptions = [];
     const exits = [];
-    const answers = { localFile: '/tmp/local.hex', confirm: true };
-    const GUI = { connect_lock: false, log() {}, load: (_html, ready) => ready(), content_ready() {}, operating_system: 'Linux' };
+    const answers = { localFile: '/home/user/local.hex', confirm: true };
+    let loaded = false;
+    const GUI = { connect_lock: false, log() {}, load: (_html, ready) => ready(), content_ready() { loaded = true; }, operating_system: 'Linux' };
     const stubs = {
         ...firmwareReleases,
         $, GUI, Worker,
@@ -180,10 +182,12 @@ export async function openFlasher(source, html) {
         .replace("import('./firmware_flasher.html?raw')", 'loadHtml()')
         .replaceAll('import.meta.url', "''")
         .replace('export default firmwareFlasherTab;', 'return firmwareFlasherTab;');
-    const tab = new Function(...Object.keys(stubs), body)(...Object.values(stubs));
+    const { default: load } = await import(dataModule(`export default (${Object.keys(stubs)}) => {${body}};`));
+    const tab = load(...Object.values(stubs));
     tab.getTarget = () => {};
     tab.initialize();
     await new Promise(resolve => setImmediate(resolve));
+    if (!loaded) throw new Error('The flasher tab did not load');
 
     const take = part => requests.splice(requests.findIndex(request => request.url.includes(part)), 1)[0];
     const select = name => element(`select[name="${name}"]`);

@@ -133,7 +133,7 @@ servoTesterTab.initialize = function (callback) {
         $('#servo-tester-no-channels').toggle(FC.SERVO_TESTER.channels.length === 0);
 
         GUI.content_ready(callback);
-    }));
+    })).catch(err => console.error('Failed to load the servo tester tab:', err));
 };
 
 servoTesterTab.cleanup = function (callback) {

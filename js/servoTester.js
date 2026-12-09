@@ -60,7 +60,7 @@ export function servoTesterPulseRange(type) {
 
 // null for anything that is not a number, an emptied input field included
 export function clampServoTesterPulse(pulse, range = PULSE_RANGE) {
-    const value = Math.round(parseFloat(pulse));
+    const value = Math.round(Number.parseFloat(pulse));
     return Number.isNaN(value) ? null : constrain(value, range.min, range.max);
 }
 

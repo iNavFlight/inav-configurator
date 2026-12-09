@@ -7,7 +7,7 @@
  * cut out of the real source and run against stubs.
  */
 
-import { test } from 'node:test';
+import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -15,7 +15,7 @@ const source = readFileSync(new URL('../js/backup_restore.js', import.meta.url),
 const start = source.indexOf('captureCliDiffAll(connection, onProgress, done, onNoBackup) {');
 const end = source.indexOf('async _saveAutoBackup(', start);
 const noDiffCommand = /NO_DIFF_COMMAND = \/(.*)\/i;/.exec(source)?.[1];
-assert.ok(start !== -1 && end !== -1 && noDiffCommand, 'captureCliDiffAll not found in js/backup_restore.js. Update the test anchors.');
+before(() => assert.ok(start !== -1 && end !== -1 && noDiffCommand, 'captureCliDiffAll not found in js/backup_restore.js. Update the test anchors.'));
 
 /** Returns what was saved as a backup, and whether the flasher was told that there is none, when the board answers 'diff all' with this text */
 async function backupOf(answer) {

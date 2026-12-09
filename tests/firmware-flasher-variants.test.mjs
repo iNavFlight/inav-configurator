@@ -259,6 +259,10 @@ describe('the flasher tab', () => {
             assert.equal(flasher.flashOptions[1].erase_chip, undefined);
         });
 
+        test('is skipped for a local servo tester file without a target in its name', async () => {
+            assert.equal((await flashLocal('inav-servotester-only_10.1.0.hex')).erase_chip, undefined);
+        });
+
         for (const confirmed of [true, false]) {
             test(`of settings without a backup is ${confirmed ? 'done after' : 'stopped without'} a yes`, async () => {
                 flasher.answers.confirm = confirmed;

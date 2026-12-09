@@ -28,11 +28,11 @@ export const VARIANT_NOT_RELEASED = 'not-released';
 // Hyphens supported as workaround for 9.0.0 filename inconsistency.
 export function normalizeTargetName(name) {
     if (name == null) return '';
-    return String(name).replace(/-/g, '_');
+    return String(name).replaceAll('-', '_');
 }
 
 // The variant of a file and the name the standard firmware of that build has
-function splitVariant(filename) {
+export function splitVariant(filename) {
     const [prefix, variant] = VARIANT_PREFIXES.find(([prefix]) => filename.startsWith(prefix)) ?? ['', FIRMWARE_ONLY];
     return { variant, standardName: prefix ? 'inav_' + filename.slice(prefix.length) : filename };
 }
@@ -41,7 +41,7 @@ export function parseDevFilename(filename) {
     //var targetFromFilenameExpression = /inav_([\d.]+)?_?([^.]+)\.(.*)/;
     // inav_8.0.0_TUNERCF405_dev-20240617-88fb1d0.hex
     // inav_8.0.0_TUNERCF405_ci-20240617-88fb1d0.hex
-    const targetFromFilenameExpression = /^inav_(\d+)([\d.]+)_([A-Za-z0-9_-]+)_(ci|dev)-(\d{4})(\d{2})(\d{2})-(\w+)\.(hex)$/;
+    const targetFromFilenameExpression = /^inav_(\d+)(\.[\d.]+)_([A-Za-z0-9_-]+)_(ci|dev)-(\d{4})(\d{2})(\d{2})-(\w+)\.(hex)$/;
     const { variant, standardName } = splitVariant(filename);
     const match = targetFromFilenameExpression.exec(standardName);
 
@@ -53,7 +53,7 @@ export function parseDevFilename(filename) {
     const rawMatch = match[3];  // e.g., "TBS-LUCID-H7-WING" or "TBS_LUCID_H7_WING"
     return {
         target_id: normalizeTargetName(rawMatch),
-        target: rawMatch.replace(/_/g, " ").replace(/-/g, " "),  // Display: "TBS LUCID H7 WING"
+        target: rawMatch.replaceAll("_", " ").replaceAll("-", " "),  // Display: "TBS LUCID H7 WING"
         format: match[9],
         version: match[1]+match[2],
         major: match[1],
@@ -63,7 +63,7 @@ export function parseDevFilename(filename) {
 
 export function parseFilename(filename) {
     //var targetFromFilenameExpression = /inav_([\d.]+)?_?([^.]+)\.(.*)/;
-    const targetFromFilenameExpression = /inav_([\d.]+(?:-rc\d+)?)?_?([^.]+)\.(.*)/;
+    const targetFromFilenameExpression = /^inav_([\d.]+(?:-rc\d+)?)?_?([^\d.][^.]*)\.(.*)/;
     const { variant, standardName } = splitVariant(filename);
     const match = targetFromFilenameExpression.exec(standardName);
 
@@ -74,7 +74,7 @@ export function parseFilename(filename) {
     const rawMatch = match[2];  // e.g., "MATEKF405" or "MATEK-F405"
     return {
         target_id: normalizeTargetName(rawMatch),
-        target: rawMatch.replace(/_/g, " ").replace(/-/g, " "),  // Display: "MATEKF405"
+        target: rawMatch.replaceAll("_", " ").replaceAll("-", " "),  // Display: "MATEKF405"
         format: match[3],
         variant
     };
@@ -82,7 +82,7 @@ export function parseFilename(filename) {
 
 function getReleaseMajor(releaseName) {
     // "name":"inav-9.0.0-dev-20250124-28-d1ef85e82d8aa5bb8b85e518893c8e4f6ab61d6e"
-    const releaseNameExpression = /^inav-(\d+)([\d.]+)-(ci|dev)-(\d{4})(\d{2})(\d{2})-(\d+)-(\w+)$/;
+    const releaseNameExpression = /^inav-(\d+)(\.[\d.]+)-(ci|dev)-(\d{4})(\d{2})(\d{2})-(\d+)-(\w+)$/;
     const match = releaseNameExpression.exec(releaseName);
 
     if (!match) {

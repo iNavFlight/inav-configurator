@@ -31,6 +31,7 @@ import {
     VARIANT_TARGET_UNSUPPORTED,
     VARIANT_NOT_RELEASED,
     normalizeTargetName,
+    splitVariant,
     parseDevFilename,
     parseFilename,
     listedNightlies,
@@ -506,7 +507,7 @@ firmwareFlasherTab.initialize = function (callback) {
 
                         if (parsed_hex) {
                             localFirmwareLoaded = true;
-                            loadedVariant = parseFilename(filename.split(/[\\/]/).pop())?.variant ?? FIRMWARE_ONLY;
+                            loadedVariant = splitVariant(filename.split(/[\\/]/).pop()).variant;
                             $('a.flash_firmware').removeClass('disabled');
 
                             $('span.progressLabel').text('Loaded Local Firmware: (' + parsed_hex.bytes_total + ' bytes)');
@@ -516,7 +517,7 @@ firmwareFlasherTab.initialize = function (callback) {
                     });
                 });
 
-            });
+            }).catch(err => console.error('Failed to load local firmware:', err));
 
         });
 
@@ -1091,7 +1092,7 @@ firmwareFlasherTab.initialize = function (callback) {
         });
 
         GUI.content_ready(callback);
-    }));
+    })).catch(err => console.error('Failed to load the firmware flasher tab:', err));
 };
 
 firmwareFlasherTab.FLASH_MESSAGE_TYPES = {NEUTRAL : 'NEUTRAL',

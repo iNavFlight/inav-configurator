@@ -162,7 +162,7 @@ PortHandler.check = function () {
             self.check();
         }, 250);
         
-    });
+    }).catch(err => console.error('Failed to check the serial ports:', err));
 };
 
 PortHandler.check_usb_devices = function (callback) {
