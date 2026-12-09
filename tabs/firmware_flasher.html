@@ -77,6 +77,19 @@
                         <span class="autoselect_description description" i18n="firmwareFlasherOnlineSelectBoardDescription"></span></td>
                     </tr>
                     <tr>
+                        <td><select name="firmware_variant" aria-label="Firmware variant">
+                                <option value="firmware-only" i18n="firmwareFlasherVariantFirmwareOnly"></option>
+                                <option value="with-servotester" i18n="firmwareFlasherVariantWithServoTester"></option>
+                                <option value="servotester-only" i18n="firmwareFlasherVariantServoTesterOnly"></option>
+                        </select></td>
+                        <td><span class="description" i18n="firmwareFlasherVariantDescription"></span>
+                            <div class="note" id="firmware_variant_note" style="display: none;">
+                                <div class="note_spacer">
+                                    <p></p>
+                                </div>
+                            </div></td>
+                    </tr>
+                    <tr>
                         <td><select name="firmware_version">
                                 <option value="0">Loading ...</option>
                         </select></td>

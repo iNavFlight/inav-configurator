@@ -42,6 +42,12 @@
                     </div>
                     <a class="connect_state" data-i18n="connect"></a>
                 </div>
+                <div class="connect_controls" id="servotesterbutton">
+                    <div class="connect_b">
+                        <a class="connect" href="#" data-i18n_title="servoTesterButtonTitle" title="Servo Tester"></a>
+                    </div>
+                    <a class="connect_state" data-i18n="servoTester">Servo Tester</a>
+                </div>
                 <div id="portsinput">
                     <div class="portsinput__row">
                         <div id="port-override-option" class="portsinput__top-element portsinput__top-element--port-override">
@@ -402,6 +408,11 @@
                                 <a href="#" data-i18n="search" class="tabicon ic_search" title="Search"></a>
                             </li>
                         </ul>
+                    </li>
+
+                    <!-- Opened by the Servo Tester button, never shown in the list -->
+                    <li class="tab_servo_tester" style="display: none;">
+                        <a href="#" data-i18n="servoTester" class="tabicon ic_servo">Servo Tester</a>
                     </li>
 
                     <!-- Expand/Collapse All Toggle -->

@@ -269,6 +269,10 @@ var MSPCodes = {
     MSP2_INAV_ESC_SRXL2_STATUS:         0x2233,
     MSP2_INAV_ESC_SRXL2_CALIBRATE:      0x2234,
 
+    MSP2_INAV_SERVO_TESTER:             0x223A,
+    MSP2_INAV_SET_SERVO_TESTER:         0x223B,
+    MSP2_INAV_SERVO_TESTER_REBOOT:      0x223C,
+
     // MassZero Thermal Camera.
     // These sit in INAV's own 0x2000-0x2FFF range. The 0x3000 block belongs to
     // the Betaflight compatibility commands. MSP2_BETAFLIGHT_BIND is 0x3000.
