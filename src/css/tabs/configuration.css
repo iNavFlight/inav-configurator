@@ -3,9 +3,10 @@
 }
 
 /* Settings.configureInputs() calls .show() while loading each setting.
- * Keep INA226 controls hidden until their visibility is resolved. */
+ * Keep controls hidden until their own visibility logic reveals them. */
 .tab-configuration .ina226-common-setting[hidden],
-.tab-configuration .ina226-current-setting[hidden] {
+.tab-configuration .ina226-current-setting[hidden],
+.tab-configuration .dji-rc-channel-fields[hidden] {
     display: none !important;
 }
 

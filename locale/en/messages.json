@@ -1621,6 +1621,15 @@
     "configurationHeadtrackerRollRatio": {
         "message": "Head tracker roll movement ratio"
     },
+    "configurationHeadtrackerDjiRcPitchChannel": {
+        "message": "DJI RC pitch channel"
+    },
+    "configurationHeadtrackerDjiRcYawChannel": {
+        "message": "DJI RC yaw channel"
+    },
+    "configurationHeadtrackerDjiRcRollChannel": {
+        "message": "DJI RC roll channel"
+    },
     "portsHelp": {
         "message": "<strong>Note:</strong> not all combinations are valid.  When the flight controller firmware detects this the serial port configuration will be reset."
     },

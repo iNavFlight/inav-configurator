@@ -37,6 +37,20 @@ function updateMztcSettingsVisibility() {
     $('.config-mztc').toggle(FC.isMztcPortAssigned());
 }
 
+function isDjiRcHeadtrackerSelected() {
+    const $select = $('#headtracker-type');
+    const values = $select.data('setting-info')?.table?.values;
+    const index = Number($select.val());
+    if (!Array.isArray(values) || !Number.isInteger(index)) {
+        return false;
+    }
+    return values[index] === 'DJI_RC';
+}
+
+function updateDjiRcFieldsVisibility() {
+    $('.dji-rc-channel-fields').prop('hidden', !isDjiRcHeadtrackerSelected());
+}
+
 // Applying a preset is an action on the firmware, not a stored value. The
 // firmware writes the palette, brightness, contrast, enhancement, both denoise
 // levels, the shutter mode and the correction interval, then reports them back.
@@ -314,12 +328,15 @@ configurationTab.initialize = function (callback, scrollPosition) {
         });
 
         // Wait for settings to load before triggering change event
+
         settingsPromise.then(function() {
             $i2cSpeed.trigger('change');
             $('#vbat_meter_type, #current_meter_type').on('change', updateIna226SettingsVisibility);
             updateIna226SettingsVisibility();
             updateMztcSettingsVisibility();
             bindMztcPresetSelector();
+            updateDjiRcFieldsVisibility();
+            $('#headtracker-type').off('change.djiRc').on('change.djiRc', updateDjiRcFieldsVisibility);
         }).catch(function(error) {
             console.error('Settings load failed, dependent controls not initialized:', error);
         });
@@ -359,6 +376,7 @@ configurationTab.initialize = function (callback, scrollPosition) {
 };
 
 configurationTab.cleanup = function (callback) {
+    $('#headtracker-type').off('change.djiRc');
     if (callback) callback();
 };
 
