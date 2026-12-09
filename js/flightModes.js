@@ -325,6 +325,11 @@ var FLIGHT_MODES = [
         boxId: 64,
         boxName: "THERMAL CALIBRATE",
         permanentId: 73
+    },
+    {
+        boxId: 65,
+        boxName: "SBUS HEADTRACKER CENTER",
+        permanentId: 74
     }
 ];
 

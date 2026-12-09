@@ -204,9 +204,63 @@ sensorsTab.initialize = function (callback) {
             $('.wrapper.debug').hide();
         }
     }
+
+    function show_sbus_headtracker(enable) {
+        $('.sbus-headtracker-debug').toggleClass('is-visible', enable);
+    }
+
+    function initializeSbusDials() {
+        const dialConfigs = [
+            { selector: '.sbus-headtracker-pan-dial', type: 'pan', start: -90, sweep: 360, divisions: 24 },
+            { selector: '.sbus-headtracker-tilt-dial', type: 'tilt', start: -90, sweep: 180, divisions: 12 },
+            { selector: '.sbus-headtracker-roll-dial', type: 'roll', start: 180, sweep: 180, divisions: 12 }
+        ];
+        const cx = 100, cy = 100, radius = 75;
+
+        dialConfigs.forEach(config => {
+            const ticks = d3.select(config.selector).select('.sbus-dial-ticks');
+            for (let i = 0; i <= config.divisions; i++) {
+                const angle = (config.start + config.sweep * i / config.divisions) * Math.PI / 180;
+                const major = config.type === 'pan' ? i % 2 === 0 : i % 3 === 0;
+                const innerRadius = radius - (major ? 11 : 6);
+                ticks.append('line')
+                    .attr('x1', cx + Math.cos(angle) * innerRadius)
+                    .attr('y1', cy + Math.sin(angle) * innerRadius)
+                    .attr('x2', cx + Math.cos(angle) * radius)
+                    .attr('y2', cy + Math.sin(angle) * radius)
+                    .attr('class', major ? 'sbus-dial-tick major' : 'sbus-dial-tick');
+            }
+        });
+    }
+
+    // Point a dial needle at value, using the observed min/max as the full travel
+    function updateSbusDial(selector, type, value, min, max, valid) {
+        const needle = d3.select(selector).select('.sbus-dial-needle');
+        if (!valid || !(max > min)) {
+            needle.attr('visibility', 'hidden');
+            return;
+        }
+
+        const center = (min + max) / 2;
+        let angle;
+        if (type === 'pan') {
+            angle = -90 + ((value - center) / (max - min)) * 360;
+        } else {
+            const fraction = Math.max(0, Math.min(1, (value - min) / (max - min)));
+            angle = (type === 'roll' ? 180 : -90) + fraction * 180;
+        }
+
+        const radians = angle * Math.PI / 180;
+        const length = type === 'pan' ? 58 : 62;
+        needle
+            .attr('x2', 100 + Math.cos(radians) * length)
+            .attr('y2', 100 + Math.sin(radians) * length)
+            .attr('visibility', 'visible');
+    }
     import('./sensors.html?raw').then(({default: html}) => GUI.load(html, function load_html() {
         // translate to user-selected language
        i18n.localize();;
+        initializeSbusDials();
 
         // disable graphs for sensors that are missing
         var checkboxes = $('.tab-sensors .info .checkboxes input');
@@ -253,6 +307,9 @@ sensorsTab.initialize = function (callback) {
                     break;
                 case 7:
                     plot_debug(enable);
+                    break;
+                case 8:
+                    show_sbus_headtracker(enable);
                     break;
             }
 
@@ -468,6 +525,45 @@ sensorsTab.initialize = function (callback) {
                 interval.add('debug_pull', function debug_data_pull() {
                     MSP.send_message(MSPCodes.MSP2_INAV_DEBUG, false, false, update_debug_graphs);
                 }, rates.debug, true);
+            }
+
+            if (checkboxes[8]) {
+                interval.add('sbus_headtracker_pull', function sbus_headtracker_data_pull() {
+                    MSP.send_message(MSPCodes.MSP2_INAV_HEADTRACKER_SBUS, false, false, update_sbus_headtracker);
+                }, 200, true);
+            }
+
+            function update_sbus_headtracker() {
+                const data = FC.SENSOR_DATA.sbusHeadtracker;
+                const dash = '—';
+                const hex = value => '0x' + value.toString(16).padStart(2, '0').toUpperCase();
+
+                $('.sbus-headtracker-status').text(i18n.getMessage(data.valid ? 'sensorsSbusSignalDetected' :
+                    (data.framesReceived > 0 ? 'sensorsSbusNoSignal' : 'sensorsSbusWaiting')));
+
+                [
+                    ['pan', data.panChannel, data.panValue, data.panMin, data.panMax, data.panOutput],
+                    ['tilt', data.tiltChannel, data.tiltValue, data.tiltMin, data.tiltMax, data.tiltOutput],
+                    ['roll', data.rollChannel, data.rollValue, data.rollMin, data.rollMax, data.rollOutput]
+                ].forEach(([axis, channel, value, min, max, output]) => {
+                    $('.sbus-headtracker-' + axis + '-channel').text('CH' + channel);
+                    $('.sbus-headtracker-' + axis + '-value').text(data.valid ? value : dash);
+                    $('.sbus-headtracker-' + axis + '-output').text(data.valid ? output : dash);
+                    $('.sbus-headtracker-' + axis + '-min').text(data.minMaxValid ? min : dash);
+                    $('.sbus-headtracker-' + axis + '-max').text(data.minMaxValid ? max : dash);
+                    $('.sbus-headtracker-' + axis + '-center').text(data.minMaxValid ? Math.round((min + max) / 2) : dash);
+                    updateSbusDial('.sbus-headtracker-' + axis + '-dial', axis, value, min, max, data.valid && data.minMaxValid);
+                });
+
+                $('.sbus-headtracker-bytes').text(data.bytesReceived);
+                $('.sbus-headtracker-frames').text(data.framesReceived);
+                $('.sbus-headtracker-accepted').text(data.framesAccepted);
+                $('.sbus-headtracker-failsafe').text(data.framesFailsafe);
+                $('.sbus-headtracker-signal-loss').text(data.framesSignalLoss);
+                $('.sbus-headtracker-bad-end-byte').text(data.framesBadEndByte);
+                $('.sbus-headtracker-gap-resets').text(data.frameGapResets);
+                $('.sbus-headtracker-last-flags').text(data.framesReceived > 0 ? hex(data.lastFlags) : dash);
+                $('.sbus-headtracker-last-end-byte').text(data.framesReceived > 0 ? hex(data.lastEndByte) : dash);
             }
 
             function update_imu_graphs() {

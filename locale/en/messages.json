@@ -1612,6 +1612,18 @@
     "configurationHeadtrackerType": {
         "message": "Head tracker type"
     },
+    "configurationHeadtrackerSbusPanChannel": {
+        "message": "SBUS pan channel"
+    },
+    "configurationHeadtrackerSbusTiltChannel": {
+        "message": "SBUS tilt channel"
+    },
+    "configurationHeadtrackerSbusRollChannel": {
+        "message": "SBUS roll channel"
+    },
+    "configurationHeadtrackerSbusFast": {
+        "message": "SBUS Fast input (200000 baud)"
+    },
     "configurationHeadtrackerPanRatio": {
         "message": "Head tracker pan movement ratio"
     },
@@ -1821,6 +1833,9 @@
     },
     "portsFunction_HEADTRACKER": {
         "message": "Serial Headtracker"
+    },
+    "portsFunction_SBUS_HEADTRACKER": {
+        "message": "SBUS Headtracker"
     },
     "portsFunction_MZTC_CAMERA": {
         "message": "MassZero Thermal Camera"
@@ -2784,6 +2799,78 @@
     },
     "sensorsInfo": {
         "message": "Keep in mind that using fast update periods and rendering multiple graphs at the same time is resource heavy and will burn your battery quicker if you use a laptop.<br />We recommend to only render graphs for sensors you are interested in while using reasonable update periods."
+    },
+    "sensorsSbusHeadtrackerStatus": {
+        "message": "Input status"
+    },
+    "sensorsSbusWaiting": {
+        "message": "Waiting for SBUS data"
+    },
+    "sensorsSbusSignalDetected": {
+        "message": "Receiving valid frames"
+    },
+    "sensorsSbusNoSignal": {
+        "message": "No valid frames"
+    },
+    "sensorsSbusPan": {
+        "message": "Pan"
+    },
+    "sensorsSbusTilt": {
+        "message": "Tilt"
+    },
+    "sensorsSbusRoll": {
+        "message": "Roll"
+    },
+    "sensorsSbusChannel": {
+        "message": "Channel"
+    },
+    "sensorsSbusInputRaw": {
+        "message": "Input (raw)"
+    },
+    "sensorsSbusMin": {
+        "message": "Min"
+    },
+    "sensorsSbusMax": {
+        "message": "Max"
+    },
+    "sensorsSbusEstimatedCenter": {
+        "message": "Middle of min/max"
+    },
+    "sensorsSbusOutput": {
+        "message": "Output"
+    },
+    "sensorsSbusDiagnostics": {
+        "message": "SBUS link"
+    },
+    "sensorsSbusBytesReceived": {
+        "message": "Bytes received"
+    },
+    "sensorsSbusFramesReceived": {
+        "message": "Frames received"
+    },
+    "sensorsSbusFramesAccepted": {
+        "message": "Frames accepted"
+    },
+    "sensorsSbusFailsafeFrames": {
+        "message": "Failsafe frames"
+    },
+    "sensorsSbusSignalLossFrames": {
+        "message": "Signal-loss frames"
+    },
+    "sensorsSbusBadEndByte": {
+        "message": "Bad end byte"
+    },
+    "sensorsSbusGapResets": {
+        "message": "Partial frames dropped"
+    },
+    "sensorsSbusLastFrameFlags": {
+        "message": "Last flags / end byte"
+    },
+    "sensorsSbusRawUnits": {
+        "message": "Values are raw SBUS (0-2047)."
+    },
+    "sensorsSbusCountersNote": {
+        "message": "Counters run since the flight controller was powered on."
     },
     "sensorsRefresh": {
         "message": "Refresh:"
@@ -6939,6 +7026,9 @@
     },
     "sensorsDebugSelect": {
         "message": "Debug"
+    },
+    "sensorsSbusHeadtrackerSelect": {
+        "message": "SBUS Headtracker"
     },
     "sensorsDebugTrace": {
         "message": "Open Debug Trace"

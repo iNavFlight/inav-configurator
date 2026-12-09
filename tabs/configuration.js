@@ -313,6 +313,12 @@ configurationTab.initialize = function (callback, scrollPosition) {
 
         });
 
+        // SBUS-only head tracker settings. 3 is HEADTRACKER_SBUS in the firmware's headtracker_dev_type table.
+        const HEADTRACKER_TYPE_SBUS = 3;
+        function updateHeadtrackerSbusSettingsVisibility() {
+            $('.headtracker-sbus').toggle(Number($('#headtracker-type').val()) === HEADTRACKER_TYPE_SBUS);
+        }
+
         // Wait for settings to load before triggering change event
         settingsPromise.then(function() {
             $i2cSpeed.trigger('change');
@@ -320,6 +326,8 @@ configurationTab.initialize = function (callback, scrollPosition) {
             updateIna226SettingsVisibility();
             updateMztcSettingsVisibility();
             bindMztcPresetSelector();
+            $('#headtracker-type').on('change', updateHeadtrackerSbusSettingsVisibility);
+            updateHeadtrackerSbusSettingsVisibility();
         }).catch(function(error) {
             console.error('Settings load failed, dependent controls not initialized:', error);
         });
