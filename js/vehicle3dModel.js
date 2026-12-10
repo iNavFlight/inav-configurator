@@ -683,7 +683,9 @@ function gimbalParts(mount, gimbals) {
     return axes.map((s, i) => surfacePart(s, {
         // The outer part carries an invisible click volume around the whole assembly (material
         // 'hit', js/vehicle3dScene.js): the small parts alone are hard to hit with the mouse
-        meshes: i === 0 ? [box(add(mount, GIMBAL_HIT.offset), GIMBAL_HIT.size, 'hit')] : [],
+        // A tilt-only gimbal gets a stem: without pan bracket and roll plate the camera would float
+        meshes: i === 0 ? [box(add(mount, GIMBAL_HIT.offset), GIMBAL_HIT.size, 'hit'),
+            ...(s.kind === 'tilt' ? [cylinder(mount, add(c, [0, 0.013, 0]), 0.006, 'part')] : [])] : [],
         joints: [{ ...joint[s.kind], neutral: 0, sign: 1, parent: axes[i - 1]?.id }],
         color: COLORS.gimbal,
         labelAt: add(c, [0.06 + i * 0.07, -0.03 - i * 0.03, 0]),

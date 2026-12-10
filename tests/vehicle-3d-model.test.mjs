@@ -242,6 +242,8 @@ describe('vehicle 3D model: wizard builds', () => {
         assert.equal(j('gimbalpan').parent, undefined);
         assert.equal(j('gimbalroll').parent, 'gimbalpan');
         assert.equal(j('gimbaltilt').parent, 'gimbalroll');
+        const tiltOnly = describeBuild({ gimbal: { axes: 1 } }).parts.filter((p) => p.role === 'gimbal');
+        assert.deepEqual(tiltOnly.map((p) => [p.id, p.joints[0].parent]), [['gimbaltilt', undefined]]);
     });
 });
 

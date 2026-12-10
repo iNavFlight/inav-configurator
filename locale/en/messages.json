@@ -8190,6 +8190,9 @@
     "servoWizardGimbalNone": {
         "message": "none"
     },
+    "servoWizardGimbal1": {
+        "message": "1 Axis (tilt)"
+    },
     "servoWizardGimbal2": {
         "message": "2 Axis"
     },

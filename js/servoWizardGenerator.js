@@ -191,7 +191,7 @@ function normalizeWing(b, d) {
 
 function normalizeGimbal(gimbal, d) {
     const g = { ...d, ...gimbal };
-    g.axes = [0, 2, 3].includes(+g.axes) ? +g.axes : 0;
+    g.axes = [0, 1, 2, 3].includes(+g.axes) ? +g.axes : 0;
     g.source = oneOf(g.source, GIMBAL_SOURCE, d.source);
     if (g.axes > 0 && g.source === GIMBAL_SOURCE.GOGGLES) g.source = d.source;
     return g;
@@ -265,7 +265,7 @@ function normalizeBuild(input) {
 function gimbalAxes(gimbal) {
     if (gimbal.axes === 3) return ['tilt', 'pan', 'roll'];
     if (gimbal.axes === 2) return gimbal.source === GIMBAL_SOURCE.STABILIZE ? ['tilt', 'roll'] : ['tilt', 'pan'];
-    return [];
+    return gimbal.axes === 1 ? ['tilt'] : [];
 }
 
 function gimbalChannelKey(axis) {

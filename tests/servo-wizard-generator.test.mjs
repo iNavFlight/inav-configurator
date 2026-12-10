@@ -405,7 +405,7 @@ describe('firmware constraints', () => {
                     for (const spoilers of Object.values(SPOILER))
                         for (const drive of Object.values(DRIVE))
                             for (const differential of Object.values(DIFFERENTIAL))
-                                for (const axes of [0, 2, 3])
+                                for (const axes of [0, 1, 2, 3])
                                     for (const source of Object.values(GIMBAL_SOURCE))
                                         for (const snapFlaps of [false, true]) {
                                             const g = generate({ ailerons, aileronFactors: [10, 50, 80, 100], flaps, tail, spoilers,
@@ -473,6 +473,15 @@ describe('RC channels', () => {
         assert.deepEqual(Object.keys(st.channels), ['gimbalPan']);
         const rc = normalizeBuild({ gimbal: { axes: 2, source: GIMBAL_SOURCE.RC } });
         assert.deepEqual(Object.keys(rc.channels).sort(), ['gimbalPan', 'gimbalTilt']);
+    });
+
+    test('one axis gimbal: tilt only, from any source', () => {
+        const tilt = (source) => generate({ ailerons: 1, gimbal: { axes: 1, source } }).surfaces.filter((s) => s.role === 'gimbal');
+        assert.deepEqual(tilt(GIMBAL_SOURCE.HEADTRACKER).map((s) => [s.kind, s.rules[0].input]), [['tilt', SW_INPUT.HEADTRACKER_TILT]]);
+        assert.deepEqual(tilt(GIMBAL_SOURCE.STABILIZE).map((s) => [s.kind, s.rules[0].input]), [['tilt', SW_INPUT.GIMBAL_PITCH]]);
+        const rc = normalizeBuild({ gimbal: { axes: 1, source: GIMBAL_SOURCE.RC } });
+        assert.deepEqual(Object.keys(rc.channels), ['gimbalTilt']);
+        assert.deepEqual(tilt(GIMBAL_SOURCE.RC).map((s) => [s.kind, s.rules[0].input]), [['tilt', rcChannelInput(rc.channels.gimbalTilt)]]);
     });
 });
 

@@ -7181,6 +7181,9 @@
     "servoWizardGimbalNone": {
         "message": "keins"
     },
+    "servoWizardGimbal1": {
+        "message": "1 Achse (Neigen)"
+    },
     "servoWizardGimbal2": {
         "message": "2 Achsen"
     },

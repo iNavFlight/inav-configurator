@@ -760,8 +760,8 @@ function optionRows(b) {
     const gimbalValue = goggles ? GIMBAL_SOURCE.GOGGLES : b.gimbal.axes;
     return [
         toggleRow('data-field', 'gear', b.gear, t('servoWizardGear')),
-        selectRow('gimbalAxes', options(gimbalValue, [[0, t('servoWizardGimbalNone')], [2, t('servoWizardGimbal2')],
-            [3, t('servoWizardGimbal3')], [GIMBAL_SOURCE.GOGGLES, t('servoWizardGimbalGoggles')]]),
+        selectRow('gimbalAxes', options(gimbalValue, [[0, t('servoWizardGimbalNone')], [1, t('servoWizardGimbal1')],
+            [2, t('servoWizardGimbal2')], [3, t('servoWizardGimbal3')], [GIMBAL_SOURCE.GOGGLES, t('servoWizardGimbalGoggles')]]),
             t('servoWizardGimbal'), goggles ? t('servoWizardGimbalGogglesNote') : ''),
         b.gimbal.axes ? selectRow('gimbalSource', options(b.gimbal.source, [[GIMBAL_SOURCE.HEADTRACKER, t('servoWizardGimbalHeadtracker')],
             [GIMBAL_SOURCE.STABILIZE, t('servoWizardGimbalStabilize')], [GIMBAL_SOURCE.RC, t('servoWizardGimbalRc')]]),
