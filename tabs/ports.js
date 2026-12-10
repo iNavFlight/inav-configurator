@@ -117,6 +117,14 @@ portsTab.initialize = function (callback) {
                             continue;
                         }
 
+                        // Firmware refuses DJI_SBUS above USART8 (identifier 7).
+                        // Softserial is 30/31 and would be stored but never opened.
+                        // RP2350 UART3/UART4 (identifiers 2/3) are PIO UARTs without 8E2.
+                        if (functionRule.hardwareUartOnly && (serialPort.identifier > 7 ||
+                            (/RP2350/i.test(FC.CONFIG.target || '') && (serialPort.identifier === 2 || serialPort.identifier === 3)))) {
+                            continue;
+                        }
+
                         var select_e;
                         if (column !== 'telemetry' && column !== 'peripherals' && column !== 'sensors') {
                             var checkboxId = 'functionCheckbox-' + portIndex + '-' + columnIndex + '-' + i;
@@ -214,6 +222,24 @@ portsTab.initialize = function (callback) {
                 if ($element.val() != functionName) {
                     $element.prop('checked', false);
                     $element.trigger('change');
+                }
+            });
+
+            // The firmware opens DJI_SBUS on the first port only, so moving it clears the old port.
+            if (rule.singlePort) {
+                $cT.closest('tbody').find('.function-select').not($cT).each(function () {
+                    if ($(this).val() === functionName) {
+                        $(this).val('').trigger('change');
+                    }
+                });
+            }
+        } else if (rule) {
+            // The firmware drops DJI_SBUS from a port that has any other
+            // function, so another function enabled on its port clears it.
+            $cT.closest('tr').find('.function-select').each(function () {
+                const other = serialPortHelper.getRuleByName($(this).val());
+                if (other && other.soleFunction) {
+                    $(this).val('').trigger('change');
                 }
             });
         }
@@ -379,6 +405,8 @@ function applyBaudLock(baudSelect, column) {
             .text(i18n.getMessage('portsBaudAuto')));
         $baud.find('option.baudAutoOption').prop('selected', true);
         $baud.attr('title', i18n.getMessage('portsBaudFixedByProtocol'));
+    } else if (rule?.baudTitle) {
+        $baud.attr('title', i18n.getMessage(rule.baudTitle));
     } else {
         $baud.removeAttr('title');
     }
