@@ -66,6 +66,22 @@ const PID_TYPE = {
     AUTO: 3
 }
 
+// Flying wing with a rudder servo (presets 35, 36): numbers on the preset image and servo rules
+const flyingWingRudderOutputs = () => [
+    {input: INPUT.STABILIZED_ROLL, top: 123, left: 18, colour: "#ff0000"},
+    {input: INPUT.STABILIZED_ROLL, top: 123, left: 134, colour: "#00e000"},
+    {input: INPUT.STABILIZED_YAW, top: 130, left: 76, colour: "#00a6ff"},
+    {input: INPUT.STABILIZED_THROTTLE, top:93, left:71, colour: "#000000"},
+];
+
+const flyingWingRudderServoMixer = () => [
+    new ServoMixRule(SERVO.ELEVON_1, INPUT.STABILIZED_ROLL,  50, 0),
+    new ServoMixRule(SERVO.ELEVON_1, INPUT.STABILIZED_PITCH, 50, 0),
+    new ServoMixRule(SERVO.ELEVON_2, INPUT.STABILIZED_ROLL, -50, 0),
+    new ServoMixRule(SERVO.ELEVON_2, INPUT.STABILIZED_PITCH, 50, 0),
+    new ServoMixRule(3,              INPUT.STABILIZED_YAW,  100, 0),
+];
+
 // generate mixer
 const mixerList = [
     // ** Multirotor
@@ -405,6 +421,37 @@ const mixerList = [
         ]
     }, // 27
     {
+        id: 35,
+        name: 'Flying Wing with rudder',
+        model: 'flying_wing',
+        image: 'flying_wing',
+        imageOutputsNumbers: flyingWingRudderOutputs(),
+        enabled: true,
+        legacy: false,
+        platform: PLATFORM.AIRPLANE,
+        motorStopOnLow: true,
+        motorMixer: [
+            new MotorMixRule(1.0, 0.0, 0.0, 0.0),
+        ],
+        servoMixer: flyingWingRudderServoMixer()
+    }, // 35
+    {
+        id: 36,
+        name: 'Flying Wing with differential thrust and rudder',
+        model: 'flying_wing',
+        image: 'flying_wing',
+        imageOutputsNumbers: flyingWingRudderOutputs(),
+        enabled: true,
+        legacy: false,
+        platform: PLATFORM.AIRPLANE,
+        motorStopOnLow: true,
+        motorMixer: [
+            new MotorMixRule(1.0, 0.0, 0.0, 0.1),
+            new MotorMixRule(1.0, 0.0, 0.0, -0.1)
+        ],
+        servoMixer: flyingWingRudderServoMixer()
+    }, // 36
+    {
         id: 14,
         name: 'Airplane',
         model: 'twin_plane',
@@ -579,6 +626,34 @@ const mixerList = [
             /*new ServoMixRule(SERVO.FLAPPERON_2, INPUT.FEATURE_FLAPS,    100, 0),*/
         ]
     }, // 30
+    {
+        id: 37,
+        name: 'Airplane with differential thrust without rudder',
+        model: 'rudderless_plane',
+        image: 'airplane_norudder',
+        imageOutputsNumbers: [
+            {input: INPUT.STABILIZED_PITCH, top: 151, left: 126, colour: "#ff7f00"},
+            {input: INPUT.STABILIZED_ROLL, top: 96, left: 18, colour: "#ff0000"},
+            {input: INPUT.STABILIZED_ROLL, top: 96, left: 134, colour: "#00e000"},
+            {input: INPUT.STABILIZED_THROTTLE, top:5, left:71, colour: "#000000"},
+        ],
+        enabled: true,
+        legacy: false,
+        platform: PLATFORM.AIRPLANE,
+        hasFlaps: true,
+        motorStopOnLow: true,
+        motorMixer: [
+            new MotorMixRule(1.0, 0.0, 0.0, 0.3),
+            new MotorMixRule(1.0, 0.0, 0.0, -0.3)
+        ],
+        servoMixer: [
+            new ServoMixRule(SERVO.ELEVATOR,    INPUT.STABILIZED_PITCH, 100, 0),
+            new ServoMixRule(SERVO.FLAPPERON_1, INPUT.STABILIZED_ROLL,  100, 0),
+            /*new ServoMixRule(SERVO.FLAPPERON_1, INPUT.FEATURE_FLAPS,    100, 0),*/
+            new ServoMixRule(SERVO.FLAPPERON_2, INPUT.STABILIZED_ROLL,  100, 0),
+            /*new ServoMixRule(SERVO.FLAPPERON_2, INPUT.FEATURE_FLAPS,    100, 0),*/
+        ]
+    }, // 37
     {
         id: 24,
         name: 'Custom Airplane',

@@ -14,6 +14,8 @@ import BitHelper from './../js/bitHelper';
 import GUI from './../js/gui';
 import i18n from './../js/localization';
 import { mixer } from './../js/model';
+import { fcAvatarLoadChain, createFcAvatar } from './../js/fcAvatar3d';
+import { addDefaultLights } from './../js/vehicle3dScene';
 import interval from './../js/intervals';
 import jBox from 'jbox';
 import {
@@ -26,7 +28,58 @@ import {
 import timeout from './../js/timeouts';
 import CONFIGURATOR from './../js/data_storage';
 
-const magnetometerTab = {};
+const magnetometerTab = {
+    avatar: null,
+};
+
+// Radius of the avatar's bounding sphere (scene units, camera about 135 away), and the
+// scale of the glTF model, which the sensor and FC models keep as their frame.
+// An airplane with a mount (the FC board on the fuselage above the wing root, at the centre
+// of the view) is large beside the FC and sensor so the board's place on the airframe reads
+// well; its tips may leave the view. Any other vehicle sits centred at the origin with the
+// FC at the glTF model's offset: a small radius keeps the whole model, well clear of the
+// camera, and the FC in view
+const AVATAR_RADIUS_ON_AIRFRAME = 252;
+const AVATAR_RADIUS = 42;
+const MODEL_SCALE = 15;
+// In the mount frame (MODEL_SCALE): the FC model's underside lies 0.62 below the mount
+// offset (offset - 0.5 - 0.12, measured from model_fc.gltf), plus a small gap above the airframe
+const FC_BOTTOM_BELOW_OFFSET = 0.62;
+const MOUNT_GAP = 0.1;
+
+// The avatar of the mixer tab for the preset on the FC, or null: the glTF model stays
+function createAlignmentAvatar() {
+    const avatar = createFcAvatar(AVATAR_RADIUS_ON_AIRFRAME);
+    if (avatar && !avatar.mount) avatar.setRadius(AVATAR_RADIUS);
+    return avatar;
+}
+
+/*
+ * Puts the avatar under modelWrapper, and beside it an empty frame of the glTF model's scale
+ * for the sensor and FC models. With a mount (airplanes: the wing root) the mount moves to
+ * the centre of the view, so the camera turns about the board, and the FC board sits just
+ * above it. Returns the frame and the board's offset in it (null: as for the glTF model).
+ */
+function addAvatar(avatar, modelWrapper) {
+    const mounts = new THREE.Group();
+    mounts.scale.setScalar(MODEL_SCALE);
+    modelWrapper.add(avatar.object, mounts);
+    const m = avatar.mount;
+    if (!m) return { mounts, offset: null };
+    avatar.object.position.copy(m).negate();
+    mounts.position.copy(m).negate();
+    return { mounts, offset: [m.x / MODEL_SCALE, m.y / MODEL_SCALE + FC_BOTTOM_BELOW_OFFSET + MOUNT_GAP, m.z / MODEL_SCALE] };
+}
+
+// Loads a sensor or FC model from its dynamic import and hands its scene to onLoad
+function loadModel(loader, file, onLoad) {
+    file.then(({default: url}) => loader.load(url, (obj) => onLoad(obj.scene)))
+        .catch((e) => console.error('[3D Magnetometer] Failed to load a model:', e));
+}
+
+function removeMetalness(child) {
+    if (child.material) child.material.metalness = 0;
+}
 
 // An unanswered MSP request stalls the load chain and blocks the tab switcher
 const LOAD_TIMEOUT = 10000;
@@ -68,6 +121,8 @@ magnetometerTab.initialize = function (callback) {
 
     var loadChain = [
         mspHelper.loadMixerConfig,
+        // the avatar of the mixer tab (initialize3D)
+        ...fcAvatarLoadChain,
         mspHelper.loadBoardAlignment,
         // Needed by accAutoAlignButton's step-1 FC.getMagnetometerCalibrated() check --
         // without this, opening this tab directly (without having visited Calibration
@@ -1264,6 +1319,10 @@ magnetometerTab.initialize3D = function () {
         model_file = 'fallback';
     }
 
+    // the avatar of the mixer tab for the preset on the FC; the glTF model if there is none
+    self.avatar?.dispose();
+    self.avatar = createAlignmentAvatar();
+
     let _renderPending = false;
     this.render3D = function () {
 
@@ -1343,17 +1402,7 @@ magnetometerTab.initialize3D = function () {
     controls.update();
     controls.addEventListener( 'change', this.render3D );
 
-    // some light
-    const light = new THREE.AmbientLight(0x808080);
-    const light2 = new THREE.DirectionalLight(new THREE.Color(1, 1, 1), 1);
-    const light3 = new THREE.DirectionalLight(new THREE.Color(1, 1, 1), 1);
-    light2.position.set(0, 1, 0);
-    light3.position.set(0, -1, 0);
-
-    // add camera, model, light to the foreground scene
-    scene.add(light);
-    scene.add(light2);
-    scene.add(light3);
+    // add camera and model to the foreground scene
     scene.add(camera);
     scene.add(modelWrapper);
 
@@ -1365,52 +1414,65 @@ magnetometerTab.initialize3D = function () {
         'geprc_gep_m10_dq', 'gy271', 'gy273', 'hglrc_m100', 'qmc5883', 'holybro_m9n_micro', 'holybro_m9n_micro', 'ist8308', 'ist8310', 'lis3mdl',
         'mag3110', 'matek_m8q', 'matek_m9n', 'matek_m10q', 'mlx90393', 'mp9250', 'qmc5883', 'flywoo_goku_m10_pro_v3', 'ws_m181'];
     magModels = [];
-    //Load the UAV model
-    import(`./../resources/models/model_${model_file}.gltf`).then(({default: model}) => {
-    loader.load(model, (obj) => {
-            const modelScene = obj.scene;
-            const scaleFactor = 15;
-            modelScene.scale.set(scaleFactor, scaleFactor, scaleFactor);
-            modelWrapper.add(modelScene);
-
-            const gpsOffset = getDistanceByModelName(model_file);
-
-            magModelNames.forEach( (name, i) => 
-            {
-                import(`./../resources/models/model_${name}.glb`).then(({default: magModel}) => {
-                    loader.load(magModel, (obj) => {
-                        const gps = obj.scene;
-                        const scaleFactor = i==0 ? 0.03 : 0.04;
-                        gps.scale.set(scaleFactor, scaleFactor, scaleFactor);
-                        gps.position.set(gpsOffset[0], gpsOffset[1] + 0.5, gpsOffset[2]);
-                        gps.traverse(child => {
-                        if (child.material) child.material.metalness = 0;
-                        });
-                        gps.rotation.y = 3 * Math.PI / 2;
-                        modelScene.add(gps);
-                        magModels[i]=gps;
-                        this.resize3D();
-                    });
-                });
+    // The sensor and FC models sit in the frame of the glTF model (scaled MODEL_SCALE), at the
+    // offset of that model; with the avatar in an empty frame of the same scale beside it
+    const loadMounts = (modelScene, gpsOffset) => {
+        magModelNames.forEach( (name, i) => 
+        {
+            loadModel(loader, import(`./../resources/models/model_${name}.glb`), (gps) => {
+                const scaleFactor = i==0 ? 0.03 : 0.04;
+                gps.scale.set(scaleFactor, scaleFactor, scaleFactor);
+                gps.position.set(gpsOffset[0], gpsOffset[1] + 0.5, gpsOffset[2]);
+                gps.traverse(removeMetalness);
+                gps.rotation.y = 3 * Math.PI / 2;
+                modelScene.add(gps);
+                magModels[i]=gps;
+                this.resize3D();
             });
-
-            //Load the FC model
-            import('./../resources/models/model_fc.gltf').then(({default: fcModel}) => {
-                loader.load(fcModel, (obj) => {
-                    fc = obj.scene;
-                    const scaleFactor = 0.04;
-                    fc.scale.set(scaleFactor, scaleFactor, scaleFactor);
-                    fc.position.set(gpsOffset[0], gpsOffset[1] - 0.5, gpsOffset[2]);
-                    fc.rotation.y = 3 * Math.PI / 2;
-                    modelScene.add(fc);
-                    this.render3D();
-                });
-            });
-
         });
+
+        //Load the FC model
+        loadModel(loader, import('./../resources/models/model_fc.gltf'), (fcModel) => {
+            fc = fcModel;
+            const scaleFactor = 0.04;
+            fc.scale.set(scaleFactor, scaleFactor, scaleFactor);
+            fc.position.set(gpsOffset[0], gpsOffset[1] - 0.5, gpsOffset[2]);
+            fc.rotation.y = 3 * Math.PI / 2;
+            modelScene.add(fc);
+            this.render3D();
+        });
+    };
+
+    if (self.avatar) {
+        // the avatar brings its own light
+        addDefaultLights(scene);
+        const { mounts, offset } = addAvatar(self.avatar, modelWrapper);
+        loadMounts(mounts, offset || getDistanceByModelName(model_file));
         this.render3D();
         this.resize3D();
-    });
+    } else {
+        // some light
+        const light = new THREE.AmbientLight(0x808080);
+        const light2 = new THREE.DirectionalLight(new THREE.Color(1, 1, 1), 1);
+        const light3 = new THREE.DirectionalLight(new THREE.Color(1, 1, 1), 1);
+        light2.position.set(0, 1, 0);
+        light3.position.set(0, -1, 0);
+        scene.add(light);
+        scene.add(light2);
+        scene.add(light3);
+
+        //Load the UAV model
+        import(`./../resources/models/model_${model_file}.gltf`).then(({default: model}) => {
+            loader.load(model, (obj) => {
+                const modelScene = obj.scene;
+                modelScene.scale.set(MODEL_SCALE, MODEL_SCALE, MODEL_SCALE);
+                modelWrapper.add(modelScene);
+                loadMounts(modelScene, getDistanceByModelName(model_file));
+            });
+            this.render3D();
+            this.resize3D();
+        }).catch((e) => console.error('[3D Magnetometer] Failed to load a model:', e));
+    }
 };
 
 
@@ -1421,6 +1483,8 @@ magnetometerTab.cleanup = function (callback) {
     if (this.resize3D) {
         $(window).off('resize', this.resize3D);
     }
+    this.avatar?.dispose();
+    this.avatar = null;
 
     if (callback) callback();
 };
