@@ -2835,6 +2835,9 @@
     "motorReorderFcChanged": {
         "message": "The mixer on the flight controller changed while this dialog was open. Nothing was saved. Close the dialog and start again."
     },
+    "motorReorderSaveFailed": {
+        "message": "Saving failed. Close the dialog, check the mixer and start again."
+    },
     "motorReorderReasonCheckingFirmware": {
         "message": "Checking whether the firmware supports reordering..."
     },

@@ -13,7 +13,7 @@ import features from './../js/feature_framework';
 import { mixer, PLATFORM } from './../js/model';
 import timeout from './../js/timeouts';
 import interval from './../js/intervals';
-import motorReorderDialog from './../js/motorReorderDialog';
+import motorReorderOutputs from './../js/motorReorderOutputs';
 
 /* Phase 0 of the firmware's calibration state machine, which is also how the
  * sequence is called off. Out here because cleanup() needs it too. */
@@ -51,7 +51,7 @@ outputsTab.initialize = function (callback) {
         mspHelper.load3dConfig,
         /* Ends a motor reorder sequence that may still be running before the
          * motor values are read, and finds out whether the firmware can do it. */
-        motorReorderDialog.probeFirmware,
+        motorReorderOutputs.probeFirmware,
         mspHelper.loadMotors,
         mspHelper.loadMotorMixRules,
         mspHelper.loadServoMixRules,
@@ -943,7 +943,7 @@ outputsTab.initialize = function (callback) {
 
         $motorsEnableTestMode.trigger('change');
 
-        motorReorderDialog.init({
+        motorReorderOutputs.init({
             isArmed: function () {
                 return self.armed;
             },
@@ -1008,7 +1008,7 @@ outputsTab.initialize = function (callback) {
                 $motorsEnableTestMode.prop('disabled', true);
                 $motorsEnableTestMode.prop('checked', false);
             } else {
-                if (self.allowTestMode && !motorReorderDialog.isOpen()) {
+                if (self.allowTestMode && !motorReorderOutputs.isOpen()) {
                     $motorsEnableTestMode.prop('disabled', false);
                 }
             }
@@ -1016,7 +1016,7 @@ outputsTab.initialize = function (callback) {
             if (previousArmState != self.armed) {
                 console.log('arm state change detected');
                 $motorsEnableTestMode.trigger('change');
-                motorReorderDialog.refresh();
+                motorReorderOutputs.refresh();
             }
         }
 
@@ -1065,7 +1065,7 @@ outputsTab.initialize = function (callback) {
 
 outputsTab.cleanup = function (callback) {
     // Stops a motor the reorder dialog may have running and removes the dialog
-    motorReorderDialog.cleanup();
+    motorReorderOutputs.cleanup();
 
     /*
      * Leaving the tab takes the Abort button with it, so the sequence it would

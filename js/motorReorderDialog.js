@@ -1,13 +1,16 @@
 'use strict';
 
-// Betaflight-style "Reorder motors" dialog for the Outputs tab: an alternative to
-// the Mixer Wizard in the Mixer tab, which stays as it is.
+// Betaflight-style "Reorder motors" dialog: finds out which motor output drives
+// which motor on the frame. The Outputs tab offers it for multirotor presets
+// (js/motorReorderOutputs.js), as an alternative to the Mixer Wizard in the Mixer
+// tab, which stays as it is. Any other caller can open it with its own positions
+// and its own way of saving, e.g. a VTOL setup that writes both mixer profiles.
 //
 // Flow, after betaflight-configurator 95db6d4 (GPL-3.0)
 // src/components/dialogs/MotorOutputReorderingDialog.vue:
 //   1. safety screen; nothing moves until "props are off" is ticked and Start clicked
 //   2. one motor output twitches at a time, the user clicks where it sits on the frame
-//   3. when every output has its arm: Save, or Start over without closing the dialog
+//   3. when every output has its place: Save, or Start over without closing the dialog
 //
 // Unlike Betaflight nothing spins continuously and MSP_SET_MOTOR is never used: the
 // firmware twitches the motor for MSP2_INAV_MOTOR_WIZARD_START (iNavFlight/inav#12247)
@@ -15,23 +18,19 @@
 // a crashed Configurator cannot leave a motor running. While the user is still
 // looking, the start is repeated well inside that limit.
 //
-// Saving reorders the FC's motor mix rules like the Mixer Wizard's Apply, then saves
-// and reboots. The ordering logic itself lives in js/motorReorder.js.
+// The dialog only collects the assignment (output -> position, js/motorReorder.js)
+// and hands it to the caller's save().
 
 import MSP from './msp';
 import MSPCodes from './msp/MSPCodes';
-import mspHelper from './msp/MSPHelper';
 import GUI from './gui';
-import FC from './fc';
 import i18n from './localization';
 import CONFIGURATOR from './data_storage';
-import { mixer, PLATFORM } from './model';
-import { getReorderMotorPositions } from './motorPositions';
 import {
-    getReorderAvailability, assignPosition, nextUnassignedOutput, isCompleteAssignment,
-    reorderMotorRules, matchRulesToPositions, motorRuleWireValues,
+    assignPosition, nextUnassignedOutput, isCompleteAssignment, isValidMotorPositions,
 } from './motorReorder';
 import jBox from 'jbox';
+import dialogHtml from './motorReorderDialog.html?raw';
 
 // Repeat interval for the start while the user looks for the motor. The firmware
 // ends a sequence 2.2 s after the start at the earliest (cycle 800 ms, limit 3000 ms
@@ -58,64 +57,26 @@ const state = {
     firmwareSupport: null,    // probe result: null = unknown, true, false
     probeTimer: null,
     modal: null,
-    hooks: null,              // callbacks from the Outputs tab
+    $content: null,
+    source: null,             // what the caller passed to open()
     phase: PHASE.CLOSED,
-    positions: null,          // click targets, index = preset position
-    positionToCurrent: null,  // preset position -> FC rule index, see matchRulesToPositions
-    snapshot: null,           // what the FC held when the dialog opened
     assignment: [],           // output -> position
     testOutput: -1,           // output started by a click on the finished image
     repeatTimer: null,
     startSentAt: 0,           // a start is waiting for its reply since then, 0 = none
 };
 
-function motorRules() {
-    return FC.MOTOR_RULES.get();
-}
-
 function motorCount() {
-    return state.positions ? state.positions.length : 0;
+    return state.source ? state.source.positions.length : 0;
 }
 
-function currentPreset() {
-    return mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset);
-}
-
-function availability() {
-    const preset = currentPreset();
-    return getReorderAvailability({
-        firmwareSupport: state.firmwareSupport,
-        isMultirotor: FC.MIXER_CONFIG.platformType == PLATFORM.MULTIROTOR ||
-            FC.MIXER_CONFIG.platformType == PLATFORM.TRICOPTER,
-        preset,
-        positions: preset ? getReorderMotorPositions(preset.image) : null,
-        motorRules: motorRules(),
-        armed: state.hooks ? state.hooks.isArmed() : true,
-    });
-}
-
-/*
- * Button in the Outputs tab
- */
-
-function refreshButton() {
-    const result = availability();
-    $('#motor-reorder-open').toggleClass('disabled', !result.available);
-    const $reason = $('#motor-reorder-reason');
-    if (result.available) {
-        $reason.text('').addClass('is-hidden');
-    } else {
-        $reason.text(i18n.getMessage(result.reason)).removeClass('is-hidden');
-    }
-}
-
-// Asks the firmware whether it knows the motor wizard commands, as a step of the
-// Outputs tab's load chain. A stop is harmless either way: firmware with #12247
-// answers it normally, older firmware answers "unsupported". Firmware version
-// numbers cannot tell: next-10.1 with and without #12247 both report 10.0.0.
-// It runs before the tab reads the motor values, so a sequence still running from
-// an earlier visit is over by then and cannot be mistaken for a motor test that
-// the tab would pick up and keep running.
+// Asks the firmware whether it knows the motor wizard commands. A stop is harmless
+// either way: firmware with #12247 answers it normally, older firmware answers
+// "unsupported". Firmware version numbers cannot tell: next-10.1 with and without
+// #12247 both report 10.0.0.
+// The Outputs tab runs it in its load chain before it reads the motor values, so a
+// sequence still running from an earlier visit is over by then and cannot be
+// mistaken for a motor test that the tab would pick up and keep running.
 function probeFirmware(done) {
     let settled = false;
     const finish = function (supported) {
@@ -131,7 +92,7 @@ function probeFirmware(done) {
     };
     state.firmwareSupport = null;
     clearTimeout(state.probeTimer);
-    // No answer counts as "cannot", and the tab loads on
+    // No answer counts as "cannot", and the caller goes on
     state.probeTimer = setTimeout(function () {
         finish(false);
     }, PROBE_TIMEOUT_MS);
@@ -238,7 +199,7 @@ function showScreen(phase) {
     // The wrappers are hidden, not the buttons: .modal__button sets display: block
     // after .is-hidden in main.css. Same pattern as the Mixer Wizard's sections.
     $('#motor-reorder-save-box').toggleClass('is-hidden', phase !== PHASE.DONE);
-    $('#motor-reorder-rerun-note').toggleClass('is-hidden', phase !== PHASE.DONE);
+    $('#motor-reorder-rerun-note').toggleClass('is-hidden', phase !== PHASE.DONE || !state.source.rerunNoteKey);
     $('#motor-reorder-start-over-box').toggleClass('is-hidden', phase === PHASE.WARNING || phase === PHASE.SAVING);
     if (phase !== PHASE.ERROR) {
         $('#motor-reorder-error').addClass('is-hidden').find('strong').text('');
@@ -262,7 +223,7 @@ const TARGET_HALF = 18;
 function buildTargets() {
     const $frame = $('#motor-reorder-frame');
     $frame.find('.wizard-position-btn').remove();
-    state.positions.forEach(function (pos, i) {
+    state.source.positions.forEach(function (pos, i) {
         $('<div class="wizard-position-btn"></div>')
             .attr('data-position', i)
             .css({ left: (pos.x - TARGET_HALF) + 'px', top: (pos.y - TARGET_HALF) + 'px' })
@@ -341,20 +302,6 @@ function onTargetClicked(position) {
     }
 }
 
-function snapshotFc() {
-    return {
-        presetId: FC.MIXER_CONFIG.appliedMixerPreset,
-        platformType: FC.MIXER_CONFIG.platformType,
-        rules: motorRules().map(motorRuleWireValues),
-    };
-}
-
-function fcUnchangedSince(snapshot) {
-    const now = snapshotFc();
-    return now.presetId === snapshot.presetId && now.platformType === snapshot.platformType &&
-        JSON.stringify(now.rules) === JSON.stringify(snapshot.rules);
-}
-
 function save() {
     if (state.phase !== PHASE.DONE || !isCompleteAssignment(state.assignment, motorCount())) {
         return;
@@ -362,63 +309,49 @@ function save() {
     stopMotors();
     showScreen(PHASE.SAVING);
 
-    // Read the mixer back first: if the preset or the rules changed on the FC
-    // while the dialog was open (CLI, another tool), the clicks no longer fit.
-    mspHelper.loadMixerConfig(function () {
-        mspHelper.loadMotorMixRules(function () {
-            if (state.phase !== PHASE.SAVING) {
-                return;
-            }
-            const current = motorRules();
-            const preset = currentPreset();
-            const positionToCurrent = preset ? matchRulesToPositions(preset.motorMixer, current) : null;
-            const reordered = fcUnchangedSince(state.snapshot) && positionToCurrent !== null ?
-                reorderMotorRules(current, positionToCurrent, state.assignment) : null;
-            if (reordered === null) {
-                showError('motorReorderFcChanged');
-                return;
-            }
+    const source = state.source;
+    const stillSaving = () => state.phase === PHASE.SAVING && state.source === source;
 
-            FC.MOTOR_RULES.flush();
-            reordered.forEach(rule => FC.MOTOR_RULES.put(rule));
-
-            mspHelper.sendMotorMixer(function () {
-                mspHelper.saveToEeprom(function () {
-                    GUI.log(i18n.getMessage('configurationEepromSaved'));
-                    state.phase = PHASE.CLOSED;
-                    state.modal.close();
-                    GUI.tab_switch_cleanup(function () {
-                        MSP.send_message(MSPCodes.MSP_SET_REBOOT, false, false, function () {
-                            GUI.log(i18n.getMessage('deviceRebooting'));
-                            GUI.handleReconnect($('.tab_outputs a'));
-                        });
-                    });
-                });
-            });
-        });
+    let saving;
+    try {
+        saving = Promise.resolve(source.save(state.assignment.slice(), stillSaving));
+    } catch (error) {
+        saving = Promise.reject(error);
+    }
+    saving.then(function () {
+        if (!stillSaving()) {
+            return;
+        }
+        state.phase = PHASE.CLOSED;
+        state.modal.close();
+        if (source.afterSave) {
+            source.afterSave();
+        }
+    }, function (error) {
+        if (!stillSaving()) {
+            return;
+        }
+        // save() rejects with a message key; anything else is a plain failure.
+        showError(typeof error === 'string' ? error : 'motorReorderSaveFailed');
     });
 }
 
 function onOpen() {
-    const result = availability();
-    if (!result.available) {
-        state.phase = PHASE.CLOSED;
-        state.modal.close();
-        return;
-    }
-    const preset = currentPreset();
-    state.positions = getReorderMotorPositions(preset.image);
-    state.positionToCurrent = result.positionToCurrent;
-    state.snapshot = snapshotFc();
     state.assignment = [];
     state.testOutput = -1;
     state.startSentAt = 0;
 
-    state.hooks.onOpen();
+    if (state.source.onOpen) {
+        state.source.onOpen();
+    }
 
+    $('#motor-reorder-save-step').text(i18n.getMessage(state.source.saveStepKey));
+    $('#motor-reorder-explanation').text(state.source.explanationKey ? i18n.getMessage(state.source.explanationKey) : '')
+        .toggleClass('is-hidden', !state.source.explanationKey);
+    $('#motor-reorder-rerun-note').text(state.source.rerunNoteKey ? i18n.getMessage(state.source.rerunNoteKey) : '');
     $('#motor-reorder-props-off').prop('checked', false);
     $('#motor-reorder-start').addClass('modal__button--disabled');
-    $('#motor-reorder-img').attr('src', $('#motor-mixer-preview-img').attr('src'));
+    $('#motor-reorder-img').attr('src', state.source.image || '').toggleClass('is-hidden', !state.source.image);
     buildTargets();
     showScreen(PHASE.WARNING);
 
@@ -431,8 +364,10 @@ function onClose() {
         stopMotors();
     }
     state.phase = PHASE.CLOSED;
-    if (state.hooks) {
-        state.hooks.onClose();
+    const source = state.source;
+    state.source = null;
+    if (source && source.onClose) {
+        source.onClose();
     }
 }
 
@@ -480,14 +415,15 @@ function bindDialog() {
     });
 }
 
-const motorReorderDialog = {};
-
-// hooks.isArmed()  - FC armed state as the tab knows it
-// hooks.onOpen()   - stop and lock the motor test sliders
-// hooks.onClose()  - release them again
-motorReorderDialog.init = function (hooks) {
-    state.hooks = hooks;
-    state.phase = PHASE.CLOSED;
+// The dialog brings its own content (js/motorReorderDialog.html), so it does not
+// depend on the tab that opens it.
+function createModal() {
+    state.$content = $(dialogHtml).appendTo('body');
+    state.$content.find('[data-i18n]').each(function () {
+        $(this).html(i18n.getMessage($(this).data('i18n')));
+    });
+    GUI.switchery();
+    bindDialog();
 
     state.modal = new jBox('Modal', {
         width: 500,     // same size as the Mixer Wizard
@@ -497,34 +433,11 @@ motorReorderDialog.init = function (hooks) {
         closeOnClick: 'overlay',
         animation: false,
         title: i18n.getMessage('motorReorderTitle'),
-        content: $('#motorReorderContent'),
+        content: state.$content,
         onOpen: onOpen,
         onClose: onClose,
     });
-    bindDialog();
-
-    $('#motor-reorder-open').on('click', function (event) {
-        event.preventDefault();
-        if (!$(this).hasClass('disabled')) {
-            state.modal.open();
-        }
-    });
-
-    refreshButton();
-};
-
-motorReorderDialog.probeFirmware = probeFirmware;
-
-// Re-evaluates the button, e.g. after an arm state change.
-motorReorderDialog.refresh = function () {
-    if (state.hooks) {
-        refreshButton();
-    }
-};
-
-motorReorderDialog.isOpen = function () {
-    return state.phase !== PHASE.CLOSED;
-};
+}
 
 // MSPv2 request without payload, framed like MSP.send_message() does it.
 function mspV2Frame(code) {
@@ -537,18 +450,63 @@ function mspV2Frame(code) {
     return new Uint8Array(frame).buffer;
 }
 
-// Called from the Outputs tab's cleanup, i.e. on a tab change and on disconnect.
-// GUI.tab_switch_cleanup() has flushed the MSP queue before it gets here, and on a
-// disconnect it is flushed once more right after, so a queued stop could be dropped.
-// The stop is therefore written to the connection directly. If even that does not
-// get through, the firmware ends the sequence by itself within 3 s.
+const motorReorderDialog = {};
+
+motorReorderDialog.probeFirmware = probeFirmware;
+
+// Result of the last probe: true, false, or null while unknown.
+motorReorderDialog.firmwareSupport = function () {
+    return state.firmwareSupport;
+};
+
+// Opens the dialog. Returns false and opens nothing if the firmware has not been
+// probed with success, the positions are unusable or the dialog is already open.
+// The caller checks everything else (platform, armed, rules) before.
+//
+//   source.positions     click targets [{x, y}], px in a 200 x 200 frame; index p is
+//                        position p of the assignment; at most 8
+//   source.image         picture under the targets (URL), or null for none
+//   source.saveStepKey   message key for the 4th safety step: what saving does
+//   source.explanationKey  optional message key shown under the steps
+//   source.rerunNoteKey  optional message key shown on the finished picture
+//   source.save(assignment, stillSaving)
+//                        writes the result; assignment[output] = position.
+//                        Returns a Promise (or nothing for done at once); reject
+//                        with a message key to show it. stillSaving() turns false
+//                        when the dialog was closed meanwhile: write nothing then.
+//   source.afterSave()   optional, runs after a successful save closed the dialog
+//   source.onOpen(), source.onClose()  optional, e.g. lock and release motor sliders
+motorReorderDialog.open = function (source) {
+    if (state.phase !== PHASE.CLOSED || state.firmwareSupport !== true ||
+        !source || !isValidMotorPositions(source.positions) ||
+        typeof source.save !== 'function' || !source.saveStepKey) {
+        return false;
+    }
+    if (!state.modal) {
+        createModal();
+    }
+    state.source = source;
+    state.phase = PHASE.WARNING;
+    state.modal.open();
+    return true;
+};
+
+motorReorderDialog.isOpen = function () {
+    return state.phase !== PHASE.CLOSED;
+};
+
+// To be called from the opening tab's cleanup, i.e. on a tab change and on
+// disconnect. GUI.tab_switch_cleanup() has flushed the MSP queue before it gets
+// here, and on a disconnect it is flushed once more right after, so a queued stop
+// could be dropped. The stop is therefore written to the connection directly. If
+// even that does not get through, the firmware ends the sequence by itself within 3 s.
 motorReorderDialog.cleanup = function () {
     const wasActive = state.phase !== PHASE.CLOSED || state.repeatTimer !== null;
     stopRepeating();
     clearTimeout(state.probeTimer);
     $(document).off('keydown.motorReorder');
     state.phase = PHASE.CLOSED;
-    state.hooks = null;
+    state.source = null;
 
     if (wasActive && CONFIGURATOR.connectionValid && CONFIGURATOR.connection) {
         CONFIGURATOR.connection.send(mspV2Frame(MSPCodes.MSP2_INAV_MOTOR_WIZARD_STOP));
@@ -556,6 +514,10 @@ motorReorderDialog.cleanup = function () {
     if (state.modal) {
         state.modal.destroy();
         state.modal = null;
+    }
+    if (state.$content) {
+        state.$content.remove();
+        state.$content = null;
     }
 };
 

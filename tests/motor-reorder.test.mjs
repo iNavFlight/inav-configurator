@@ -18,6 +18,7 @@ import { makeHarness } from './helpers/harness.mjs';
 import {
     MOTOR_REORDER_MAX_MOTORS, REORDER_REASON, motorRuleWireValues, matchRulesToPositions,
     getReorderAvailability, nextUnassignedOutput, assignPosition, isCompleteAssignment, reorderMotorRules,
+    isValidMotorPositions, reorderMotorRulesByIndex,
 } from '../js/motorReorder.js';
 import {
     WIZARD_MOTOR_POSITIONS, COAXIAL_MOTOR_POSITIONS, getReorderMotorPositions, isCoaxialImage,
@@ -389,4 +390,59 @@ describe('click targets', () => {
             }
         });
     }
+});
+
+// Callers other than the Outputs tab (e.g. a VTOL setup) pass their own click
+// targets and match positions to rules by index.
+describe('own positions from another caller', () => {
+    test('positions the dialog accepts', () => {
+        assert.equal(isValidMotorPositions([{ x: 0, y: 0 }, { x: 200, y: 200 }]), true);
+        assert.equal(isValidMotorPositions([{ x: 100, y: 40 }]), true);
+        assert.equal(isValidMotorPositions(Array.from({ length: 8 }, (_, i) => ({ x: 20 * i, y: 50 }))), true);
+    });
+
+    test('positions the dialog refuses', () => {
+        assert.equal(isValidMotorPositions(null), false);
+        assert.equal(isValidMotorPositions([]), false);
+        assert.equal(isValidMotorPositions(Array.from({ length: 9 }, (_, i) => ({ x: 20 * i, y: 50 }))), false);
+        assert.equal(isValidMotorPositions([{ x: 100 }]), false);
+        assert.equal(isValidMotorPositions([{ x: 100, y: NaN }]), false);
+        assert.equal(isValidMotorPositions([{ x: '100', y: 50 }]), false);
+        assert.equal(isValidMotorPositions([{ x: -1, y: 50 }]), false);
+        assert.equal(isValidMotorPositions([{ x: 100, y: 201 }]), false);
+        assert.equal(isValidMotorPositions([null]), false);
+    });
+
+    // Two mixer profiles of one VTOL with four motors: in the airplane profile all
+    // four have the same throttle-only rule, so the values cannot tell them apart;
+    // in the multirotor profile they are the Quad X arms. Rule p is motor p in both.
+    const airplane = () => [1, 1, 1, 1].map(t => new MotorMixRule(t, 0, 0, 0));
+    const hover = () => preset('quad_x').motorMixer.map(viaFc);
+    // Output 0 sits on motor 3, output 1 on motor 0, output 2 on motor 1, output 3 on motor 2.
+    const clicks = [3, 0, 1, 2];
+
+    test('value matching cannot place the airplane profile', () => {
+        const rules = airplane();
+        // Any order matches: the matching cannot tell which output is which motor.
+        assert.deepEqual(matchRulesToPositions(rules, rules), [0, 1, 2, 3]);
+        assert.deepEqual(matchRulesToPositions(rules, [rules[3], rules[0], rules[1], rules[2]]), [0, 1, 2, 3]);
+    });
+
+    test('the same clicks reorder both profiles alike', () => {
+        const plane = airplane();
+        const mc = hover();
+        const planeOut = reorderMotorRulesByIndex(plane, clicks);
+        const mcOut = reorderMotorRulesByIndex(mc, clicks);
+        // the rule objects say which motor each output now drives, in both profiles
+        assert.deepEqual(planeOut.map(rule => plane.indexOf(rule)), clicks);
+        assert.deepEqual(mcOut.map(rule => mc.indexOf(rule)), clicks);
+        assert.deepEqual(wire(mcOut), [QX.FRONT_L, QX.REAR_R, QX.FRONT_R, QX.REAR_L]);
+    });
+
+    test('nothing to save from an incomplete or double assignment', () => {
+        assert.equal(reorderMotorRulesByIndex(hover(), [3, 0, 1]), null);
+        assert.equal(reorderMotorRulesByIndex(hover(), [3, 3, 1, 2]), null);
+        assert.equal(reorderMotorRulesByIndex([], []), null);
+        assert.equal(reorderMotorRulesByIndex(null, clicks), null);
+    });
 });

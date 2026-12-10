@@ -6,11 +6,12 @@
 // Terms:
 //   output    - motor output index i, the motor the firmware twitches for
 //               MSP2_INAV_MOTOR_WIZARD_START(i) and the slot of FC motor mix rule i
-//   position  - physical arm p of the frame preset, i.e. preset motorMixer[p] and the
-//               click target motorPositions[p]
+//   position  - physical motor place p the caller offers as click target p. In the
+//               Outputs tab that is the arm of preset motorMixer[p]; other callers
+//               (e.g. a VTOL setup) pass their own positions.
 //   assignment[i] = p - while output i was twitching, the user clicked position p
 //
-// Saving gives output i the motor mix rule of the arm it sits on. The rules are
+// Saving gives output i the motor mix rule of the place it sits on. The rules are
 // taken from the FC, not from the preset, so the result is a permutation of what
 // the FC already holds.
 
@@ -44,6 +45,21 @@ export function motorRuleWireValues(rule) {
 
 function sameWireValues(a, b) {
     return a.length === b.length && a.every((value, i) => value === b[i]);
+}
+
+// Size of the click area: positions are px in a 200 x 200 picture, like the
+// frame pictures in resources/motor_order/*.svg (js/motorPositions.js).
+export const MOTOR_REORDER_FRAME_SIZE = 200;
+
+// Click targets the dialog can work with: 1 to MOTOR_REORDER_MAX_MOTORS positions,
+// each {x, y} inside the frame.
+export function isValidMotorPositions(positions) {
+    return Array.isArray(positions) && positions.length > 0 &&
+        positions.length <= MOTOR_REORDER_MAX_MOTORS &&
+        positions.every(pos => pos !== null && typeof pos === 'object' &&
+            Number.isFinite(pos.x) && Number.isFinite(pos.y) &&
+            pos.x >= 0 && pos.x <= MOTOR_REORDER_FRAME_SIZE &&
+            pos.y >= 0 && pos.y <= MOTOR_REORDER_FRAME_SIZE);
 }
 
 // For every preset position p the index of the FC rule that equals preset rule p,
@@ -166,4 +182,15 @@ export function reorderMotorRules(currentRules, positionToCurrent, assignment) {
         return null;
     }
     return assignment.map(position => currentRules[positionToCurrent[position]]);
+}
+
+// For callers whose position p is FC rule p by construction, e.g. a VTOL preset
+// where rule p describes the same motor in every mixer profile. The rule values
+// cannot be used to match there: the motors of an airplane profile usually all
+// have the same rule. Apply it with the same assignment to every profile, so an
+// output drives the same motor in all of them. Null as for reorderMotorRules.
+export function reorderMotorRulesByIndex(currentRules, assignment) {
+    const motorCount = Array.isArray(currentRules) ? currentRules.length : 0;
+    const identity = Array.from({ length: motorCount }, (_, i) => i);
+    return reorderMotorRules(currentRules, identity, assignment);
 }
