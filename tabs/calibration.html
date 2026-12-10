@@ -109,16 +109,16 @@
                                 <td><input readonly disabled type="number" name="MagGainZ" min="-32768" max="32767"></td>
                             </tr>
                             <tr class="mag-guided-only is-hidden">
-                                <td><label for="MagGainXY" data-i18n="MagGainXYText"><span></span></label></td>
-                                <td><input readonly disabled type="number" name="MagGainXY" min="-32768" max="32767"></td>
+                                <td><label for="MagGainXY" data-i18n="MagGainXYText">Gain XY</label></td>
+                                <td><input readonly disabled type="number" id="MagGainXY" name="MagGainXY" min="-32768" max="32767"></td>
                             </tr>
                             <tr class="mag-guided-only is-hidden">
-                                <td><label for="MagGainXZ" data-i18n="MagGainXZText"><span></span></label></td>
-                                <td><input readonly disabled type="number" name="MagGainXZ" min="-32768" max="32767"></td>
+                                <td><label for="MagGainXZ" data-i18n="MagGainXZText">Gain XZ</label></td>
+                                <td><input readonly disabled type="number" id="MagGainXZ" name="MagGainXZ" min="-32768" max="32767"></td>
                             </tr>
                             <tr class="mag-guided-only is-hidden">
-                                <td><label for="MagGainYZ" data-i18n="MagGainYZText"><span></span></label></td>
-                                <td><input readonly disabled type="number" name="MagGainYZ" min="-32768" max="32767"></td>
+                                <td><label for="MagGainYZ" data-i18n="MagGainYZText">Gain YZ</label></td>
+                                <td><input readonly disabled type="number" id="MagGainYZ" name="MagGainYZ" min="-32768" max="32767"></td>
                             </tr>
                         </table>
                     </div>
@@ -178,7 +178,7 @@
 
 <div id="modal-mag-guided" class="is-hidden">
     <div class="modal__content mag-guided">
-        <h1 class="modal__title" data-i18n="magGuidedTitle"></h1>
+        <h1 class="modal__title" data-i18n="magGuidedTitle">Compass calibration</h1>
         <div class="modal__text mag-guided__text"></div>
         <div class="mag-guided__sides">
             <div class="mag-guided__side" data-side="0">
@@ -208,9 +208,9 @@
         </div>
     </div>
     <div class="modal__buttons mag-guided__buttons">
-        <a class="modal__button mag-guided__cancel" data-i18n="magGuidedCancel"></a>
-        <a class="modal__button modal__button--main mag-guided__start" data-i18n="magGuidedStart"></a>
-        <a class="modal__button modal__button--main mag-guided__close" data-i18n="OK"></a>
+        <a class="modal__button mag-guided__cancel" data-i18n="magGuidedCancel">Cancel</a>
+        <a class="modal__button modal__button--main mag-guided__start" data-i18n="magGuidedStart">Start</a>
+        <a class="modal__button modal__button--main mag-guided__close" data-i18n="OK">OK</a>
     </div>
 </div>
 

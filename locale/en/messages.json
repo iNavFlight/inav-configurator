@@ -1034,8 +1034,11 @@
     "magGuidedFailResidual": {
         "message": "The compass readings lie $1 % of the field off the fitted shape: steel, magnets or powered wiring are too close. Move away from them and try again. The previous calibration is kept."
     },
+    "magGuidedFailUnconstrained": {
+        "message": "The positions done don't pin down the compass offsets here: near the magnetic equator two opposite positions turn through the same circle, and with a steep field the opposite positions are needed. Add a position, best the opposite of one already done, or calibrate away from metal and powered wiring if the readings are noisy, and try again. The previous calibration is kept."
+    },
     "magGuidedFailStart": {
-        "message": "The flight controller did not start the calibration. Check that the compass works and that the aircraft is disarmed."
+        "message": "The flight controller did not start the calibration. Check that the compass and the accelerometer work and that the aircraft is disarmed."
     },
     "initialSetupOpflowCalibStarted": {
         "message": "Optic flow calibration started"

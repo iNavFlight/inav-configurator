@@ -469,6 +469,7 @@ var FC = {
         };
 
         this.MAG_CALIBRATION_STATUS = {
+            valid: false,
             phase: 0,
             failure: 0,
             sidesRequired: 0,

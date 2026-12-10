@@ -16,6 +16,7 @@ const SIDES = 6;
 const SIDES_ALL = (1 << SIDES) - 1;
 const POLL_MS = 250;
 const START_POLLS = 12;     // the firmware takes the request on its next compass update
+const OPEN_WAIT_MS = 3000;  // without replies the dialog opens anyway
 
 const PHASE_COLLECTING = 1;
 const PHASE_SUCCESS = 2;
@@ -28,6 +29,7 @@ const FAILURE_MESSAGES = {
     4: 'magGuidedFailFit',
     5: 'magGuidedFailRange',
     6: 'magGuidedFailResidual',
+    7: 'magGuidedFailUnconstrained',
 };
 
 const magGuided = {};
@@ -35,6 +37,7 @@ const magGuided = {};
 let modal = null;
 let content = null;
 let state = 'closed';       // opening, choose, starting, collect, done
+let run = 0;                // changed by open and close: a late reply for an earlier dialog finds another number
 let sidesRequired = SIDES_ALL;
 let sideBins = [];
 let seenCollecting = false;
@@ -53,8 +56,7 @@ function setText(key, params) {
 function setState(newState) {
     state = newState;
     content.find('.mag-guided__start').toggleClass('is-hidden', state !== 'choose');
-    content.find('.mag-guided__cancel').toggleClass('is-hidden', state === 'done')
-        .toggleClass('modal__button--disabled', state === 'starting');
+    content.find('.mag-guided__cancel').toggleClass('is-hidden', state === 'done');
     content.find('.mag-guided__close').toggleClass('is-hidden', state !== 'done');
     content.find('.mag-guided__sides').toggleClass('is-choosing', state === 'choose');
 }
@@ -103,12 +105,22 @@ function finish(key, params) {
     setState('done');
 }
 
+function beginCollect(joining) {
+    seenCollecting = joining;
+    startPolls = 0;
+    sideBins = [];
+    renderStatus(joining ? FC.MAG_CALIBRATION_STATUS : { side: -1, sidesRequired: sidesRequired, sidesDone: 0, binsForSide: 1 });
+    setState('collect');
+    interval.add('mag_guided_calibration', poll, POLL_MS);
+}
+
 function poll() {
+    const thisRun = run;
     MSP.send_message(MSPCodes.MSP2_INAV_MAG_CALIBRATION_STATUS, false, false, function () {
-        if (state !== 'collect') {
+        const status = FC.MAG_CALIBRATION_STATUS;
+        if (thisRun !== run || state !== 'collect' || !status.valid) {
             return;
         }
-        const status = FC.MAG_CALIBRATION_STATUS;
 
         // Until the firmware reports the new run, the end of an earlier one may still be there
         if (!seenCollecting) {
@@ -139,30 +151,41 @@ function start() {
     if (state !== 'choose' || countSides(sidesRequired) < 2) {
         return;
     }
+    const thisRun = run;
     setState('starting');
 
     // 0 stands for all six sides, the default
     mspHelper.setSetting('mag_calibration_sides', sidesRequired === SIDES_ALL ? 0 : sidesRequired, function () {
-        if (state !== 'starting') {
+        if (thisRun !== run || state !== 'starting') {
             return;
         }
         MSP.send_message(MSPCodes.MSP_MAG_CALIBRATION, false, false, function () {
-            if (state !== 'starting') {
+            if (thisRun !== run || state !== 'starting') {
+                // A start the queue resent after a cancel, or after the dialog closed: no run without a dialog
+                MSP.send_message(MSPCodes.MSP2_INAV_MAG_CALIBRATION_CANCEL, false, false);
                 return;
             }
             GUI.log(i18n.getMessage('initialSetupMagCalibStarted'));
-            seenCollecting = false;
-            startPolls = 0;
-            sideBins = [];
-            renderStatus({ side: -1, sidesRequired: sidesRequired, sidesDone: 0, binsForSide: 1 });
-            setState('collect');
-            interval.add('mag_guided_calibration', poll, POLL_MS);
+            beginCollect(false);
         });
     });
 }
 
+function cancel() {
+    if (state === 'choose') {
+        close();
+        return;
+    }
+    // Also drops a start the firmware has not taken yet, which no status would report
+    MSP.send_message(MSPCodes.MSP2_INAV_MAG_CALIBRATION_CANCEL, false, false);
+    if (state === 'starting' || !seenCollecting) {
+        finish('magGuidedFailCancelled');
+    }
+}
+
 function close() {
     interval.remove('mag_guided_calibration');
+    run++;
     state = 'closed';
     if (modal) {
         modal.close();
@@ -183,13 +206,7 @@ function openModal() {
     });
 
     content.find('.mag-guided__start').on('click', start);
-    content.find('.mag-guided__cancel').on('click', function () {
-        if (state === 'choose') {
-            close();
-        } else if (state === 'collect') {
-            MSP.send_message(MSPCodes.MSP2_INAV_MAG_CALIBRATION_CANCEL, false, false);
-        }
-    });
+    content.find('.mag-guided__cancel').on('click', cancel);
     content.find('.mag-guided__close').on('click', function () {
         close();
         // The caller may open a dialog of its own, so only once this one is gone
@@ -217,18 +234,36 @@ magGuided.open = function (savedCallback) {
     if (state !== 'closed') {
         return;
     }
+    const thisRun = ++run;
     state = 'opening';
     onSaved = savedCallback;
     saved = false;
+    sidesRequired = SIDES_ALL;
+
+    const show = function (joining) {
+        if (thisRun !== run || state !== 'opening') {
+            return;
+        }
+        openModal();
+        if (joining) {
+            beginCollect(true);
+        }
+    };
+    setTimeout(show, OPEN_WAIT_MS, false);
 
     mspHelper.getSetting('mag_calibration_sides').catch(function () {
         return null;
     }).then(function (result) {
-        if (state !== 'opening') {
+        // Too late once the dialog opened without it: the sides may already have been changed by hand
+        if (thisRun !== run || state !== 'opening') {
             return;
         }
-        sidesRequired = result && result.value ? result.value & SIDES_ALL : SIDES_ALL;
-        openModal();
+        sidesRequired = result?.value ? result.value & SIDES_ALL : SIDES_ALL;
+        // A run already going, started from the sticks, is followed rather than offering a new one
+        MSP.send_message(MSPCodes.MSP2_INAV_MAG_CALIBRATION_STATUS, false, false, function () {
+            const status = FC.MAG_CALIBRATION_STATUS;
+            show(status.valid && status.phase === PHASE_COLLECTING);
+        });
     });
 };
 

@@ -206,6 +206,11 @@ var mspHelper = (function () {
                 FC.SENSOR_DATA.magnetometer[2] = data.getInt16(16, true) / 1090;
                 break;
             case MSPCodes.MSP2_INAV_MAG_CALIBRATION_STATUS:
+                // A short or error reply leaves the fields alone and marks them stale
+                FC.MAG_CALIBRATION_STATUS.valid = data.byteLength >= 10;
+                if (!FC.MAG_CALIBRATION_STATUS.valid) {
+                    break;
+                }
                 FC.MAG_CALIBRATION_STATUS.phase = data.getUint8(0);
                 FC.MAG_CALIBRATION_STATUS.failure = data.getUint8(1);
                 FC.MAG_CALIBRATION_STATUS.sidesRequired = data.getUint8(2);
