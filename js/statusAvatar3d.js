@@ -6,7 +6,8 @@
  * What to show comes from js/mixerPreviewModel.js, with the preset applied on the
  * FC and the FC's own mixer rules, or the servo wizard build while the FC has
  * exactly the rules the wizard wrote. No numbers on the surfaces: the tab shows
- * the attitude, the numbers belong to the mixer tab.
+ * the attitude, the numbers belong to the mixer tab. For the same reason no free
+ * channels, which only their numbers tell apart.
  *
  *   const avatar = createStatusAvatar({ preset, servoRules, motorRules, wizard, reversed }, size);
  *   if (!avatar) -> keep the glTF model
@@ -30,6 +31,7 @@ function createStatusAvatar({ preset, servoRules, motorRules, wizard, reversed }
     const src = previewSource({ preset, loadedPresetId: preset.id, servoRules, motorRules, wizard, reversed });
     if (!src) return null;
     const description = previewDescription(src);
+    description.parts = description.parts.filter((p) => p.role !== 'free');
     const model = createVehicleModel(description, { labels: false });
     model.resetDeflections();
     const sphere = tightSphere(model.object, model.bounds());

@@ -2,9 +2,9 @@
 /**
  * Status tab 3D view (tabs/setup.js, js/statusAvatar3d.js): the avatar of the mixer
  * tab for every preset in js/model.js and for a servo wizard build. It is centred on
- * its box, its farthest point lies at the requested radius, it has no number labels, and with
- * the camera of the tab (distance 125, 15 degrees above, fov 50) it stays inside the
- * view for any attitude, in the 4:3 and 16:10 shape of the canvas.
+ * its box, its farthest point lies at the requested radius, it has no number labels and
+ * no free channels, and with the camera of the tab (distance 125, 15 degrees above,
+ * fov 50) it stays inside the view for any attitude, in the 4:3 and 16:10 shape of the canvas.
  * Airplanes and flying wings instead (fitSpan): level, the span takes 90 % of the view
  * width, unless the height would pass 90 % of the view height; then the height takes 90 %.
  */
@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import * as THREE from 'three';
 import { loadMixerModel } from './helpers/mixerModel.mjs';
 import { createStatusAvatar, fitSpan } from '../js/statusAvatar3d.js';
+import { previewSource, previewDescription } from '../js/mixerPreviewModel.js';
 
 const { allPresets, repoRoot } = await loadMixerModel(import.meta.url, 'status-avatar-3d.test.mjs', 'status-avatar-');
 
@@ -129,9 +130,10 @@ describe('status tab avatar: what it shows', () => {
     const wing = allPresets.find((p) => p.id === 35);
 
     test('servo wizard build on the FC: the build, as in the mixer tab', () => {
-        const build = { ailerons: 2, flaps: 1, butterfly: true, tail: 'vtail', drive: 'mast' };
+        const build = { ailerons: 2, flaps: 1, butterfly: true, tail: 'vtail', drive: 'mast', free: [{ name: 'X', channel: 9 }] };
         const avatar = createStatusAvatar({ preset: wing, servoRules: [], motorRules: [], wizard: { build, labels: {} }, reversed: false }, AVATAR_RADIUS);
         assert.equal(avatar.kind, 'build');
+        assert.equal(avatar.object.getObjectByName('part:free1'), undefined, 'no free channel');
         check(avatar);
     });
 
@@ -158,6 +160,19 @@ describe('status tab avatar: what it shows', () => {
         assert.ok(fitSpan(avatar, cam, { width: 0.9 }) > 0.88, 'fits again once the canvas has a shape');
         assert.ok(Math.abs(avatar.object.scale.x / fitted - 1) < 0.01);
         avatar.dispose();
+    });
+
+    test('free channels (servos on RC CH9 / CH10): numbered in the mixer tab, left out here', () => {
+        const extra = [{ target: 4, input: 15, rate: 100 }, { target: 5, input: 16, rate: 100 }];
+        const quad = allPresets.find((p) => p.id === 3);
+        for (const [preset, servoRules] of [[wing, [...wing.servoMixer, ...extra]], [quad, extra]]) {
+            const src = previewSource({ preset, loadedPresetId: preset.id, servoRules, motorRules: [], wizard: null });
+            const free = previewDescription(src).parts.filter((p) => p.role === 'free');
+            assert.deepEqual(free.map((p) => p.label), ['S4', 'S5'], `${preset.name}: mixer tab`);
+            const avatar = createStatusAvatar({ preset, servoRules, motorRules: [], wizard: null, reversed: false }, AVATAR_RADIUS);
+            for (const p of free) assert.equal(avatar.object.getObjectByName(`part:${p.id}`), undefined, `${preset.name}: ${p.id}`);
+            check(avatar);
+        }
     });
 
     test('no preset (mixer not configured): none, the tab keeps its glTF model', () => {
