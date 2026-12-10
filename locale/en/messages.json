@@ -1624,6 +1624,12 @@
     "configurationHeadtrackerSbusFast": {
         "message": "SBUS Fast input (200000 baud)"
     },
+    "configurationHeadtrackerSbusInverted": {
+        "message": "Inverted SBUS input"
+    },
+    "configurationHeadtrackerSbusInvertedHelp": {
+        "message": "On for standard (inverted) SBUS. Turn off if the signal reaches the UART non-inverted, for example through an external inverter on an F4 or AT32 board. Also applies to the SBUS output on the same UART's TX."
+    },
     "configurationHeadtrackerSbusDjiG3Fix": {
         "message": "DJI G3 Deviation Fix"
     },
