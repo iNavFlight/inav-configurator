@@ -74,6 +74,7 @@ var FC = {
     SENSOR_CONFIG: null,
     NAV_POSHOLD: null,
     CALIBRATION_DATA: null,
+    MAG_CALIBRATION_STATUS: null,
     POSITION_ESTIMATOR: null,
     RTH_AND_LAND_CONFIG: null,
     FW_CONFIG: null,
@@ -465,6 +466,18 @@ var FC = {
             maxBankAngle: null,
             useThrottleMidForAlthold: null,
             hoverThrottle: null
+        };
+
+        this.MAG_CALIBRATION_STATUS = {
+            phase: 0,
+            failure: 0,
+            sidesRequired: 0,
+            sidesDone: 0,
+            side: -1,
+            sideBins: 0,
+            binsPerSide: 0,
+            binsForSide: 0,
+            residual: 0,
         };
 
         this.CALIBRATION_DATA = {
@@ -915,6 +928,10 @@ var FC = {
         // MSP_BOARD_INFO capabilities bit 2: set iff the firmware auto-detects the
         // compass's mounting orientation as part of MSP_MAG_CALIBRATION.
         return !!(this.CONFIG.capabilities & (1 << 2));
+    },
+    hasGuidedMagCalibration: function () {
+        // MSP_BOARD_INFO capabilities bit 3: MSP_MAG_CALIBRATION starts the guided calibration on six sides
+        return !!(this.CONFIG.capabilities & (1 << 3));
     },
     getUserControlMode: function () {
         return [

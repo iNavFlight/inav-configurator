@@ -108,6 +108,18 @@
                                 <td><label for="MagGainZ" data-i18n="MagGainZText"><span></span></label></td>
                                 <td><input readonly disabled type="number" name="MagGainZ" min="-32768" max="32767"></td>
                             </tr>
+                            <tr class="mag-guided-only is-hidden">
+                                <td><label for="MagGainXY" data-i18n="MagGainXYText"><span></span></label></td>
+                                <td><input readonly disabled type="number" name="MagGainXY" min="-32768" max="32767"></td>
+                            </tr>
+                            <tr class="mag-guided-only is-hidden">
+                                <td><label for="MagGainXZ" data-i18n="MagGainXZText"><span></span></label></td>
+                                <td><input readonly disabled type="number" name="MagGainXZ" min="-32768" max="32767"></td>
+                            </tr>
+                            <tr class="mag-guided-only is-hidden">
+                                <td><label for="MagGainYZ" data-i18n="MagGainYZText"><span></span></label></td>
+                                <td><input readonly disabled type="number" name="MagGainYZ" min="-32768" max="32767"></td>
+                            </tr>
                         </table>
                     </div>
                 </div>
@@ -161,6 +173,44 @@
 <div id="modal-acc-processing" class="is-hidden">
     <div class="modal__content">
         <h1 class="modal__title modal__title--center" data-i18n="accCalibrationProcessing"></h1>
+    </div>
+</div>
+
+<div id="modal-mag-guided" class="is-hidden">
+    <div class="modal__content mag-guided">
+        <h1 class="modal__title" data-i18n="magGuidedTitle"></h1>
+        <div class="modal__text mag-guided__text"></div>
+        <div class="mag-guided__sides">
+            <div class="mag-guided__side" data-side="0">
+                <div class="mag-guided__image pos1"></div>
+                <div class="mag-guided__bar"><div class="mag-guided__fill"></div></div>
+            </div>
+            <div class="mag-guided__side" data-side="1">
+                <div class="mag-guided__image pos2"></div>
+                <div class="mag-guided__bar"><div class="mag-guided__fill"></div></div>
+            </div>
+            <div class="mag-guided__side" data-side="2">
+                <div class="mag-guided__image pos3"></div>
+                <div class="mag-guided__bar"><div class="mag-guided__fill"></div></div>
+            </div>
+            <div class="mag-guided__side" data-side="3">
+                <div class="mag-guided__image pos4"></div>
+                <div class="mag-guided__bar"><div class="mag-guided__fill"></div></div>
+            </div>
+            <div class="mag-guided__side" data-side="4">
+                <div class="mag-guided__image pos5"></div>
+                <div class="mag-guided__bar"><div class="mag-guided__fill"></div></div>
+            </div>
+            <div class="mag-guided__side" data-side="5">
+                <div class="mag-guided__image pos6"></div>
+                <div class="mag-guided__bar"><div class="mag-guided__fill"></div></div>
+            </div>
+        </div>
+    </div>
+    <div class="modal__buttons mag-guided__buttons">
+        <a class="modal__button mag-guided__cancel" data-i18n="magGuidedCancel"></a>
+        <a class="modal__button modal__button--main mag-guided__start" data-i18n="magGuidedStart"></a>
+        <a class="modal__button modal__button--main mag-guided__close" data-i18n="OK"></a>
     </div>
 </div>
 
