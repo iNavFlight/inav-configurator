@@ -538,8 +538,8 @@ sensorsTab.initialize = function (callback) {
                 const dash = '—';
                 const hex = value => '0x' + value.toString(16).padStart(2, '0').toUpperCase();
 
-                $('.sbus-headtracker-status').text(i18n.getMessage(data.valid ? 'sensorsSbusSignalDetected' :
-                    (data.framesReceived > 0 ? 'sensorsSbusNoSignal' : 'sensorsSbusWaiting')));
+                $('.sbus-headtracker-status').text(i18n.getMessage(data.configError === 1 ? 'sensorsSbusChannelAbove16' :
+                    (data.valid ? 'sensorsSbusSignalDetected' : (data.framesReceived > 0 ? 'sensorsSbusNoSignal' : 'sensorsSbusWaiting'))));
 
                 [
                     ['pan', data.panChannel, data.panValue, data.panMin, data.panMax, data.panOutput],

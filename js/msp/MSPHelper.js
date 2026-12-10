@@ -783,7 +783,9 @@ var mspHelper = (function () {
                     framesBadEndByte: data.getUint32(49, true),
                     lastFlags: data.getUint8(53),
                     lastEndByte: data.getUint8(54),
-                    frameGapResets: data.getUint32(55, true)
+                    frameGapResets: data.getUint32(55, true),
+                    // 1: type SBUS with a channel setting above 16 (older firmware sends 59 bytes)
+                    configError: data.byteLength > 59 ? data.getUint8(59) : 0
                 };
                 break;
 

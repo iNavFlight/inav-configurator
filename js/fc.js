@@ -341,7 +341,7 @@ var FC = {
                 tiltChannel: 0, tiltValue: 0, tiltMin: 0, tiltMax: 0, tiltOutput: 0,
                 rollChannel: 0, rollValue: 0, rollMin: 0, rollMax: 0, rollOutput: 0,
                 bytesReceived: 0, framesReceived: 0, framesAccepted: 0, framesFailsafe: 0,
-                framesSignalLoss: 0, framesBadEndByte: 0, frameGapResets: 0, lastFlags: 0, lastEndByte: 0
+                framesSignalLoss: 0, framesBadEndByte: 0, frameGapResets: 0, lastFlags: 0, lastEndByte: 0, configError: 0
             }
         };
 

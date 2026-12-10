@@ -2830,6 +2830,9 @@
     "sensorsSbusNoSignal": {
         "message": "No valid frames"
     },
+    "sensorsSbusChannelAbove16": {
+        "message": "Channel above 16: SBUS has 16 channels"
+    },
     "sensorsSbusPan": {
         "message": "Pan"
     },

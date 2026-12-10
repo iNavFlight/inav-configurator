@@ -321,6 +321,14 @@ configurationTab.initialize = function (callback, scrollPosition) {
             const type = Number($('#headtracker-type').val());
             $('.headtracker-sbus').toggle(type === HEADTRACKER_TYPE_SBUS || type === HEADTRACKER_TYPE_RX_CHANNELS);
             $('.headtracker-sbus-uart').toggle(type === HEADTRACKER_TYPE_SBUS);
+            // An SBUS frame has 16 channels; receiver channels go up to the firmware's maximum
+            $('#headtracker_pan_channel, #headtracker_tilt_channel, #headtracker_roll_channel').each(function () {
+                const input = $(this);
+                if (input.data('receiverMax') === undefined) {
+                    input.data('receiverMax', input.attr('max'));
+                }
+                input.attr('max', type === HEADTRACKER_TYPE_SBUS ? 16 : input.data('receiverMax'));
+            });
         }
 
         // Wait for settings to load before triggering change event
