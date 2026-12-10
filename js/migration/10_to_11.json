@@ -13,9 +13,13 @@
         }
     },
 
-    "removed": [],
+    "removed": [
+        "i2c_speed"
+    ],
 
     "settingPatternMappings": [],
 
-    "warnings": []
+    "warnings": [
+        "i2c_speed is replaced by i2c1_speed to i2c4_speed, one per I2C bus: a backup's i2c_speed line is dropped and every bus starts at 400KHZ. Set the speed of each bus again if it was not 400KHZ."
+    ]
 }

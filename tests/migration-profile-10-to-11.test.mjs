@@ -41,4 +41,11 @@ describe('10 → 11 migration', () => {
         assert.deepEqual(bodyLines(result), lines);
         assert.equal(result.summary.totalChanges, 0);
     });
+
+    test('i2c_speed, now one setting per bus, is dropped with a warning', () => {
+        const result = migrate(['set i2c_speed = 800KHZ', 'set acc_hardware = ICM42605', 'save']);
+        assert.deepEqual(bodyLines(result), ['set acc_hardware = IXM426XX', 'save']);
+        assert.equal(result.summary.totalChanges, 2);
+        assert.ok(result.summary.warnings.some(w => w.includes('i2c1_speed')));
+    });
 });
