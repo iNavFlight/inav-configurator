@@ -1634,7 +1634,7 @@
         "message": "Recenter on every switch flip"
     },
     "configurationHeadtrackerCenterOnAnyFlipHelp": {
-        "message": "Off: SBUS HEADTRACKER CENTER takes the center when it is switched on. On: it also takes the center when it is switched off, so every flip of a toggle switch recenters."
+        "message": "Off: HEADTRACKER CENTER takes the center when it is switched on. On: it also takes the center when it is switched off, so every flip of a toggle switch recenters."
     },
     "configurationHeadtrackerSbusDjiG3Fix": {
         "message": "DJI G3 Deviation Fix"

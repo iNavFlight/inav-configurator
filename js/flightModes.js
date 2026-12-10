@@ -328,7 +328,7 @@ var FLIGHT_MODES = [
     },
     {
         boxId: 65,
-        boxName: "SBUS HEADTRACKER CENTER",
+        boxName: "HEADTRACKER CENTER",
         permanentId: 74
     }
 ];
