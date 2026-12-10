@@ -756,6 +756,39 @@ var mspHelper = (function () {
                 for (let i = 0; i < 4; i++)
                     FC.SENSOR_DATA.debug[i] = data.getInt16((2 * i), 1);
                 break;
+            case MSPCodes.MSP2_INAV_HEADTRACKER_SBUS:
+                FC.SENSOR_DATA.sbusHeadtracker = {
+                    valid: data.getUint8(0) !== 0,
+                    panChannel: data.getUint8(1),
+                    panValue: data.getUint16(2, true),
+                    tiltChannel: data.getUint8(4),
+                    tiltValue: data.getUint16(5, true),
+                    rollChannel: data.getUint8(7),
+                    rollValue: data.getUint16(8, true),
+                    panMin: data.getUint16(10, true),
+                    panMax: data.getUint16(12, true),
+                    tiltMin: data.getUint16(14, true),
+                    tiltMax: data.getUint16(16, true),
+                    rollMin: data.getUint16(18, true),
+                    rollMax: data.getUint16(20, true),
+                    minMaxValid: data.getUint8(22) !== 0,
+                    panOutput: data.getUint16(23, true),
+                    tiltOutput: data.getUint16(25, true),
+                    rollOutput: data.getUint16(27, true),
+                    bytesReceived: data.getUint32(29, true),
+                    framesReceived: data.getUint32(33, true),
+                    framesAccepted: data.getUint32(37, true),
+                    framesFailsafe: data.getUint32(41, true),
+                    framesSignalLoss: data.getUint32(45, true),
+                    framesBadEndByte: data.getUint32(49, true),
+                    lastFlags: data.getUint8(53),
+                    lastEndByte: data.getUint8(54),
+                    frameGapResets: data.getUint32(55, true),
+                    // 1: type SBUS with a channel setting above 16 (older firmware sends 59 bytes)
+                    configError: data.byteLength > 59 ? data.getUint8(59) : 0
+                };
+                break;
+
             case MSPCodes.MSP2_INAV_DEBUG:
                 for (let i = 0; i < 8; i++)
                     FC.SENSOR_DATA.debug[i] = data.getInt32((4 * i), 1);

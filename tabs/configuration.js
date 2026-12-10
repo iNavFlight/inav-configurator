@@ -313,6 +313,24 @@ configurationTab.initialize = function (callback, scrollPosition) {
 
         });
 
+        // Head tracker channel settings, used by SBUS and RX_CHANNELS (3 and 4 in the firmware's
+        // headtracker_dev_type table). SBUS Fast only applies to the SBUS UART.
+        const HEADTRACKER_TYPE_SBUS = 3;
+        const HEADTRACKER_TYPE_RX_CHANNELS = 4;
+        function updateHeadtrackerSbusSettingsVisibility() {
+            const type = Number($('#headtracker-type').val());
+            $('.headtracker-sbus').toggle(type === HEADTRACKER_TYPE_SBUS || type === HEADTRACKER_TYPE_RX_CHANNELS);
+            $('.headtracker-sbus-uart').toggle(type === HEADTRACKER_TYPE_SBUS);
+            // An SBUS frame has 16 channels; receiver channels go up to the firmware's maximum
+            $('#headtracker_pan_channel, #headtracker_tilt_channel, #headtracker_roll_channel').each(function () {
+                const input = $(this);
+                if (input.data('receiverMax') === undefined) {
+                    input.data('receiverMax', input.attr('max'));
+                }
+                input.attr('max', type === HEADTRACKER_TYPE_SBUS ? 16 : input.data('receiverMax'));
+            });
+        }
+
         // Wait for settings to load before triggering change event
         settingsPromise.then(function() {
             $i2cSpeed.trigger('change');
@@ -320,6 +338,8 @@ configurationTab.initialize = function (callback, scrollPosition) {
             updateIna226SettingsVisibility();
             updateMztcSettingsVisibility();
             bindMztcPresetSelector();
+            $('#headtracker-type').on('change', updateHeadtrackerSbusSettingsVisibility);
+            updateHeadtrackerSbusSettingsVisibility();
         }).catch(function(error) {
             console.error('Settings load failed, dependent controls not initialized:', error);
         });

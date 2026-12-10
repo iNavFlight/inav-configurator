@@ -282,7 +282,9 @@ var MSPCodes = {
     MSP2_SET_MZTC_SHUTTER:              0x2246,
     MSP2_SET_MZTC_IMAGE_PARAMS:         0x2247,
     MSP2_SET_MZTC_CORRECTION:           0x2248,
-    MSP2_SET_MZTC_VIGNETTING:           0x2249
+    MSP2_SET_MZTC_VIGNETTING:           0x2249,
+
+    MSP2_INAV_HEADTRACKER_SBUS:         0x2250
 
 };
 

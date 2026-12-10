@@ -155,6 +155,11 @@ const serialPortHelper = (function () {
             defaultBaud: 115200
         },
         {
+            name: 'SBUS_HEADTRACKER',
+            groups: ['peripherals'],
+            isUnique: true
+        },
+        {
             name: 'MZTC_CAMERA',
             groups: ['peripherals'],
             defaultBaud: 115200,
@@ -199,7 +204,8 @@ const serialPortHelper = (function () {
         'GIMBAL': 26,
         'HEADTRACKER': 27,
         'MZTC_CAMERA': 28,
-        'ESC_SRXL2': 29
+        'ESC_SRXL2': 29,
+        'SBUS_HEADTRACKER': 30
     };
 
     privateScope.identifierToName = {

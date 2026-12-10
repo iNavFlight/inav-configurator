@@ -15,9 +15,64 @@
                         type="checkbox" name="accel_on" /><span i18n="sensorsAccelSelect"></span></label> <label><input type="checkbox"
                         name="mag_on" /><span i18n="sensorsMagSelect"></span></label> <label><input type="checkbox" name="baro_on" /><span i18n="sensorsAltitudeSelect"></span></label> <label><input
                         type="checkbox" name="sonar_on" /><span i18n="sensorsSonarSelect"></span></label> <label><input type="checkbox" name="airspeed_on" /><span i18n="sensorsAirSpeedSelect"></span></label> <label><input
-                        type="checkbox" name="temperature_on" /><span i18n="sensorsTemperaturesSelect"></span></label><label><input type="checkbox" name="debug_on" /><span i18n="sensorsDebugSelect"></span></label>
+                        type="checkbox" name="temperature_on" /><span i18n="sensorsTemperaturesSelect"></span></label><label><input type="checkbox" name="debug_on" /><span i18n="sensorsDebugSelect"></span></label><label><input type="checkbox" name="sbus_headtracker_on" /><span i18n="sensorsSbusHeadtrackerSelect"></span></label>
 
                     <a class="debug-trace" href="javascript:void(0);"><span i18n="sensorsDebugTrace"></span></a>
+                </div>
+            </div>
+        </div>
+        <div class="sbus-headtracker-debug">
+            <div class="sbus-headtracker-grid">
+                <div class="sbus-headtracker-card sbus-headtracker-axis">
+                    <div class="sbus-headtracker-card-title" i18n="sensorsSbusPan"></div>
+                    <dl>
+                        <dt i18n="sensorsSbusChannel"></dt><dd class="sbus-headtracker-pan-channel">—</dd>
+                        <dt i18n="sensorsSbusInputRaw"></dt><dd class="sbus-headtracker-pan-value">—</dd>
+                        <dt i18n="sensorsSbusMin"></dt><dd class="sbus-headtracker-pan-min">—</dd>
+                        <dt i18n="sensorsSbusMax"></dt><dd class="sbus-headtracker-pan-max">—</dd>
+                        <dt i18n="sensorsSbusEstimatedCenter"></dt><dd class="sbus-headtracker-pan-center">—</dd>
+                        <dt i18n="sensorsSbusOutput"></dt><dd class="sbus-headtracker-pan-output">—</dd>
+                    </dl>
+                    <svg class="sbus-headtracker-dial sbus-headtracker-pan-dial" viewBox="0 0 200 200" role="img"><circle class="sbus-dial-track" cx="100" cy="100" r="75"></circle><g class="sbus-dial-ticks"></g><line class="sbus-dial-needle" x1="100" y1="100" x2="100" y2="42" visibility="hidden"></line><circle class="sbus-dial-hub" cx="100" cy="100" r="5"></circle></svg>
+                </div>
+                <div class="sbus-headtracker-card sbus-headtracker-axis">
+                    <div class="sbus-headtracker-card-title" i18n="sensorsSbusTilt"></div>
+                    <dl>
+                        <dt i18n="sensorsSbusChannel"></dt><dd class="sbus-headtracker-tilt-channel">—</dd>
+                        <dt i18n="sensorsSbusInputRaw"></dt><dd class="sbus-headtracker-tilt-value">—</dd>
+                        <dt i18n="sensorsSbusMin"></dt><dd class="sbus-headtracker-tilt-min">—</dd>
+                        <dt i18n="sensorsSbusMax"></dt><dd class="sbus-headtracker-tilt-max">—</dd>
+                        <dt i18n="sensorsSbusEstimatedCenter"></dt><dd class="sbus-headtracker-tilt-center">—</dd>
+                        <dt i18n="sensorsSbusOutput"></dt><dd class="sbus-headtracker-tilt-output">—</dd>
+                    </dl>
+                    <svg class="sbus-headtracker-dial sbus-headtracker-tilt-dial" viewBox="0 0 200 200" role="img"><path class="sbus-dial-track" d="M 100 25 A 75 75 0 0 1 100 175"></path><g class="sbus-dial-ticks"></g><line class="sbus-dial-needle" x1="100" y1="100" x2="158" y2="100" visibility="hidden"></line><circle class="sbus-dial-hub" cx="100" cy="100" r="5"></circle></svg>
+                </div>
+                <div class="sbus-headtracker-card sbus-headtracker-axis">
+                    <div class="sbus-headtracker-card-title" i18n="sensorsSbusRoll"></div>
+                    <dl>
+                        <dt i18n="sensorsSbusChannel"></dt><dd class="sbus-headtracker-roll-channel">—</dd>
+                        <dt i18n="sensorsSbusInputRaw"></dt><dd class="sbus-headtracker-roll-value">—</dd>
+                        <dt i18n="sensorsSbusMin"></dt><dd class="sbus-headtracker-roll-min">—</dd>
+                        <dt i18n="sensorsSbusMax"></dt><dd class="sbus-headtracker-roll-max">—</dd>
+                        <dt i18n="sensorsSbusEstimatedCenter"></dt><dd class="sbus-headtracker-roll-center">—</dd>
+                        <dt i18n="sensorsSbusOutput"></dt><dd class="sbus-headtracker-roll-output">—</dd>
+                    </dl>
+                    <svg class="sbus-headtracker-dial sbus-headtracker-roll-dial" viewBox="0 0 200 130" role="img"><path class="sbus-dial-track" d="M 25 100 A 75 75 0 0 1 175 100"></path><g class="sbus-dial-ticks"></g><line class="sbus-dial-needle" x1="100" y1="100" x2="100" y2="42" visibility="hidden"></line><circle class="sbus-dial-hub" cx="100" cy="100" r="5"></circle></svg>
+                </div>
+                <div class="sbus-headtracker-card sbus-headtracker-diagnostics">
+                    <div class="sbus-headtracker-card-title" i18n="sensorsSbusDiagnostics"></div>
+                    <div class="sbus-headtracker-diagnostics-grid">
+                        <div class="sbus-headtracker-metric sbus-headtracker-status-metric"><span i18n="sensorsSbusHeadtrackerStatus"></span><strong class="sbus-headtracker-status">—</strong></div>
+                        <div class="sbus-headtracker-metric"><span i18n="sensorsSbusBytesReceived"></span><strong class="sbus-headtracker-bytes">—</strong></div>
+                        <div class="sbus-headtracker-metric"><span i18n="sensorsSbusFramesReceived"></span><strong class="sbus-headtracker-frames">—</strong></div>
+                        <div class="sbus-headtracker-metric"><span i18n="sensorsSbusFramesAccepted"></span><strong class="sbus-headtracker-accepted">—</strong></div>
+                        <div class="sbus-headtracker-metric"><span i18n="sensorsSbusFailsafeFrames"></span><strong class="sbus-headtracker-failsafe">—</strong></div>
+                        <div class="sbus-headtracker-metric"><span i18n="sensorsSbusSignalLossFrames"></span><strong class="sbus-headtracker-signal-loss">—</strong></div>
+                        <div class="sbus-headtracker-metric"><span i18n="sensorsSbusBadEndByte"></span><strong class="sbus-headtracker-bad-end-byte">—</strong></div>
+                        <div class="sbus-headtracker-metric"><span i18n="sensorsSbusGapResets"></span><strong class="sbus-headtracker-gap-resets">—</strong></div>
+                        <div class="sbus-headtracker-metric"><span i18n="sensorsSbusLastFrameFlags"></span><strong><span class="sbus-headtracker-last-flags">—</span> / <span class="sbus-headtracker-last-end-byte">—</span></strong></div>
+                    </div>
+                    <p class="sbus-headtracker-note"><span i18n="sensorsSbusRawUnits"></span> <span i18n="sensorsSbusCountersNote"></span></p>
                 </div>
             </div>
         </div>

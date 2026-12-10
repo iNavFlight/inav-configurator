@@ -1612,6 +1612,36 @@
     "configurationHeadtrackerType": {
         "message": "Head tracker type"
     },
+    "configurationHeadtrackerSbusPanChannel": {
+        "message": "Pan channel"
+    },
+    "configurationHeadtrackerSbusTiltChannel": {
+        "message": "Tilt channel"
+    },
+    "configurationHeadtrackerSbusRollChannel": {
+        "message": "Roll channel"
+    },
+    "configurationHeadtrackerSbusFast": {
+        "message": "SBUS Fast input (200000 baud)"
+    },
+    "configurationHeadtrackerSbusInverted": {
+        "message": "Inverted SBUS input"
+    },
+    "configurationHeadtrackerSbusInvertedHelp": {
+        "message": "On for standard (inverted) SBUS. Turn off if the signal reaches the UART non-inverted, for example through an external inverter on an F4 or AT32 board. Also applies to the SBUS output on the same UART's TX."
+    },
+    "configurationHeadtrackerCenterOnAnyFlip": {
+        "message": "Recenter on every switch flip"
+    },
+    "configurationHeadtrackerCenterOnAnyFlipHelp": {
+        "message": "Off: HEADTRACKER CENTER takes the center when it is switched on. On: it also takes the center when it is switched off, so every flip of a toggle switch recenters."
+    },
+    "configurationHeadtrackerSbusDjiG3Fix": {
+        "message": "DJI G3 Deviation Fix"
+    },
+    "configurationHeadtrackerSbusDjiG3FixHelp": {
+        "message": "Stops the gimbal swinging to an end stop when the goggles point nearly straight up or down. Head trackers such as the DJI Goggles 3 flip pan and roll by about 180° there: this ignores those flips and holds pan and roll while tilt is over 75° from center or the goggles are upside down."
+    },
     "configurationHeadtrackerPanRatio": {
         "message": "Head tracker pan movement ratio"
     },
@@ -1821,6 +1851,9 @@
     },
     "portsFunction_HEADTRACKER": {
         "message": "Serial Headtracker"
+    },
+    "portsFunction_SBUS_HEADTRACKER": {
+        "message": "SBUS Headtracker"
     },
     "portsFunction_MZTC_CAMERA": {
         "message": "MassZero Thermal Camera"
@@ -2784,6 +2817,81 @@
     },
     "sensorsInfo": {
         "message": "Keep in mind that using fast update periods and rendering multiple graphs at the same time is resource heavy and will burn your battery quicker if you use a laptop.<br />We recommend to only render graphs for sensors you are interested in while using reasonable update periods."
+    },
+    "sensorsSbusHeadtrackerStatus": {
+        "message": "Input status"
+    },
+    "sensorsSbusWaiting": {
+        "message": "Waiting for SBUS data"
+    },
+    "sensorsSbusSignalDetected": {
+        "message": "Receiving valid frames"
+    },
+    "sensorsSbusNoSignal": {
+        "message": "No valid frames"
+    },
+    "sensorsSbusChannelAbove16": {
+        "message": "Channel above 16: SBUS has 16 channels"
+    },
+    "sensorsSbusPan": {
+        "message": "Pan"
+    },
+    "sensorsSbusTilt": {
+        "message": "Tilt"
+    },
+    "sensorsSbusRoll": {
+        "message": "Roll"
+    },
+    "sensorsSbusChannel": {
+        "message": "Channel"
+    },
+    "sensorsSbusInputRaw": {
+        "message": "Input (raw)"
+    },
+    "sensorsSbusMin": {
+        "message": "Min"
+    },
+    "sensorsSbusMax": {
+        "message": "Max"
+    },
+    "sensorsSbusEstimatedCenter": {
+        "message": "Middle of min/max"
+    },
+    "sensorsSbusOutput": {
+        "message": "Output"
+    },
+    "sensorsSbusDiagnostics": {
+        "message": "SBUS link"
+    },
+    "sensorsSbusBytesReceived": {
+        "message": "Bytes received"
+    },
+    "sensorsSbusFramesReceived": {
+        "message": "Frames received"
+    },
+    "sensorsSbusFramesAccepted": {
+        "message": "Frames accepted"
+    },
+    "sensorsSbusFailsafeFrames": {
+        "message": "Failsafe frames"
+    },
+    "sensorsSbusSignalLossFrames": {
+        "message": "Signal-loss frames"
+    },
+    "sensorsSbusBadEndByte": {
+        "message": "Bad end byte"
+    },
+    "sensorsSbusGapResets": {
+        "message": "Partial frames dropped"
+    },
+    "sensorsSbusLastFrameFlags": {
+        "message": "Last flags / end byte"
+    },
+    "sensorsSbusRawUnits": {
+        "message": "Values are raw SBUS (0-2047)."
+    },
+    "sensorsSbusCountersNote": {
+        "message": "Counters run since the flight controller was powered on."
     },
     "sensorsRefresh": {
         "message": "Refresh:"
@@ -6939,6 +7047,9 @@
     },
     "sensorsDebugSelect": {
         "message": "Debug"
+    },
+    "sensorsSbusHeadtrackerSelect": {
+        "message": "SBUS Headtracker"
     },
     "sensorsDebugTrace": {
         "message": "Open Debug Trace"

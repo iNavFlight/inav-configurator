@@ -391,6 +391,53 @@
                             <span data-i18n="configurationHeadtrackerRollRatio"></span>
                         </label>
                     </div>
+                    <div class="headtracker-sbus">
+                        <div class="number">
+                            <input type="number" data-step="1" min="1" max="34" id="headtracker_pan_channel" data-setting="headtracker_pan_channel">
+                            <label for="headtracker_pan_channel">
+                                <span data-i18n="configurationHeadtrackerSbusPanChannel">Pan channel</span>
+                            </label>
+                        </div>
+                        <div class="number">
+                            <input type="number" data-step="1" min="1" max="34" id="headtracker_tilt_channel" data-setting="headtracker_tilt_channel">
+                            <label for="headtracker_tilt_channel">
+                                <span data-i18n="configurationHeadtrackerSbusTiltChannel">Tilt channel</span>
+                            </label>
+                        </div>
+                        <div class="number">
+                            <input type="number" data-step="1" min="1" max="34" id="headtracker_roll_channel" data-setting="headtracker_roll_channel">
+                            <label for="headtracker_roll_channel">
+                                <span data-i18n="configurationHeadtrackerSbusRollChannel">Roll channel</span>
+                            </label>
+                        </div>
+                        <div class="checkbox headtracker-sbus-uart">
+                            <input type="checkbox" class="toggle" id="headtracker_sbus_fast" data-setting="headtracker_sbus_fast">
+                            <label for="headtracker_sbus_fast">
+                                <span data-i18n="configurationHeadtrackerSbusFast">SBUS Fast input (200000 baud)</span>
+                            </label>
+                        </div>
+                        <div class="checkbox headtracker-sbus-uart">
+                            <input type="checkbox" class="toggle" id="headtracker_sbus_inverted" data-setting="headtracker_sbus_inverted">
+                            <label for="headtracker_sbus_inverted">
+                                <span data-i18n="configurationHeadtrackerSbusInverted">Inverted SBUS input</span>
+                            </label>
+                            <div for="headtracker_sbus_inverted" class="helpicon cf_tip" data-i18n_title="configurationHeadtrackerSbusInvertedHelp"></div>
+                        </div>
+                        <div class="checkbox">
+                            <input type="checkbox" class="toggle" id="headtracker_center_on_any_flip" data-setting="headtracker_center_on_any_flip">
+                            <label for="headtracker_center_on_any_flip">
+                                <span data-i18n="configurationHeadtrackerCenterOnAnyFlip">Recenter on every switch flip</span>
+                            </label>
+                            <div for="headtracker_center_on_any_flip" class="helpicon cf_tip" data-i18n_title="configurationHeadtrackerCenterOnAnyFlipHelp"></div>
+                        </div>
+                        <div class="checkbox">
+                            <input type="checkbox" class="toggle" id="headtracker_sbus_dji_g3_fix" data-setting="headtracker_sbus_dji_g3_fix">
+                            <label for="headtracker_sbus_dji_g3_fix">
+                                <span data-i18n="configurationHeadtrackerSbusDjiG3Fix">DJI G3 Deviation Fix</span>
+                            </label>
+                            <div for="headtracker_sbus_dji_g3_fix" class="helpicon cf_tip" data-i18n_title="configurationHeadtrackerSbusDjiG3FixHelp"></div>
+                        </div>
+                    </div>
                 </div>
             </div>
 

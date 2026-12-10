@@ -13,6 +13,163 @@
     margin: 0 5px 0 0;
 }
 
+.tab-sensors .sbus-headtracker-debug {
+    clear: both;
+    display: none;
+    width: 100%;
+    margin-bottom: 10px;
+}
+
+.tab-sensors .sbus-headtracker-debug.is-visible {
+    display: block;
+}
+
+.tab-sensors .sbus-headtracker-grid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 10px;
+}
+
+.tab-sensors .sbus-headtracker-card {
+    float: none;
+    flex: 1 1 calc(33.333% - 10px);
+    width: auto;
+    min-width: 0;
+    padding: 10px;
+    box-sizing: border-box;
+    margin: 0;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    background: #fff;
+    color: #222;
+}
+
+.tab-sensors .sbus-headtracker-card-title {
+    margin-bottom: 8px;
+    font-weight: bold;
+}
+
+.tab-sensors .sbus-headtracker-diagnostics {
+    flex-basis: 100%;
+}
+
+.tab-sensors .sbus-headtracker-axis dl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px 10px;
+    margin: 0;
+}
+
+.tab-sensors .sbus-headtracker-axis dt,
+.tab-sensors .sbus-headtracker-axis dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.tab-sensors .sbus-headtracker-axis dd {
+    text-align: right;
+    font-weight: bold;
+}
+
+.tab-sensors .sbus-headtracker-dial {
+    display: block;
+    width: 100%;
+    max-width: 210px;
+    height: auto;
+    margin: 12px auto 0;
+    overflow: visible;
+}
+
+.tab-sensors .sbus-headtracker-roll-dial {
+    max-width: 250px;
+}
+
+.tab-sensors .sbus-dial-track {
+    fill: none;
+    stroke: #b9c2c9;
+    stroke-width: 3;
+}
+
+.tab-sensors .sbus-dial-tick {
+    stroke: #7c8790;
+    stroke-width: 1.5;
+}
+
+.tab-sensors .sbus-dial-tick.major {
+    stroke: #39454e;
+    stroke-width: 2.5;
+}
+
+.tab-sensors .sbus-dial-needle {
+    stroke: #d63a32;
+    stroke-width: 3;
+    stroke-linecap: round;
+    transition: x2 100ms linear, y2 100ms linear;
+}
+
+.tab-sensors .sbus-dial-hub {
+    fill: #d63a32;
+    stroke: #fff;
+    stroke-width: 2;
+}
+
+.tab-sensors .sbus-headtracker-diagnostics-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.tab-sensors .sbus-headtracker-metric {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 6px 8px;
+    border-radius: 3px;
+    background: #f3f3f3;
+}
+
+.tab-sensors .sbus-headtracker-metric strong {
+    overflow-wrap: anywhere;
+}
+
+.tab-sensors .sbus-headtracker-status-metric {
+    grid-column: span 2;
+}
+
+.tab-sensors .sbus-headtracker-note {
+    margin-bottom: 0;
+}
+
+@media (max-width: 1100px) {
+    .tab-sensors .sbus-headtracker-card {
+        flex-basis: calc(50% - 10px);
+    }
+
+    .tab-sensors .sbus-headtracker-diagnostics {
+        flex-basis: 100%;
+    }
+
+    .tab-sensors .sbus-headtracker-diagnostics-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    .tab-sensors .sbus-headtracker-card {
+        flex-basis: 100%;
+    }
+
+    .tab-sensors .sbus-headtracker-diagnostics-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .tab-sensors .sbus-headtracker-status-metric {
+        grid-column: span 1;
+    }
+}
+
 .tab-sensors .wrapper {
     display: none;
 }
