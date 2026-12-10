@@ -13,6 +13,7 @@ import features from './../js/feature_framework';
 import { mixer, PLATFORM } from './../js/model';
 import timeout from './../js/timeouts';
 import interval from './../js/intervals';
+import motorReorderOutputs from './../js/motorReorderOutputs';
 
 /* Phase 0 of the firmware's calibration state machine, which is also how the
  * sequence is called off. Out here because cleanup() needs it too. */
@@ -48,6 +49,9 @@ outputsTab.initialize = function (callback) {
         mspHelper.loadMiscV2,
         mspHelper.loadFeatures,
         mspHelper.load3dConfig,
+        /* Ends a motor reorder sequence that may still be running before the
+         * motor values are read, and finds out whether the firmware can do it. */
+        motorReorderOutputs.probeFirmware,
         mspHelper.loadMotors,
         mspHelper.loadMotorMixRules,
         mspHelper.loadServoMixRules,
@@ -939,6 +943,24 @@ outputsTab.initialize = function (callback) {
 
         $motorsEnableTestMode.trigger('change');
 
+        motorReorderOutputs.init({
+            isArmed: function () {
+                return self.armed;
+            },
+            // The dialog drives the motors through the firmware's motor wizard. A
+            // motor test value left standing would keep its motor running next to
+            // it, so the sliders go back to stop and stay locked while it is open.
+            onOpen: function () {
+                if ($motorsEnableTestMode.is(':checked')) {
+                    $motorsEnableTestMode.prop('checked', false).trigger('change');
+                }
+                $motorsEnableTestMode.prop('disabled', true);
+            },
+            onClose: function () {
+                $motorsEnableTestMode.prop('disabled', self.armed || !self.allowTestMode);
+            },
+        });
+
         function getPeriodicMotorOutput() {
             MSP.send_message(MSPCodes.MSP_MOTOR, false, false, getPeriodicServoOutput);
         }
@@ -986,7 +1008,7 @@ outputsTab.initialize = function (callback) {
                 $motorsEnableTestMode.prop('disabled', true);
                 $motorsEnableTestMode.prop('checked', false);
             } else {
-                if (self.allowTestMode) {
+                if (self.allowTestMode && !motorReorderOutputs.isOpen()) {
                     $motorsEnableTestMode.prop('disabled', false);
                 }
             }
@@ -994,6 +1016,7 @@ outputsTab.initialize = function (callback) {
             if (previousArmState != self.armed) {
                 console.log('arm state change detected');
                 $motorsEnableTestMode.trigger('change');
+                motorReorderOutputs.refresh();
             }
         }
 
@@ -1041,6 +1064,9 @@ outputsTab.initialize = function (callback) {
 };
 
 outputsTab.cleanup = function (callback) {
+    // Stops a motor the reorder dialog may have running and removes the dialog
+    motorReorderOutputs.cleanup();
+
     /*
      * Leaving the tab takes the Abort button with it, so the sequence it would
      * have stopped is called off here instead. The firmware is holding full
