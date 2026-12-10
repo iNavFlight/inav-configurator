@@ -313,10 +313,14 @@ configurationTab.initialize = function (callback, scrollPosition) {
 
         });
 
-        // SBUS-only head tracker settings. 3 is HEADTRACKER_SBUS in the firmware's headtracker_dev_type table.
+        // Head tracker channel settings, used by SBUS and RX_CHANNELS (3 and 4 in the firmware's
+        // headtracker_dev_type table). SBUS Fast only applies to the SBUS UART.
         const HEADTRACKER_TYPE_SBUS = 3;
+        const HEADTRACKER_TYPE_RX_CHANNELS = 4;
         function updateHeadtrackerSbusSettingsVisibility() {
-            $('.headtracker-sbus').toggle(Number($('#headtracker-type').val()) === HEADTRACKER_TYPE_SBUS);
+            const type = Number($('#headtracker-type').val());
+            $('.headtracker-sbus').toggle(type === HEADTRACKER_TYPE_SBUS || type === HEADTRACKER_TYPE_RX_CHANNELS);
+            $('.headtracker-sbus-uart').toggle(type === HEADTRACKER_TYPE_SBUS);
         }
 
         // Wait for settings to load before triggering change event

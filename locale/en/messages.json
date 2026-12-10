@@ -1613,13 +1613,13 @@
         "message": "Head tracker type"
     },
     "configurationHeadtrackerSbusPanChannel": {
-        "message": "SBUS pan channel"
+        "message": "Pan channel"
     },
     "configurationHeadtrackerSbusTiltChannel": {
-        "message": "SBUS tilt channel"
+        "message": "Tilt channel"
     },
     "configurationHeadtrackerSbusRollChannel": {
-        "message": "SBUS roll channel"
+        "message": "Roll channel"
     },
     "configurationHeadtrackerSbusFast": {
         "message": "SBUS Fast input (200000 baud)"
