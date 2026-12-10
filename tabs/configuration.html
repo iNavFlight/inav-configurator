@@ -365,6 +365,7 @@
             <div class="config-section gui_box grey config-headtracker">
                 <div class="gui_box_titlebar">
                     <div class="spacer_box_title" data-i18n="configurationHeadtracker"></div>
+                    <div class="helpicon cf_tip" data-i18n_title="configurationHeadtrackerHelp"></div>
                 </div>
                 <div class="spacer_box">
                     <div class="number">
@@ -372,6 +373,7 @@
                         <label for="headtrack-type">
                             <span data-i18n="configurationHeadtrackerType"></span>
                         </label>
+                        <div for="headtracker-type" class="helpicon cf_tip" data-i18n_title="configurationHeadtrackerTypeHelp"></div>
                     </div>
                     <div class="number">
                         <input type="number" data-step="0.01" min="0" max="5" id="headtracker_pan_ratio" data-setting="headtracker_pan_ratio">
@@ -390,6 +392,62 @@
                         <label for="headtracker_roll_ratio">
                             <span data-i18n="configurationHeadtrackerRollRatio"></span>
                         </label>
+                    </div>
+                    <div class="number dji-rc-channel-fields" hidden>
+                        <input type="number" min="0" max="32" id="headtracker_dji_rc_pitch_channel" data-setting="headtracker_dji_rc_pitch_channel">
+                        <label for="headtracker_dji_rc_pitch_channel">
+                            <span data-i18n="configurationHeadtrackerDjiRcPitchChannel"></span>
+                        </label>
+                        <div for="headtracker_dji_rc_pitch_channel" class="helpicon cf_tip" data-i18n_title="configurationHeadtrackerDjiRcChannelHelp"></div>
+                    </div>
+                    <div class="number dji-rc-channel-fields" hidden>
+                        <input type="number" min="0" max="32" id="headtracker_dji_rc_yaw_channel" data-setting="headtracker_dji_rc_yaw_channel">
+                        <label for="headtracker_dji_rc_yaw_channel">
+                            <span data-i18n="configurationHeadtrackerDjiRcYawChannel"></span>
+                        </label>
+                        <div for="headtracker_dji_rc_yaw_channel" class="helpicon cf_tip" data-i18n_title="configurationHeadtrackerDjiRcChannelHelp"></div>
+                    </div>
+                    <div class="number dji-rc-channel-fields" hidden>
+                        <input type="number" min="0" max="32" id="headtracker_dji_rc_roll_channel" data-setting="headtracker_dji_rc_roll_channel">
+                        <label for="headtracker_dji_rc_roll_channel">
+                            <span data-i18n="configurationHeadtrackerDjiRcRollChannel"></span>
+                        </label>
+                        <div for="headtracker_dji_rc_roll_channel" class="helpicon cf_tip" data-i18n_title="configurationHeadtrackerDjiRcChannelHelp"></div>
+                    </div>
+                    <div class="number dji-sbus-fields" hidden>
+                        <input type="number" min="0" max="16" id="headtracker_dji_sbus_pitch_channel" data-setting="headtracker_dji_sbus_pitch_channel">
+                        <label for="headtracker_dji_sbus_pitch_channel">
+                            <span data-i18n="configurationHeadtrackerDjiSbusPitchChannel"></span>
+                        </label>
+                        <div for="headtracker_dji_sbus_pitch_channel" class="helpicon cf_tip" data-i18n_title="configurationHeadtrackerDjiSbusChannelHelp"></div>
+                    </div>
+                    <div class="number dji-sbus-fields" hidden>
+                        <input type="number" min="0" max="16" id="headtracker_dji_sbus_yaw_channel" data-setting="headtracker_dji_sbus_yaw_channel">
+                        <label for="headtracker_dji_sbus_yaw_channel">
+                            <span data-i18n="configurationHeadtrackerDjiSbusYawChannel"></span>
+                        </label>
+                        <div for="headtracker_dji_sbus_yaw_channel" class="helpicon cf_tip" data-i18n_title="configurationHeadtrackerDjiSbusChannelHelp"></div>
+                    </div>
+                    <div class="number dji-sbus-fields" hidden>
+                        <input type="number" min="0" max="16" id="headtracker_dji_sbus_roll_channel" data-setting="headtracker_dji_sbus_roll_channel">
+                        <label for="headtracker_dji_sbus_roll_channel">
+                            <span data-i18n="configurationHeadtrackerDjiSbusRollChannel"></span>
+                        </label>
+                        <div for="headtracker_dji_sbus_roll_channel" class="helpicon cf_tip" data-i18n_title="configurationHeadtrackerDjiSbusChannelHelp"></div>
+                    </div>
+                    <div class="select dji-sbus-fields" hidden>
+                        <select id="headtracker_dji_sbus_fast" data-setting="headtracker_dji_sbus_fast"></select>
+                        <label for="headtracker_dji_sbus_fast">
+                            <span data-i18n="configurationHeadtrackerDjiSbusFast"></span>
+                        </label>
+                        <div for="headtracker_dji_sbus_fast" class="helpicon cf_tip" data-i18n_title="configurationHeadtrackerDjiSbusFastHelp"></div>
+                    </div>
+                    <div class="select dji-sbus-fields" hidden>
+                        <select id="headtracker_dji_sbus_inverted" data-setting="headtracker_dji_sbus_inverted"></select>
+                        <label for="headtracker_dji_sbus_inverted">
+                            <span data-i18n="configurationHeadtrackerDjiSbusInverted"></span>
+                        </label>
+                        <div for="headtracker_dji_sbus_inverted" class="helpicon cf_tip" data-i18n_title="configurationHeadtrackerDjiSbusInvertedHelp"></div>
                     </div>
                 </div>
             </div>
