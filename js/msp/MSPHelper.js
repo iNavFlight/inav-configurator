@@ -205,6 +205,24 @@ var mspHelper = (function () {
                 FC.SENSOR_DATA.magnetometer[1] = data.getInt16(14, true) / 1090;
                 FC.SENSOR_DATA.magnetometer[2] = data.getInt16(16, true) / 1090;
                 break;
+            case MSPCodes.MSP2_INAV_MAG_CALIBRATION_STATUS:
+                // A short or error reply leaves the fields alone and marks them stale
+                FC.MAG_CALIBRATION_STATUS.valid = data.byteLength >= 10;
+                if (!FC.MAG_CALIBRATION_STATUS.valid) {
+                    break;
+                }
+                FC.MAG_CALIBRATION_STATUS.phase = data.getUint8(0);
+                FC.MAG_CALIBRATION_STATUS.failure = data.getUint8(1);
+                FC.MAG_CALIBRATION_STATUS.sidesRequired = data.getUint8(2);
+                FC.MAG_CALIBRATION_STATUS.sidesDone = data.getUint8(3);
+                FC.MAG_CALIBRATION_STATUS.side = data.getInt8(4);
+                FC.MAG_CALIBRATION_STATUS.sideBins = data.getUint8(5);
+                FC.MAG_CALIBRATION_STATUS.binsPerSide = data.getUint8(6);
+                FC.MAG_CALIBRATION_STATUS.binsForSide = data.getUint8(7);
+                FC.MAG_CALIBRATION_STATUS.residual = data.getUint16(8, true) / 10;    // % of the field
+                break;
+            case MSPCodes.MSP2_INAV_MAG_CALIBRATION_CANCEL:
+                break;
             case MSPCodes.MSP2_INAV_MAG_UNALIGNED:
                 // Calibrated, but NOT alignment-rotated -- unlike MSP_RAW_IMU's
                 // magnetometer field above, this is unaffected by the current

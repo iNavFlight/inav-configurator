@@ -992,6 +992,54 @@
     "magCalibOrientationReportFailed": {
         "message": "Could not read the compass alignment result after calibration -- check the connection and reopen this tab."
     },
+    "magGuidedTitle": {
+        "message": "Compass calibration"
+    },
+    "magGuidedChoose": {
+        "message": "Hold the aircraft still in each position shown and turn it slowly around the vertical until the bar under the picture is full. The order does not matter. Click a position to leave it out, if the aircraft is too large to turn on it. Press Start when ready."
+    },
+    "magGuidedTooFewSides": {
+        "message": "Choose at least two positions."
+    },
+    "magGuidedStart": {
+        "message": "Start"
+    },
+    "magGuidedCancel": {
+        "message": "Cancel"
+    },
+    "magGuidedRest": {
+        "message": "Hold the aircraft still in one of the remaining positions."
+    },
+    "magGuidedTurn": {
+        "message": "Keep this position and turn the aircraft slowly around the vertical until the bar is full."
+    },
+    "magGuidedSuccess": {
+        "message": "Compass calibrated and saved. Fit error: $1 % of the field."
+    },
+    "magGuidedFailCancelled": {
+        "message": "Calibration cancelled. The previous calibration is kept."
+    },
+    "magGuidedFailTimeout": {
+        "message": "No progress for a minute, calibration stopped. The previous calibration is kept."
+    },
+    "magGuidedFailSides": {
+        "message": "At least two positions are needed. The previous calibration is kept."
+    },
+    "magGuidedFailFit": {
+        "message": "The compass readings could not be fitted. Keep away from metal and magnets and try again. The previous calibration is kept."
+    },
+    "magGuidedFailRange": {
+        "message": "The result is out of range. Check the compass, keep away from metal and magnets and try again. The previous calibration is kept."
+    },
+    "magGuidedFailResidual": {
+        "message": "The compass readings lie $1 % of the field off the fitted shape: steel, magnets or powered wiring are too close. Move away from them and try again. The previous calibration is kept."
+    },
+    "magGuidedFailUnconstrained": {
+        "message": "The positions done don't pin down the compass offsets here: near the magnetic equator two opposite positions turn through the same circle, and with a steep field the opposite positions are needed. Add a position, best the opposite of one already done, or calibrate away from metal and powered wiring if the readings are noisy, and try again. The previous calibration is kept."
+    },
+    "magGuidedFailStart": {
+        "message": "The flight controller did not start the calibration. Check that the compass and the accelerometer work and that the aircraft is disarmed."
+    },
     "initialSetupOpflowCalibStarted": {
         "message": "Optic flow calibration started"
     },
@@ -3406,6 +3454,18 @@
     },
     "MagGainZText": {
         "message": "Gain Z"
+    },
+    "MagCalGuidedText": {
+        "message": "The button opens a guided calibration: hold the model in each position shown and turn it slowly around the vertical until its bar is full. Keep away from metal, magnets and electromagnets while calibrating. The result is saved on the flight controller."
+    },
+    "MagGainXYText": {
+        "message": "Gain XY"
+    },
+    "MagGainXZText": {
+        "message": "Gain XZ"
+    },
+    "MagGainYZText": {
+        "message": "Gain YZ"
     },
     "OpflowScaleText": {
         "message": "Scale"
