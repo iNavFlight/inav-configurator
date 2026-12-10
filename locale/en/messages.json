@@ -1624,6 +1624,12 @@
     "configurationHeadtrackerSbusFast": {
         "message": "SBUS Fast input (200000 baud)"
     },
+    "configurationHeadtrackerSbusDjiG3Fix": {
+        "message": "DJI G3 Deviation Fix"
+    },
+    "configurationHeadtrackerSbusDjiG3FixHelp": {
+        "message": "Stops the gimbal swinging to an end stop when the goggles point nearly straight up or down. Head trackers such as the DJI Goggles 3 flip pan and roll by about 180° there: this ignores those flips and holds pan and roll while tilt is over 75° from center or the goggles are upside down."
+    },
     "configurationHeadtrackerPanRatio": {
         "message": "Head tracker pan movement ratio"
     },
