@@ -1,0 +1,21 @@
+{
+    "fromVersion": "10",
+    "toVersion": "11",
+    "description": "INAV 10.x → 11.0 migration profile",
+
+    "commandRenames": {},
+
+    "settingRenames": {},
+
+    "valueReplacements": {
+        "acc_hardware": {
+            "ICM42605": "IXM426XX"
+        }
+    },
+
+    "removed": [],
+
+    "settingPatternMappings": [],
+
+    "warnings": []
+}
