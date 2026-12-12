@@ -238,7 +238,7 @@ portsTab.initialize = function (callback) {
             // function, so another function enabled on its port clears it.
             $cT.closest('tr').find('.function-select').each(function () {
                 const other = serialPortHelper.getRuleByName($(this).val());
-                if (other && other.soleFunction) {
+                if (other?.soleFunction) {
                     $(this).val('').trigger('change');
                 }
             });
