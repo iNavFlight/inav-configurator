@@ -66,9 +66,8 @@ const SW_LIMITS = {
 // Starting weights. Elevator butterfly compensation and the exact throws are
 // tuned per model later; these only have to point the right way.
 const SW_WEIGHTS = {
-    FLAP_ROLL: 30,           // flaps follow the ailerons (full span ailerons)
     SNAP_FLAP: 30,           // flaps follow the elevator: stick back = flaps down (snap flaps)
-    // Butterfly (crow braking) as MAX rules while its trigger is on: the same throws as the
+    // Butterfly brake as MAX rules while its trigger is on: the same throws as the
     // earlier FEATURE FLAPS rules at flaperon_throw_offset 200 (-100 % x 200 us = -40 % x 500 us)
     FLAP_BUTTERFLY: -40,     // flaps down
     AILERON_BUTTERFLY: 0.32, // x segment factor, ailerons up
@@ -108,7 +107,7 @@ function defaultBuild() {
     return {
         ailerons: 1,                    // segments per wing, 0..4 (elevons on a flying wing: 1..4)
         singleAileron: false,           // one servo drives both ailerons (only with 1 segment)
-        aileronFactors: [100],          // % per segment, inboard -> outboard
+        aileronFactors: [100],          // % per segment, inboard -> outboard; ailerons: outboard 100, inward never more
         differential: DIFFERENTIAL.RULES,
         differentialRatio: 0.6,         // down throw / up throw
         flaps: 0,                       // per wing, 0..2
@@ -117,6 +116,7 @@ function defaultBuild() {
         // Flaps as ailerons (full span ailerons) and flaps with the elevator (snap flaps), only
         // effective with flaps; with a camber switch only while it is in the middle (normal)
         fullSpanAilerons: true,
+        fullSpanFactor: 30,             // roll throw of the flaps with full span ailerons, %, at most the inner aileron's
         snapFlaps: false,
         // Flaperons: the ailerons also mixed as flaps (camber speed / thermal on the camber
         // switch) besides their aileron function; with or without flaps, not with one servo
@@ -174,6 +174,11 @@ function normalizeWing(b, d) {
     if (b.singleAileron) b.ailerons = 1;
     const factors = Array.isArray(b.aileronFactors) ? b.aileronFactors : [];
     b.aileronFactors = Array.from({ length: b.ailerons }, (_, i) => clampInt(factors[i], 10, 100, 100));
+    // Ailerons: the outboard segment has the full throw, each one further in the same or less
+    if (!wing && b.ailerons) {
+        b.aileronFactors[b.ailerons - 1] = 100;
+        for (let i = b.ailerons - 2; i >= 0; i--) b.aileronFactors[i] = Math.min(b.aileronFactors[i], b.aileronFactors[i + 1]);
+    }
     b.differential = oneOf(b.differential, DIFFERENTIAL, d.differential);
     // Elevons and a single aileron servo have no differential: the elevons also carry pitch,
     // and one servo cannot move the two ailerons by different amounts.
@@ -186,6 +191,7 @@ function normalizeWing(b, d) {
     b.camberFlaps = withFlaps(b.camberFlaps);
     b.flaperons = !!b.flaperons && b.ailerons > 0 && !wing && !b.singleAileron;
     b.fullSpanAilerons = withFlaps(b.fullSpanAilerons);
+    b.fullSpanFactor = Math.min(clampInt(b.fullSpanFactor, 10, 100, d.fullSpanFactor), b.aileronFactors[0] ?? 100);
     b.snapFlaps = withFlaps(b.snapFlaps);
 }
 
@@ -343,7 +349,7 @@ function elevonSurfaces(b, layout, side) {
 function flapRules(b, side, switches) {
     const camberMid = switches.camber('camberMid', 0);
     const rules = [];
-    if (b.fullSpanAilerons) rules.push({ input: SW_INPUT.STABILIZED_ROLL, weight: rollSign(side) * SW_WEIGHTS.FLAP_ROLL, ...camberMid });
+    if (b.fullSpanAilerons) rules.push({ input: SW_INPUT.STABILIZED_ROLL, weight: rollSign(side) * b.fullSpanFactor, ...camberMid });
     // pitch +1 = stick forward (elevator trailing edge down): flaps up, stick back: flaps down
     if (b.snapFlaps) rules.push({ input: SW_INPUT.STABILIZED_PITCH, weight: SW_WEIGHTS.SNAP_FLAP, ...camberMid });
     if (b.butterfly) rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.FLAP_BUTTERFLY, ...switches.butterfly });
@@ -808,14 +814,85 @@ function differentialOf(build) {
 }
 
 /*
+ * Camber and butterfly positions of flaps and ailerons: MAX rules that act in one switch
+ * position, set as servo outputs in the Throws Wizard. Alone in its position (the sticks
+ * centred, the other switch rules resting) such a rule puts the servo at
+ *   middle + trunc(trunc(servo rate x trunc(500 x rate / 100) / 100) x scale),
+ * scale = (max - middle) / 500 above the middle, (middle - min) / 500 below it, as float,
+ * clamped to min..max (servos.c:155-156, :843-874; MAX = 500, :694).
+ */
+const POSITION_ROLES = ['camberSpeed', 'camberThermal', 'butterfly'];
+const POSITION_SURFACES = ['flap', 'aileron'];
+const RULE_RATE_MAX = 1000;  // servoMixer_t.rate, servos.h:143
+
+const isPositionRule = (surface, r) => POSITION_SURFACES.includes(surface.role) && r.input === SW_INPUT.MAX
+    && POSITION_ROLES.includes(r.when);
+
+// Servo output of a position rule with rule rate `rate`; cfg: { min, max, middle, rate }
+function positionOutput(cfg, rate) {
+    const mix = Math.trunc(cfg.rate * Math.trunc(500 * rate / 100) / 100);
+    const scale = Math.fround((mix > 0 ? cfg.max - cfg.middle : cfg.middle - cfg.min) / 500);
+    return Math.max(cfg.min, Math.min(cfg.max, cfg.middle + Math.trunc(Math.fround(mix * scale))));
+}
+
+/*
+ * Rule rate for the servo output us (limited to min..max): whole %, the closest output of the
+ * rounded rate and its neighbours (the firmware truncates), within the int16 limit and never 0
+ * (a rate of 0 ends the firmware's rule list, servos.c:170). keep: a rate that stays as long
+ * as it gives that output (so an untouched position is not rewritten); its sign also decides
+ * a position on the middle.
+ */
+function positionRate(cfg, us, keep) {
+    const want = Math.max(cfg.min, Math.min(cfg.max, Math.round(us)));
+    if (keep && positionOutput(cfg, keep) === want) return keep;
+    const d = want - cfg.middle;
+    const span = d > 0 ? cfg.max - cfg.middle : cfg.middle - cfg.min;
+    const r = span && cfg.rate ? Math.round(d * 10000 / (cfg.rate * span)) : 0;
+    const fit = (x) => Math.max(-RULE_RATE_MAX, Math.min(RULE_RATE_MAX, x)) || Math.sign(keep) || 1;
+    const miss = (x) => Math.abs(positionOutput(cfg, x) - want);
+    return [r, r - 1, r + 1].map(fit).reduce((best, x) => (miss(x) < miss(best) ? x : best));
+}
+
+/*
  * Endpoints the Throws Wizard saved, by servo number, with what they were set for (keepsThrows).
- * servos: [{ index, min, max, rate }]; servoOf: { surfaceId: servo number };
+ * servos: [{ index, min, max, rate, positions? }]; servoOf: { surfaceId: servo number };
  * differential: differentialOf() the build on the FC.
+ * positions: { role: { us, rate, condition } }, the camber and butterfly positions of the
+ * servo as saved (keptPosition).
  */
 function throwsMemory(servos, servoOf, differential) {
     const surfaceOf = new Map(Object.entries(servoOf).map(([id, index]) => [index, id]));
     return Object.fromEntries(servos.map((s) => [s.index,
-        { surface: surfaceOf.get(s.index), direction: Math.sign(s.rate) || 1, min: s.min, max: s.max, differential }]));
+        { surface: surfaceOf.get(s.index), direction: Math.sign(s.rate) || 1, min: s.min, max: s.max, differential,
+            ...(s.positions ? { positions: s.positions } : {}) }]));
+}
+
+/*
+ * Output of a camber or butterfly position the Throws Wizard set, for rule r of identified
+ * servo x, or null: kept for the same surface and servo direction while the FC still has the
+ * rate the Throws Wizard wrote (rules: the FC's servo rules before the run). The output is
+ * what stays; the rate follows the endpoints of this run.
+ */
+function keptPosition(x, r, throws, rules) {
+    const saved = throws?.[x.index];
+    const pos = saved?.positions?.[r.when];
+    if (!pos || saved.surface !== x.a.surface || saved.direction !== x.a.measured) return null;
+    const still = (rules || []).some((f) => f.target === x.index && f.input === SW_INPUT.MAX
+        && f.condition === pos.condition && f.rate === pos.rate);
+    return still ? pos : null;
+}
+
+// The Throws Wizard's memory after a run: the positions of the identified servos as this run
+// kept them (with the rate and condition it wrote), every other entry as it was
+function throwsAfterRun(throws, identified, positions) {
+    if (!throws) return throws;
+    const out = { ...throws };
+    identified.forEach(({ index }) => {
+        if (!out[index]) return;
+        const { positions: _old, ...entry } = out[index];
+        out[index] = positions[index] ? { ...entry, positions: positions[index] } : entry;
+    });
+    return out;
 }
 
 // Are the endpoints in cfg still the ones set in the Throws Wizard (saved: its throwsMemory
@@ -888,10 +965,13 @@ function mixerRule(target, r, conditions) {
  *                    (default 1000/2000/1500)
  * opts.previous:     endpointMemory() of the last applied run, or null
  * opts.throws:       throwsMemory() of the Throws Wizard since, or null
+ * opts.rules:        the FC's servo rules before the run [{ target, input, rate, condition }]
+ *                    (camber and butterfly positions of the Throws Wizard, keptPosition)
  * opts.conditions:   logic condition index per rule condition, { camberMid, camberSpeed,
  *                    camberThermal } (planLogicConditions)
  * Returns { rules: [{ target, input, rate, speed, condition, whenInput?, whenSign? }],
- *           servos: [{ index, min, max, middle, rate, source: { min, max } }], problems }.
+ *           servos: [{ index, min, max, middle, rate, source: { min, max } }], problems,
+ *           throws: opts.throws as it is after this run (throwsAfterRun) }.
  * Nothing is returned if the identification has errors.
  */
 function buildMixer(generated, assignment, opts = {}) {
@@ -906,9 +986,18 @@ function buildMixer(generated, assignment, opts = {}) {
         .map(({ a, index }) => ({ a, index, surface: byId[a.surface],
             cfg: { min: 1000, max: 2000, middle: 1500, ...opts.servoConfig?.[index] } }));
     const kept = segmentsWithThrows(identified, opts.throws, generated.build);
-    const rules = identified.flatMap((x) => x.surface.rules.map((r) => mixerRule(x.index, r, opts.conditions)));
     const servos = identified.map((x) => ({ index: x.index, middle: x.cfg.middle, rate: 100 * x.a.measured,
         ...servoEndpoints(x, generated.build, opts.previous?.[x.index], kept) }));
+    const positions = {};
+    const rules = identified.flatMap((x, k) => x.surface.rules.map((r) => {
+        const rule = mixerRule(x.index, r, opts.conditions);
+        const pos = isPositionRule(x.surface, r) ? keptPosition(x, r, opts.throws, opts.rules) : null;
+        if (pos) {
+            rule.rate = positionRate(servos[k], pos.us, pos.rate);
+            positions[x.index] = { ...positions[x.index], [r.when]: { us: pos.us, rate: rule.rate, condition: rule.condition } };
+        }
+        return rule;
+    }));
     // No rule on the first servo (nothing moved there, or its surface has no function): the lowest
     // servo of all rules sets where the servo outputs start (servos.c:159-183, getServoCount
     // 1 + max - min), so without a rule there every other servo would move one pad down. A rule
@@ -918,7 +1007,7 @@ function buildMixer(generated, assignment, opts = {}) {
     if (rules.length && !rules.some((r) => r.target === firstServo)) {
         rules.unshift({ target: firstServo, input: SW_INPUT.FEATURE_FLAPS, rate: 1, speed: 0, condition: -1, placeholder: true });
     }
-    return { rules, servos, problems };
+    return { rules, servos, problems, throws: throwsAfterRun(opts.throws, identified, positions) };
 }
 
 /*
@@ -1030,7 +1119,7 @@ function isFreeLogicCondition(c) {
  *   camberThermal: camber channel LOWER_THAN 1333       thermal position
  *   camberMid:     NOR(camberSpeed, camberThermal)      neutral: full span ailerons, snap flaps
  *                  (the wizard's; the Modes tab never changes it)
- *   butterfly:     butterfly channel GREATER_THAN 1666  crow braking (the Modes tab may turn it
+ *   butterfly:     butterfly channel GREATER_THAN 1666  butterfly brake (the Modes tab may turn it
  *                  into an AND of its own comparisons; the index stays)
  * Butterfly before camber: with butterfly on the camber rules rest, through helpers of the
  * wizard's own (only with both):
@@ -1336,6 +1425,11 @@ export {
     PRIMARY_ROLES,
     endpointMemory,
     throwsMemory,
+    POSITION_ROLES,
+    RULE_RATE_MAX,
+    isPositionRule,
+    positionOutput,
+    positionRate,
     differentialOf,
     controlChecks,
     expectedDeflection,

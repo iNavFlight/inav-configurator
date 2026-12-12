@@ -6253,10 +6253,7 @@
         "message": "INAV Configurator would like to know which kind of UAV you are configuring. Based on this information it will modify some default values to unlock the best flying performance. "
     },
     "defaultsDialogCraftName": {
-        "message": "Set Craft Name for Radio Wizard:"
-    },
-    "defaultsDialogCraftNameHint": {
-        "message": "Required. Up to 15 characters: A–Z, 0–9, space and _ . + # -. Shown in the header and the OSD, and the model name on the radio (GX12 and Pocket show the first 10)."
+        "message": "Set Craft Name"
     },
     "defaultsDialogCraftNameFailed": {
         "message": "The craft name did not reach the flight controller. Check the connection and pick the preset again."
@@ -7873,7 +7870,13 @@
         "message": "Aileron segments per wing"
     },
     "servoWizardAileronFactors": {
-        "message": "Throw per segment, inboard to outboard (%)"
+        "message": "Throw per segment, outboard to inboard (%)"
+    },
+    "servoWizardAileronFlapFactors": {
+        "message": "Throw per segment, outboard to inboard, then flap throw on full-span ailerons (%)"
+    },
+    "servoWizardFullSpanFactor": {
+        "message": "Flap throw on full-span ailerons (%)"
     },
     "servoWizardDifferential": {
         "message": "Aileron differential"
@@ -7888,10 +7891,10 @@
         "message": "Flaps per wing"
     },
     "servoWizardButterfly": {
-        "message": "Butterfly (crow)"
+        "message": "Butterfly brake"
     },
     "servoWizardButterflyHelp": {
-        "message": "Crow braking: flaps down, ailerons up, for steep and slow landing approaches. How butterfly is switched is still open (radio wizard / Modes tab). The elevator compensation is a placeholder; it has to be flown out on the model."
+        "message": "Butterfly brake: flaps down, ailerons up, for steep and slow landing approaches. How butterfly is switched is still open (radio wizard / Modes tab). The elevator compensation is a placeholder; it has to be flown out on the model."
     },
     "servoWizardCamberFlapsHelp": {
         "message": "The flaps change the camber of the wing on a 3-position switch with its own RC channel: up = speed (flaps a little up), neutral = normal, down = thermal (flaps a little down)."
@@ -7918,7 +7921,7 @@
         "message": "Open throws wizard"
     },
     "servoDeflectionsOpenHint": {
-        "message": "Endpoints and neutral point of every control surface, left and right on their own, set with a slider or as a number in us and measured on the airplane. Available once the servo wizard has run; can be opened any time later to set the throws found in flight."
+        "message": "Endpoints and neutral point of every control surface, and the speed, thermal and butterfly positions of flaps and ailerons, left and right on their own, set with a slider or as a number in us and measured on the airplane. Available once the servo wizard has run; can be opened any time later to set the throws found in flight."
     },
     "servoDeflectionsTitle": {
         "message": "Throws Wizard"
@@ -7936,7 +7939,7 @@
         "message": "Save to flight controller"
     },
     "servoDeflectionsSaveNote": {
-        "message": "Saving writes endpoints (min / max) and neutral point (middle) of the changed servos, reads them back and saves to EEPROM; the surfaces then go to their new neutral point. Mixer weights stay as they are; set them on the Mixer tab."
+        "message": "Saving writes endpoints (min / max) and neutral point (middle) of the changed servos and the mixer weights of the changed speed, thermal and butterfly positions, reads them back and saves to EEPROM; the surfaces then go to their new neutral point. All other mixer weights stay as they are; set them on the Mixer tab."
     },
     "servoDeflectionsSaved": {
         "message": "Control surface deflections saved to the flight controller."
@@ -7971,6 +7974,15 @@
     "servoDeflectionsFn_extended": {
         "message": "Extended"
     },
+    "servoDeflectionsFn_camberSpeed": {
+        "message": "Speed"
+    },
+    "servoDeflectionsFn_camberThermal": {
+        "message": "Thermal"
+    },
+    "servoDeflectionsFn_butterfly": {
+        "message": "Butterfly brake"
+    },
     "servoDeflectionsNoOutput": {
         "message": "The flight controller did not report the servo positions; nothing is held."
     },
@@ -7978,10 +7990,10 @@
         "message": "A servo could not be released ($1). Try again; nothing is saved while a servo is held."
     },
     "servoDeflectionsRestored": {
-        "message": "Throws not saved: the previous neutral points and endpoints were written back (RAM)."
+        "message": "Throws not saved: the previous neutral points, endpoints and positions were written back (RAM)."
     },
     "servoDeflectionsRestoreFailed": {
-        "message": "Writing back the previous neutral points and endpoints failed ($1): the flight controller may hold partly written values in RAM. Do not save; reconnect or power-cycle it."
+        "message": "Writing back the previous neutral points, endpoints and positions failed ($1): the flight controller may hold partly written values in RAM. Do not save; reconnect or power-cycle it."
     },
     "servoWizardHeldNoSave": {
         "message": "Not saved: a servo is still held or MANUAL is still set on the flight controller. Release it (or reconnect) and save again."
@@ -8230,7 +8242,7 @@
         "message": "Camber"
     },
     "servoWizardChannel_butterfly": {
-        "message": "Butterfly (crow)"
+        "message": "Butterfly brake"
     },
     "servoWizardChannel_gear": {
         "message": "Landing gear"
@@ -8568,6 +8580,9 @@
     "servoWizardPoseReleased": {
         "message": "The servos follow the mixer: a radio moves them. Click a function to show it on the servos again."
     },
+    "servoDeflectionsSaveArmed": {
+        "message": "The flight controller is armed: nothing was written."
+    },
     "servoWizardPoseArmed": {
         "message": "The flight controller is armed: no servo positions from the wizard."
     },
@@ -8593,7 +8608,7 @@
         "message": "Yaw stick right"
     },
     "servoWizardCheck_butterfly": {
-        "message": "Butterfly on (crow braking)"
+        "message": "Butterfly brake on"
     },
     "servoWizardCheck_camberSpeed": {
         "message": "Camber switch high (speed)"

@@ -5622,10 +5622,7 @@
         "message": "Der INAV Configurator möchte wissen, welche Art von UAV du konfigurierst. Auf Basis dieser Information passt er einige Standardwerte an, um die beste Flugleistung freizuschalten. "
     },
     "defaultsDialogCraftName": {
-        "message": "Craft Name für den Radio Wizard:"
-    },
-    "defaultsDialogCraftNameHint": {
-        "message": "Pflichtfeld. Bis zu 15 Zeichen: A–Z, 0–9, Leerzeichen und _ . + # -. Erscheint in der Kopfleiste und im OSD und ist der Modellname auf der Funke (GX12 und Pocket zeigen die ersten 10)."
+        "message": "Craft Name setzen"
     },
     "defaultsDialogCraftNameFailed": {
         "message": "Der Craft Name ist nicht beim Flight Controller angekommen. Verbindung prüfen und das Preset erneut wählen."
@@ -6864,7 +6861,13 @@
         "message": "Querruder-Segmente je Flügel"
     },
     "servoWizardAileronFactors": {
-        "message": "Ausschlag je Segment, innen → außen (%)"
+        "message": "Ausschlag je Segment, außen → innen (%)"
+    },
+    "servoWizardAileronFlapFactors": {
+        "message": "Ausschlag je Segment, außen → innen, dann Klappenausschlag bei Full Span Ailerons (%)"
+    },
+    "servoWizardFullSpanFactor": {
+        "message": "Klappenausschlag bei Full Span Ailerons (%)"
     },
     "servoWizardDifferential": {
         "message": "Querruder-Differenzierung"
@@ -6879,10 +6882,10 @@
         "message": "Wölbklappen je Flügel"
     },
     "servoWizardButterfly": {
-        "message": "Butterfly (Crow)"
+        "message": "Butterfly-Bremse"
     },
     "servoWizardButterflyHelp": {
-        "message": "Crow-Bremse: Wölbklappen runter, Querruder hoch, für steile und langsame Landeanflüge. Wie Butterfly geschaltet wird, ist noch offen (Radio Wizard / Modes-Tab). Der Höhenruder-Ausgleich ist ein Platzhalter und muss am Modell erflogen werden."
+        "message": "Butterfly-Bremse: Wölbklappen runter, Querruder hoch, für steile und langsame Landeanflüge. Wie Butterfly geschaltet wird, ist noch offen (Radio Wizard / Modes-Tab). Der Höhenruder-Ausgleich ist ein Platzhalter und muss am Modell erflogen werden."
     },
     "servoWizardCamberFlapsHelp": {
         "message": "Die Klappen verändern die Wölbung des Flügels über einen 3-Stufen-Schalter mit eigenem RC-Kanal: oben = Speed (Klappen etwas hoch), Neutral = normal, unten = Thermik (Klappen etwas runter)."
@@ -6909,7 +6912,7 @@
         "message": "Throws-Wizard öffnen"
     },
     "servoDeflectionsOpenHint": {
-        "message": "Endpunkte und Neutralpunkt jeder Steuerfläche, links und rechts einzeln, mit einem Schieber oder als Zahl in µs eingestellt und am Flugzeug gemessen. Verfügbar, sobald der Servo Wizard durchgelaufen ist; lässt sich jederzeit wieder öffnen, um erflogene Ausschläge einzustellen."
+        "message": "Endpunkte und Neutralpunkt jeder Steuerfläche und die Positionen Speed, Thermik und Butterfly von Wölbklappen und Querrudern, links und rechts einzeln, mit einem Schieber oder als Zahl in µs eingestellt und am Flugzeug gemessen. Verfügbar, sobald der Servo Wizard durchgelaufen ist; lässt sich jederzeit wieder öffnen, um erflogene Ausschläge einzustellen."
     },
     "servoDeflectionsTitle": {
         "message": "Throws-Wizard"
@@ -6927,7 +6930,7 @@
         "message": "Auf den Flight Controller schreiben"
     },
     "servoDeflectionsSaveNote": {
-        "message": "Speichern schreibt Endpunkte (min / max) und Neutralpunkt (Mitte) der geänderten Servos, liest sie zurück und speichert ins EEPROM; danach gehen die Flächen auf ihren neuen Neutralpunkt. Die Mixer-Gewichte bleiben, wie sie sind; sie werden im Mixer-Tab eingestellt."
+        "message": "Speichern schreibt Endpunkte (min / max) und Neutralpunkt (Mitte) der geänderten Servos und die Mixer-Gewichte der geänderten Positionen Speed, Thermik und Butterfly, liest sie zurück und speichert ins EEPROM; danach gehen die Flächen auf ihren neuen Neutralpunkt. Alle anderen Mixer-Gewichte bleiben, wie sie sind; sie werden im Mixer-Tab eingestellt."
     },
     "servoDeflectionsSaved": {
         "message": "Ruderausschläge auf den Flight Controller geschrieben."
@@ -6962,6 +6965,15 @@
     "servoDeflectionsFn_extended": {
         "message": "Ausgefahren"
     },
+    "servoDeflectionsFn_camberSpeed": {
+        "message": "Speed"
+    },
+    "servoDeflectionsFn_camberThermal": {
+        "message": "Thermik"
+    },
+    "servoDeflectionsFn_butterfly": {
+        "message": "Butterfly-Bremse"
+    },
     "servoDeflectionsNoOutput": {
         "message": "Der Flight Controller hat die Servostellungen nicht gemeldet; es wird nichts gehalten."
     },
@@ -6969,10 +6981,10 @@
         "message": "Ein Servo konnte nicht freigegeben werden ($1). Erneut versuchen; solange ein Servo gehalten wird, wird nichts gespeichert."
     },
     "servoDeflectionsRestored": {
-        "message": "Ausschläge nicht gespeichert: Die vorherigen Neutral- und Endpunkte wurden zurückgeschrieben (RAM)."
+        "message": "Ausschläge nicht gespeichert: Die vorherigen Neutral- und Endpunkte und Positionen wurden zurückgeschrieben (RAM)."
     },
     "servoDeflectionsRestoreFailed": {
-        "message": "Zurückschreiben der vorherigen Neutral- und Endpunkte fehlgeschlagen ($1): Der Flight Controller kann halb geschriebene Werte im RAM haben. Nicht speichern; neu verbinden oder neu starten."
+        "message": "Zurückschreiben der vorherigen Neutral- und Endpunkte und Positionen fehlgeschlagen ($1): Der Flight Controller kann halb geschriebene Werte im RAM haben. Nicht speichern; neu verbinden oder neu starten."
     },
     "servoWizardHeldNoSave": {
         "message": "Nicht gespeichert: Ein Servo wird noch gehalten oder MANUAL ist noch gesetzt. Freigeben (oder neu verbinden) und erneut speichern."
@@ -7221,7 +7233,7 @@
         "message": "Wölbung"
     },
     "servoWizardChannel_butterfly": {
-        "message": "Butterfly (Crow)"
+        "message": "Butterfly-Bremse"
     },
     "servoWizardChannel_gear": {
         "message": "Fahrwerk"
@@ -7559,6 +7571,9 @@
     "servoWizardPoseReleased": {
         "message": "Die Servos folgen dem Mischer: Eine Funke bewegt sie. Klicke eine Funktion an, um sie wieder an den Servos zu zeigen."
     },
+    "servoDeflectionsSaveArmed": {
+        "message": "Der Flight Controller ist scharf: Es wurde nichts geschrieben."
+    },
     "servoWizardPoseArmed": {
         "message": "Der Flugcontroller ist scharf: keine Servostellungen vom Wizard."
     },
@@ -7584,7 +7599,7 @@
         "message": "Seitenknüppel rechts"
     },
     "servoWizardCheck_butterfly": {
-        "message": "Butterfly an (Crow-Bremse)"
+        "message": "Butterfly-Bremse an"
     },
     "servoWizardCheck_camberSpeed": {
         "message": "Wölbklappen-Geber hoch (Speed)"

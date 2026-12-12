@@ -9,9 +9,11 @@
  * one can be unlocked at a time (two values of one surface would ask its servo for two
  * positions at once). The unlocked value holds its servo there (rate 0, middle = position, RAM
  * only, as the servo wizard's identification), so the throw can be measured on the airplane.
- * "Save" writes the changed servos and saves them to EEPROM; servo rules and servo rate stay as
- * they are (the rule weights are set on the Mixer tab). Can be opened any time later, to set
- * the throws found in flight.
+ * Flaps and ailerons also have their camber (speed, thermal) and butterfly positions as values,
+ * the servo output in that switch position (js/servoDeflections.js).
+ * "Save" writes the changed servos and the rates of the position rules that changed, and saves
+ * them to EEPROM; servo rate and every other rule stay as they are (the rule weights are set on
+ * the Mixer tab). Can be opened any time later, to set the throws found in flight.
  * The button stays greyed until the servo wizard has run (its rules are on the FC).
  *
  * Safety: nothing is driven while the FC is armed; while servos are held a watchdog reads
@@ -26,8 +28,9 @@ import FC from './../js/fc';
 import GUI from './../js/gui';
 import i18n from './../js/localization';
 import { PLATFORM } from './../js/model';
-import { generate } from './../js/servoWizardGenerator';
-import { servoBoxes, limitValue, sliderRange, changedServos, beyondAutotrim, surfaceDeflection, ServoHolder } from './../js/servoDeflections';
+import { generate, isPositionRule } from './../js/servoWizardGenerator';
+import { servoBoxes, limitValue, sliderRange, changedServos, beyondAutotrim, surfaceDeflection, ServoHolder,
+    isPosition, positionRules, loadedPositions, positionAt, setPosition, changedRules, positionMemory } from './../js/servoDeflections';
 import { createServoWizardViewer } from './../js/servoWizardViewer';
 import servoWizard from './servoWizard';
 
@@ -43,6 +46,8 @@ const D = {
     boxes: [],          // servoBoxes(): one per control surface
     loaded: null,       // { servo index: config } as on the FC
     edited: {},         // the same with the values set on the page
+    positions: {},      // positionRules(): the camber and butterfly rules as loaded
+    outputs: {},        // { servo index: { role: us } }: the positions as set on the page
     unlocked: null,     // { index, field }: the one unlocked value
     holder: null,       // ServoHolder: the held servos
     saving: null,       // promise of a running save (cleanup waits for it)
@@ -63,6 +68,12 @@ const logError = (e) => console.error('throws wizard', e);
 /* ---------------- page ---------------- */
 
 const isUnlocked = (index, field) => D.unlocked?.index === index && D.unlocked.field === field;
+
+// A value as it is now: an endpoint or the middle as edited, a position where the servo goes
+// with the edited servo config
+const valueOf = (index, field) => (isPosition(field)
+    ? positionAt(D.edited[index], D.outputs[index][field], D.positions[index][field]).us : D.edited[index][field]);
+const changedPositions = () => changedRules(D.positions, D.edited, D.outputs);
 
 function valueRow({ index }, { id, field }) {
     const open = isUnlocked(index, field);
@@ -130,9 +141,9 @@ function updateBox(b, dragged) {
     const cfg = D.edited[b.index];
     const $b = $view().find(`[data-box="${b.index}"]`);
     if (!dragged) $b.find('.servo-deflections-slider').attr(sliderRange(cfg));
-    $b.find('[data-field]').each(function () { this.value = cfg[this.dataset.field]; });
+    $b.find('[data-field]').each(function () { this.value = valueOf(b.index, this.dataset.field); });
     $b.find('.servo-deflections-autotrim').toggle(beyondAutotrim(b.surface, cfg));
-    const savable = changedServos(D.loaded, D.edited).length > 0 && !D.working;
+    const savable = (changedServos(D.loaded, D.edited).length > 0 || changedPositions().length > 0) && !D.working;
     $view().find('[data-action="save"]').toggleClass('is-disabled', !savable);
 }
 
@@ -140,7 +151,7 @@ function updateModel() {
     if (!D.viewer || !D.src) return;
     // the unlocked value's surface at its position (the servo follows on the FC; SITL has none)
     const b = D.unlocked && D.boxes.find((x) => x.index === D.unlocked.index);
-    const deflections = b ? { [b.surface.id]: surfaceDeflection(D.edited[b.index], D.unlocked.field) } : {};
+    const deflections = b ? { [b.surface.id]: surfaceDeflection(D.edited[b.index], D.unlocked.field, valueOf(b.index, D.unlocked.field)) } : {};
     D.viewer.show(D.src.build, { labels: D.src.labels || {}, marked: Object.keys(deflections), deflections, animate: true, pick: true });
 }
 
@@ -175,7 +186,7 @@ const isHeld = () => !!D.holder && D.holder.held;
 async function holdUnlocked() {
     if (D.closing || D.working || !D.shown || !D.unlocked) return;
     const { index, field } = D.unlocked;
-    const result = await holder().hold([{ index, us: D.edited[index][field] }], D.loaded);
+    const result = await holder().hold([{ index, us: valueOf(index, field) }], D.loaded);
     if (result === 'held') {
         startWatchdog();
         return;
@@ -248,7 +259,14 @@ async function load() {
         const cfg = await servoWizard.fc.readServoConfig();
         D.loaded = Object.fromEntries(Object.values(D.src.servos).map((i) => [i, { ...cfg[i] }]));
         D.edited = structuredClone(D.loaded);
-        D.boxes = servoBoxes(generate(D.src.build).surfaces, D.src.servos, D.loaded);
+        const { surfaces } = generate(D.src.build);
+        // the FC's servo rules only for a build with camber or butterfly positions (the read
+        // replaces the Mixer tab's copy of the rules)
+        const withPositions = surfaces.some((s) => s.rules.some((r) => isPositionRule(s, r)));
+        const fcRules = withPositions ? await servoWizard.fc.readServoRules() : [];
+        D.positions = positionRules(surfaces, D.src.servos, fcRules, D.src.lcRules);
+        D.outputs = loadedPositions(D.positions, D.loaded);
+        D.boxes = servoBoxes(surfaces, D.src.servos, D.loaded, D.positions);
     } catch (e) {
         D.loaded = null;
         D.error = errorText(e);
@@ -260,15 +278,17 @@ async function load() {
 
 /*
  * Save: every servo released first (nothing is written while one is held), then the servo
- * configs the user changed (servoWizard.writeDeflections, which writes the configs as
- * loaded back on an error). No servo rule is written.
+ * configs the user changed and the position rules whose rate changed (servoWizard.writeDeflections,
+ * which writes configs and rates as loaded back on an error). No other servo rule is written.
  * While it runs, the tab change and the disconnect wait (holdsConnection, cleanup) and
  * "back" is disabled.
  */
 function save() {
     if (D.working || D.closing) return D.saving;
     const servos = changedServos(D.loaded, D.edited);
-    if (!servos.length) return D.saving;
+    const ruleWrites = changedPositions();
+    if (!servos.length && !ruleWrites.length) return D.saving;
+    const memory = positionMemory(D.positions, D.edited, D.outputs);
     D.working = true;
     D.error = null;
     D.note = null;
@@ -278,7 +298,7 @@ function save() {
     D.saving = (async () => {
         try {
             await releaseAll();
-            await servoWizard.writeDeflections(servos, D.loaded);
+            await servoWizard.writeDeflections(servos, D.loaded, ruleWrites, memory);
             GUI.log(t('servoDeflectionsSaved'));
             if (!D.closing) await load();
             D.note = t('servoDeflectionsSaved');
@@ -316,7 +336,12 @@ function setValue(input, dragged) {
     const { field } = input.dataset;
     if (!isUnlocked(index, field)) return;
     const us = input.value === '' ? NaN : +input.value;
-    if (Number.isFinite(us)) D.edited[index][field] = limitValue(D.edited[index], field, us);
+    // a position goes where the servo can be put with whole % of rule rate
+    if (Number.isFinite(us) && isPosition(field)) {
+        D.outputs[index][field] = setPosition(D.edited[index], us, D.positions[index][field], valueOf(index, field)).us;
+    } else if (Number.isFinite(us)) {
+        D.edited[index][field] = limitValue(D.edited[index], field, us);
+    }
     updateBox(D.boxes.find((b) => b.index === index), dragged);
     updateModel();
     holdUnlocked().catch(logError);

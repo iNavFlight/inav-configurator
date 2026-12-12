@@ -77,8 +77,8 @@
     margin-bottom: 1em;
 }
 
-/* craft name: as the wizard part of this dialog (.defaults-dialog__wizard: 1.2em, label,
-   hint 0.9em #444), a plain input. While it is missing the input carries the original
+/* craft name: as the wizard part of this dialog (.defaults-dialog__wizard: 1.2em, label),
+   a plain input. While it is missing the input carries the original
    .inputRequiredWarning and the presets the original disabled look (.default_btn a.disabled,
    main.css), both set in js/defaults_dialog.js */
 .defaults-dialog__craft-name {
@@ -94,12 +94,6 @@
 .defaults-dialog__craft-name input {
     width: 100%;
     box-sizing: border-box;
-}
-
-.defaults-dialog__craft-name-hint {
-    margin-top: 0.3em;
-    font-size: 0.9em;
-    color: #444;
 }
 
 .defaults_btn {

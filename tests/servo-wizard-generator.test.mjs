@@ -309,6 +309,19 @@ describe('aileron differential', () => {
         assert.equal(mix(surfaces, 'aileron3R', ROLL_R), 100);
     });
 
+    test('segment factors: the outboard aileron has 100 %, inward never more; elevons are free', () => {
+        assert.deepEqual(normalizeBuild({ ailerons: 3, aileronFactors: [90, 50, 80] }).aileronFactors, [50, 50, 100]);
+        assert.deepEqual(normalizeBuild({ ailerons: 1, aileronFactors: [70] }).aileronFactors, [100]);
+        assert.deepEqual(normalizeBuild({ tail: TAIL.NONE, ailerons: 3, aileronFactors: [90, 50, 80] }).aileronFactors, [90, 50, 80]);
+    });
+
+    test('full span ailerons: the flaps roll with their own factor, at most the inner aileron\'s', () => {
+        const flapRoll = (build) => mix(buildSurfaces({ flaps: 1, fullSpanAilerons: true, camberFlaps: false, ...build }).surfaces, 'flap1R', ROLL_R);
+        assert.equal(flapRoll({ ailerons: 2, aileronFactors: [80, 100] }), 30);
+        assert.equal(flapRoll({ ailerons: 2, aileronFactors: [80, 100], fullSpanFactor: 50 }), 50);
+        assert.equal(flapRoll({ ailerons: 2, aileronFactors: [40, 100], fullSpanFactor: 50 }), 40);
+    });
+
     test('via endpoints: the down side of the servo is shortened, depending on servo orientation', () => {
         const g = generate({ ailerons: 1, differential: DIFFERENTIAL.ENDPOINTS, tail: TAIL.CONVENTIONAL });
         assert.equal(g.surfaces.find((s) => s.id === 'aileron1R').rules.length, 1);

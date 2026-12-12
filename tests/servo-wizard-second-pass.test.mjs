@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as G from '../js/servoWizardGenerator.js';
 import * as S from '../js/servoWizardSession.js';
+import { positionRules, loadedPositions, changedRules, positionMemory } from '../js/servoDeflections.js';
 
 const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
 
@@ -23,9 +24,9 @@ function cut(start, end) {
 const SOURCE = [
     ...['function planFinal() {', 'async function writeLogicConditionSlots(', 'async function writeFinalToRam() {',
         'async function writeRunServoConfigs() {', 'async function unskip(', 'async function nextPosition() {',
-        'async function open(', 'function rememberThrows(', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
+        'async function open(', 'function rememberThrows(', 'async function restoreDeflectionBackup(', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
     ...['const runGen = ', 'const runServoConfigs = ', 'const buildIndexes = '].map((s) => cut(s, ';\n')),
-    `async function ${cut('writeDeflections(servos, backup) {', '\n    }')}`,
+    `async function ${cut('writeDeflections(servos, backup, rules = [], positions = {}) {', '\n    }')}`,
 ].join('\n');
 
 const lcOf = (patch = {}) => ({ ...G.EMPTY_LOGIC_CONDITION, ...patch });
@@ -33,17 +34,17 @@ const servoOf = (patch = {}) => ({ min: 1000, max: 2000, middle: 1500, rate: 100
 const ans = (surface, measured = 1) => ({ surface, seen: measured, measured });
 
 /* A run on a simulated FC. servos / lcs: patches by index of the FC before the run. */
-function wizard(build, { servos = {}, lcs = {}, result = null, key = 'FC-1' } = {}) {
+function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key = 'FC-1' } = {}) {
     const fc = {
         servo: Array.from({ length: 18 }, (_, i) => servoOf(servos[i])),
         lc: Array.from({ length: 64 }, (_, i) => lcOf(lcs[i])),
-        rules: [], calls: [], log: [],
+        rules: JSON.parse(JSON.stringify(rules)), calls: [], log: [],
     };
     const copy = (x) => JSON.parse(JSON.stringify(x));
     const gen = G.generate(build);
     let lcAsLoaded = copy(fc.lc);
     const W = { build: gen.build, gen, skipped: [], assignment: [], checks: {}, pos: 0, page: 'review', lcTouched: [], lcWrites: [], motorSlots: 0,
-        backup: { servoConfig: copy(fc.servo), logicConditions: copy(fc.lc) }, session: { restore: async () => true, center: async () => {} } };
+        backup: { servoConfig: copy(fc.servo), logicConditions: copy(fc.lc), servoRules: copy(fc.rules) }, session: { restore: async () => true, center: async () => {} } };
     const db = { entry: { build: gen.build, result } };
     const noop = async () => {};
     const call = (name) => async () => { fc.calls.push(name); };
@@ -54,7 +55,12 @@ function wizard(build, { servos = {}, lcs = {}, result = null, key = 'FC-1' } = 
         readLogicConditionsPlain: () => copy(lcAsLoaded),
         logicConditionPayload: (c) => c,
         mspCall: async (_, { index, role, ...c }) => { fc.lc[index] = { ...c }; },
-        fcIo: { writeServoConfig: async (i, c) => { fc.servo[i] = { ...c }; }, readServoConfig: async () => copy(fc.servo) },
+        fcIo: { writeServoConfig: async (i, c) => { fc.servo[i] = { ...c }; }, readServoConfig: async () => copy(fc.servo),
+            readServoRules: async () => copy(fc.rules), isArmed: async () => !!fc.armed },
+        // skewRule: the next n rule writes land with another rate (read back must catch it)
+        writeServoRule: async (slot, { target, input, rate, speed, condition }) => {
+            fc.rules[slot] = { target, input, rate: fc.skewRule-- > 0 ? rate + 1 : rate, speed, condition };
+        },
         putServoRules: (r) => { fc.rules = r; }, motorPlanFor: () => ({ write: false }), ControlPose: function Pose() {},
         servoOutputs: (n) => ({ positions: Array.from({ length: n }, (_, p) => ({ label: `S${p + 1}` })) }),
         saveToEeprom: async () => {
@@ -63,7 +69,7 @@ function wizard(build, { servos = {}, lcs = {}, result = null, key = 'FC-1' } = 
         },
         fcKey: () => key, showView: call('showView'), guarded: call('guarded'), ensureSession: call('session'),
         gotoPosition: async (p) => { W.pos = p; }, fixedWingKind: () => null, problemText: (p) => p.code,
-        restoreDeflectionBackup: call('restore'), render: () => {},
+        render: () => {},
     };
     for (const name of ['setMixerConfigForBuild', 'saveMixerConfig', 'sendServoRules', 'stopWatchdog', 'startWatchdog', 'saveRun', 'showCheck',
         'releasePose', 'clearRun', 'applyTuning', 'rebootFc']) env[name] = noop;
@@ -301,14 +307,118 @@ describe('throws set in the Throws Wizard survive the next run', () => {
         assert.deepEqual(ends(await nextRun(await afterThrows((entry) => { delete entry.result.differential; }))), KEPT);
     });
 
-    test('a failed save records nothing', async () => {
+    test('a failed save records nothing and writes the configs as loaded back', async () => {
         const w = wizard({ ailerons: 1 });
         await w.pass(answers);
         await w.apply();
+        const loaded = JSON.parse(JSON.stringify(w.fc.servo));
         w.fc.refuses = true;
-        await assert.rejects(w.page.writeDeflections(set, {}), /refused/);
+        await assert.rejects(w.page.writeDeflections(set, loaded), /refused/);
         assert.equal(w.db.entry.result.throws, undefined);
-        assert.ok(w.fc.calls.includes('restore'));
+        assert.deepEqual(w.fc.servo, loaded);
+        assert.deepEqual(w.fc.log, ['servoDeflectionsRestored']);
+    });
+});
+
+describe('camber and butterfly positions set in the Throws Wizard survive the next run', () => {
+    // flap1L, aileron1L, flap1R, aileron1R, elevator, rudder on servos 1..6, all measured +1,
+    // 1000..2000 around 1500: speed 10 % = 1550 us, aileron butterfly 32 % = 1660 us
+    const build = { ailerons: 1, flaps: 1 };
+    const answers = ['flap1L', 'aileron1L', 'flap1R', 'aileron1R', 'elevator', 'rudder'].map((id) => ans(id));
+    const rateOf = (w, servo, role) => {
+        const lcRules = w.db.entry.result.lcRules;
+        return w.fc.rules.find((r) => r.target === servo && r.input === G.SW_INPUT.MAX && r.condition === lcRules[role])?.rate;
+    };
+    const copy = (x) => JSON.parse(JSON.stringify(x));
+
+    // the Throws Wizard's save: flap1L speed to 1575 us, aileron1L butterfly to 1700 us
+    async function afterPositions(set = { 1: { camberSpeed: 1575 }, 2: { butterfly: 1700 } }) {
+        const w = wizard(build);
+        await w.pass(answers);
+        await w.apply();
+        const { surfaces } = G.generate(w.db.entry.build);
+        const cfg = Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [i, w.fc.servo[i]]));
+        const positions = positionRules(surfaces, w.db.entry.result.servos, w.fc.rules, w.db.entry.result.lcRules);
+        const outputs = loadedPositions(positions, cfg);
+        Object.entries(set).forEach(([i, roles]) => Object.assign(outputs[i], roles));
+        w.loaded = copy(w.fc.servo);
+        w.rulesBefore = copy(w.fc.rules);
+        w.save = () => w.page.writeDeflections([], cfg, changedRules(positions, cfg, outputs), positionMemory(positions, cfg, outputs));
+        return w;
+    }
+    async function nextRun(from, { assignment = answers, patch = {}, rule = () => {} } = {}) {
+        const servos = from.fc.eeprom.servo.map((c, i) => ({ ...c, ...patch[i] }));
+        const rules = copy(from.fc.rules);
+        rule(rules, from);
+        const w = wizard(build, { servos, rules, result: from.db.entry.result });
+        await w.pass(assignment);
+        await w.apply();
+        return w;
+    }
+    const setRates = (w) => [rateOf(w, 1, 'camberSpeed'), rateOf(w, 2, 'butterfly'), rateOf(w, 3, 'camberSpeed'), rateOf(w, 4, 'butterfly')];
+
+    test('the save writes the two rules: 75 us = 15 %, 200 us = 40 %; the store has the positions', async () => {
+        const w = await afterPositions();
+        await w.save();
+        assert.deepEqual(setRates(w), [15, 40, 10, 32]);
+        assert.deepEqual(w.db.entry.result.throws[1].positions.camberSpeed, { rate: 15, us: 1575, condition: w.db.entry.result.lcRules.camberSpeed });
+        assert.deepEqual(w.db.entry.result.throws[2].positions, { butterfly: { rate: 40, us: 1700, condition: w.db.entry.result.lcRules.butterfly } });
+        // the FC's rules still match the result by target and input: the Throws Wizard stays open
+        assert.deepEqual(w.db.entry.result.rules.map(([t, i]) => [t, i]), w.fc.rules.map((r) => [r.target, r.input]));
+    });
+
+    test('kept by the next run and the one after it', async () => {
+        const w = await afterPositions();
+        await w.save();
+        const second = await nextRun(w);
+        assert.deepEqual(setRates(second), [15, 40, 10, 32]);
+        assert.deepEqual(setRates(await nextRun(second)), [15, 40, 10, 32]);
+    });
+
+    test('the flap\'s endpoint changed since: the position keeps its output, 75 us at 0.5 = 30 %, also in the run after', async () => {
+        const w = await afterPositions();
+        await w.save();
+        const second = await nextRun(w, { patch: { 1: { max: 1750 } } });
+        assert.equal(rateOf(second, 1, 'camberSpeed'), 30);
+        assert.equal(rateOf(await nextRun(second), 1, 'camberSpeed'), 30);
+    });
+
+    test('not kept: the rate changed on the Mixer tab since, or the servo turns the other way', async () => {
+        const w = await afterPositions();
+        await w.save();
+        const mixerTab = (rules, from) => {
+            rules.find((r) => r.target === 1 && r.rate === 15).rate = 12;
+        };
+        assert.deepEqual(setRates(await nextRun(w, { rule: mixerTab })), [10, 40, 10, 32]);
+        const reversed = [ans('flap1L', -1), ...answers.slice(1)];
+        assert.deepEqual(setRates(await nextRun(w, { assignment: reversed })), [10, 40, 10, 32]);
+    });
+
+    test('a rule that does not read back as written: no EEPROM write, the loaded rates back', async () => {
+        const w = await afterPositions();
+        const eeprom = copy(w.fc.eeprom);
+        w.fc.skewRule = 1;
+        await assert.rejects(w.save(), /servoWizardRestoreMismatch/);
+        assert.deepEqual(w.fc.eeprom, eeprom);
+        assert.deepEqual(w.fc.rules.map((r) => r.rate), w.rulesBefore.map((r) => r.rate));
+        assert.equal(w.db.entry.result.throws, undefined);
+    });
+
+    test('armed: nothing is written, not to RAM either', async () => {
+        const w = await afterPositions();
+        const before = copy({ servo: w.fc.servo, rules: w.fc.rules, eeprom: w.fc.eeprom });
+        w.fc.armed = true;
+        await assert.rejects(w.save(), /servoDeflectionsSaveArmed/);
+        assert.deepEqual({ servo: w.fc.servo, rules: w.fc.rules, eeprom: w.fc.eeprom }, before);
+    });
+
+    test('a failed save writes configs and rules as loaded back and records nothing', async () => {
+        const w = await afterPositions();
+        w.fc.refuses = true;
+        await assert.rejects(w.save(), /refused/);
+        assert.deepEqual(w.fc.servo, w.loaded);
+        assert.deepEqual(w.fc.rules.map((r) => r.rate), w.rulesBefore.map((r) => r.rate));
+        assert.equal(w.db.entry.result.throws, undefined);
     });
 });
 

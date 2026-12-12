@@ -389,14 +389,16 @@ export function servoHoldRecovery() {
     return recoveryRun;
 }
 
+// One servo rule slot, r: { target, input, rate, speed, condition }; must be answered
+function writeServoRule(slot, r) {
+    return mspCall(MSPCodes.MSP2_INAV_SET_SERVO_MIXER, [slot, r.target, r.input,
+        BitHelper.lowByte(r.rate), BitHelper.highByte(r.rate), r.speed, r.condition]);
+}
+
 // As mspHelper.sendServoMixer, but every rule must be answered
 async function sendServoRules() {
     const rules = FC.SERVO_RULES.get();
-    for (let i = 0; i < rules.length; i++) {
-        const r = rules[i];
-        await mspCall(MSPCodes.MSP2_INAV_SET_SERVO_MIXER, [i, r.getTarget(), r.getInput(),
-            BitHelper.lowByte(r.getRate()), BitHelper.highByte(r.getRate()), r.getSpeed(), r.getConditionId()]);
-    }
+    for (let i = 0; i < rules.length; i++) await writeServoRule(i, plainRule(rules[i]));
 }
 
 const plainMotorRule = (r) => ({ throttle: r.getThrottle(), roll: r.getRoll(), pitch: r.getPitch(), yaw: r.getYaw() });
@@ -443,6 +445,12 @@ const fcIo = {
     readServoConfig: async () => {
         await mspCall(MSPCodes.MSP2_INAV_SERVO_CONFIG);
         return FC.SERVO_CONFIG.map((c) => ({ min: c.min, max: c.max, middle: c.middle, rate: c.rate }));
+    },
+    // the used servo rules of the current mixer profile, in slot order. A rate-0 rule in the middle
+    // (possible only via CLI) is dropped by FC.SERVO_RULES.cleanup(), the slots after it would shift
+    readServoRules: async () => {
+        await mspCall(MSPCodes.MSP2_INAV_SERVO_MIXER);
+        return readServoRulesPlain();
     },
     writeServoConfig: (index, cfg) => mspCall(MSPCodes.MSP2_INAV_SET_SERVO_CONFIG, servoConfigPayload(index, cfg)),
     isArmed: async () => {
@@ -710,13 +718,19 @@ function aileronOptions(b) {
 
 function airframeRows(b) {
     const wing = isFlyingWing(b.tail);
-    const factors = b.aileronFactors.map((f, i) => `<input type="number" class="servo-wizard-factor" id="servo-wizard-factor-${i}" data-factor="${i}" value="${f}" min="10" max="100">`).join('');
+    // Throw per segment, outboard first; an aileron's outboard segment is fixed at 100 (normalizeBuild),
+    // then the flaps' roll throw with full span ailerons
+    const segments = b.ailerons && !b.singleAileron && (wing || b.ailerons > 1);
+    const fixed = (i) => (!wing && i === b.ailerons - 1 ? ' readonly class="disabled servo-wizard-factor"' : ' class="servo-wizard-factor"');
+    const factors = (segments ? b.aileronFactors.map((f, i) => `<input type="number"${fixed(i)} id="servo-wizard-factor-${i}" data-factor="${i}" value="${f}" min="10" max="100">`).reverse() : [])
+        .concat(b.fullSpanAilerons ? [`<input type="number" class="servo-wizard-factor" id="servo-wizard-factor-flap" data-field="fullSpanFactor" value="${b.fullSpanFactor}" min="10" max="100">`] : []);
+    const factorsLabel = !b.fullSpanAilerons ? 'servoWizardAileronFactors' : segments ? 'servoWizardAileronFlapFactors' : 'servoWizardFullSpanFactor';
     // only with flaps
     const flapToggle = (key, label, help) => (b.flaps ? toggleRow('data-field', key, b[key], t(label), t(help)) : '');
     return [
         selectRow('ailerons', aileronOptions(b), t(wing ? 'servoWizardElevons' : 'servoWizardAilerons'), wing ? t('servoWizardWingNote') : ''),
-        b.ailerons && !b.singleAileron
-            ? inputRow(`<span class="servo-wizard-factors">${factors}</span>`, 'servo-wizard-factor-0', t('servoWizardAileronFactors')) : '',
+        factors.length ? inputRow(`<span class="servo-wizard-factors">${factors.join('')}</span>`,
+            segments ? `servo-wizard-factor-${b.ailerons - 1}` : 'servo-wizard-factor-flap', t(factorsLabel)) : '',
         wing || b.singleAileron ? '' : selectRow('differential', options(b.differential, [[DIFFERENTIAL.RULES, t('servoWizardDiffRules')],
             [DIFFERENTIAL.ENDPOINTS, t('servoWizardDiffEndpoints')], [DIFFERENTIAL.NONE, t('servoWizardDiffNone')]]), t('servoWizardDifferential')),
         wing ? '' : selectRow('flaps', options(b.flaps, [[0, 0], [1, 1], [2, 2]]), t('servoWizardFlaps')),
@@ -1003,7 +1017,7 @@ function planFinal() {
         result ? { lc: result.lc, roles: result.lcRoles } : null);
     const planned = [...lc.conditions, ...lc.clears];
     const mixer = buildMixer(rg, W.assignment.slice(0, W.gen.servoCount), { servoConfig: { ...W.backup.servoConfig },
-        previous: result?.endpoints, throws: result?.throws, conditions: lc.ruleConditions });
+        previous: result?.endpoints, throws: result?.throws, rules: W.backup.servoRules, conditions: lc.ruleConditions });
     return { lc, lcWrites: [...logicRestoreWrites(lcBackup, W.lcTouched, planned), ...planned], mixer };
 }
 
@@ -1796,7 +1810,7 @@ const ACTIONS = {
         const before = savedEntry()?.result;
         saveBuild(W.build, { labels, servos, rules: W.mixer.rules.map((r) => [r.target, r.input, r.rate]), lc: W.lc.all,
             lcRoles: W.lc.roles, lcRules: W.lc.ruleConditions,
-            endpoints: endpointMemory(W.mixer.servos, before?.endpoints), throws: before?.throws,
+            endpoints: endpointMemory(W.mixer.servos, before?.endpoints), throws: W.mixer.throws,
             differential: differentialOf(W.build), radio: { channels: radioChannelPlan(W.build, runGen().functions), checked },
             // elements left out of this run: the build keeps them, the next run offers them again
             skipped: runGen().skipped });
@@ -2112,20 +2126,24 @@ async function open(page) {
 // Endpoints as the Throws Wizard left them, kept with the result of the last run: the next run
 // leaves them as they are (buildMixer). Of every servo, also the ones not changed: a pair of
 // ailerons is only kept together. An older result has no differential: the build's.
-function rememberThrows(servoConfig) {
+// positions: the camber and butterfly positions by servo as saved (the result's rules keep
+// their rates: wizardPreview compares target and input only).
+function rememberThrows(servoConfig, positions = {}) {
     const { build, result } = savedEntry();
-    const servos = Object.values(result.servos).map((index) => ({ index, ...servoConfig[index] }));
+    const servos = Object.values(result.servos).map((index) => ({ index, ...servoConfig[index], positions: positions[index] }));
     const throws = throwsMemory(servos, result.servos, result.differential || differentialOf(result.build ?? build));
     saveBuild(build, { ...result, throws });
 }
 
-// Throws Wizard save failed: the servo configs as the page loaded them, back to RAM
-async function restoreDeflectionBackup(backup, indexes) {
+// Throws Wizard save failed: the servo configs and rules as the page loaded them, back to RAM
+async function restoreDeflectionBackup(backup, indexes, rules = []) {
     try {
         for (const i of indexes) {
             await fcIo.writeServoConfig(i, backup[i]);
         }
+        for (const r of rules) await writeServoRule(r.slot, { ...r, rate: r.loaded });
         await fcIo.readServoConfig();
+        if (rules.length) await fcIo.readServoRules();
         GUI.log(t('servoDeflectionsRestored'));
     } catch (e) {
         console.error('throws wizard', e);
@@ -2246,15 +2264,16 @@ const servoWizard = {
     },
 
     /*
-     * For the Throws Wizard (tabs/servoDeflections.js): the wizard build on the FC and the
-     * servo of each surface: { build, labels, servos }. null unless the FC still has the rules
-     * the servo wizard wrote last (previewBuild; the Throws Wizard sets the endpoints only)
-     * and the result names the servo of each surface.
+     * For the Throws Wizard (tabs/servoDeflections.js): the wizard build on the FC, the
+     * servo of each surface and the condition of each switch role's rules:
+     * { build, labels, servos, lcRules }. null unless the FC still has the rules the servo
+     * wizard wrote last (previewBuild; the Throws Wizard sets endpoints and the rates of the
+     * position rules only) and the result names the servo of each surface.
      */
     deflectionSource() {
         const entry = savedEntry();
         const preview = entry && entry.result && entry.result.servos ? this.previewBuild() : null;
-        return preview ? { ...preview, servos: { ...entry.result.servos } } : null;
+        return preview ? { ...preview, servos: { ...entry.result.servos }, lcRules: { ...entry.result.lcRules } } : null;
     },
 
     // FC access of the deflections page: the same MSP calls with timeouts as the wizard's
@@ -2265,6 +2284,7 @@ const servoWizard = {
             if (!(await W.recovery)) throw new Error(t('servoWizardRecoveryFailed', [recoveryError]));
         },
         readServoConfig: () => fcIo.readServoConfig(),
+        readServoRules: () => fcIo.readServoRules(),
         // servo outputs as the FC mixes them now, by servo index (MSP_SERVO, fc_msp.c:624-625)
         async readServoOutputs() {
             await mspCall(MSPCodes.MSP_SERVO);
@@ -2289,27 +2309,35 @@ const servoWizard = {
     surfaceName,
 
     /*
-     * Write the servos changed in the Throws Wizard, [{ index, min, max, middle, rate }], to RAM,
-     * read back and compare, then save to EEPROM (saveToEeprom: MANUAL slot out, nothing held).
-     * No servo rule is written. Throws on any difference or a missing answer; nothing is saved
-     * then, and backup ({ index: config }, the FC as the page loaded it) is written back.
+     * Write the servos changed in the Throws Wizard, [{ index, min, max, middle, rate }], and
+     * the position rules with a changed rate, [{ slot, target, input, rate, speed, condition,
+     * loaded }] (one slot each, the others stay), to RAM, read back and compare, then save to
+     * EEPROM once (saveToEeprom: MANUAL slot out, nothing held). Throws on any difference or a
+     * missing answer; nothing is saved then, and backup ({ index: config }, the FC as the page
+     * loaded it) and the loaded rates are written back. positions: for the store (rememberThrows).
      */
-    async writeDeflections(servos, backup) {
+    async writeDeflections(servos, backup, rules = [], positions = {}) {
+        // armed: new configs and rates would act in flight at once, before anything could check them
+        if ((await fcIo.isArmed()) !== false) throw new Error(t('servoDeflectionsSaveArmed'));
         let back;
         try {
             for (const { index, min, max, middle, rate } of servos) {
                 await fcIo.writeServoConfig(index, { min, max, middle, rate });
             }
+            for (const r of rules) await writeServoRule(r.slot, r);
             back = await fcIo.readServoConfig();
             const cfgOk = servos.every((sv) => ['min', 'max', 'middle', 'rate'].every((k) => back[sv.index][k] === sv[k]));
             if (!cfgOk) throw new Error(t('servoWizardRestoreMismatch', [t('servoWizardPart_servoConfig')]));
+            const backRules = rules.length ? await fcIo.readServoRules() : [];
+            const rulesOk = rules.every((r) => ['target', 'input', 'rate', 'speed', 'condition'].every((k) => backRules[r.slot]?.[k] === r[k]));
+            if (!rulesOk) throw new Error(t('servoWizardRestoreMismatch', [t('servoWizardPart_servoRules')]));
             await saveToEeprom();
         } catch (e) {
-            await restoreDeflectionBackup(backup, servos.map((sv) => sv.index));
+            await restoreDeflectionBackup(backup, servos.map((sv) => sv.index), rules);
             throw e;
         }
         // after the save, outside the try: an error here must not write the old configs back
-        rememberThrows(back);
+        rememberThrows(back, positions);
     },
 
     // The disconnect waits for cleanup() while the FC holds the wizard's RAM state (js/serial_backend.js)

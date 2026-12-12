@@ -343,6 +343,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
         assert.ok(i >= 0, start);
         return src.slice(i, src.indexOf('\n    },\n', i) + 6);
     };
+    const WRITE = '    async writeDeflections(servos, backup, rules = [], positions = {}) {';
 
     test('every EEPROM write of the wizards runs through manualMode.without (slot out, nothing held)', () => {
         assert.match(tab, /function saveToEeprom\(\) \{\s*return manualMode\.without\(\(\) => mspCall\(MSPCodes\.MSP_EEPROM_WRITE\)\);\s*\}/);
@@ -390,30 +391,35 @@ describe('nothing held or half written reaches the EEPROM', () => {
         assert.match(throws, /Promise\.resolve\(D\.saving\)\.catch\(\(\) => \{\}\)\s*\.then\(\(\) => releaseAll\(\)\)/);
         assert.match(throws, /\$v\.find\('\[data-action="leave"\]'\)\.toggleClass\('is-disabled', D\.working \|\| D\.closing\);/);
         assert.match(throws, /async function leave\(\) \{\s*if \(D\.working \|\| D\.closing\) return;/);
-        assert.match(throws, /writeDeflections\(servos, D\.loaded\)/);
-        const write = block(tab, '    async writeDeflections(servos, backup) {');
-        assert.match(write, /catch \(e\) \{\s*await restoreDeflectionBackup\(backup, servos\.map\(\(sv\) => sv\.index\)\);\s*throw e;/);
+        assert.match(throws, /writeDeflections\(servos, D\.loaded, ruleWrites, memory\)/);
+        const write = block(tab, WRITE);
+        assert.match(write, /catch \(e\) \{\s*await restoreDeflectionBackup\(backup, servos\.map\(\(sv\) => sv\.index\), rules\);\s*throw e;/);
     });
 
     test('Throws Wizard: one value changes at a time, limited by the others; without a change there is nothing to save', () => {
         assert.deepEqual(throws.match(/D\.edited\S* = .*/g), ['D.edited[index][field] = limitValue(D.edited[index], field, us);', 'D.edited = structuredClone(D.loaded);'].sort((a, b) => throws.indexOf(a) - throws.indexOf(b)));
-        assert.match(throws, /const servos = changedServos\(D\.loaded, D\.edited\);\s*if \(!servos\.length\) return D\.saving;/);
+        assert.match(throws, /const servos = changedServos\(D\.loaded, D\.edited\);\s*const ruleWrites = changedPositions\(\);\s*if \(!servos\.length && !ruleWrites\.length\) return D\.saving;/);
     });
 
-    test('Throws Wizard writes servo configs only: the changed servos, read back, EEPROM through saveToEeprom', () => {
-        const write = block(tab, '    async writeDeflections(servos, backup) {');
+    test('Throws Wizard writes the changed servo configs and position rules, reads both back, then one EEPROM write', () => {
+        const write = block(tab, WRITE);
         assert.match(write, /fcIo\.writeServoConfig\(index, \{ min, max, middle, rate \}\)/);
+        assert.match(write, /for \(const r of rules\) await writeServoRule\(r\.slot, r\);/);
         assert.ok(write.indexOf('await fcIo.readServoConfig()') < write.indexOf('await saveToEeprom()'));
+        assert.ok(write.indexOf('await fcIo.readServoRules()') < write.indexOf('await saveToEeprom()'));
+        assert.equal(write.match(/saveToEeprom\(\)/g).length, 1);
         assert.match(write, /\['min', 'max', 'middle', 'rate'\]\.every\(\(k\) => back\[sv\.index\]\[k\] === sv\[k\]\)/);
+        assert.match(write, /\['target', 'input', 'rate', 'speed', 'condition'\]\.every\(\(k\) => backRules\[r\.slot\]\?\.\[k\] === r\[k\]\)/);
     });
 
-    test('no servo rule write from the Throws Wizard (page, save, restore), and nothing loads the mixer for it', () => {
-        const write = block(tab, '    async writeDeflections(servos, backup) {');
+    test('Throws Wizard: rules only slot by slot (no whole mixer), the restore writes the loaded rates back', () => {
+        const write = block(tab, WRITE);
         const restore = tab.slice(tab.indexOf('async function restoreDeflectionBackup('), tab.indexOf('/* ---------------- entry points for the mixer tab'));
         assert.ok(restore.length > 0);
-        const ruleWrites = /putServoRules|sendServoRules|SERVO_RULES|SET_SERVO_MIX|SERVO_MIXER|saveBuild/;
+        assert.match(restore, /for \(const r of rules\) await writeServoRule\(r\.slot, \{ \.\.\.r, rate: r\.loaded \}\);/);
+        const wholeMixer = /putServoRules|sendServoRules|SERVO_RULES|SET_SERVO_MIX|saveBuild/;
         for (const [name, src] of [['writeDeflections', write], ['restoreDeflectionBackup', restore], ['tabs/servoDeflections.js', throws]]) {
-            assert.doesNotMatch(src, ruleWrites, name);
+            assert.doesNotMatch(src, wholeMixer, name);
         }
         assert.doesNotMatch(throws, /loadMixer|rules:/);
         assert.doesNotMatch(tab, /async loadMixer\(\)/);

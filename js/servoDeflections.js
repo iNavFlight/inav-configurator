@@ -10,7 +10,13 @@
  * floats; applied at :855-859) and clamps the output to min / max (:864-871). A mix of +-500
  * (rule weights x servo rate at full input) lands exactly on the endpoint; the rule weights,
  * set on the Mixer tab, decide how much of that throw each function uses. So the Throws Wizard
- * writes no servo rule and no servo rate.
+ * writes no servo rate, and of the servo rules only these:
+ *
+ * The camber (speed, thermal) and butterfly positions of flaps and ailerons are servo outputs
+ * too, one value per position: the output of its rule (input MAX, acting in that switch
+ * position) with the servo config as edited (positionOutput). The output is what the page
+ * keeps: changing an endpoint or the neutral point leaves a position where it is, and the
+ * rate is worked out anew on saving (positionRate; only a changed rate is written).
  *
  * Generator convention (js/servoWizardGenerator.js): a surface's positive direction is
  * trailing edge up (ailerons, elevator, elevons, flaps, V-tail panels), trailing edge right
@@ -19,8 +25,8 @@
  * the output side sign(servo rate) x d: above the middle its endpoint is max, below it min.
  */
 
-import { SW_INPUT } from './servoWizardGenerator.js';
-import { readArmed } from './servoWizardSession.js';
+import { SW_INPUT, POSITION_ROLES, RULE_RATE_MAX, isPositionRule, positionOutput, positionRate } from './servoWizardGenerator.js';
+import { readArmed, usedRules } from './servoWizardSession.js';
 
 // Servo outputs the firmware allows (SERVO_OUTPUT_MIN / MAX, servos.h:152-153), as on the Outputs tab
 const SERVO_US_MIN = 500;
@@ -55,11 +61,13 @@ const rateSign = (cfg) => Math.sign(cfg.rate) || 1;
  * One box per control surface:
  *   [{ surface, index (its servo), rows: [{ id: 'up' | 'neutral' | ..., field: 'min' | 'middle' | 'max' }] }]
  * surfaces: generate(build).surfaces; servoOf: { surfaceId: servo index };
- * servoConfig: { index: { min, max, middle, rate } }
+ * servoConfig: { index: { min, max, middle, rate } }; positions: positionRules()
  * Left and right of a pair side by side, of several aileron (or elevon) segments the outer one
- * first; surfaces without a servo or without directions are left out.
+ * first; surfaces without a servo or without directions are left out. After the endpoints
+ * and the neutral point the camber and butterfly positions the servo has on the FC, with
+ * the role as id and field (speed, thermal, butterfly).
  */
-function servoBoxes(surfaces, servoOf, servoConfig) {
+function servoBoxes(surfaces, servoOf, servoConfig, positions = {}) {
     const roleAt = (s) => surfaces.findIndex((x) => x.role === s.role);
     const segmentAt = (s) => (['aileron', 'elevon'].includes(s.role) ? -1 : 1) * (s.segment || 0);
     const inOrder = (a, b) => roleAt(a) - roleAt(b) || segmentAt(a) - segmentAt(b);
@@ -67,8 +75,75 @@ function servoBoxes(surfaces, servoOf, servoConfig) {
         const index = servoOf[surface.id];
         const endpoint = ([id, dir]) => ({ id, field: rateSign(servoConfig[index]) * dir > 0 ? 'max' : 'min' });
         const [first, second] = DIRECTIONS[surface.role].map(endpoint);
-        return { surface, index, rows: [first, { id: 'neutral', field: 'middle' }, second] };
+        const extra = POSITION_ROLES.filter((role) => positions[index]?.[role]).map((role) => ({ id: role, field: role }));
+        return { surface, index, rows: [first, { id: 'neutral', field: 'middle' }, second, ...extra] };
     });
+}
+
+const isPosition = (field) => POSITION_ROLES.includes(field);
+
+/*
+ * The camber and butterfly positions of flaps and ailerons on the FC: the rule of each, by
+ * servo, input MAX and the logic condition the servo wizard gave its role (lcRules: { role:
+ * index }, the store's result). A rule changed on the Mixer tab to another servo, input or
+ * condition is not one.
+ * rules: the FC's servo rules in slot order [{ target, input, rate, speed, condition }]
+ * Returns { servo index: { role: { slot, target, input, rate, speed, condition } } }.
+ */
+function positionRules(surfaces, servoOf, rules, lcRules) {
+    const used = usedRules(rules);
+    const out = {};
+    surfaces.forEach((s) => {
+        const index = servoOf[s.id];
+        s.rules.filter((r) => index !== undefined && isPositionRule(s, r) && Number.isInteger(lcRules?.[r.when])).forEach((r) => {
+            const slot = used.findIndex((f) => f.target === index && f.input === SW_INPUT.MAX && f.condition === lcRules[r.when]);
+            if (slot >= 0) out[index] = { ...out[index], [r.when]: { slot, ...used[slot] } };
+        });
+    });
+    return out;
+}
+
+// { index: { role: rule } } -> { index: { role: fn(rule, index, role) } }
+const mapPositions = (positions, fn) => Object.fromEntries(Object.entries(positions).map(([index, byRole]) => [index,
+    Object.fromEntries(Object.entries(byRole).map(([role, rule]) => [role, fn(rule, index, role)]))]));
+
+// The output of every position with the servo config as loaded: { index: { role: us } }
+const loadedPositions = (positions, servoConfig) => mapPositions(positions, (rule, index) => positionOutput(servoConfig[index], rule.rate));
+
+// A position us with the servo config cfg as the FC would put it: { rate, us }; rule: as loaded
+function positionAt(cfg, us, rule) {
+    const rate = positionRate(cfg, us, rule.rate);
+    return { rate, us: positionOutput(cfg, rate) };
+}
+
+/*
+ * A position set on the page (slider, number field) from the shown output current: where
+ * the servo can go (positionAt). A request that would stay at current (an arrow key, a slider
+ * step finer than the rule rate allows) goes on to the next output that way; the output
+ * follows rate x servo rate monotonically.
+ */
+function setPosition(cfg, us, rule, current) {
+    const at = positionAt(cfg, us, rule);
+    if (at.us !== current || us === current) return at;
+    const step = Math.sign(us - current) * (Math.sign(cfg.rate) || 1);
+    for (let rate = at.rate + step; Math.abs(rate) <= RULE_RATE_MAX; rate += step) {
+        const out = rate ? positionOutput(cfg, rate) : current;
+        if (out !== current) return { rate, us: out };
+    }
+    return at;
+}
+
+// The rules to write: those whose rate for the position (us: loadedPositions() as edited)
+// with the edited servo config differs from the loaded one,
+// [{ slot, target, input, rate, speed, condition, loaded (the rate as loaded) }]
+function changedRules(positions, edited, us) {
+    return Object.values(mapPositions(positions, (rule, index, role) => ({ ...rule, rate: positionAt(edited[index], us[index][role], rule).rate, loaded: rule.rate })))
+        .flatMap(Object.values).filter((r) => r.rate !== r.loaded);
+}
+
+// What the store keeps of the positions after a save (throwsMemory): { index: { role: { us, rate, condition } } }
+function positionMemory(positions, edited, us) {
+    return mapPositions(positions, (rule, index, role) => ({ ...positionAt(edited[index], us[index][role], rule), condition: rule.condition }));
 }
 
 // A value as it can be set: whole us the firmware allows, the neutral point between the
@@ -100,10 +175,10 @@ function beyondAutotrim(surface, cfg) {
 }
 
 // The 3D model of the page (SITL has no servos to look at): deflection -1..+1 of the surface for
-// a value, an endpoint from the neutral point, the neutral point from 1500 us
-function surfaceDeflection(cfg, field) {
+// a value, an endpoint or a position (us) from the neutral point, the neutral point from 1500 us
+function surfaceDeflection(cfg, field, us = cfg[field]) {
     const from = field === 'middle' ? PWM_CENTER : cfg.middle;
-    return Math.max(-1, Math.min(1, rateSign(cfg) * (cfg[field] - from) / 500));
+    return Math.max(-1, Math.min(1, rateSign(cfg) * (us - from) / 500));
 }
 
 /*
@@ -326,6 +401,13 @@ export {
     RAMP_STEP_US,
     rampToward,
     servoBoxes,
+    isPosition,
+    positionRules,
+    loadedPositions,
+    positionAt,
+    setPosition,
+    changedRules,
+    positionMemory,
     limitValue,
     sliderRange,
     changedServos,
