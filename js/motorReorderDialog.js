@@ -11,6 +11,10 @@
 //   1. safety screen; nothing moves until "props are off" is ticked and Start clicked
 //   2. one motor output twitches at a time, the user clicks where it sits on the frame
 //   3. when every output has its place: Save, or Start over without closing the dialog
+//   4. if the caller knows the direction of each motor: one motor after the other
+//      twitches again and the dialog says which way it has to turn; a note says how
+//      to fix one that turns the other way (swap two motor wires or reverse it in
+//      the ESC firmware). Save comes after the last motor.
 //
 // Unlike Betaflight nothing spins continuously and MSP_SET_MOTOR is never used: the
 // firmware twitches the motor for MSP2_INAV_MOTOR_WIZARD_START (iNavFlight/inav#12247)
@@ -49,6 +53,7 @@ const PHASE = {
     WARNING: 'warning',
     LOCATING: 'locating',
     DONE: 'done',
+    ROTATION: 'rotation',
     SAVING: 'saving',
     ERROR: 'error',
 };
@@ -62,12 +67,29 @@ const state = {
     phase: PHASE.CLOSED,
     assignment: [],           // output -> position
     testOutput: -1,           // output started by a click on the finished image
+    rotationOutput: -1,       // output whose direction is being checked
+    rotationSeenAll: false,   // the last motor was shown once, so Save may come
     repeatTimer: null,
     startSentAt: 0,           // a start is waiting for its reply since then, 0 = none
 };
 
 function motorCount() {
     return state.source ? state.source.positions.length : 0;
+}
+
+// The caller gave a direction (or null for "any") for every position.
+function hasRotationCheck() {
+    return Boolean(state.source) && Array.isArray(state.source.directions) &&
+        state.source.directions.length === motorCount();
+}
+
+function isLastRotationOutput() {
+    return state.rotationOutput === motorCount() - 1;
+}
+
+// Save appears with the last motor and stays when the user goes back to recheck one.
+function canSaveAfterRotation() {
+    return state.phase === PHASE.ROTATION && state.rotationSeenAll;
 }
 
 // Asks the firmware whether it knows the motor wizard commands. A stop is harmless
@@ -118,7 +140,15 @@ function wantedOutput() {
     if (state.phase === PHASE.DONE) {
         return state.testOutput;
     }
+    if (state.phase === PHASE.ROTATION) {
+        return state.rotationOutput;
+    }
     return -1;
+}
+
+// Phases in which the wanted motor keeps twitching until the user moves on.
+function isRepeatingPhase() {
+    return state.phase === PHASE.LOCATING || state.phase === PHASE.ROTATION;
 }
 
 // A start is lost for good after the MSP queue's last retry; until then a second
@@ -165,7 +195,7 @@ function onStartReply(output, resp) {
 function startRepeating() {
     stopRepeating();
     state.repeatTimer = setInterval(function () {
-        if (state.phase === PHASE.LOCATING) {
+        if (isRepeatingPhase()) {
             const output = wantedOutput();
             if (output !== -1) {
                 sendStart(output);
@@ -198,7 +228,12 @@ function showScreen(phase) {
     $('#motor-reorder-main').toggleClass('is-hidden', phase === PHASE.WARNING);
     // The wrappers are hidden, not the buttons: .modal__button sets display: block
     // after .is-hidden in main.css. Same pattern as the Mixer Wizard's sections.
-    $('#motor-reorder-save-box').toggleClass('is-hidden', phase !== PHASE.DONE);
+    const rotationCheck = hasRotationCheck();
+    $('#motor-reorder-save-box').toggleClass('is-hidden', !(
+        (phase === PHASE.DONE && !rotationCheck) || canSaveAfterRotation()));
+    $('#motor-reorder-rotation-box').toggleClass('is-hidden', !(phase === PHASE.DONE && rotationCheck));
+    $('#motor-reorder-next-box').toggleClass('is-hidden', !(phase === PHASE.ROTATION && !isLastRotationOutput()));
+    $('#motor-reorder-rotation-note').toggleClass('is-hidden', phase !== PHASE.ROTATION);
     $('#motor-reorder-rerun-note').toggleClass('is-hidden', phase !== PHASE.DONE || !state.source.rerunNoteKey);
     $('#motor-reorder-start-over-box').toggleClass('is-hidden', phase === PHASE.WARNING || phase === PHASE.SAVING);
     if (phase !== PHASE.ERROR) {
@@ -216,9 +251,9 @@ function showError(messageKey) {
 
 // The click targets are the Mixer Wizard's position buttons (tabs/mixer.js
 // buildPositionButtons, src/css/tabs/mixer.css), so both dialogs look the same.
-// They are 36 x 36 px; on the coaxial pictures upper and lower targets are at
-// least 45 px apart, so they do not overlap.
-const TARGET_HALF = 18;
+// They are 42 x 42 px (36 px plus the 3 px border); on the coaxial pictures upper
+// and lower targets are at least 45 px apart, so they do not overlap.
+const TARGET_HALF = 21;
 
 function buildTargets() {
     const $frame = $('#motor-reorder-frame');
@@ -241,21 +276,48 @@ function updateTargets() {
         // On the finished picture the motor that is checked once more shows the
         // Mixer Wizard's "waiting" look while it twitches (.assigned would win in
         // mixer.css, so it is taken off for that time).
-        const checking = state.phase === PHASE.DONE && assigned && assignedOutput === output;
+        const clickable = state.phase === PHASE.DONE || state.phase === PHASE.ROTATION;
+        const checking = clickable && assigned && assignedOutput === output;
         $(this)
             .toggleClass('assigned', assigned && !checking)
             .toggleClass('waiting', (state.phase === PHASE.LOCATING && !assigned) || checking)
-            .toggleClass('testable', state.phase === PHASE.DONE)
+            .toggleClass('testable', clickable)
             .find('.position-label').text(assigned ? assignedOutput + 1 : '');
     });
 
     if (state.phase === PHASE.LOCATING) {
         $('#motor-reorder-hint').text(i18n.getMessage('motorReorderClickSpinning', [output + 1]));
     } else if (state.phase === PHASE.DONE) {
-        $('#motor-reorder-hint').text(i18n.getMessage('motorReorderDone'));
+        $('#motor-reorder-hint').text(i18n.getMessage(hasRotationCheck() ? 'motorReorderDoneRotation' : 'motorReorderDone'));
+    } else if (state.phase === PHASE.ROTATION) {
+        $('#motor-reorder-hint').text(rotationHint(output));
     } else if (state.phase === PHASE.SAVING) {
         $('#motor-reorder-hint').text(i18n.getMessage('motorReorderSaving'));
     }
+}
+
+// The direction comes with the position the output was clicked on.
+function rotationHint(output) {
+    const direction = state.source.directions[state.assignment[output]];
+    const key = {
+        cw: 'motorReorderRotationCw',
+        ccw: 'motorReorderRotationCcw',
+    }[direction] || 'motorReorderRotationAny';
+    return i18n.getMessage(key, [output + 1]);
+}
+
+function startRotation() {
+    state.testOutput = -1;
+    state.rotationSeenAll = false;
+    showRotationOutput(0);
+    startRepeating();
+}
+
+function showRotationOutput(output) {
+    state.rotationOutput = output;
+    state.rotationSeenAll = state.rotationSeenAll || isLastRotationOutput();
+    showScreen(PHASE.ROTATION);
+    sendStart(output);
 }
 
 function startLocating() {
@@ -283,6 +345,12 @@ function onTargetClicked(position) {
             sendStart(output);
             updateTargets();
         }
+    } else if (state.phase === PHASE.ROTATION) {
+        // Back to a motor, e.g. after its wires were swapped
+        const output = state.assignment.indexOf(position);
+        if (output !== -1 && output !== state.rotationOutput) {
+            showRotationOutput(output);
+        }
     } else if (state.phase === PHASE.DONE) {
         // As in Betaflight: a click on the finished image runs that motor once more,
         // here for one firmware-timed sequence, so the pilot can check the result.
@@ -303,7 +371,9 @@ function onTargetClicked(position) {
 }
 
 function save() {
-    if (state.phase !== PHASE.DONE || !isCompleteAssignment(state.assignment, motorCount())) {
+    const fromDone = state.phase === PHASE.DONE && !hasRotationCheck();
+    const fromRotation = canSaveAfterRotation();
+    if (!(fromDone || fromRotation) || !isCompleteAssignment(state.assignment, motorCount())) {
         return;
     }
     stopMotors();
@@ -339,6 +409,7 @@ function save() {
 function onOpen() {
     state.assignment = [];
     state.testOutput = -1;
+    state.rotationOutput = -1;
     state.startSentAt = 0;
 
     if (state.source.onOpen) {
@@ -381,7 +452,7 @@ function onKeyDown(event) {
     if (String(event.key).startsWith('Arrow')) {
         return;
     }
-    if (state.phase === PHASE.LOCATING || state.phase === PHASE.DONE) {
+    if (state.phase === PHASE.LOCATING || state.phase === PHASE.DONE || state.phase === PHASE.ROTATION) {
         stopMotors();
         $('#motor-reorder-props-off').prop('checked', false);
         $('#motor-reorder-start').addClass('modal__button--disabled');
@@ -401,9 +472,22 @@ function bindDialog() {
     });
     $('#motor-reorder-start-over').on('click', function (event) {
         event.preventDefault();
-        if (state.phase === PHASE.LOCATING || state.phase === PHASE.DONE || state.phase === PHASE.ERROR) {
+        if (state.phase === PHASE.LOCATING || state.phase === PHASE.DONE || state.phase === PHASE.ROTATION ||
+            state.phase === PHASE.ERROR) {
             stopRepeating();
             startLocating();
+        }
+    });
+    $('#motor-reorder-rotation').on('click', function (event) {
+        event.preventDefault();
+        if (state.phase === PHASE.DONE && hasRotationCheck()) {
+            startRotation();
+        }
+    });
+    $('#motor-reorder-next').on('click', function (event) {
+        event.preventDefault();
+        if (state.phase === PHASE.ROTATION && !isLastRotationOutput()) {
+            showRotationOutput(state.rotationOutput + 1);
         }
     });
     $('#motor-reorder-save').on('click', function (event) {
@@ -469,6 +553,10 @@ motorReorderDialog.firmwareSupport = function () {
 //   source.saveStepKey   message key for the 4th safety step: what saving does
 //   source.explanationKey  optional message key shown under the steps
 //   source.rerunNoteKey  optional message key shown on the finished picture
+//   source.directions    optional, per position: 'cw', 'ccw' (seen from above) or
+//                        null for "the mixer does not care". With it the dialog
+//                        checks the direction of every motor before Save
+//                        (motorSpinDirection() in js/motorReorder.js).
 //   source.save(assignment, stillSaving)
 //                        writes the result; assignment[output] = position.
 //                        Returns a Promise (or nothing for done at once); reject

@@ -12,9 +12,10 @@ import GUI from './gui';
 import FC from './fc';
 import i18n from './localization';
 import { mixer, PLATFORM } from './model';
-import { getReorderMotorPositions } from './motorPositions';
+import { getMotorPositions } from './motorPositions';
 import {
     getReorderAvailability, reorderMotorRules, matchRulesToPositions, motorRuleWireValues,
+    motorSpinDirection,
 } from './motorReorder';
 import motorReorderDialog from './motorReorderDialog';
 
@@ -35,7 +36,7 @@ function availability() {
         isMultirotor: FC.MIXER_CONFIG.platformType == PLATFORM.MULTIROTOR ||
             FC.MIXER_CONFIG.platformType == PLATFORM.TRICOPTER,
         preset,
-        positions: preset ? getReorderMotorPositions(preset.image) : null,
+        positions: preset ? getMotorPositions(preset.image) : null,
         motorRules: motorRules(),
         armed: hooks ? hooks.isArmed() : true,
     });
@@ -109,19 +110,35 @@ function reboot() {
     });
 }
 
+// Direction each arm's motor has to turn, from the FC's own rule for that arm and
+// motor_direction_inverted (the Outputs tab reads it when it loads). Unknown
+// setting: no rotation check rather than a wrong one.
+function directionsFor(positionToCurrent) {
+    const inverted = hooks.motorDirectionInverted();
+    if (typeof inverted !== 'number' && typeof inverted !== 'boolean') {
+        return null;
+    }
+    const rules = motorRules();
+    return positionToCurrent.map(current => motorSpinDirection(rules[current].getYaw(), Boolean(inverted)));
+}
+
 function openDialog() {
-    if (!availability().available) {
+    const result = availability();
+    if (!result.available) {
         refreshButton();
         return;
     }
     const preset = currentPreset();
     const snapshot = snapshotFc();
     motorReorderDialog.open({
-        positions: getReorderMotorPositions(preset.image),
+        positions: getMotorPositions(preset.image),
         image: $('#motor-mixer-preview-img').attr('src'),
         saveStepKey: 'motorReorderStep4',
         explanationKey: 'motorReorderExplanation',
         rerunNoteKey: 'motorReorderRerunNote',
+        // The picture is the one the tab shows, with the propeller arrows for
+        // motor_direction_inverted (props-out pictures end in _reverse).
+        directions: directionsFor(result.positionToCurrent),
         save: (assignment, stillSaving) => saveReordered(snapshot, assignment, stillSaving),
         afterSave: reboot,
         onOpen: hooks.onOpen,
@@ -135,6 +152,7 @@ const motorReorderOutputs = {};
 motorReorderOutputs.probeFirmware = motorReorderDialog.probeFirmware;
 
 // hooks.isArmed()  - FC armed state as the tab knows it
+// hooks.motorDirectionInverted() - motor_direction_inverted as the tab read it
 // hooks.onOpen()   - stop and lock the motor test sliders
 // hooks.onClose()  - release them again
 motorReorderOutputs.init = function (tabHooks) {

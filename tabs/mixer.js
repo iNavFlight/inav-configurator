@@ -9,7 +9,7 @@ import FC from './../js/fc';
 import i18n from './../js/localization';
 import { mixer, platform, PLATFORM, INPUT, STABILIZED } from './../js/model';
 import Settings from './../js/settings';
-import { WIZARD_MOTOR_POSITIONS } from './../js/motorPositions';
+import { getMotorPositions } from './../js/motorPositions';
 import jBox from 'jbox';
 import interval from './../js/intervals';
 import ServoMixRule from './../js/servoMixRule';
@@ -710,8 +710,8 @@ mixerTab.initialize = function (callback, scrollPosition) {
         function buildPositionButtons(positions) {
             const $preview = $('.wizard-motor-preview');
             $preview.find('.wizard-position-btn').remove();
-            // Button is 36×36px; offset by half to center it on the SVG coordinate
-            const HALF = 18;
+            // Button is 42×42px (36px plus the 3px border); offset by half to center it on the SVG coordinate
+            const HALF = 21;
             positions.forEach((pos, i) => {
                 $preview.append(
                     `<div class="wizard-position-btn" id="wizardPos${i}" data-position="${i}"
@@ -876,7 +876,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
 
         // Reset wizard when modal opens
         motorWizardModal.options.onOpen = function() {
-            const positions = WIZARD_MOTOR_POSITIONS[currentMixerPreset.image];
+            const positions = getMotorPositions(currentMixerPreset.image);
             if (!positions) {
                 motorWizardModal.close();
                 return;
@@ -956,7 +956,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
 
             FC.MIXER_CONFIG.appliedMixerPreset = presetId;
 
-            const wizardSupported = Object.prototype.hasOwnProperty.call(WIZARD_MOTOR_POSITIONS, currentMixerPreset.image);
+            const wizardSupported = getMotorPositions(currentMixerPreset.image) !== null;
             $("#mixer-wizard-gui_box").toggleClass("is-hidden", !wizardSupported);
 
             if (FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE && currentMixerPreset.id != loadedMixerPresetID) {

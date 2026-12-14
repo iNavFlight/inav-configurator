@@ -184,6 +184,20 @@ export function reorderMotorRules(currentRules, positionToCurrent, assignment) {
     return assignment.map(position => currentRules[positionToCurrent[position]]);
 }
 
+// Direction a motor has to turn, seen from above, for the yaw weight of its motor
+// mix rule: 'cw', 'ccw', or null if the rule has no yaw (the mixer does not care).
+// A positive yaw weight speeds the motor up for a clockwise yaw request
+// (inav docs/Mixer.md:34); the frame turns against the motor's torque, so that
+// motor turns counter-clockwise. motor_direction_inverted negates every yaw
+// weight (inav src/main/flight/mixer.c:241-245, used at :733 and :739), so it
+// swaps the directions (props-out).
+export function motorSpinDirection(yaw, directionInverted) {
+    if (!Number.isFinite(yaw) || yaw === 0) {
+        return null;
+    }
+    return (yaw > 0) !== Boolean(directionInverted) ? 'ccw' : 'cw';
+}
+
 // For callers whose position p is FC rule p by construction, e.g. a VTOL preset
 // where rule p describes the same motor in every mixer profile. The rule values
 // cannot be used to match there: the motors of an airplane profile usually all

@@ -2817,6 +2817,27 @@
     "motorReorderDone": {
         "message": "Done! Click a motor to check it once more, then save."
     },
+    "motorReorderDoneRotation": {
+        "message": "Done! Click a motor to check it once more, then check the direction of rotation."
+    },
+    "motorReorderCheckRotation": {
+        "message": "Next: check rotation"
+    },
+    "motorReorderNextMotor": {
+        "message": "Next motor"
+    },
+    "motorReorderRotationCw": {
+        "message": "Motor output $1 has to turn clockwise, seen from above."
+    },
+    "motorReorderRotationCcw": {
+        "message": "Motor output $1 has to turn counter-clockwise, seen from above."
+    },
+    "motorReorderRotationAny": {
+        "message": "Motor output $1: the mixer does not set a direction for this motor."
+    },
+    "motorReorderRotationNote": {
+        "message": "Watch the motor as it starts. If it turns the other way, swap any two of its three motor wires, or reverse its direction in the ESC firmware. Then click the motor to check it again."
+    },
     "motorReorderSaving": {
         "message": "Saving and rebooting..."
     },

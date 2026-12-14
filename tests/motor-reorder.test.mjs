@@ -18,11 +18,9 @@ import { makeHarness } from './helpers/harness.mjs';
 import {
     MOTOR_REORDER_MAX_MOTORS, REORDER_REASON, motorRuleWireValues, matchRulesToPositions,
     getReorderAvailability, nextUnassignedOutput, assignPosition, isCompleteAssignment, reorderMotorRules,
-    isValidMotorPositions, reorderMotorRulesByIndex,
+    isValidMotorPositions, reorderMotorRulesByIndex, motorSpinDirection,
 } from '../js/motorReorder.js';
-import {
-    WIZARD_MOTOR_POSITIONS, COAXIAL_MOTOR_POSITIONS, getReorderMotorPositions, isCoaxialImage,
-} from '../js/motorPositions.js';
+import { getMotorPositions } from '../js/motorPositions.js';
 
 // Real MotorMixRule and the real presets, with the Vite-style imports pointed at files.
 const { repoRoot, rewriteAndWrite } = makeHarness(import.meta.url, 'motor-reorder.test.mjs', 'motor-reorder-');
@@ -110,14 +108,13 @@ describe('matching FC rules to preset positions', () => {
     });
 });
 
-const ALL_IMAGES = [...Object.keys(WIZARD_MOTOR_POSITIONS), ...Object.keys(COAXIAL_MOTOR_POSITIONS)];
+const ALL_IMAGES = [...new Set(mixer.getList().map(m => m.image))].filter(image => getMotorPositions(image));
 
 describe('every frame with click targets', () => {
     for (const image of ALL_IMAGES) {
         test(`${image}: preset, targets, FC round trip`, () => {
             const p = preset(image);
-            assert.ok(p, `a preset with motors uses ${image}`);
-            const positions = getReorderMotorPositions(image);
+            const positions = getMotorPositions(image);
             assert.equal(positions.length, p.motorMixer.length);
             assert.ok(positions.length <= MOTOR_REORDER_MAX_MOTORS);
 
@@ -274,7 +271,7 @@ describe('when the dialog is offered', () => {
         firmwareSupport: true,
         isMultirotor: true,
         preset: qx,
-        positions: getReorderMotorPositions('quad_x'),
+        positions: getMotorPositions('quad_x'),
         motorRules: qx.motorMixer.map(viaFc),
         armed: false,
     };
@@ -298,7 +295,7 @@ describe('when the dialog is offered', () => {
 
     test('preset without a frame picture (custom, Hex H) or no preset', () => {
         const custom = mixer.getList().find(m => m.name === 'Hex H');
-        assert.equal(reason({ preset: custom, positions: getReorderMotorPositions(custom.image) }), REORDER_REASON.PRESET);
+        assert.equal(reason({ preset: custom, positions: getMotorPositions(custom.image) }), REORDER_REASON.PRESET);
         assert.equal(reason({ preset: false, positions: null }), REORDER_REASON.PRESET);
     });
 
@@ -327,21 +324,21 @@ describe('when the dialog is offered', () => {
         const tri = preset('tri');
         assert.equal(tri.platform, PLATFORM.TRICOPTER);
         const result = getReorderAvailability({
-            ...ok, preset: tri, positions: getReorderMotorPositions('tri'), motorRules: tri.motorMixer.map(viaFc),
+            ...ok, preset: tri, positions: getMotorPositions('tri'), motorRules: tri.motorMixer.map(viaFc),
         });
         assert.equal(result.available, true);
     });
 });
 
 describe('click targets', () => {
-    test('the Mixer Wizard still leaves coaxial frames out', () => {
-        for (const image of ['octo_x8', 'y4', 'y6']) {
-            assert.equal(Object.prototype.hasOwnProperty.call(WIZARD_MOTOR_POSITIONS, image), false);
-            assert.equal(isCoaxialImage(image), true);
-        }
-        assert.equal(isCoaxialImage('quad_x'), false);
-        assert.equal(getReorderMotorPositions('custom'), null);
-        assert.equal(getReorderMotorPositions('toString'), null);
+    test('every multirotor and tricopter preset with a picture has targets', () => {
+        const without = mixer.getList()
+            .filter(m => m.platform === PLATFORM.MULTIROTOR || m.platform === PLATFORM.TRICOPTER)
+            .filter(m => !getMotorPositions(m.image))
+            .map(m => m.name);
+        assert.deepEqual(without, ['Hex H']);    // no picture: image 'custom'
+        assert.equal(getMotorPositions('custom'), null);
+        assert.equal(getMotorPositions('toString'), null);
     });
 
     // Prop circles as drawn in the SVGs (radius 28). The path of each starts at
@@ -372,7 +369,7 @@ describe('click targets', () => {
             const drawn = svgCircleCentres(image);
             assert.deepEqual([...drawn].sort(), CIRCLES[image].map(c => c.join(',')).sort());
 
-            const targets = COAXIAL_MOTOR_POSITIONS[image];
+            const targets = getMotorPositions(image);
             targets.forEach((target, i) => {
                 CIRCLES[image].forEach((circle, j) => {
                     const inside = dist(circle, target) < R;
@@ -445,4 +442,88 @@ describe('own positions from another caller', () => {
         assert.equal(reorderMotorRulesByIndex([], []), null);
         assert.equal(reorderMotorRulesByIndex(null, clicks), null);
     });
+});
+
+describe('direction each motor has to turn', () => {
+    test('from the yaw weight and motor_direction_inverted', () => {
+        assert.equal(motorSpinDirection(1, false), 'ccw');
+        assert.equal(motorSpinDirection(-1, false), 'cw');
+        assert.equal(motorSpinDirection(0.5, 0), 'ccw');
+        assert.equal(motorSpinDirection(1, true), 'cw');
+        assert.equal(motorSpinDirection(-1, 1), 'ccw');
+        assert.equal(motorSpinDirection(0, false), null);
+        assert.equal(motorSpinDirection(undefined, false), null);
+        assert.equal(motorSpinDirection(NaN, true), null);
+    });
+
+    test('Quad X props-in is Betaflight\'s default: rear right CW, front right CCW, rear left CCW, front left CW', () => {
+        const dirs = preset('quad_x').motorMixer.map(rule => motorSpinDirection(rule.getYaw(), false));
+        assert.deepEqual(dirs, ['cw', 'ccw', 'ccw', 'cw']);
+        assert.deepEqual(preset('quad_x').motorMixer.map(rule => motorSpinDirection(rule.getYaw(), true)),
+            ['ccw', 'cw', 'cw', 'ccw']);
+    });
+
+    test('the rule values survive the round trip through the FC', () => {
+        for (const image of ALL_IMAGES) {
+            const p = preset(image).motorMixer;
+            assert.deepEqual(p.map(viaFc).map(r => motorSpinDirection(r.getYaw(), false)),
+                p.map(r => motorSpinDirection(r.getYaw(), false)), image);
+        }
+    });
+
+    // The frame pictures draw an arrow on every propeller. Its tip and the two
+    // strokes of its head ("M tip L a M tip L b") give the direction of travel;
+    // the nearest click target is the motor it belongs to.
+    function pictureDirections(image) {
+        const svg = readFileSync(join(repoRoot, 'resources/motor_order', image + '.svg'), 'utf8');
+        const n = '(-?[\\d.]+)';
+        const head = new RegExp(`M ?${n}[ ,]${n} L ?${n}[ ,]${n} M ?\\1[ ,]\\2 L ?${n}[ ,]${n}`, 'g');
+        const positions = getMotorPositions(image);
+        const found = new Array(positions.length).fill(null);
+        for (const [, ...v] of svg.matchAll(head)) {
+            const [tx, ty, ax, ay, bx, by] = v.map(Number);
+            const near = positions.map(p => Math.hypot(p.x - tx, p.y - ty));
+            const motor = near.indexOf(Math.min(...near));
+            if (near[motor] > 35) {
+                continue;    // e.g. the arrow that marks the front
+            }
+            const travelX = -((ax - tx) + (bx - tx));
+            const travelY = -((ay - ty) + (by - ty));
+            const cross = (tx - positions[motor].x) * travelY - (ty - positions[motor].y) * travelX;
+            found[motor] = cross > 0 ? 'cw' : 'ccw';    // y points down in the picture
+        }
+        return found;
+    }
+
+    for (const image of ['quad_x', 'hex_x', 'hex_p', 'vtail_quad']) {
+        test(`${image}: the arrows in the picture agree with the yaw weights`, () => {
+            const fromRules = preset(image).motorMixer.map(rule => motorSpinDirection(rule.getYaw(), false));
+            assert.deepEqual(pictureDirections(image), fromRules);
+        });
+    }
+});
+
+// Index i of a frame's click targets is the arm of preset rule i (js/motorPositions.js).
+// The rule's roll and pitch weights point to that arm: negative roll is right,
+// positive pitch is rear, as in the Quad X rules (REAR_R = roll -1, pitch +1).
+// Before 12.12.2026 Hex X, Hex +, Octo Flat X and Octo Flat + had their targets in
+// another order (45 to 180 degrees off), so clicking the twitching motor gave
+// it the rule of another arm.
+describe('every click target sits on the arm of its rule', () => {
+    for (const image of ALL_IMAGES) {
+        test(image, () => {
+            const rules = preset(image).motorMixer;
+            const positions = getMotorPositions(image);
+            rules.forEach((rule, i) => {
+                const want = Math.atan2(rule.getPitch(), -rule.getRoll());
+                const got = Math.atan2(positions[i].y - 100, positions[i].x - 100);
+                let off = Math.abs(want - got) * 180 / Math.PI;
+                if (off > 180) {
+                    off = 360 - off;
+                }
+                // A-tail arms sit 34 degrees off the rule direction, the steepest frame
+                assert.ok(off < 40, `motor ${i + 1}: ${off.toFixed(0)} degrees off`);
+            });
+        });
+    }
 });

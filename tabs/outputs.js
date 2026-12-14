@@ -947,6 +947,9 @@ outputsTab.initialize = function (callback) {
             isArmed: function () {
                 return self.armed;
             },
+            motorDirectionInverted: function () {
+                return self.motorDirectionInverted;
+            },
             // The dialog drives the motors through the firmware's motor wizard. A
             // motor test value left standing would keep its motor running next to
             // it, so the sliders go back to stop and stay locked while it is open.
