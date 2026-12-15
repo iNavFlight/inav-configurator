@@ -1641,6 +1641,12 @@
     "configurationHeadtrackerChannelHelp": {
         "message": "Channel that carries this head axis, shared by DJI_RC and SBUS. With DJI_RC it is a receiver channel; with SBUS it is a channel of the goggles SBUS stream (1-16). Default 14 pitch, 15 yaw, 16 roll. 0, or a channel the selected source does not provide, keeps the axis at center."
     },
+    "configurationHeadtrackerReverse": {
+        "message": "Tracker axis reverse"
+    },
+    "configurationHeadtrackerReverseHelp": {
+        "message": "Reverses head tracker axes that move the wrong way. Correct direction is: turning right, looking up and tilting right all increase the channel value. DJI Goggles 3 and N3 already send this, so leave it on None. Change it only if an axis moves backwards in the Receiver tab (with SBUS: in the HEADTRACKER debug values)."
+    },
     "configurationHeadtrackerSbusModeHelp": {
         "message": "Set the same speed as the goggles (Settings > Control > Protocol): STANDARD = 100000 baud, FAST = 200000 baud. Use these for the standard (inverted) SBUS from the air unit; F7, H7 and RP2350 (UART1/UART2) boards invert it internally, F4 and AT32 boards need a hardware inverter on that UART. STANDARD_INVERTED and FAST_INVERTED work like serialrx_inverted: for a signal that is already non-inverted, for example through an external inverter. The baud rate in the Ports tab is not used for SBUS Headtracker."
     },
@@ -6098,6 +6104,27 @@
     },
     "HOME_DISTANCE": {
         "message": "Distance to home"
+    },
+    "PAN": {
+        "message": "Pan"
+    },
+    "TILT": {
+        "message": "Tilt"
+    },
+    "ROLL": {
+        "message": "Roll"
+    },
+    "PAN_TILT": {
+        "message": "Pan + Tilt"
+    },
+    "PAN_ROLL": {
+        "message": "Pan + Roll"
+    },
+    "TILT_ROLL": {
+        "message": "Tilt + Roll"
+    },
+    "ALL": {
+        "message": "All"
     },
     "brakingSpeedThreshold": {
         "message": "Min. speed threshold"
