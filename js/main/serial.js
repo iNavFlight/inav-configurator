@@ -2,19 +2,18 @@
 import { SerialPort } from 'serialport';
 import { SerialPortStream } from '@serialport/stream';
 import { autoDetect } from '@serialport/bindings-cpp';
+import { keepDtrLow } from './serial_dtr.js';
 
 const binding = autoDetect();
-
-// On Windows, DTR raised on open resets an ESP32 behind a USB-UART bridge (an ELRS TX module) and drops its radio link
-const DTR_RESET_VENDORS = new Set(['10c4', '1a86', '0403', '067b']); // CP210x, CH340/CH9102, FTDI, PL2303
-// Filled by getDevices(), so connect() opens without an enumeration (and an await) of its own
-const vendorIdByPath = new Map();
 
 const serial = {
     _serialport: null,
     _id: 1,
 
     connect: async function(path, options, window) {
+        // Looked up before the cleanup below, so no await sits between that check and the new port's assignment
+        const dtrLow = process.platform === 'win32' && keepDtrLow(await SerialPort.list().catch(() => []), path);
+
         // Clean up any existing serial port to prevent handle leaks
         if (this._serialport) {
             try {
@@ -34,12 +33,10 @@ const serial = {
             }
         }
 
-        const keepDtrLow = process.platform === 'win32' && DTR_RESET_VENDORS.has(vendorIdByPath.get(path));
-
         return new Promise(resolve => {
             try {
                 var openPortResolved = false;
-                this._serialport = new SerialPortStream({binding, path: path, baudRate: options.bitrate, hupcl: !keepDtrLow, autoOpen: true});
+                this._serialport = new SerialPortStream({binding, path: path, baudRate: options.bitrate, hupcl: !dtrLow, autoOpen: true});
                 this._serialport.on('error', error => {
                     console.log('Serial port error:', error.message);
                     if (!window.isDestroyed()) {
@@ -128,9 +125,7 @@ const serial = {
     getDevices: async function () {
       const ports = await SerialPort.list();
       var devices = [];
-      vendorIdByPath.clear();
       ports.forEach(port => {
-        vendorIdByPath.set(port.path, port.vendorId?.toLowerCase());
         if (process.platform == 'Linux') {
           /* Limit to: USB serial, RFCOMM (BT), 6 legacy devices */
           if (port.pnpId || port.path.match(/rfcomm\d*/) || port.path.match(/ttyS[0-5]$/)) {
