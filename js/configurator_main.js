@@ -54,6 +54,7 @@ import advancedTuningTab from './../tabs/advanced_tuning';
 import onboardLoggingTab from  './../tabs/onboard_logging';
 import cliTab from './../tabs/cli';
 import searchTab from './../tabs/search';
+import servoTesterTab from './../tabs/servo_tester';
 import dialog from './dialog'
 
 window.$ = $;
@@ -214,7 +215,8 @@ $(function() {
         SerialBackend.init();
 
         GUI.updateActivatedTab = function() {
-            if (!GUI.tab_switch_in_progress) {
+            // A profile change means nothing to the servo tester, a reload would lose its positions
+            if (!GUI.tab_switch_in_progress && GUI.active_tab !== servoTesterTab) {
                 const activeTab = $('#tabs > ul li.active');
                 activeTab.removeClass('active');
                 $('a', activeTab).trigger('click');
@@ -429,6 +431,9 @@ $(function() {
                        case 'javascript_programming':
                            javascriptProgrammingTab.initialize(content_ready);
                            break;
+                        case 'servo_tester':
+                            servoTesterTab.initialize(content_ready);
+                            break;
                         default:
                             console.log('Tab not found:' + tab);
                     }

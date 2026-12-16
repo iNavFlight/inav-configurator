@@ -194,7 +194,7 @@ GUI_control.prototype.updateStatusBar = function() {
         'ARMING_DISABLED_ARM_SWITCH':(1 << 14),
         'ARMING_DISABLED_HARDWARE_FAILURE':(1 << 15),
         'ARMING_DISABLED_BOXFAILSAFE':(1 << 16),
-        //'ARMING_DISABLED_BOXKILLSWITCH':(1 << 17),
+        'ARMING_DISABLED_SERVO_TESTER':(1 << 17),
         'ARMING_DISABLED_RC_LINK':(1 << 18),
         'ARMING_DISABLED_THROTTLE':(1 << 19),
         'ARMING_DISABLED_CLI':(1 << 20),

@@ -53,7 +53,7 @@ PortHandler.check = function () {
             if (GUI.connected_to) {
                 for (var i = 0; i < removed_ports.length; i++) {
                     if (removed_ports[i] == GUI.connected_to) {
-                        $('div#port-picker a.connect').trigger( "click" );
+                        $('#connectbutton a.connect').trigger( "click" );
                     }
                 }
             }
@@ -162,7 +162,7 @@ PortHandler.check = function () {
             self.check();
         }, 250);
         
-    });
+    }).catch(err => console.error('Failed to check the serial ports:', err));
 };
 
 PortHandler.check_usb_devices = function (callback) {

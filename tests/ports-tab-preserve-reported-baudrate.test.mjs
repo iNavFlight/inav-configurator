@@ -81,6 +81,8 @@ const inertGeozoneUrl = stubModule('geozone-stub.mjs',
     'export const Geozone = class {};\nexport const GeozoneVertex = class {};\nexport const GeozoneShapes = {};\n');
 const inertDronecanParseUrl = stubModule('dronecan-parse-stub.mjs',
     'export const parseDronecanAsyncRequestResponse = () => null;\n');
+const inertServoTesterUrl = stubModule('servo-tester-stub.mjs',
+    'export const parseServoTesterReply = () => null;\n');
 
 // The real serialPortHelper: the fix lives in fillBaudSelect(), and the parse/crunch round trip uses its function masks.
 const realSerialPortHelperUrl = rewriteImports('js/serialPortHelper.js', [
@@ -118,6 +120,7 @@ const realMspHelperUrl = rewriteImports('js/msp/MSPHelper.js', [
     ["import settingsCache from './../settingsCache';", "import settingsCache from '" + inertDefaultUrl + "';"],
     ["import {Geozone, GeozoneVertex, GeozoneShapes } from './../geozone';", "import { Geozone, GeozoneVertex, GeozoneShapes } from '" + inertGeozoneUrl + "';"],
     ["import { parseDronecanAsyncRequestResponse } from './../dronecanAsyncRequestParse';", "import { parseDronecanAsyncRequestResponse } from '" + inertDronecanParseUrl + "';"],
+    ["import { parseServoTesterReply } from './../servoTester';", "import { parseServoTesterReply } from '" + inertServoTesterUrl + "';"],
 ], 'MSPHelper-generated.mjs');
 
 const { default: mspHelper } = await import(realMspHelperUrl);

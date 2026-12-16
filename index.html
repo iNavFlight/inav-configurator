@@ -22,6 +22,18 @@
                     data-i18n="closeUpdateBtn"></a>
             </div>
         </div>
+        <div id="servoTesterConfirmContent" class="is-hidden">
+            <div class="modal__content">
+                <h1 class="modal__title modal__title--warning" data-i18n="presetsApplyHeader"></h1>
+                <div class="modal__text" data-i18n="servoTesterConfirm"></div>
+            </div>
+            <div class="modal__buttons modal__buttons--upbottom">
+                <a id="servotester-yes" class="modal__button modal__button--main modal__button--main--inline"
+                    data-i18n="servoTesterConfirmYes"></a>
+                <a id="servotester-no" class="modal__button modal__button--main modal__button--main--inline"
+                    data-i18n="servoTesterConfirmNo"></a>
+            </div>
+        </div>
         <div class="headerbar">
             <div id="logo">
                 <div class="logo_text">
@@ -41,6 +53,12 @@
                         <a class="connect" href="#"></a>
                     </div>
                     <a class="connect_state" data-i18n="connect"></a>
+                </div>
+                <div class="connect_controls" id="servotesterbutton">
+                    <div class="connect_b">
+                        <a class="connect" href="#" data-i18n_title="servoTesterButtonTitle" title="Servo Tester"></a>
+                    </div>
+                    <a class="connect_state" data-i18n="servoTester">Servo Tester</a>
                 </div>
                 <div id="portsinput">
                     <div class="portsinput__row">
@@ -402,6 +420,11 @@
                                 <a href="#" data-i18n="search" class="tabicon ic_search" title="Search"></a>
                             </li>
                         </ul>
+                    </li>
+
+                    <!-- Opened by the Servo Tester button, never shown in the list -->
+                    <li class="tab_servo_tester" style="display: none;">
+                        <a href="#" data-i18n="servoTester" class="tabicon ic_servo">Servo Tester</a>
                     </li>
 
                     <!-- Expand/Collapse All Toggle -->

@@ -31,6 +31,7 @@ import { resolveMspWrite, guardMspCallback } from './../mspWriteOutcome';
 import settingsCache from './../settingsCache';
 import {Geozone, GeozoneVertex, GeozoneShapes } from './../geozone';
 import { parseDronecanAsyncRequestResponse } from './../dronecanAsyncRequestParse';
+import { parseServoTesterReply } from './../servoTester';
 
 var mspHelper = (function () {
     var self = {};
@@ -1972,6 +1973,21 @@ var mspHelper = (function () {
                 break;
 
             case MSPCodes.MSP2_INAV_ESC_SRXL2_CALIBRATE:
+                break;
+
+            case MSPCodes.MSP2_INAV_SERVO_TESTER:
+                if (!dataHandler.unsupported) {
+                    FC.SERVO_TESTER = { supported: true, ...parseServoTesterReply(data) };
+                }
+                break;
+
+            case MSPCodes.MSP2_INAV_SET_SERVO_TESTER:
+                if (dataHandler.unsupported) {
+                    console.log('Servo tester refused the pulses');
+                }
+                break;
+
+            case MSPCodes.MSP2_INAV_SERVO_TESTER_REBOOT:
                 break;
 
             default:
