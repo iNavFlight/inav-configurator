@@ -18,6 +18,7 @@ import store from './../js/store';
 import dialog from './../js/dialog';
 import { resolveMspWrite } from './../js/mspWriteOutcome';
 import { positionsToCopy } from './../js/osdLayouts';
+import periodicStatusUpdater from './../js/periodicStatusUpdater';
 
 var SYM = SYM || {};
 SYM.LAST_CHAR = 225; // For drawing the font preview
@@ -3831,6 +3832,11 @@ osdTab.initialize = function (callback) {
         MSP.send_message(MSPCodes.MSP_EEPROM_WRITE, false, false, function () {
             GUI.log(i18n.getMessage('eepromSaved'));
         });
+        // the craft name in the header follows the saved name
+        if ($('#craft_name').length) {
+            FC.CONFIG.name = String($('#craft_name').val() || '');
+            periodicStatusUpdater.updateCraftName();
+        }
     }
 
     HARDWARE.update(function () {

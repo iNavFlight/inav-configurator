@@ -4931,13 +4931,7 @@
     "message": "Предварителна настройка за миксер"
   },
   "mixerNotLoaded": {
-    "message": "Миксерът не е зареден.<br />Кликнете <b>Load and apply</b> или <b>Load mixer</b>, за да използвате избрания миксер.<br />Или кликнете <b>Refresh mixer</b>, за да използвате текущия миксер."
-  },
-  "mixerLoadPresetRules": {
-    "message": "Зареди миксер"
-  },
-  "mixerRefreshCurrentRules": {
-    "message": "Обнови миксера"
+    "message": "Миксерът не е зареден.<br />Кликнете <b>Load and apply</b>, за да използвате избрания миксер."
   },
   "mixerLoadAndApplyPresetRules": {
     "message": "Зареди и приложи"

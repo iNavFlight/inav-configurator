@@ -29,6 +29,11 @@ var MotorMixerRuleCollection = function () {
         return data;
     };
 
+    // rules of the other mixer profile (as servoMixerRuleCollection.getInactive)
+    self.getInactive = function () {
+        return inactiveData;
+    };
+
     self.drop = function (index) {
         data[index].setThrottle(0);
         self.cleanup();

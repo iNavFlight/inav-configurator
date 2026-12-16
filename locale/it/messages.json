@@ -4900,13 +4900,7 @@
         "message": "Preset mixer"
     },
     "mixerNotLoaded": {
-        "message": "Mixer non caricato.<br />Clicca <b>Carica e applica</b> o <b>Carica mixer</b> per usare il mixer selezionato.<br />Oppure clicca <b>Aggiorna mixer</b> per usare il mixer corrente."
-    },
-    "mixerLoadPresetRules": {
-        "message": "Carica mixer"
-    },
-    "mixerRefreshCurrentRules": {
-        "message": "Aggiorna mixer"
+        "message": "Mixer non caricato.<br />Clicca <b>Carica e applica</b> per usare il mixer selezionato."
     },
     "mixerLoadAndApplyPresetRules": {
         "message": "Carica e applica"

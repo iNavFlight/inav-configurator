@@ -5439,13 +5439,7 @@
     "message": "Mixer preset"
   },
   "mixerNotLoaded": {
-    "message": "Mixer nije učitan.<br />Kliknite na <b>Učitaj i primeni</b> ili <b>Učitaj mixer</b> da biste koristili izabrani mixer.<br />Ili kliknite na <b>Osveži mixer</b> da biste koristili trenutni mixer."
-  },
-  "mixerLoadPresetRules": {
-    "message": "Učitaj mixer"
-  },
-  "mixerRefreshCurrentRules": {
-    "message": "Osveži mixer"
+    "message": "Mixer nije učitan.<br />Kliknite na <b>Učitaj i primeni</b> da biste koristili izabrani mixer."
   },
   "mixerLoadAndApplyPresetRules": {
     "message": "Učitaj i primeni"

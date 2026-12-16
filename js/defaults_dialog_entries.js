@@ -1,5 +1,10 @@
 'use strict';
 
+import { FIXED_WING_TUNING } from './fixedWingTuning.js';
+
+// { key, value } entries of the fixed wing values of one kind
+const tuningSettings = (kind) => Object.entries(FIXED_WING_TUNING[kind]).map(([key, value]) => ({ key, value }));
+
 var defaultsDialogData = [
     {
         "title": 'Mini Quad with 3" propellers',
@@ -371,7 +376,7 @@ var defaultsDialogData = [
         ]
     },
     {
-        "title": 'Airplane with a Tail',
+        "title": 'Fixed Wing Aircraft',
         "notRecommended": false,
         "id": 3,
         "reboot": true,
@@ -459,22 +464,6 @@ var defaultsDialogData = [
                 value: 3
             },
             {
-                key: "nav_fw_pos_xy_p",
-                value: 55
-            },
-            {
-                key: "fw_turn_assist_pitch_gain",
-                value: 0.4
-            },
-            {
-                key: "max_angle_inclination_rll",
-                value: 450
-            },
-            {
-                key: "nav_fw_bank_angle",
-                value: 35
-            },
-            {
                 key: "fw_p_pitch",
                 value: 15
             },
@@ -485,10 +474,6 @@ var defaultsDialogData = [
             {
                 key: "fw_d_pitch",
                 value: 5
-            },
-            {
-                key: "fw_ff_pitch",
-                value: 80
             },
             {
                 key: "fw_p_roll",
@@ -507,32 +492,12 @@ var defaultsDialogData = [
                 value: 50
             },
             {
-                key: "fw_p_yaw",
-                value: 50
-            },
-            {
                 key: "fw_i_yaw",
                 value: 0
             },
             {
-                key: "fw_d_yaw",
-                value: 20
-            },
-            {
-                key: "fw_ff_yaw",
-                value: 255
-            },
-            {
-                key: "nav_fw_pos_z_p",
-                value: 22
-            },
-            {
                 key: "nav_fw_pos_z_i",
                 value: 6
-            },
-            {
-                key: "nav_fw_pos_z_d",
-                value: 2
             },
             {
                 key: "nav_fw_pos_z_FF",
@@ -563,16 +528,8 @@ var defaultsDialogData = [
                 value: 5000
             },
             {
-                key: "nav_wp_radius",
-                value: 800
-            },
-            {
                 key: "nav_wp_max_safe_distance",
                 value: 500
-            },
-            {
-                key: "nav_fw_launch_max_angle",
-                value: 45
             },
             {
                 key: "nav_fw_launch_motor_delay",
@@ -589,227 +546,9 @@ var defaultsDialogData = [
                 key: "tpa_rate",
                 value: 80
             },
-        ],
-    },
-    {
-        "title": 'Airplane without a Tail (Wing, Delta, etc)',
-        "notRecommended": false,
-        "id": 4,
-        "reboot": true,
-        "mixerToApply": 8,
-        "wizardPages": ['receiver', 'gps'],
-        "settings": [
-            {
-                key: "model_preview_type",
-                value: 8
-            },
-            {
-                key: "platform_type",
-                value: "AIRPLANE"
-            },
-            {
-                key: "applied_defaults",
-                value: 4
-            },
-            {
-                key: "looptime",
-                value: 1000
-            },
-            {
-                key: "gyro_hardware_lpf",
-                value: "256HZ"
-            },
-            {
-                key: "gyro_main_lpf_hz",
-                value: 25
-            },
-            {
-                key: "dterm_lpf_hz",
-                value: 10
-            },
-            {
-                key: "d_boost_min",
-                value: 1
-            },
-            {
-                key: "d_boost_max",
-                value: 1
-            },
-            {
-                key: "dynamic_gyro_notch_enabled",
-                value: "ON"
-            },
-            {
-                key: "dynamic_gyro_notch_q",
-                value: 250
-            },
-            {
-                key: "dynamic_gyro_notch_min_hz",
-                value: 30
-            },
-            {
-                key: "motor_pwm_protocol",
-                value: "STANDARD"
-            },
-            {
-                key: "ahrs_inertia_comp_method",
-                value: "ADAPTIVE"
-            },
-            {
-                key: "throttle_idle",
-                value: 5.0
-            },
-            {
-                key: "rc_yaw_expo",
-                value: 30
-            },
-            {
-                key: "rc_expo",
-                value: 30
-            },
-            {
-                key: "roll_rate",
-                value: 18
-            },
-            {
-                key: "pitch_rate",
-                value: 9
-            },
-            {
-                key: "yaw_rate",
-                value: 3
-            },
-            {
-                key: "nav_fw_pos_xy_p",
-                value: 75
-            },
-            {
-                key: "fw_turn_assist_pitch_gain",
-                value: 0.3
-            },
-            {
-                key: "max_angle_inclination_rll",
-                value: 550
-            },
-            {
-                key: "nav_fw_bank_angle",
-                value: 45
-            },
-            {
-                key: "fw_p_pitch",
-                value: 15
-            },
-            {
-                key: "fw_i_pitch",
-                value: 5
-            },
-            {
-                key: "fw_d_pitch",
-                value: 5
-            },
-            {
-                key: "fw_ff_pitch",
-                value: 70
-            },
-            {
-                key: "fw_p_roll",
-                value: 15
-            },
-            {
-                key: "fw_i_roll",
-                value: 3
-            },
-            {
-                key: "fw_d_roll",
-                value: 7
-            },
-            {
-                key: "fw_ff_roll",
-                value: 50
-            },
-            {
-                key: "fw_p_yaw",
-                value: 20
-            },
-            {
-                key: "fw_i_yaw",
-                value: 0
-            },
-            {
-                key: "fw_d_yaw",
-                value: 0
-            },
-            {
-                key: "fw_ff_yaw",
-                value: 100
-            },
-            {
-                key: "nav_fw_pos_z_p",
-                value: 25
-            },
-            {
-                key: "nav_fw_pos_z_i",
-                value: 6
-            },
-            {
-                key: "nav_fw_pos_z_d",
-                value: 5
-            },
-            {
-                key: "nav_fw_pos_z_FF",
-                value: 25
-            },
-            {
-                key: "nav_fw_alt_control_response",
-                value: 45
-            },
-            {
-                key: "airmode_type",
-                value: "STICK_CENTER_ONCE"
-            },
-            {
-                key: "small_angle",
-                value: 180
-            },
-            {
-                key: "nav_fw_control_smoothness",
-                value: 2
-            },
-            {
-                key: "nav_rth_allow_landing",
-                value: "FS_ONLY"
-            },
-            {
-                key: "nav_rth_altitude",
-                value: 5000
-            },
-            {
-                key: "nav_wp_radius",
-                value: 1000
-            },
-            {
-                key: "nav_wp_max_safe_distance",
-                value: 500
-            },
-            {
-                key: "nav_fw_launch_max_angle",
-                value: 75
-            },
-            {
-                key: "nav_fw_launch_motor_delay",
-                value: 100
-            },
-            {
-                key: "nav_fw_launch_max_altitude",
-                value: 5000
-            },
-            /*
-             * TPA
-             */
-            {
-                key: "tpa_rate",
-                value: 80
-            },
+            // tail or flying wing: from the mixer preset (js/fixedWingTuning.js); the tail values go
+            // with this entry's tail mixer
+            ...tuningSettings('tail'),
         ],
     },
     {

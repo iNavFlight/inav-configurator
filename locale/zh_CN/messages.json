@@ -4962,13 +4962,7 @@
         "message": "混合预设"
     },
     "mixerNotLoaded": {
-        "message": "混控没有加载.<br />点击 <b>加载并应用</b> 或 <b>加载混控</b> 以使用所选的混控.<br />或点击 <b>刷新混控</b> 以使用当前的混控."
-    },
-    "mixerLoadPresetRules": {
-        "message": "加载混控"
-    },
-    "mixerRefreshCurrentRules": {
-        "message": "刷新混控"
+        "message": "混控没有加载.<br />点击 <b>加载并应用</b> 以使用所选的混控."
     },
     "mixerLoadAndApplyPresetRules": {
         "message": "加载并应用"
