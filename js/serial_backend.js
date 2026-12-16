@@ -202,20 +202,28 @@ var SerialBackend = (function () {
         privateScope.reConnect()
     });
 
-    $('#servotesterbutton a.connect').on('click', async () => {
-        $('#servotesterbutton').hide(); // the dialog is not modal, a second click would open another
-        const confirmed = await dialog.confirm(i18n.getMessage('servoTesterConfirm'));
-        if (GUI.connected_to !== false || GUI.connecting_to !== false) {
+    const servoTesterModal = new jBox('Modal', {
+        width: 480,
+        height: 240,
+        closeButton: 'title',
+        animation: false,
+        closeOnClick: false,
+        content: $('#servoTesterConfirmContent')
+    });
+    // The title is set here to follow a language change
+    $('#servotesterbutton a.connect').on('click', () => servoTesterModal.setTitle(i18n.getMessage('servoTester')).open());
+    $('#servotester-no').on('click', () => servoTesterModal.close());
+    $('#servotester-yes').on('click', () => {
+        if (!servoTesterModal.isOpen) { // No was clicked, the modal is fading out
             return;
         }
-        $('#servotesterbutton').show();
-        if (!confirmed) {
-            return;
+        servoTesterModal.close();
+        if (GUI.connected_to === false && GUI.connecting_to === false) {
+            privateScope.servoTester.requested = true;
+            privateScope.servoTester.rebootSent = false;
+            privateScope.reopenTab = null;
+            privateScope.reConnect();
         }
-        privateScope.servoTester.requested = true;
-        privateScope.servoTester.rebootSent = false;
-        privateScope.reopenTab = null;
-        privateScope.reConnect();
     });
 
     privateScope.reConnect = function() {
@@ -232,6 +240,10 @@ var SerialBackend = (function () {
                 var selected_port = privateScope.$port.find('option:selected').data().isManual ?
                     publicScope.$portOverride.val() :
                         String(privateScope.$port.val());
+
+                // The demo SITL restarts itself into the servo tester. A new process would start without it.
+                const demoRebooting = selected_port == 'sitl-demo' && privateScope.servoTester.requested
+                    && privateScope.servoTester.rebootSent && !privateScope.servoTester.active;
 
                 if (selected_port === 'DFU') {
                     GUI.log(i18n.getMessage('dfu_connect_message'));
@@ -262,7 +274,7 @@ var SerialBackend = (function () {
                             // tab); connectionExt reports a clean failure via onOpen
                             // if it isn't, same as a native SITL not listening on TCP.
                             CONFIGURATOR.connection.connect(0, {}, privateScope.onOpen);
-                        } else if (selected_port == 'sitl') {
+                        } else if (selected_port == 'sitl' || demoRebooting) {
                             CONFIGURATOR.connection.connect("127.0.0.1:5760", {}, privateScope.onOpen);
                         } else if (selected_port == 'sitl-demo') {
                             SITLProcess.stop();
@@ -293,7 +305,7 @@ var SerialBackend = (function () {
                             javascriptProgrammingTab.isDirty = false;
                         }
 
-                        if (this.isDemoRunning) {
+                        if (this.isDemoRunning && !demoRebooting) {
                             SITLProcess.stop();
                             this.isDemoRunning = false;
                         }
@@ -331,6 +343,9 @@ var SerialBackend = (function () {
                             CONFIGURATOR.connection.disconnect(privateScope.onClosed);
                             MSP.disconnect_cleanup();
                             privateScope.ltmProtocolGate.reset();
+
+                            // Left open, it would write its defaults to the next board, also in the servo tester
+                            $('#defaults-wrapper').hide();
 
                             // Reset various UI elements
                             $('span.i2c-error').text(0);
@@ -449,6 +464,7 @@ var SerialBackend = (function () {
     };
 
     privateScope.refuseConnection = function (messageKey) {
+        privateScope.servoTester.requested = false;
         const message = i18n.getMessage(messageKey);
         GUI.log(message);
         $('#connectbutton a.connect').trigger('click'); // disconnect

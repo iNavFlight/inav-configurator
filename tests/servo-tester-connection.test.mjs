@@ -145,3 +145,62 @@ describe('connecting', () => {
         });
     }
 });
+
+test('the confirmation starts the tester on Yes only, and not over another connection', () => {
+    const run = (connected, ...buttons) => {
+        const clicks = {};
+        const modal = { isOpen: false, setTitle: () => modal, open() { modal.isOpen = true; }, close() { modal.isOpen = false; } };
+        const GUI = { connected_to: false, connecting_to: false };
+        const privateScope = { servoTester: { requested: false, rebootSent: true }, starts: 0, reConnect: () => privateScope.starts++ };
+        const stubs = {
+            GUI, privateScope, i18n: { getMessage: key => key }, jBox: function () { return modal; },
+            $: selector => ({ on: (_, handler) => { clicks[selector] = handler; } }),
+        };
+        new Function(...Object.keys(stubs), cut('const servoTesterModal = ', 'privateScope.reConnect = function'))(...Object.values(stubs));
+        clicks['#servotesterbutton a.connect']();
+        GUI.connected_to = connected;
+        buttons.forEach(button => clicks[`#servotester-${button}`]());
+        assert.equal(modal.isOpen, false);
+        assert.deepEqual(privateScope.servoTester, privateScope.starts ? { requested: true, rebootSent: false } : { requested: false, rebootSent: true });
+        return privateScope.starts;
+    };
+    assert.equal(run(false, 'yes'), 1);
+    assert.equal(run(false, 'no'), 0);
+    assert.equal(run(false, 'no', 'yes'), 0, 'while the modal fades out');
+    assert.equal(run('COM3', 'yes'), 0);
+});
+
+test('Demo mode: the reboot into the tester keeps the SITL process, every other connect starts a new one', () => {
+    const calls = [];
+    const anything = new Proxy(function () {}, { get: (_, key) => key === Symbol.toPrimitive ? () => '' : anything, apply: () => anything });
+    const GUI = { connected_to: false, connecting_to: false, log() {}, tab_switch_cleanup() {}, defaultAllowedTabsWhenDisconnected: [] };
+    const privateScope = {
+        servoTester: {},
+        $port: { val: () => 'sitl-demo', find: () => ({ data: () => ({}) }), prop() {} },
+        $baud: anything, ltmProtocolGate: anything, sensor_status() {},
+    };
+    const stubs = {
+        GUI, privateScope, publicScope: {}, $: anything, i18n: anything, MSP: anything, timeout: anything, interval: anything,
+        mspQueue: anything, mspDeduplicationQueue: anything, javascriptProgrammingTab: {}, PortHandler: anything,
+        groundstation: { isActivated: () => false }, console: { log() {} }, setTimeout: code => code(),
+        CONFIGURATOR: { connection: { connect: () => calls.push('connect'), disconnect() {} } },
+        SITLProcess: { start: () => calls.push('start'), stop: () => calls.push('stop') },
+    };
+    const reConnect = cut('privateScope.reConnect = function', 'PortHandler.initialize();');
+    new Function(...Object.keys(stubs), reConnect)(...Object.values(stubs));
+
+    const toggle = (servoTester, connected) => {
+        calls.length = 0;
+        privateScope.servoTester = servoTester;
+        GUI.connected_to = connected;
+        GUI.connecting_to = false;
+        privateScope.reConnect();
+        return calls.join(' ');
+    };
+    const rebooting = { requested: true, rebootSent: true, active: false };
+    assert.match(toggle({ requested: true, rebootSent: false, active: false }, false), /^stop start/);
+    assert.equal(toggle(rebooting, 'sitl-demo'), '');
+    assert.equal(toggle(rebooting, false), 'connect');
+    assert.equal(toggle({ requested: true, rebootSent: true, active: true }, 'sitl-demo'), 'stop');
+    assert.match(toggle({ requested: false, rebootSent: true, active: false }, false), /^stop start/);
+});
