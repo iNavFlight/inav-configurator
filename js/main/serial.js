@@ -2,6 +2,7 @@
 import { SerialPort } from 'serialport';
 import { SerialPortStream } from '@serialport/stream';
 import { autoDetect } from '@serialport/bindings-cpp';
+import { keepDtrLow } from './serial_dtr.js';
 
 const binding = autoDetect();
 
@@ -10,6 +11,9 @@ const serial = {
     _id: 1,
 
     connect: async function(path, options, window) {
+        // Looked up before the cleanup below, so no await sits between that check and the new port's assignment
+        const dtrLow = process.platform === 'win32' && keepDtrLow(await SerialPort.list().catch(() => []), path);
+
         // Clean up any existing serial port to prevent handle leaks
         if (this._serialport) {
             try {
@@ -32,7 +36,7 @@ const serial = {
         return new Promise(resolve => {
             try {
                 var openPortResolved = false;
-                this._serialport = new SerialPortStream({binding, path: path, baudRate: options.bitrate, autoOpen: true});
+                this._serialport = new SerialPortStream({binding, path: path, baudRate: options.bitrate, hupcl: !dtrLow, autoOpen: true});
                 this._serialport.on('error', error => {
                     console.log('Serial port error:', error.message);
                     if (!window.isDestroyed()) {
