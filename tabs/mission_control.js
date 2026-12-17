@@ -7465,7 +7465,7 @@ function iconKey(filename) {
                     selectedMarker.setAlt(checkAltElevSanity(false, selectedMarker.getAlt(), elevationAtWP, P3Value));
                 }
                 plotElevation();
-            })();
+            })().catch(err => console.error('Failed to update waypoint elevation:', err));
 
             $('#elevationAtWP').fadeIn();
             showAltitudeRows(selectedMarker);
