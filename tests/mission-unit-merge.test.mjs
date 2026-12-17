@@ -23,14 +23,14 @@ function setup() {
     const context = vm.createContext({ fromDisplayUnits, toDisplayUnits, toFieldText,
         MISSION_UNIT_ALT: 'cm', dictOfUnitParameterPoint: { 1: { parameter1: 'cms' } },
         selectedMarker: { getAlt: () => 15240, getP1: () => 500, getP2: () => 7, getP3: () => 0, getAction: () => 1 },
-        MWNP: { WPTYPE: { LAND: 8 }, P3: { ALT_TYPE: 1 } },
+        MWNP: { WPTYPE: { WAYPOINT: 1, POSHOLD_UNLIM: 2, POSHOLD_TIME: 3, SET_POI: 5, LAND: 8 }, P3: { ALT_TYPE: 1 } },
         missionControlTab: { isBitSet: () => false }, changeSwitch() {}, refreshGroundClearanceDisplay() {},
         $(selector) { return {
             val(...args) { if (args.length) fields.set(selector, args[0]); return fields.get(selector); },
             text(value) { fields.set(selector + ':text', value); }
         }; }
     });
-    for (const name of ['parseFieldValue', 'parameterFromDisplay', 'convertCentimetersToMeters', 'altitudeToDisplay', 'altitudeReadout', 'parameterUnit', 'parameterToDisplay', 'readNumericField', 'syncEditPanelWithSelection', 'wpListLabel']) {
+    for (const name of ['parseFieldValue', 'parameterFromDisplay', 'convertCentimetersToMeters', 'altitudeToDisplay', 'altitudeReadout', 'parameterUnit', 'parameterToDisplay', 'readNumericField', 'syncEditPanelWithSelection', 'altitudeFlown', 'wpListLabel']) {
         vm.runInContext(functions.get(name), context);
     }
     return { context, fields };
