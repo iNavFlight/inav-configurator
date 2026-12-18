@@ -2408,9 +2408,6 @@
     "missionGeozoneWarning": {
         "message": "Как минимум одна миссия и геозона сконфигурированы. Пожалуйста, убедитесь в том, что миссия не нарушает границы геозоны."
     },
-    "i2cSpeedTooLow": {
-        "message": "Это слишком низкая скорость I2C!"
-    },
     "eeprom_saved_ok": {
         "message": "EEPROM <span style=\"color: #37a8db\">сохранён</span>"
     },

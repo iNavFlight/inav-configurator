@@ -5666,9 +5666,6 @@
     "i2cSpeedSuggested800khz": {
         "message": "Bitte auf 800 kHz umstellen, falls die angeschlossene Hardware dies erlaubt"
     },
-    "i2cSpeedTooLow": {
-        "message": "Diese I2C-Geschwindigkeit ist zu niedrig!"
-    },
     "configurationVoltageMeterType": {
         "message": "Spannungsmesser-Typ"
     },

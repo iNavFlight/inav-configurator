@@ -5682,8 +5682,8 @@
     "i2cSpeedSuggested800khz": {
         "message": "Please switch to 800kHz if connected hardware allows for it"
     },
-    "i2cSpeedTooLow": {
-        "message": "This I2C speed is too low!"
+    "i2cSpeedLow": {
+        "message": "Lower I2C speeds can help with long wires to external sensors, but every sensor read takes longer. Use 400kHz or higher if connected hardware allows for it"
     },
     "configurationVoltageMeterType": {
         "message": "Voltage Meter Type"

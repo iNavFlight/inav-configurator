@@ -5337,9 +5337,6 @@
     "i2cSpeedSuggested800khz": {
         "message": "接続されたハードウェアが対応している場合、[800kHz]に切り替えてください。"
     },
-    "i2cSpeedTooLow": {
-        "message": "このI2C速度は低すぎます！"
-    },
     "configurationVoltageMeterType": {
         "message": "電圧メータータイプ"
     },

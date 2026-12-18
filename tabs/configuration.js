@@ -233,6 +233,8 @@ configurationTab.initialize = function (callback, scrollPosition) {
         let $i2cSpeed = $('#i2c_speed'),
             $i2cSpeedInfo = $('#i2c_speed-info');
 
+        $i2cSpeedInfo.hide();
+
         $i2cSpeed.on('change', function () {
             let $this = $(this),
                 value = $this.children("option:selected").text();
@@ -253,9 +255,10 @@ configurationTab.initialize = function (callback, scrollPosition) {
                 $i2cSpeedInfo.hide();
             } else {
                 $i2cSpeedInfo.removeClass('ok-box');
-                $i2cSpeedInfo.removeClass('info-box');
-                $i2cSpeedInfo.addClass('warning-box');
-                $i2cSpeedInfo.html(i18n.getMessage('i2cSpeedTooLow'));
+                $i2cSpeedInfo.addClass('info-box');
+                $i2cSpeedInfo.removeClass('warning-box');
+
+                $i2cSpeedInfo.html(i18n.getMessage('i2cSpeedLow'));
                 $i2cSpeedInfo.show();
             }
 
