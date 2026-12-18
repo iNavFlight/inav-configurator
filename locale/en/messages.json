@@ -1648,7 +1648,7 @@
         "message": "Reverses head tracker axes that move the wrong way. Correct direction is: turning right, looking up and tilting right all increase the channel value. DJI Goggles 3 and N3 already send this, so leave it on None. Change it only if an axis moves backwards in the HEADTRACKER debug values."
     },
     "configurationHeadtrackerSbusModeHelp": {
-        "message": "Set the same speed as the goggles (Settings > Control > Protocol): STANDARD = 100000 baud, FAST = 200000 baud. Use these for the standard (inverted) SBUS from the air unit; F7, H7 and RP2350 (UART1/UART2) boards invert it internally, F4 and AT32 boards need a hardware inverter on that UART. STANDARD_INVERTED and FAST_INVERTED work like serialrx_inverted: for a signal that is already non-inverted, for example through an external inverter. The baud rate in the Ports tab is not used for SBUS Headtracker."
+        "message": "Match the goggles setting (Settings > Control > Protocol): STANDARD = 100000 baud, FAST = 200000 baud. Pick one of these when the O4 is wired straight to the FC. F7, H7 and RP2350 (UART1/UART2) flip the signal on their own, while F4 and AT32 need a hardware inverter on that UART. Pick STANDARD_INVERTED or FAST_INVERTED only if the signal is already flipped before the FC, as with serialrx_inverted. SBUS Headtracker ignores the Ports tab baud rate."
     },
     "portsHelp": {
         "message": "<strong>Note:</strong> not all combinations are valid.  When the flight controller firmware detects this the serial port configuration will be reset."
