@@ -1611,26 +1611,26 @@
     "configurationHeadtrackerType": {
         "message": "Head tracker type"
     },
-    "configurationHeadtrackerPanRatio": {
-        "message": "Head tracker pan movement ratio"
+    "configurationHeadtrackerAxis": {
+        "message": "Axis"
     },
-    "configurationHeadtrackerTiltRatio": {
-        "message": "Head tracker tilt movement ratio"
+    "configurationHeadtrackerRatio": {
+        "message": "Ratio"
     },
-    "configurationHeadtrackerRollRatio": {
-        "message": "Head tracker roll movement ratio"
+    "configurationHeadtrackerChannel": {
+        "message": "Channel (0 = off)"
     },
-    "configurationHeadtrackerPitchChannel": {
-        "message": "Head tracker pitch channel (0 = off)"
+    "configurationHeadtrackerPan": {
+        "message": "Pan (yaw)"
     },
-    "configurationHeadtrackerYawChannel": {
-        "message": "Head tracker yaw channel (0 = off)"
+    "configurationHeadtrackerTilt": {
+        "message": "Tilt (pitch)"
     },
-    "configurationHeadtrackerRollChannel": {
-        "message": "Head tracker roll channel (0 = off)"
+    "configurationHeadtrackerRoll": {
+        "message": "Roll"
     },
     "configurationHeadtrackerSbusMode": {
-        "message": "Head tracker SBUS mode"
+        "message": "SBUS mode"
     },
     "configurationHeadtrackerHelp": {
         "message": "DJI_RC and SBUS read the head tracking of DJI Goggles 3 / N3. The result feeds the Head Tracker Pan, Tilt and Roll inputs in the Mixer tab and the serial gimbal while GIMBAL HEADTRACKER is active. Assign HEADTRACKER RECENTER in the Modes tab. Full setup: \"Headtracker\" in the INAV docs folder."
@@ -1642,7 +1642,7 @@
         "message": "Channel that carries this head axis, shared by DJI_RC and SBUS. With DJI_RC it is a receiver channel; with SBUS it is a channel of the goggles SBUS stream (1-16). Default 14 pitch, 15 yaw, 16 roll. 0, or a channel the selected source does not provide, keeps the axis at center."
     },
     "configurationHeadtrackerReverse": {
-        "message": "Tracker axis reverse"
+        "message": "Axis reverse"
     },
     "configurationHeadtrackerReverseHelp": {
         "message": "Reverses head tracker axes that move the wrong way. Correct direction is: turning right, looking up and tilting right all increase the channel value. DJI Goggles 3 and N3 already send this, so leave it on None. Change it only if an axis moves backwards in the HEADTRACKER debug values."
@@ -1684,7 +1684,7 @@
         "message": "This protocol sets its own line rate and ignores this setting. SRXL2 opens at 115200, as the specification requires, then negotiates upwards during the handshake."
     },
     "portsHeadtrackerSbusBaudIgnored": {
-        "message": "Not the link speed. SBUS Headtracker opens at the speed set in Head tracker SBUS mode on the Configuration tab: FAST = 200000, STANDARD = 100000."
+        "message": "Not the link speed. SBUS Headtracker opens at the speed set in SBUS mode (Configuration tab, Headtracker): FAST = 200000, STANDARD = 100000."
     },
     "portsFunction_ESC_SRXL2": {
         "message": "Spektrum Smart ESC (SRXL2)"

@@ -11,6 +11,49 @@
     display: none !important;
 }
 
+/* Headtracker: ratio and channel per axis on the left, SBUS settings on the right. */
+.tab-configuration .headtracker-columns {
+    clear: left;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1em 2em;
+}
+
+.tab-configuration .headtracker-axes {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    gap: 5px 1em;
+    align-items: center;
+}
+
+/* Each axis starts a new row, so hidden channels never move the ratios. */
+.tab-configuration .headtracker-axis-name {
+    grid-column: 1;
+}
+
+.tab-configuration .headtracker-axes input {
+    width: 5em;
+}
+
+.tab-configuration .headtracker-sbus {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-left: 2em;
+    border-left: 1px solid #ddd;
+}
+
+.tab-configuration .headtracker-sbus select {
+    display: block;
+}
+
+.tab-configuration .headtracker-columns .helpicon {
+    float: none;
+    display: inline-block;
+    margin: 0 0 0 0.3em;
+    vertical-align: middle;
+}
+
 .tab-configuration .leftWrapper {
     float: left;
     width: calc(50% - 2em);
