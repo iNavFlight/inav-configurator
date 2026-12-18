@@ -156,8 +156,7 @@ const serialPortHelper = (function () {
         },
         {
             /* SBUS head tracker on its own hardware UART.
-             * Mask bit 30 = 1073741824 (FUNCTION_HEADTRACKER_SBUS). Bit 31 is
-             * not usable: the firmware shifts it with a signed int.
+             * Mask bit 13 = 8192 (FUNCTION_HEADTRACKER_SBUS).
              *
              * The driver opens the port itself at 200000 or 100000 from
              * headtracker_sbus_mode (FAST or STANDARD, with or without _INVERTED). Neither rate is in the MSP baud
@@ -203,6 +202,7 @@ const serialPortHelper = (function () {
         'RUNCAM_DEVICE_CONTROL': 10,
         'TBS_SMARTAUDIO': 11,
         'IRC_TRAMP': 12,
+        'HEADTRACKER_SBUS': 13, // was UAV_INTERCONNECT, unused since INAV 3.0
         'OPFLOW': 14,
         'LOG': 15,
         'RANGEFINDER': 16,
@@ -218,8 +218,7 @@ const serialPortHelper = (function () {
         'GIMBAL': 26,
         'HEADTRACKER': 27,
         'MZTC_CAMERA': 28,
-        'ESC_SRXL2': 29,
-        'HEADTRACKER_SBUS': 30
+        'ESC_SRXL2': 29
     };
 
     privateScope.identifierToName = {
