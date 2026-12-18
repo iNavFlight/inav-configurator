@@ -155,6 +155,24 @@ const serialPortHelper = (function () {
             defaultBaud: 115200
         },
         {
+            /* SBUS head tracker on its own hardware UART.
+             * Mask bit 13 = 8192 (FUNCTION_HEADTRACKER_SBUS).
+             *
+             * The driver opens the port itself at 200000 or 100000 from
+             * headtracker_sbus_mode (FAST or STANDARD, with or without _INVERTED). Neither rate is in the MSP baud
+             * table, so this selector must stay on a real table entry.
+             * 115200 is only the stored placeholder. */
+            name: 'HEADTRACKER_SBUS',
+            groups: ['peripherals'],
+            defaultBaud: 115200,
+            lockedBaud: true,
+            baudTitle: 'portsHeadtrackerSbusBaudIgnored',
+            isUnique: true,
+            hardwareUartOnly: true,
+            soleFunction: true,
+            singlePort: true
+        },
+        {
             name: 'MZTC_CAMERA',
             groups: ['peripherals'],
             defaultBaud: 115200,
@@ -184,6 +202,7 @@ const serialPortHelper = (function () {
         'RUNCAM_DEVICE_CONTROL': 10,
         'TBS_SMARTAUDIO': 11,
         'IRC_TRAMP': 12,
+        'HEADTRACKER_SBUS': 13, // was UAV_INTERCONNECT, unused since INAV 3.0
         'OPFLOW': 14,
         'LOG': 15,
         'RANGEFINDER': 16,
