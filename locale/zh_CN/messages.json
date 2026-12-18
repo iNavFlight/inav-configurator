@@ -5357,9 +5357,6 @@
     "i2cSpeedSuggested800khz": {
         "message": "如果连接的硬件允许，请切换到800kHz"
     },
-    "i2cSpeedTooLow": {
-        "message": "I2C速度过低!"
-    },
     "configurationVoltageMeterType": {
         "message": "电压计选择"
     },
