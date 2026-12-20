@@ -212,10 +212,10 @@ gpsTab.initialize = function (callback) {
                 name: "u-blox M8",
                 galileo: true,
                 glonass: true,
-                beidou: true,
+                beidou: false,
                 rate: 8,
                 description: [
-                    "4 GNSS constellations for maximum accuracy",
+                    "3 GNSS constellations (GPS + Galileo + GLONASS)",
                     "8Hz update rate (conservative for M8)",
                     "Best for: Navigation, position hold, slower aircraft"
                 ]
