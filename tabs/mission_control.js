@@ -5953,8 +5953,15 @@ function iconKey(filename) {
                 // as selecting a waypoint does.
                 if (!altitudeFlown(previousAction) && altitudeFlown(selectedMarker.getAction())) {
                     const wp = selectedMarker;
-                    const elevationAtWP = await wp.getElevation(globalSettings);
-                    if (selectedMarker !== wp || !altitudeFlown(wp.getAction())) return;
+                    const position = waypointPositionKey(wp);
+                    // The ground distance on screen is the previously selected waypoint's:
+                    // a SET_POI has none. Without one, a correction below ground uses the
+                    // default altitude (checkAltElevSanity).
+                    $('#groundClearanceValueAtWP').val('N/A');
+                    const elevationAtWP = Number(await wp.getElevation(globalSettings));
+                    // The answer belongs to this point, where it stood when it was asked.
+                    if (selectedMarker !== wp || !altitudeFlown(wp.getAction())
+                        || waypointPositionKey(wp) !== position || Number.isNaN(elevationAtWP)) return;
                     wp.setAlt(checkAltElevSanity(false, wp.getAlt(), elevationAtWP, wp.getP3()));
                     $('#pointAlt').val(altitudeToDisplay(wp.getAlt()));
                     $('#altitudeInMeters').text(altitudeReadout(wp.getAlt()));
