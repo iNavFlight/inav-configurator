@@ -8,6 +8,7 @@ import timeout from './../js/timeouts';
 import i18n from './../js/localization';
 import { globalSettings } from './../js/globalSettings';
 import CliAutoComplete from './../js/CliAutoComplete';
+import CliColorizer from './../js/cliColorizer';
 import { ConnectionType } from './../js/connection/connection';
 import jBox from 'jbox';
 import mspDeduplicationQueue from './../js/msp/mspDeduplicationQueue';
@@ -207,6 +208,7 @@ cliTab.initialize = function (callback) {
     self.outputHistory = "";
     self.cliBuffer = "";
     self.rawReceiveBuffer = new Uint8Array(0);
+    CliColorizer.reset();
 
     const clipboardCopySupport = !!(navigator.clipboard?.writeText) || document.queryCommandSupported?.('copy');
 
@@ -216,6 +218,7 @@ cliTab.initialize = function (callback) {
 
         const lines = out_string.split("\n").filter(l => l.length > 0);
         if (lines.length === 0) return Promise.resolve();
+        lines.forEach(line => CliColorizer.expectEcho(line));
 
         return new Promise((resolve) => {
             let nextToSend = 0;
@@ -308,21 +311,21 @@ cliTab.initialize = function (callback) {
         });
 
         $('.tab-cli .exit').on('click', function () {
-            self.send(getCliCommand('exit\n', cliTab.cliBuffer));
+            self.sendCommand('exit');
         });
 
         $('.tab-cli .savecmd').on('click', function () {
-            self.send(getCliCommand('save\n', cliTab.cliBuffer));
+            self.sendCommand('save');
         });
 
         $('.tab-cli .msc').on('click', function () {
-            self.send(getCliCommand('msc\n', cliTab.cliBuffer));
+            self.sendCommand('msc');
         });
 
         $('.tab-cli .diffall').on('click', function () {
             self.outputHistory = "";
             $('.tab-cli .window .wrapper').empty();
-            self.send(getCliCommand('diff all\n', cliTab.cliBuffer));
+            self.sendCommand('diff all');
         });
 
         $('.tab-cli .clear').on('click', function () {
@@ -521,11 +524,7 @@ function writeLineToOutput(text) {
         return; // suppress output if in building state
     }
 
-    if (text.startsWith("### ERROR: ")) {
-        writeToOutput('<span class="error_message">' + text + '</span><br>');
-    } else {
-        writeToOutput(text + "<br>");
-    }
+    writeToOutput(CliColorizer.formatLine(text) + "<br>");
 }
 
 function setPrompt(text) {
@@ -636,6 +635,11 @@ cliTab.read = function (readInfo) {
 
 cliTab.sendLine = function (line, callback) {
     this.send(line + '\n', callback);
+};
+
+cliTab.sendCommand = function (command) {
+    CliColorizer.expectEcho(command);
+    this.send(getCliCommand(command + '\n', this.cliBuffer));
 };
 
 cliTab.sendAutoComplete = function (line, callback) {

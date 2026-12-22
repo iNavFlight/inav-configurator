@@ -20,6 +20,7 @@ import mspHelper  from './msp/MSPHelper';
 import update from './globalUpdates';
 import appUpdater from './appUpdater';
 import CliAutoComplete from './CliAutoComplete'; 
+import CliColorizer from './cliColorizer';
 import { SITLProcess } from './sitl';
 import settingsCache from './settingsCache';
 import store from './store';
@@ -235,7 +236,10 @@ $(function() {
         var cliAutocomplete = store.get('cli_autocomplete', true);
         globalSettings.cliAutocomplete = cliAutocomplete;
         CliAutoComplete.setEnabled(cliAutocomplete);
-        
+
+        globalSettings.cliColors = store.get('cli_colors', true);
+        CliColorizer.setEnabled(globalSettings.cliColors);
+
 
         // Resets the OSD units used by the unit coversion when the FC is disconnected.
         if (!CONFIGURATOR.connectionValid) {
@@ -582,12 +586,19 @@ $(function() {
                         CliAutoComplete.setEnabled($(this).is(':checked'));
                     });
 
+                    $('div.cli_colors input').on('change', function () {
+                        globalSettings.cliColors = $(this).is(':checked');
+                        store.set('cli_colors', globalSettings.cliColors);
+                        CliColorizer.setEnabled(globalSettings.cliColors);
+                    });
+
                     $('#ui-unit-type').val(globalSettings.unitType);
                     $('#map-provider-type').val(globalSettings.mapProviderType);
                     $('#proxyurl').val(globalSettings.proxyURL);
                     $('#proxylayer').val(globalSettings.proxyLayer);
                     $('#showProfileParameters').prop('checked', globalSettings.showProfileParameters);
                     $('#cliAutocomplete').prop('checked', globalSettings.cliAutocomplete);
+                    $('#cliColors').prop('checked', globalSettings.cliColors);
                     $('#assistnow-api-key').val(globalSettings.assistnowApiKey);
                     $('#google-api-key').val(globalSettings.googleApiKey);
                     
