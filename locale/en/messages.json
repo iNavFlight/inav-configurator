@@ -219,7 +219,6 @@
     "dronecanColNodeID": {
         "message": "Node ID"
     },
-
     "dronecanNodesTitle": {
         "message": "DroneCAN Nodes"
     },
@@ -1612,14 +1611,44 @@
     "configurationHeadtrackerType": {
         "message": "Head tracker type"
     },
-    "configurationHeadtrackerPanRatio": {
-        "message": "Head tracker pan movement ratio"
+    "configurationHeadtrackerAxis": {
+        "message": "Axis"
     },
-    "configurationHeadtrackerTiltRatio": {
-        "message": "Head tracker tilt movement ratio"
+    "configurationHeadtrackerRatio": {
+        "message": "Ratio"
     },
-    "configurationHeadtrackerRollRatio": {
-        "message": "Head tracker roll movement ratio"
+    "configurationHeadtrackerChannel": {
+        "message": "Channel (0 = off)"
+    },
+    "configurationHeadtrackerPan": {
+        "message": "Pan (yaw)"
+    },
+    "configurationHeadtrackerTilt": {
+        "message": "Tilt (pitch)"
+    },
+    "configurationHeadtrackerRoll": {
+        "message": "Roll"
+    },
+    "configurationHeadtrackerSbusMode": {
+        "message": "SBUS mode"
+    },
+    "configurationHeadtrackerHelp": {
+        "message": "DJI_RC and SBUS read the head tracking of DJI Goggles 3 / N3. The result feeds the Head Tracker Pan, Tilt and Roll inputs in the Mixer tab and the serial gimbal while GIMBAL HEADTRACKER is active. Assign HEADTRACKER RECENTER in the Modes tab. Full setup: \"Headtracker\" in the INAV docs folder."
+    },
+    "configurationHeadtrackerTypeHelp": {
+        "message": "DJI_RC: head tracking comes in on RC channels of the receiver link, as with the DJI FPV Remote Controller 3. SBUS: head tracking comes from the air unit as a separate SBUS stream on its own UART, for use with another radio such as ELRS. Select SBUS Headtracker on that UART in the Ports tab."
+    },
+    "configurationHeadtrackerChannelHelp": {
+        "message": "Channel that carries this head axis, shared by DJI_RC and SBUS. With DJI_RC it is a receiver channel; with SBUS it is a channel of the goggles SBUS stream (1-16). Default 14 pitch, 15 yaw, 16 roll. 0, or a channel the selected source does not provide, keeps the axis at center."
+    },
+    "configurationHeadtrackerReverse": {
+        "message": "Axis reverse"
+    },
+    "configurationHeadtrackerReverseHelp": {
+        "message": "Reverses head tracker axes that move the wrong way. Correct direction is: turning right, looking up and tilting right all increase the channel value. DJI Goggles 3 and N3 already send this, so leave it on None. Change it only if an axis moves backwards in the HEADTRACKER debug values."
+    },
+    "configurationHeadtrackerSbusModeHelp": {
+        "message": "Match the goggles setting (Settings > Control > Protocol): STANDARD = 100000 baud, FAST = 200000 baud. Pick one of these when the O4 is wired straight to the FC. F7, H7 and RP2350 (UART1/UART2) flip the signal on their own, while F4 and AT32 need a hardware inverter on that UART. Pick STANDARD_INVERTED or FAST_INVERTED only if the signal is already flipped before the FC, as with serialrx_inverted. SBUS Headtracker ignores the Ports tab baud rate."
     },
     "portsHelp": {
         "message": "<strong>Note:</strong> not all combinations are valid.  When the flight controller firmware detects this the serial port configuration will be reset."
@@ -1653,6 +1682,9 @@
     },
     "portsBaudFixedByProtocol": {
         "message": "This protocol sets its own line rate and ignores this setting. SRXL2 opens at 115200, as the specification requires, then negotiates upwards during the handshake."
+    },
+    "portsHeadtrackerSbusBaudIgnored": {
+        "message": "Not the link speed. SBUS Headtracker opens at the speed set in SBUS mode (Configuration tab, Headtracker): FAST = 200000, STANDARD = 100000."
     },
     "portsFunction_ESC_SRXL2": {
         "message": "Spektrum Smart ESC (SRXL2)"
@@ -1821,6 +1853,9 @@
     },
     "portsFunction_HEADTRACKER": {
         "message": "Serial Headtracker"
+    },
+    "portsFunction_HEADTRACKER_SBUS": {
+        "message": "SBUS Headtracker"
     },
     "portsFunction_MZTC_CAMERA": {
         "message": "MassZero Thermal Camera"
@@ -6069,6 +6104,27 @@
     },
     "HOME_DISTANCE": {
         "message": "Distance to home"
+    },
+    "PAN": {
+        "message": "Pan"
+    },
+    "TILT": {
+        "message": "Tilt"
+    },
+    "ROLL": {
+        "message": "Roll"
+    },
+    "PAN_TILT": {
+        "message": "Pan + Tilt"
+    },
+    "PAN_ROLL": {
+        "message": "Pan + Roll"
+    },
+    "TILT_ROLL": {
+        "message": "Tilt + Roll"
+    },
+    "ALL": {
+        "message": "All"
     },
     "brakingSpeedThreshold": {
         "message": "Min. speed threshold"
