@@ -6,7 +6,8 @@
  * is disabled the line is handed back untouched.
  */
 
-const MAX_EXPECTED_ECHOES = 64;
+// Echoes come back in the order the commands were sent; a longer queue means stale entries.
+const MAX_EXPECTED_ECHOES = 8;
 
 const ERROR_PREFIX = '### ERROR: ';
 
@@ -23,8 +24,10 @@ const COMMANDS = new Set([
 // Commands whose dump lines list flags as "NAME" (on) or "-NAME" (off).
 const FLAG_COMMANDS = new Set(['feature', 'beeper', 'blackbox']);
 
+const ARMING_FLAGS_PREFIX = 'Arming disabled flags:';
+const NO_ARMING_FLAGS_PATTERN = /^(0x0+)?$/;
+
 const WARNING_PATTERNS = [
-    /^Arming disabled flags:(?!\s*(0x0+)?\s*$)/,
     /^PLEASE FIX ERRORS/,
     /^REMOVE THE PROPELLER/,
     /^Propeller off\?/,
@@ -39,17 +42,19 @@ const HELP_PATTERN = /^([a-z_0-9]+)( - )(.*)$/;
 const ASSIGNMENT_PATTERN = /^(\s*[A-Za-z_][\w.]*\s*)(=)(.*)$/;
 const KEY_VALUE_PATTERN = /^(\s*[A-Za-z][\w /()[\]%.-]*?:)(\s.*|)$/;
 
-// A label followed by nothing but numeric columns, e.g. the rows of "tasks".
-const TABLE_ROW_PATTERN = /^(.*?\S)((?:\s+-?\d+(?:\.\d+)?%?){2,})\s*$/;
+const TABLE_NUMBER_PATTERN = /^-?\d+(?:\.\d+)?%?$/;
 const TABLE_INDEX_PATTERN = /^(\s*\d+ -)(.*)$/;
+const MIN_TABLE_COLUMNS = 2;
+
+const TOKEN_CLASSES = ['bad', 'warn', 'off', 'good', 'value'];
 
 const TOKEN_PATTERN = new RegExp([
-    '(?<bad>\\b(?:FAILING|UNAVAILABLE|CRITICAL|NOT PRESENT|Unhealthy|invalid)\\b)',
-    '(?<warn>\\bWARNING\\b)',
-    '(?<off>\\b(?:NONE|OFF|Disabled|none|not used|not detected|not enabled|unavailable)\\b)',
-    '(?<good>\\b(?:OK|ON|Enabled|Healthy|valid)\\b)',
+    String.raw`(?<bad>\b(?:FAILING|UNAVAILABLE|CRITICAL|NOT PRESENT|Unhealthy|invalid)\b)`,
+    String.raw`(?<warn>\bWARNING\b)`,
+    String.raw`(?<off>\b(?:NONE|OFF|Disabled|none|not used|not detected|not enabled|unavailable)\b)`,
+    String.raw`(?<good>\b(?:OK|ON|Enabled|Healthy|valid)\b)`,
     // A number is a value only right after ':' or '='; "ADC 1" or "0 times" stay plain.
-    '(?<value>(?<=:\\s+|=\\s*)-?(?:0x[0-9a-fA-F]+|\\d+(?:\\.\\d+)?)(?:[kM]?Hz|HZ|mAh|mA|mV|ms|us|dBHz|[VAS%])?(?![\\w.]|[-:/]\\d))',
+    String.raw`(?<lead>:\s+|=\s*)(?<value>-?(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?)(?:[kM]?Hz|HZ|mAh|mA|mV|ms|us|dBHz|[VAS%])?(?![\w.]|[-:/]\d))`,
 ].join('|'), 'g');
 
 const STATUS_VALUE_CLASSES = {
@@ -87,12 +92,12 @@ CliColorizer.reset = function () {
 };
 
 function escapeHtml(text) {
-    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
 // The CLI tab stores '<' and '>' in its line buffer as "&lt" / "&gt".
 function decodeBufferEntities(text) {
-    return text.replace(/&lt/g, '<').replace(/&gt/g, '>');
+    return text.replaceAll('&lt', '<').replaceAll('&gt', '>');
 }
 
 function span(cssClass, text) {
@@ -104,12 +109,14 @@ function colorizeTokens(text, start = 0) {
     let html = '';
     let lastIndex = start;
     for (const match of text.matchAll(TOKEN_PATTERN)) {
-        if (match.index < start) {
+        const cssClass = TOKEN_CLASSES.find(name => match.groups[name] !== undefined);
+        const token = match.groups[cssClass];
+        const tokenIndex = match.index + match[0].length - token.length;
+        if (tokenIndex < lastIndex) {
             continue;
         }
-        const cssClass = Object.keys(match.groups).find(name => match.groups[name] !== undefined);
-        html += escapeHtml(text.slice(lastIndex, match.index)) + span(cssClass, match[0]);
-        lastIndex = match.index + match[0].length;
+        html += escapeHtml(text.slice(lastIndex, tokenIndex)) + span(cssClass, token);
+        lastIndex = tokenIndex + token.length;
     }
     return html + escapeHtml(text.slice(lastIndex));
 }
@@ -120,7 +127,11 @@ function colorizeWords(text, cssClassOf) {
 }
 
 function colorizeValue(text) {
-    return text.replace(/\S.*$/, value => span(STATUS_VALUE_CLASSES[value] ?? 'value', value));
+    const value = text.trimStart();
+    if (!value) {
+        return text;
+    }
+    return text.slice(0, text.length - value.length) + span(STATUS_VALUE_CLASSES[value] ?? 'value', value);
 }
 
 function colorizeAssignment(text) {
@@ -131,18 +142,28 @@ function colorizeAssignment(text) {
     return escapeHtml(match[1]) + span('dim', match[2]) + colorizeValue(match[3]);
 }
 
+// A label followed by nothing but numeric columns, e.g. the rows of "tasks".
 function colorizeTableRow(text) {
-    const match = text.match(TABLE_ROW_PATTERN);
-    if (!match) {
+    const words = [...text.matchAll(/\S+/g)];
+    let firstColumn = words.length;
+    while (firstColumn > 1 && TABLE_NUMBER_PATTERN.test(words[firstColumn - 1][0])) {
+        firstColumn--;
+    }
+    if (words.length - firstColumn < MIN_TABLE_COLUMNS) {
         return null;
     }
-    const index = match[1].match(TABLE_INDEX_PATTERN);
-    const label = index ? span('dim', index[1]) + span('key', index[2]) : span('key', match[1]);
-    return label + colorizeWords(match[2], () => 'value');
+    const lastLabelWord = words[firstColumn - 1];
+    const labelEnd = lastLabelWord.index + lastLabelWord[0].length;
+    const labelText = text.slice(0, labelEnd);
+    const index = labelText.match(TABLE_INDEX_PATTERN);
+    const label = index ? span('dim', index[1]) + span('key', index[2]) : span('key', labelText);
+    return label + colorizeWords(text.slice(labelEnd), () => 'value');
 }
 
 function colorizeCommand(text) {
-    const [, keyword, rest] = text.match(/^(\S+)(.*)$/);
+    const keywordEnd = text.search(/\s|$/);
+    const keyword = text.slice(0, keywordEnd);
+    const rest = text.slice(keywordEnd);
     if (FLAG_COMMANDS.has(keyword)) {
         return span('keyword', keyword) + colorizeWords(rest, flag => flag.startsWith('-') ? 'bad' : 'good');
     }
@@ -150,15 +171,18 @@ function colorizeCommand(text) {
 }
 
 function takeExpectedEcho(text) {
-    if (!text.startsWith('# ')) {
+    if (!text.startsWith('# ') || text.slice(2).trim() !== CliColorizer.expectedEchoes[0]) {
         return false;
     }
-    const index = CliColorizer.expectedEchoes.indexOf(text.slice(2).trim());
-    if (index === -1) {
-        return false;
-    }
-    CliColorizer.expectedEchoes.splice(0, index + 1);
+    CliColorizer.expectedEchoes.shift();
     return true;
+}
+
+function isWarning(text) {
+    if (text.startsWith(ARMING_FLAGS_PREFIX)) {
+        return !NO_ARMING_FLAGS_PATTERN.test(text.slice(ARMING_FLAGS_PREFIX.length).trim());
+    }
+    return WARNING_PATTERNS.some(pattern => pattern.test(text));
 }
 
 function colorizeLine(text) {
@@ -171,7 +195,7 @@ function colorizeLine(text) {
     if (text.startsWith('#')) {
         return span('comment', text);
     }
-    if (WARNING_PATTERNS.some(pattern => pattern.test(text))) {
+    if (isWarning(text)) {
         return span('warn', text);
     }
     if (HIGHLIGHT_PATTERN.test(text)) {

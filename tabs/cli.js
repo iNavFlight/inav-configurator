@@ -218,7 +218,6 @@ cliTab.initialize = function (callback) {
 
         const lines = out_string.split("\n").filter(l => l.length > 0);
         if (lines.length === 0) return Promise.resolve();
-        lines.forEach(line => CliColorizer.expectEcho(line));
 
         return new Promise((resolve) => {
             let nextToSend = 0;
@@ -230,6 +229,7 @@ cliTab.initialize = function (callback) {
                 const isLast = nextToSend === lines.length - 1;
                 const cmd = isLast ? getCliCommand(line, cliTab.cliBuffer) : line;
                 nextToSend++;
+                CliColorizer.expectEcho(line);
                 cliTab.sendLine(cmd);
             }
 

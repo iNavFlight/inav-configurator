@@ -110,3 +110,84 @@ test('tasks table', () => {
         '<span class="cli-key">Total (excluding SERIAL)</span>    <span class="cli-value">12.3%</span>  <span class="cli-value">4.5%</span>');
     assert.doesNotMatch(format('System load: 4, cycle time: 503, PID rate: 1988'), /cli-dim/);
 });
+
+test('echoes are matched in the order the commands were sent', () => {
+    CliColorizer.reset();
+    CliColorizer.expectEcho('dump');
+    CliColorizer.expectEcho('save');
+    assert.match(format('# save'), /cli-comment/);
+    assert.match(format('# dump'), /cli-echo/);
+    assert.match(format('# save'), /cli-echo/);
+});
+
+test('a stale expectation does not block later echoes for good', () => {
+    CliColorizer.reset();
+    CliColorizer.expectEcho('never echoed');
+    for (let i = 0; i < 8; i++) {
+        CliColorizer.expectEcho('status');
+    }
+    assert.match(format('# status'), /cli-echo/);
+});
+
+test('long whitespace runs are formatted in linear time and keep their text', () => {
+    const line = 'key:' + ' '.repeat(200000) + 'x =' + ' '.repeat(200000) + 'y';
+    const started = performance.now();
+    assert.equal(plainText(format(line)), line);
+    assert.ok(performance.now() - started < 2000);
+});
+
+test('table row keeps trailing whitespace', () => {
+    assert.equal(plainText(format('Total  12.3%  4.5%  ')), 'Total  12.3%  4.5%  ');
+});
+
+const LONG_LINE_LENGTH = 200000;
+const LONG_LINE_BUDGET_MS = 2000;
+const DUMP_LINE_COUNT = 20000;
+const DUMP_BUDGET_MS = 2000;
+
+const LONG_LINES = {
+    'plain words': 'lorem ipsum '.repeat(LONG_LINE_LENGTH / 12),
+    'digits only': '1234567890'.repeat(LONG_LINE_LENGTH / 10),
+    'numeric columns': 'Total' + ' 12.5%'.repeat(LONG_LINE_LENGTH / 6),
+    'key/value pairs': 'Status: ' + 'GYRO=OK, MAG=NONE, rate=1000, '.repeat(LONG_LINE_LENGTH / 30),
+    'set with long value': 'set name = ' + 'A1,'.repeat(LONG_LINE_LENGTH / 3),
+    'command arguments': 'serial' + ' 115200'.repeat(LONG_LINE_LENGTH / 7),
+    'colons and spaces': ': '.repeat(LONG_LINE_LENGTH / 2),
+    'equals signs': '= '.repeat(LONG_LINE_LENGTH / 2),
+    'unterminated key': 'a'.repeat(LONG_LINE_LENGTH),
+    'comment': '# ' + 'x'.repeat(LONG_LINE_LENGTH),
+};
+
+for (const [name, line] of Object.entries(LONG_LINES)) {
+    test(`long line (${line.length} chars): ${name}`, (t) => {
+        const started = performance.now();
+        const html = format(line);
+        const elapsed = performance.now() - started;
+        t.diagnostic(`${elapsed.toFixed(1)} ms`);
+        assert.equal(plainText(html), line);
+        assert.ok(elapsed < LONG_LINE_BUDGET_MS, `took ${elapsed.toFixed(1)} ms`);
+    });
+}
+
+test(`long output: ${DUMP_LINE_COUNT} dump lines`, (t) => {
+    const sample = [
+        '# master',
+        'set gyro_main_lpf_hz = 90',
+        'set acc_hardware = ICM42605',
+        'serial 0 1 115200 115200 0 115200',
+        'feature -GPS',
+        'aux 0 0 0 1700 2100',
+        'Sensor status: GYRO=OK, ACC=OK, MAG=NONE, BARO=FAILING',
+        ' 0 -       SYSTEM      10      12       1    0.0%    0.0%         5',
+        '### ERROR: Invalid name',
+        '',
+    ];
+    const started = performance.now();
+    for (let i = 0; i < DUMP_LINE_COUNT; i++) {
+        const line = sample[i % sample.length];
+        assert.equal(plainText(format(line)), line);
+    }
+    const elapsed = performance.now() - started;
+    t.diagnostic(`${elapsed.toFixed(1)} ms, ${(elapsed * 1000 / DUMP_LINE_COUNT).toFixed(1)} us per line`);
+    assert.ok(elapsed < DUMP_BUDGET_MS, `took ${elapsed.toFixed(1)} ms`);
+});
