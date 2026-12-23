@@ -21,6 +21,7 @@ var globalSettings = {
     docsTreeLocation: 'master',
     configuratorTreeLocation: 'master',
     cliAutocomplete: true,
+    cliColors: true,
     assistnowApiKey: null,
     googleApiKey: null,
     assistnowOfflineData: [],
