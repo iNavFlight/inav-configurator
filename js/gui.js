@@ -5,6 +5,7 @@ import FC from './fc';
 import interval from './intervals';
 import { scaleRangeInt } from './helpers';
 import i18n from './localization';
+import { globalSettings } from './globalSettings';
 import mspDeduplicationQueue from "./msp/mspDeduplicationQueue";
 import mspQueue from './serial_queue';
 
@@ -141,10 +142,13 @@ GUI_control.prototype.content_ready = function (callback) {
     
     this.switchery();
 
-    // Insert a documentation button next to the tab title
+    // Insert a documentation button next to the tab title. It opens the page named by the title's
+    // data-docs attribute, relative to the firmware's docs folder, or the wiki if there is none.
     const tabTitle = $('div#content .tab_title').first();
+    const docsPage = tabTitle.data('docs');
+    const documentationUrl = docsPage ? globalSettings.docsTreeLocation + docsPage : 'https://github.com/iNavFlight/inav/wiki';
     const documentationDiv = $('<div>').addClass('cf_doc_version_bt');
-    $('<a>').attr('href', 'https://github.com/iNavFlight/inav/wiki')
+    $('<a>').attr('href', documentationUrl)
         .attr('target', '_blank').attr('id', 'button-documentation')
         .html(i18n.getMessage('documentation')).appendTo(documentationDiv);
     documentationDiv.insertAfter(tabTitle);
