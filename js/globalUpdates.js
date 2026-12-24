@@ -16,7 +16,8 @@ var update = {
     firmwareVersion: function() {
         if (CONFIGURATOR.connectionValid) {
             $('#logo .firmware_version').text(FC.CONFIG.flightControllerVersion + " [" + FC.CONFIG.target + "]");
-            globalSettings.docsTreeLocation = 'https://github.com/iNavFlight/inav/blob/' + FC.CONFIG.flightControllerVersion + '/docs/';
+            const versionDocs = 'https://github.com/iNavFlight/inav/blob/' + FC.CONFIG.flightControllerVersion + '/docs/';
+            globalSettings.docsTreeLocation = versionDocs;
             globalSettings.configuratorTreeLocation = 'https://github.com/iNavFlight/inav-configurator/tree/' + FC.CONFIG.flightControllerVersion + '/';
 
             // If this is a master branch firmware, this will find a 404 as there is no tag tree. So default to master for docs.
@@ -26,6 +27,8 @@ var update = {
                 statusCode: {
                     404: function () {
                         globalSettings.docsTreeLocation = 'https://github.com/iNavFlight/inav/blob/master/docs/';
+                        // The open tab's button may have been created before this response arrived
+                        $('#button-documentation').attr('href', (_, href) => href.replace(versionDocs, globalSettings.docsTreeLocation));
                     }
                 }
             });
