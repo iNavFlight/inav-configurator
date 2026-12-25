@@ -3711,7 +3711,7 @@
         "message": "AHI & HUD偏移"
     },
     "osd_horizon_offset_help": {
-        "message": "在OSD中上下移动HUD和AHI，使其与实际地平线保持水平。 AHI可以根据飞行中的相机角度显示高或低。 <span style='color:red;'>注意: </span> 这不适用于像素OSD。 为此，在CLI中使用' osd_ahi_vertical_offset '命令。"
+        "message": "在OSD中上下移动HUD和AHI，使其与实际地平线保持水平。 AHI可以根据飞行中的相机角度显示高或低。 <span style='color:red;'>注意: </span> 这不适用于像素OSD。 为此，在CLI中使用' <code>osd_ahi_vertical_offset</code> '命令。"
     },
     "osd_left_sidebar_scroll": {
         "message": "左栏滚动"

@@ -3691,7 +3691,7 @@
         "message": "AHI & HUD オフセット"
     },
     "osd_horizon_offset_help": {
-        "message": "HUDとAHIをOSD上で上下に移動し、実際の地平線と一致させます。飛行中のカメラ角度によりAHIが高くまたは低く見える場合があります。<span style='color:red;'>注意: </span>これはPixel OSDでは動作しません。その場合はCLIで『osd_ahi_vertical_offset』コマンドを使用してください。"
+        "message": "HUDとAHIをOSD上で上下に移動し、実際の地平線と一致させます。飛行中のカメラ角度によりAHIが高くまたは低く見える場合があります。<span style='color:red;'>注意: </span>これはPixel OSDでは動作しません。その場合はCLIで『<code>osd_ahi_vertical_offset</code>』コマンドを使用してください。"
     },
     "osd_left_sidebar_scroll": {
         "message": "左サイドバースクロール"

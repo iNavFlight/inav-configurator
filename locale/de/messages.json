@@ -3987,7 +3987,7 @@
         "message": "AHI- & HUD-Offset"
     },
     "osd_horizon_offset_help": {
-        "message": "Verschiebt HUD und AHI im OSD nach oben oder unten, um sie an den tatsächlichen Horizont anzugleichen. Der AHI kann je nach Kamerawinkel im Flug zu hoch oder zu niedrig erscheinen. <span style='color:red;'>HINWEIS: </span> Dies funktioniert nicht mit dem Pixel-OSD. Verwende dafür den Befehl `osd_ahi_vertical_offset` in der CLI."
+        "message": "Verschiebt HUD und AHI im OSD nach oben oder unten, um sie an den tatsächlichen Horizont anzugleichen. Der AHI kann je nach Kamerawinkel im Flug zu hoch oder zu niedrig erscheinen. <span style='color:red;'>HINWEIS: </span> Dies funktioniert nicht mit dem Pixel-OSD. Verwende dafür den Befehl <code>osd_ahi_vertical_offset</code> in der CLI."
     },
     "osd_left_sidebar_scroll": {
         "message": "Linke Sidebar Scroll"
