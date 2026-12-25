@@ -79,6 +79,20 @@ describe('rc channel state as a value', () => {
         assert.match(r.error, /RC channel index 99 out of range/);
     });
 
+    test('channel out of range in a ternary is an error', () => {
+        for (const code of [
+            'inav.gvar[0] = inav.rc[99].high ? 1 : 0;',
+            'inav.gvar[0] = inav.rc[0].low ? 1 : 0;',
+            'inav.gvar[0] = inav.rc[1].high && inav.rc[99].mid ? 1 : 0;',
+            'inav.gvar[0] = inav.rc[1].low ? inav.rc[99].high : 0;',
+        ]) {
+            const r = new Transpiler().transpile(code);
+            assert.equal(r.success, false, code);
+            assert.match(r.error, /Invalid rc channel (0|99)\. Must be 1-\d+/);
+        }
+        transpile('inav.gvar[0] = inav.rc[34].high ? 1 : 0;');
+    });
+
     test('unknown rc property is an error naming the valid ones', () => {
         const r = new Transpiler().transpile('inav.gvar[0] = inav.rc[1].foo;');
         assert.equal(r.success, false);

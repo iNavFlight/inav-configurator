@@ -680,7 +680,8 @@ class ConditionGenerator {
     if (typeof condition.value === 'string' && (condition.value.startsWith('rc[') || condition.value.startsWith('inav.rc['))) {
       const match = condition.value.match(/^(?:inav\.)?rc\[(\d+)\]\.(low|mid|high)$/);
       if (match) {
-        const channelIndex = parseInt(match[1]);
+        // getOperand reports a channel out of range
+        const channel = this.getOperand(`rc[${match[1]}]`);
         const state = match[2];
 
         const stateOp = state === 'low' ? OPERATION.LOW :
@@ -690,7 +691,7 @@ class ConditionGenerator {
         return this.generateCachedFunctionCall(
           `rc_${state}`,
           stateOp,
-          { type: OPERAND_TYPE.RC_CHANNEL, value: channelIndex },
+          channel,
           { type: OPERAND_TYPE.VALUE, value: 0 },
           activatorId
         );
