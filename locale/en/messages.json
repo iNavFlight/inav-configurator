@@ -1709,13 +1709,16 @@
         "message": "Dynamic idle"
     },
     "dynamicIdleEnabledHelp": {
-        "message": "Once the throttle has been raised after arming, keeps the slowest motor at least at this RPM, from the RPM the ESCs report. Throttle idle stays the low end until then, and whenever too many of the ESCs' replies are lost. The propeller size fills in a typical value; Custom opens the field, in RPM and not in Betaflight's hundreds: 35 there is 3500 here. It comes on with bidirectional DSHOT; off sets the RPM to 0."
+        "message": "Once the throttle has been raised after arming, keeps the slowest motor at least at this RPM, from the RPM the ESCs report. Throttle idle stays the low end until then, and whenever too many of the ESCs' replies are lost. The propeller size fills in a typical value (Whoop: 65 mm frames with 31 mm propellers); in between, take the closest. Custom opens the field, in RPM and not in Betaflight's hundreds: 35 there is 3500 here. It comes on with bidirectional DSHOT; off sets the RPM to 0."
     },
     "dynamicIdleSize": {
         "message": "Propeller size"
     },
     "dynamicIdleMinRpm": {
         "message": "Lowest motor speed"
+    },
+    "dynamicIdleWhoop": {
+        "message": "Whoop"
     },
     "dynamicIdleCustom": {
         "message": "Custom"
