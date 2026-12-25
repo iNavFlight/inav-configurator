@@ -21,6 +21,15 @@ import { INAV_CONSTANTS } from './constants.js';
  */
 class Transpiler {
   constructor() {
+    this.resetPipeline();
+  }
+
+  /**
+   * The tab reuses one Transpiler (lint on every edit, then transpile on save). State left
+   * from an earlier compile, such as a cached const operand, would point at that program's LCs.
+   * @private
+   */
+  resetPipeline() {
     this.parser = new JavaScriptParser();
     this.codegen = new INAVCodeGenerator();
     this.optimizer = new Optimizer();
@@ -80,6 +89,7 @@ class Transpiler {
    * @returns {Object} Result with commands and metadata
    */
   transpile(code) {
+    this.resetPipeline();
     let lineOffset = 0; // Track line offset for error reporting
     try {
       // Validate input
@@ -184,6 +194,7 @@ class Transpiler {
    * @returns {Object} Lint results with errors and warnings
    */
   lint(code) {
+    this.resetPipeline();
     let lineOffset = 0; // Track line offset for error reporting
     try {
       // Validate input

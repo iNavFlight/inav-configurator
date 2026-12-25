@@ -10,7 +10,7 @@ const path = require('path');
 
 async function main() {
   // Parse original LCs
-  const lcPath = path.join(__dirname, '../../../../../claude/developer/work-in-progress/vtol-transistion-lcs.txt');
+  const lcPath = path.join(__dirname, 'test-data/vtol-transistion-lcs.txt');
   const lcText = fs.readFileSync(lcPath, 'utf8');
   const originalLCs = lcText.trim().split('\n').map(line => {
     const parts = line.split(' ');
