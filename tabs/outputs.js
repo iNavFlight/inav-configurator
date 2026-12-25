@@ -82,7 +82,7 @@ outputsTab.initialize = function (callback) {
          * the setting reports null, which reads as "off". */
         function(callback) {
             mspHelper.getSetting("dshot_bidir_enabled").then((data)=>{
-                self.dshotBidirEnabled = !!(data && data.value);
+                self.dshotBidirEnabled = !!data?.value;
             }).then(callback)
         }
     ]);
@@ -432,7 +432,7 @@ outputsTab.initialize = function (callback) {
          */
         function dshotBidirUpdateVisibility() {
             const protocol = escProtocols[FC.ADVANCED_CONFIG.motorPwmProtocol];
-            const isDshot = !!protocol && /^DSHOT/.test(protocol.name);
+            const isDshot = !!protocol?.name.startsWith('DSHOT');
             const $bidir = $('#dshot_bidir_enabled');
             const bidirOn = $bidir.is(':checked');
 
