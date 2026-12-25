@@ -4452,7 +4452,7 @@
         "message": "<i>3D 速度</i> 来源"
     },
     "osd_dji_use_craft_name_elements": {
-        "message": "使用飞行器名称的消息和其他元素。</span><br/><span class=\"blue\">蓝色</span> 元素出现在飞行器名称中。"
+        "message": "<span>使用飞行器名称的消息和其他元素。</span><br/><span class=\"blue\">蓝色</span> 元素出现在飞行器名称中。"
     },
     "osd_dji_adjustments": {
         "message": "在 飞行器名称 中显示调整"

@@ -4722,7 +4722,7 @@
         "message": "Quelle der <i>3D-Geschwindigkeit</i>"
     },
     "osd_dji_use_craft_name_elements": {
-        "message": "Modellname für Nachrichten und zusätzliche Elemente verwenden.</span><br/>Elemente in <span class=\"blue\">blau</span> erscheinen im Modellnamen."
+        "message": "<span>Modellname für Nachrichten und zusätzliche Elemente verwenden.</span><br/>Elemente in <span class=\"blue\">blau</span> erscheinen im Modellnamen."
     },
     "osd_dji_adjustments": {
         "message": "Adjustments im Modellnamen anzeigen"

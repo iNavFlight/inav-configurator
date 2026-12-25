@@ -4426,7 +4426,7 @@
         "message": "<i>3D速度</i> ソース"
     },
     "osd_dji_use_craft_name_elements": {
-        "message": "メッセージや追加要素に機体名を使用</span><br/><span class=\"blue\">青</span>の要素が機体名に表示されます。"
+        "message": "<span>メッセージや追加要素に機体名を使用</span><br/><span class=\"blue\">青</span>の要素が機体名に表示されます。"
     },
     "osd_dji_adjustments": {
         "message": "調整に機体名を表示"
