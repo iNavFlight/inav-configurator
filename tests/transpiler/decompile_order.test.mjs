@@ -153,6 +153,34 @@ describe('decompile -> compile does the same thing', () => {
             'logic 6 1 -1 18 0 3 4 2 0', 'logic 7 1 -1 18 0 1 4 2 0']);
     });
 
+    for (const [name, code] of [
+        ['consts named with each other\'s generated names',
+            'const cond2 = inav.gvar[0] + 1; const cond3 = inav.gvar[1] * 2; inav.gvar[2] = cond2 + cond3; inav.gvar[3] = cond3 - cond2;'],
+        ['consts whose generated names are swapped',
+            'const cond2 = inav.gvar[0] + 1; const cond1 = inav.gvar[1] * 2; inav.gvar[2] = cond2; inav.gvar[3] = cond1;'],
+        ['a var with a generated name, and a named const', 'var cond1 = 5; const a = inav.gvar[1] * 2; inav.gvar[2] = a; cond1 = a;'],
+        ['a var with a generated name, and an unnamed value', 'var cond1 = 5; inav.gvar[2] = (inav.gvar[1] * 2) + 1; cond1 = 7;'],
+        ['a const with a generated latch name',
+            'const latch1 = inav.gvar[1] * 2; const s = inav.events.sticky({ on: () => inav.rc[1].high, off: () => inav.rc[1].low }); if (s) { inav.gvar[2] = latch1; } inav.gvar[3] = latch1;'],
+        ['a var with a generated latch name',
+            'var latch1 = 5; const s = inav.events.sticky({ on: () => inav.rc[1].high, off: () => inav.rc[1].low }); if (s) { latch1 = 2; }'],
+    ]) {
+        test(`user names are kept and not repeated: ${name}`, () => {
+            const compiled = new Transpiler().transpile(code);
+            assert.ok(compiled.success, compiled.error);
+            const decompiled = new Decompiler().decompile(toLcs(compiled.commands), compiled.variableMap).code;
+            const recompiled = transpile(decompiled);
+            // lc_cycle does not model sticky
+            if (!code.includes('sticky')) {
+                const gvars = [3, 4, 0, 0, 0, 0, 0, 0];
+                assert.deepEqual(runCycle(recompiled, gvars), runCycle(compiled.commands, gvars), decompiled);
+            }
+            for (const [, name] of code.matchAll(/(?:const|var) (\w+) = (?!inav\.events)/g)) {
+                assert.match(decompiled, new RegExp(`(?:const|var) ${name} = `));
+            }
+        });
+    }
+
     test('a sticky reading itself inside an if fails to compile instead of hanging', () => {
         const r = new Transpiler().transpile(
             'if (inav.gvar[1] !== 1) { const s0 = inav.events.sticky({ on: () => s0 && inav.gvar[0] !== 0, off: () => s0 || s0 }); }');
