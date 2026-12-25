@@ -5952,10 +5952,10 @@
     "message": "стойност:"
   },
   "getRunningOS": {
-    "message": "Работеща - ОС: <strong>"
+    "message": "Работеща - ОС: <strong>$1</strong>"
   },
   "getConfiguratorVersion": {
-    "message": "Конфигуратор: <strong>"
+    "message": "Конфигуратор: <strong>$1</strong>"
   },
   "loadedReleaseInfo": {
     "message": "Заредена информация за версиите от GitHub."

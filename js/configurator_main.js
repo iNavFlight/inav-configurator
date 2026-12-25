@@ -94,9 +94,9 @@ $(function() {
 
         const version = window.electronAPI.appGetVersion();
         // alternative - window.navigator.appVersion.match(/Chrome\/([0-9.]*)/)[1];
-        GUI.log(i18n.getMessage('getRunningOS') + GUI.operating_system + '</strong>, ' +
+        GUI.log(i18n.getMessage('getRunningOS', [GUI.operating_system]) + ', ' +
             'Electron: <strong>' + navigator.userAgent.match(/Electron\/([\d\.]+\d+)/)[1] + '</strong>, ' +
-            i18n.getMessage('getConfiguratorVersion') + version + '</strong>');
+            i18n.getMessage('getConfiguratorVersion', [version]));
 
         $('#status-bar .version').text(version);
         $('#logo .version').text(version);

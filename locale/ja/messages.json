@@ -5959,10 +5959,10 @@
         "message": "値:"
     },
     "getRunningOS": {
-        "message": "稼働中 - OS: <strong>"
+        "message": "稼働中 - OS: <strong>$1</strong>"
     },
     "getConfiguratorVersion": {
-        "message": "Configurator: <strong>"
+        "message": "Configurator: <strong>$1</strong>"
     },
     "loadedReleaseInfo": {
         "message": "GitHubからのリリース情報を読み込み"

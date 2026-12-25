@@ -6282,10 +6282,10 @@
         "message": "Wert:"
     },
     "getRunningOS": {
-        "message": "Läuft - OS: <strong>"
+        "message": "Läuft - OS: <strong>$1</strong>"
     },
     "getConfiguratorVersion": {
-        "message": "Configurator: <strong>"
+        "message": "Configurator: <strong>$1</strong>"
     },
     "loadedReleaseInfo": {
         "message": "Release-Informationen von GitHub geladen."

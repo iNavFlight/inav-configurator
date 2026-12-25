@@ -5971,10 +5971,10 @@
         "message": "значення:"
     },
     "getRunningOS": {
-        "message": "Запущена - ОС: <strong>"
+        "message": "Запущена - ОС: <strong>$1</strong>"
     },
     "getConfiguratorVersion": {
-        "message": "Конфігуратор: <strong>"
+        "message": "Конфігуратор: <strong>$1</strong>"
     },
     "loadedReleaseInfo": {
         "message": "Завантажено інформацію про реліз з GitHub."

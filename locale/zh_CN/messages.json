@@ -5983,10 +5983,10 @@
         "message": "数值:"
     },
     "getRunningOS": {
-        "message": "操作系统：<strong>"
+        "message": "操作系统：<strong>$1</strong>"
     },
     "getConfiguratorVersion": {
-        "message": "配置程序版本：<strong>"
+        "message": "配置程序版本：<strong>$1</strong>"
     },
     "loadedReleaseInfo": {
         "message": "从GitHub中加载发布信息"

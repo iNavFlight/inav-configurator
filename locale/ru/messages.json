@@ -811,7 +811,7 @@
         "message": "Устройство - <span style=\"color: red\">Сохранение настроек по умолчанию</span>"
     },
     "getRunningOS": {
-        "message": "Запущен на ОС: <strong>"
+        "message": "Запущен на ОС: <strong>$1</strong>"
     },
     "osdElement_G_FORCE_Z": {
         "message": "Вертикальная перегрузка в системе координат аппарата (по оси Z)"
@@ -4567,7 +4567,7 @@
         "message": "<span style=\"color: red\">Ошибка</span>: Этот прошивка больше, чем доступная в этом чипе flash-память! Размер прошивки: $1 kiB, предельный размер: $2 kiB"
     },
     "getConfiguratorVersion": {
-        "message": "INAV Configurator: <strong>"
+        "message": "INAV Configurator: <strong>$1</strong>"
     },
     "pidTuningEepromSaved": {
         "message": "EEPROM <span style=\"color: #37a8db\">сохранено</span>: настройка PID"

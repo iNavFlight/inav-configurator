@@ -6325,10 +6325,10 @@
         "message": "value:"
     },
     "getRunningOS": {
-        "message": "Running - OS: <strong>"
+        "message": "Running - OS: <strong>$1</strong>"
     },
     "getConfiguratorVersion": {
-        "message": "Configurator: <strong>"
+        "message": "Configurator: <strong>$1</strong>"
     },
     "loadedReleaseInfo": {
         "message": "Loaded release information from GitHub."
