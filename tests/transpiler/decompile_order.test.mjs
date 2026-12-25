@@ -145,6 +145,14 @@ describe('decompile -> compile does the same thing', () => {
         assert.match(decompiled.warnings.join('\n'), /runs after LC \d+ in the firmware but before it/, decompiled.code);
     });
 
+    test('a const positioned after another was unhoisted gets its own name', () => {
+        // LC 1 reads gvar 0 between two increments, so it is declared at its own position, not at the top
+        assertSameBehaviour([
+            'logic 0 1 -1 19 0 0 0 1 0', 'logic 1 1 -1 2 5 0 0 5 0', 'logic 2 1 -1 2 1 1 0 1500 0',
+            'logic 3 1 -1 19 0 0 0 1 0', 'logic 4 1 -1 18 0 1 4 1 0', 'logic 5 1 -1 18 0 2 4 1 0',
+            'logic 6 1 -1 18 0 3 4 2 0', 'logic 7 1 -1 18 0 1 4 2 0']);
+    });
+
     test('a sticky reading itself inside an if fails to compile instead of hanging', () => {
         const r = new Transpiler().transpile(
             'if (inav.gvar[1] !== 1) { const s0 = inav.events.sticky({ on: () => s0 && inav.gvar[0] !== 0, off: () => s0 || s0 }); }');

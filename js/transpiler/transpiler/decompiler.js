@@ -631,7 +631,12 @@ class Decompiler {
   /** @private */
   nameLc(lcIndex) {
     const vars = this.hoistingManager.hoistedActivatorVars;
-    if (!vars.has(lcIndex)) vars.set(lcIndex, { varName: `cond${vars.size + 1}`, scopeLcIndex: 'positioned' });
+    if (vars.has(lcIndex)) return;
+    // unhoistStaleTopConsts can leave gaps in the numbering, so the count may be a name in use
+    const used = new Set([...vars.values()].map(entry => entry.varName));
+    let n = 1;
+    while (used.has(`cond${n}`)) n++;
+    vars.set(lcIndex, { varName: `cond${n}`, scopeLcIndex: 'positioned' });
   }
 
   /**
