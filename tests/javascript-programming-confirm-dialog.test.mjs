@@ -4,6 +4,9 @@
  * leaves the Windows app without keyboard input (electron/electron#31917), so every
  * prompt must go through js/dialog.js, which is async and non-modal.
  *
+ * Also checks that error text, which quotes the user's code, is escaped before GUI.log
+ * appends it to the log as HTML.
+ *
  * The real tabs/javascript_programming.js is loaded with its static imports replaced
  * by stubs, because Monaco and the Vite ?worker / ?raw imports do not load in plain Node.
  */
@@ -24,9 +27,13 @@ const { repoRoot, rewriteAndWrite } = makeHarness(
 const STATIC_IMPORT = /^import\s+(?:\*\s+as\s+(\w+)|(\{[^}]*\})|(\w+))\s+from\s+'([^']+)';?[ \t]*$/gm;
 
 const dialogStub = { confirm: null };
+const logged = [];
 globalThis.__jsProgrammingStubs = {
     './../js/dialog.js': dialogStub,
     './../js/localization.js': { getMessage: () => false },
+    './../js/gui.js': { log: (message) => logged.push(message) },
+    './../js/fc.js': { LOGIC_CONDITIONS: { get: () => [] } },
+    './../js/settingsCache.js': { get: () => null },
 };
 // The module assigns self.MonacoEnvironment at load time.
 globalThis.self = globalThis;
@@ -128,6 +135,42 @@ test('confirmDiscard: a rejected dialog resolves false and keeps isDirty', async
     assert.equal(await tab.confirmDiscard(), true);
     assert.equal(calls.length, 2);
 });
+
+// Minimal DOM: escapeHtml() needs textContent -> innerHTML, and showError() needs $().html()/.show()
+globalThis.document = {
+    createElement: () => ({
+        set textContent(text) {
+            this.innerHTML = String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+        },
+    }),
+};
+globalThis.$ = () => ({ html() {}, show() {}, hide() {} });
+
+const HTML = '<img src=x onerror=alert(1)>';
+const fail = () => ({ success: false, error: HTML });
+const throwError = () => { throw new Error(HTML); };
+
+for (const [name, run] of [
+    ['a failed transpile', (t) => { t.transpiler = { transpile: fail }; t.transpileCode(); }],
+    ['a failed decompile', (t) => { t.decompiler = { decompile: fail }; t.onLogicConditionsLoaded(); }],
+    ['a decompiler exception', (t) => { t.decompiler = { decompile: throwError }; t.onLogicConditionsLoaded(); }],
+]) {
+    test(`the log shows the error of ${name} as text`, (t) => {
+        t.mock.method(console, 'error', () => {});
+        logged.length = 0;
+        run(Object.assign(Object.create(tab), {
+            editor: { getValue: () => '', setValue() {} },
+            getLogicConditionsArray: () => [{}],
+            getDefaultCode: () => '',
+            updateSaveButtonState() {},
+            markErrors() {},
+        }));
+        const errors = logged.filter(message => message.includes('onerror'));
+        assert.equal(errors.length, 1);
+        assert.match(errors[0], /&lt;img src=x/);
+        assert.doesNotMatch(errors[0], /</);
+    });
+}
 
 const SCAN_EXCLUDED_DIRS = new Set(['libraries', 'browser', 'web', 'node_modules']);
 const NATIVE_DIALOG_CALL = /(?:^|[^\w$.])(?:window\.)?(?:confirm|alert|prompt)\s*\(/;
