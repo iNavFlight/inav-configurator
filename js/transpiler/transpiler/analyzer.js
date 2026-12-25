@@ -19,6 +19,7 @@ import apiDefinitions from './../api/definitions/index.js';
 import { VariableHandler } from './variable_handler.js';
 import { PropertyAccessChecker } from './property_access_checker.js';
 import { buildAPIStructure } from './api_mapping_utility.js';
+import { COMPLEX_INDEX } from './expression_utils.js';
 
 /**
  * Semantic Analyzer for INAV JavaScript subset
@@ -104,7 +105,9 @@ class SemanticAnalyzer {
     if (this.errors.length > 0) {
       const errorMsg = 'Semantic errors:\n' + 
         this.errors.map(e => `  - ${e.message}${e.line ? ` (line ${e.line})` : ''}`).join('\n');
-      throw new Error(errorMsg);
+      const error = new Error(errorMsg);
+      error.diagnostics = this.errors;
+      throw error;
     }
     
     return {
@@ -228,7 +231,7 @@ class SemanticAnalyzer {
   checkGvarTarget(normalizedTarget, originalTarget, line) {
     const dynamicIndex = normalizedTarget.match(/^gvar\[(.+)\]$/);
     if (dynamicIndex && !/^\d+$/.test(dynamicIndex[1])) {
-      if (dynamicIndex[1].includes('[object Object]')) {
+      if (dynamicIndex[1].includes(COMPLEX_INDEX)) {
         this.addError(
           `This gvar index is too complex to compile directly. Assign the expression to a const first, e.g. const i = inav.rc[1] + 1; inav.gvar[i] = 0;`,
           line

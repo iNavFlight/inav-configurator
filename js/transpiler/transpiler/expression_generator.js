@@ -154,7 +154,7 @@ class ExpressionGenerator {
 
     // If not a helper function call, unknown function
     if (!funcName) {
-      this.errorHandler.addError('Unknown function call');
+      this.errorHandler.addError('Unknown function call', expr);
       return { type: OPERAND_TYPE.VALUE, value: 0 };
     }
 
