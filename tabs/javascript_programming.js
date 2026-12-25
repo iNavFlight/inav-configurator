@@ -415,7 +415,7 @@ if (inav.flight.homeDistance > 100) {
             } else {
                 // Show error
                 this.showError(result.error);
-                GUI.log('Transpilation failed: ' + result.error);
+                GUI.log('Transpilation failed: ' + this.escapeHtml(result.error));
             }
             this.markErrors(result, true);
 
@@ -662,7 +662,7 @@ if (inav.flight.homeDistance > 100) {
                 }, 0);
             } else {
                 // Decompilation failed
-                GUI.log('Decompilation failed: ' + result.error);
+                GUI.log('Decompilation failed: ' + self.escapeHtml(result.error));
                 self.showError('Decompilation failed: ' + result.error);
                 self.editor.setValue(result.code || self.getDefaultCode());
                 self.isDirty = false;
@@ -671,7 +671,7 @@ if (inav.flight.homeDistance > 100) {
 
         } catch (error) {
             console.error('Decompilation error:', error);
-            GUI.log('Decompilation error: ' + error.message);
+            GUI.log('Decompilation error: ' + self.escapeHtml(error.message));
             self.showError('Decompilation error: ' + error.message);
             self.editor.setValue(self.getDefaultCode());
             self.isDirty = false;
