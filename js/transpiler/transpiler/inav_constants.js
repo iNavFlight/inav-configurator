@@ -191,7 +191,7 @@ const WAYPOINT_PARAM = {
  */
 const RC_CHANNEL = {
   MIN_CHANNEL: 1,
-  MAX_CHANNEL: 18
+  MAX_CHANNEL: 34
 };
 
 /**
