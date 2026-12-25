@@ -63,7 +63,9 @@ class Decompiler {
       addWarning: this.addWarning.bind(this),
       isBooleanOperation: this.isBooleanOperation.bind(this),
       isHoisted: index => !!this.hoistingManager?.getHoistedVarName(index),
-      getHoistedVarCounters: () => this.hoistedVarCounters  // Shared counter for unique hoisted var names
+      isUserName: name => this.userNames.has(name),
+      getUserName: index => this.hoistingManager.customNames.get(index),
+      getTempNames: () => this.tempNames
     };
 
     this.conditionDecompiler = new ConditionDecompiler(context);
@@ -197,16 +199,16 @@ class Decompiler {
     this.predeclaredStickyVars = new Set(); // Track stickys with activators that need pre-declaration
     // Note: All INAV objects are always imported for user convenience
     this.inlineDeclaredVars = new Set(); // Track let variables declared inline in body
-    this.hoistedVarCounters = new Map(); // Track counters for hoisted variable names (e.g., min, min2, min3)
+    this.tempNames = new Set(); // Names given to parts of long expressions (e.g., min, min2, min3)
     this.lcToLineMapping = {}; // Track which LC maps to which line in final JavaScript (for active LC highlighting)
     this._tempLcLines = []; // Temporary storage: [{lcIndex, relativeLineOffset}] during generation
 
     // Create hoisting manager for activator-wrapped LCs
-    const userNames = this.getUserVariableNames();
+    this.userNames = this.getUserVariableNames();
     this.hoistingManager = new ActivatorHoistingManager({
       isActionOperation: this.isActionOperation.bind(this),
       letVariables: variableMap?.let_variables,
-      userNames
+      userNames: this.userNames
     });
 
     if (!logicConditions || !Array.isArray(logicConditions)) {
@@ -250,7 +252,7 @@ class Decompiler {
     }
 
     // Use tree-based decompilation for proper nesting
-    const codeBlocks = this.decompileWithTrees(enabled, userNames);
+    const codeBlocks = this.decompileWithTrees(enabled);
 
     const code = this.generateBoilerplate(codeBlocks.join('\n\n'));
 
@@ -278,20 +280,19 @@ class Decompiler {
    * @returns {Set<string>}
    */
   getUserVariableNames() {
-    const { let_variables = {}, var_variables = {}, latch_variables } = this.variableMap || {};
-    const names = [...Object.keys(let_variables), ...Object.keys(var_variables)];
+    const { let_variables, var_variables, latch_variables } = this.variableMap ?? {};
     // Maps saved before latch_variables existed list latches as var_variables
     const isLatch = name => latch_variables ? name in latch_variables : /^latch\d+$/.test(name);
-    return new Set(names.filter(name => !isLatch(name)));
+    const varNames = Object.keys(var_variables ?? {}).filter(name => !isLatch(name));
+    return new Set([...Object.keys(let_variables ?? {}), ...varNames]);
   }
 
   /**
    * Decompile using tree-based approach for proper nesting
    * @param {Array} conditions - Enabled logic conditions
-   * @param {Set<string>} userNames - Names generated names must not repeat
    * @returns {Array} Array of code blocks
    */
-  decompileWithTrees(conditions, userNames) {
+  decompileWithTrees(conditions) {
     const codeBlocks = [];
     const processed = new Set();
 
@@ -352,7 +353,7 @@ class Decompiler {
     for (const lc of conditions) {
       if (lc._gap) continue;
       if (lc.operation === OPERATION.STICKY || lc.operation === OPERATION.TIMER) {
-        while (userNames.has(`latch${stickyVarCount}`)) stickyVarCount++;
+        while (this.userNames.has(`latch${stickyVarCount}`)) stickyVarCount++;
         const varName = `latch${stickyVarCount++}`;
         this.stickyVarNames.set(lc.index, varName);
         // Track stickys with activators for pre-declaration

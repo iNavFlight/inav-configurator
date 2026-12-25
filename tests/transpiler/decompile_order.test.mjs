@@ -36,6 +36,8 @@ describe('decompile -> compile does the same thing', () => {
     for (const [name, code] of [
         ['const read after a write to its gvar', 'const b = inav.gvar[0] + 1; inav.gvar[0] = 0; inav.gvar[1] = b;'],
         ['const read before and after a write', 'const a = inav.gvar[0] * 2; inav.gvar[1] = a; inav.gvar[0] = 1; inav.gvar[2] = a;'],
+        ['long const read after a write',
+            'const a = Math.min(Math.max(Math.min(Math.max((inav.gvar[0] + 2) * 3, 4), 12), 6), 70); inav.gvar[0] = 1; inav.gvar[3] = a;'],
         ['const through another const', 'const a = inav.gvar[0]; const b = a + 1; inav.gvar[0] = 0; inav.gvar[1] = b;'],
         ['comparison const as a value', 'const a = inav.gvar[0] > 3; inav.gvar[0] = 0; inav.gvar[1] = a;'],
         ['comparison const as a condition', 'const a = inav.gvar[0] > 3; inav.gvar[0] = 0; if (a) { inav.gvar[1] = 1; }'],
@@ -160,6 +162,8 @@ describe('decompile -> compile does the same thing', () => {
             'const cond2 = inav.gvar[0] + 1; const cond1 = inav.gvar[1] * 2; inav.gvar[2] = cond2; inav.gvar[3] = cond1;'],
         ['a var with a generated name, and a named const', 'var cond1 = 5; const a = inav.gvar[1] * 2; inav.gvar[2] = a; cond1 = a;'],
         ['a var with a generated name, and an unnamed value', 'var cond1 = 5; inav.gvar[2] = (inav.gvar[1] * 2) + 1; cond1 = 7;'],
+        ['a const and a var with names given to parts of long expressions',
+            'var max = 1; const sum = inav.gvar[1] * 2; inav.gvar[2] = sum; inav.gvar[3] = Math.min(Math.max(Math.min(Math.max((sum + 2) * 3, 4), 5), 6), 7) + max;'],
         ['a const with a generated latch name',
             'const latch1 = inav.gvar[1] * 2; const s = inav.events.sticky({ on: () => inav.rc[1].high, off: () => inav.rc[1].low }); if (s) { inav.gvar[2] = latch1; } inav.gvar[3] = latch1;'],
         ['a var with a generated latch name',
@@ -176,10 +180,41 @@ describe('decompile -> compile does the same thing', () => {
                 assert.deepEqual(runCycle(recompiled, gvars), runCycle(compiled.commands, gvars), decompiled);
             }
             for (const [, name] of code.matchAll(/(?:const|var) (\w+) = (?!inav\.events)/g)) {
-                assert.match(decompiled, new RegExp(`(?:const|var) ${name} = `));
+                assert.match(decompiled, new RegExp(`(?:const ${name} = |var ${name}\\b)`));
             }
         });
     }
+
+    for (const [name, code] of [
+        ['with a const for each part', 'inav.gvar[3] = Math.min(Math.max(Math.min(Math.max((inav.gvar[1] + 2) * 3, 4), 5), 6), 7);'],
+        ['with a name for one part', 'inav.gvar[1] = Math.min(Math.max(Math.min(Math.max((inav.gvar[1] + 2) * 3, 4), 5), 6), 7);'],
+    ]) {
+        test(`a long expression decompiles to the same code after being saved again: ${name}`, () => {
+            const lcs = transpile(code);
+            const first = new Decompiler().decompile(toLcs(lcs), null).code;
+            let map = new Transpiler().transpile(first).variableMap;
+            for (let i = 0; i < 3; i++) {
+                const again = new Decompiler().decompile(toLcs(lcs), map).code;
+                assert.equal(again, first);
+                const recompiled = new Transpiler().transpile(again);
+                assert.deepEqual(recompiled.commands, lcs, again);
+                map = recompiled.variableMap;
+            }
+        });
+    }
+
+    test('active highlighting finds a const with a user name', () => {
+        const { commands, variableMap } = new Transpiler().transpile('const speed = inav.gvar[1] * 2; inav.gvar[2] = speed; inav.gvar[3] = speed;');
+        const { code, lcToLineMapping } = new Decompiler().decompile(toLcs(commands), variableMap);
+        assert.match(code.split('\n')[lcToLineMapping[variableMap.let_variables.speed.lcIndex] - 1], /^const speed = /);
+    });
+
+    test('an old or damaged variable map does not break decompiling', () => {
+        const lcs = transpile('const s = inav.events.sticky({ on: () => inav.rc[1].high, off: () => inav.rc[1].low }); const latch1 = inav.gvar[1] * 2; if (s) { inav.gvar[2] = latch1; } inav.gvar[3] = latch1;');
+        const lcIndex = toLcs(lcs).find(lc => lc.operation === 16).index;
+        transpile(new Decompiler().decompile(toLcs(lcs), { let_variables: { latch1: { lcIndex } }, var_variables: {} }).code);
+        transpile(new Decompiler().decompile(toLcs(lcs), { let_variables: null, var_variables: null }).code);
+    });
 
     test('a sticky reading itself inside an if fails to compile instead of hanging', () => {
         const r = new Transpiler().transpile(
