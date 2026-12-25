@@ -106,6 +106,7 @@ class ArrowFunctionHelper {
     return {
       type: 'IfStatement',
       condition: this.transformCondition(stmt.test),
+      conditionLoc: stmt.test.loc,
       consequent: stmt.consequent.type === 'BlockStatement'
         ? this.extractBlockActions(stmt.consequent)
         : [],
