@@ -4,7 +4,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { Transpiler } from '../../js/transpiler/transpiler/index.js';
-import { runCycle } from './lc_cycle.mjs';
+import { Decompiler } from '../../js/transpiler/transpiler/decompiler.js';
+import { runCycle, toLcs } from './lc_cycle.mjs';
 
 const transpile = (code) => {
     const r = new Transpiler().transpile(code);
@@ -39,6 +40,24 @@ describe('var', () => {
         ['const read of a var keeps its value', 'var x = 3; const k = x; x = 9; inav.gvar[1] = k;', [0, 0, 0, 0, 0, 0, 0, 0], [0, 3, 0, 0, 0, 0, 0, 9]],
     ]) {
         test(name, () => assert.deepEqual(runCycle(transpile(code), before), after));
+    }
+});
+
+describe('decompiling a var does not add a write to it', () => {
+    for (const [name, code] of [
+        ['initialized', 'var x = 5; inav.gvar[1] = x;'],
+        ['initialized and reassigned', 'var x = 5; x = inav.gvar[1];'],
+        ['initialized in an if body', 'if (inav.gvar[2] > 0) { var x = 7; } inav.gvar[1] = x;'],
+        ['not initialized', 'var x; inav.gvar[1] = x;'],
+        ['two vars', 'var x = 1; var y = x + 1; inav.gvar[1] = y;'],
+    ]) {
+        test(name, () => {
+            const compiled = new Transpiler().transpile(code);
+            assert.ok(compiled.success, compiled.error);
+            const decompiled = new Decompiler().decompile(toLcs(compiled.commands), compiled.variableMap).code;
+            assert.match(decompiled, /^var x;$/m);
+            assert.deepEqual(transpile(decompiled), compiled.commands, decompiled);
+        });
     }
 });
 
