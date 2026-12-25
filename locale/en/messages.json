@@ -38,6 +38,10 @@
         "message": "Srpski",
         "_comment": "Don't translate!"
     },
+    "language_es": {
+        "message": "Español",
+        "_comment": "Don't translate!"
+    },
     "language": {
         "message": "Language"
     },
@@ -1686,6 +1690,21 @@
     "srxl2TelemetryHelp": {
         "message": "Telemetry shares the throttle wire, so unlike a conventional ESC there is no port to leave unassigned. Turn this off to read nothing from the ESC."
     },
+    "dshotBidirEnabled": {
+        "message": "Bidirectional DSHOT"
+    },
+    "dshotBidirEnabledHelp": {
+        "message": "The ESC answers every DSHOT frame with its eRPM on the motor signal wire. This gives the RPM filter a live RPM for every motor without a separate ESC telemetry UART. Requires an ESC firmware with bidirectional DSHOT support."
+    },
+    "dshotBidirWarning": {
+        "message": "Do NOT enable bidirectional DSHOT with BLHeli_32 firmware 32.9 or earlier. While settings are being saved the signal line is held high; those ESC firmwares cannot handle that and may lose the signal or react to noise on the line. BLHeli_32 32.10, BLHeli_S, Bluejay, AM32 and ESCape32 are known to work."
+    },
+    "dshotEdtEnabled": {
+        "message": "Extended DSHOT telemetry (EDT)"
+    },
+    "dshotEdtEnabledHelp": {
+        "message": "Also reads temperature, voltage and current from the ESC in addition to eRPM. The ESC is asked for it on every arm, so the values appear after the first arm."
+    },
     "portsBaudAuto": {
         "message": "auto"
     },
@@ -1828,7 +1847,7 @@
         "message": "MassZero Thermal Camera"
     },
     "configurationThermalCameraNote": {
-        "message": "Assign MZTC_CAMERA to a UART in the Ports tab to enable the camera. The port and its baud rate are set there. The camera ships at 115200."
+        "message": "Assign MZTC_CAMERA to a UART in the Ports tab to enable the camera. The port and its baud rate are set there. The camera ships at 115200. Compatible modules and how to identify them are listed in the <a href=\"https://github.com/iNavFlight/inav/pull/12172\" target=\"_blank\">thermal camera documentation</a>, docs/MassZero_Thermal_Camera.md in the firmware repository."
     },
     "configurationThermalCameraPreset": {
         "message": "Purpose preset"
@@ -2580,6 +2599,12 @@
     "adjustmentsFunction60": {
         "message": "Fixed Wing Alt Control Response Adjustment"
     },
+    "adjustmentsFunction61": {
+        "message": "Thermal Camera Zoom Adjustment"
+    },
+    "adjustmentsFunction62": {
+        "message": "Thermal Camera Palette Adjustment"
+    },
     "adjustmentsSave": {
         "message": "Save"
     },
@@ -2771,6 +2796,18 @@
     },
     "motorsEnableControl": {
         "message": "I understand the risks, propellers are removed - Enable motor control."
+    },
+    "motorsEscRpm": {
+        "message": "$1 RPM"
+    },
+    "motorsEscTelemetry": {
+        "message": "$1 %"
+    },
+    "motorsEscTelemetryUnknown": {
+        "message": "—"
+    },
+    "motorsEscTelemetryHelp": {
+        "message": "ESC telemetry over the last 1 s window: percentage of frames decoded successfully and number of frames expected per second (bidirectional DSHOT, or ESC sensor when that is off). — means the flight controller expected no frames in that window."
     },
     "sensorsInfo": {
         "message": "Keep in mind that using fast update periods and rendering multiple graphs at the same time is resource heavy and will burn your battery quicker if you use a laptop.<br />We recommend to only render graphs for sensors you are interested in while using reasonable update periods."
@@ -6266,30 +6303,6 @@
     },
     "motor_poles": {
         "message": "Number of motor poles (number of magnets)"
-    },
-    "dshotBidirEnabled": {
-        "message": "RPM telemetry (bidirectional DShot)"
-    },
-    "dshotBidirEnabledHelp": {
-        "message": "The ESCs send each motor's RPM back on the motor signal. Needs ESC firmware that supports it, such as BLHeli_32, AM32 or Bluejay."
-    },
-    "dynamicIdleEnabled": {
-        "message": "Dynamic idle"
-    },
-    "dynamicIdleEnabledHelp": {
-        "message": "Keeps the slowest motor at least at the RPM below once the throttle has been raised, from the RPM the ESCs report. It comes on with the RPM telemetry; off sets the RPM to 0."
-    },
-    "dynamicIdleMinRpm": {
-        "message": "Lowest motor RPM"
-    },
-    "dynamicIdleMinRpmHelp": {
-        "message": "Once the throttle has been raised after arming, keeps the slowest motor at least this fast, from the RPM the ESCs report. 0 turns it off. Throttle idle stays the low end until then, and whenever the RPM telemetry is not reliable. In RPM, not in Betaflight's hundreds: 35 there is 3500 here."
-    },
-    "dynamicIdleSizes": {
-        "message": "Typical for the propeller size:"
-    },
-    "dynamicIdleCustom": {
-        "message": "Custom"
     },
     "motorStopWarning": {
         "message": "Should be enabled on Airplanes, Rovers and Boats. Should not be enabled on Multirotors! On Multirotors, when Airmode is active, motors will not stop."

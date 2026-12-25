@@ -260,6 +260,20 @@ var FC = {
             }
         };
 
+        // Whether a serial port is assigned to the MZTC thermal camera. This
+        // doubles as the capability check for every MZTC control: firmware
+        // without the driver can never report the MZTC_CAMERA port function,
+        // and firmware with it ignores MZTC commands until the port is
+        // assigned. Needs FC.SERIAL_CONFIG populated (mspHelper.loadSerialPorts).
+        this.isMztcPortAssigned = function () {
+            const ports = this.SERIAL_CONFIG?.ports;
+            if (!Array.isArray(ports)) {
+                return false;
+            }
+
+            return ports.some(port => port.functions?.includes('MZTC_CAMERA'));
+        };
+
         this.MODE_RANGES = [];
         this.ADJUSTMENT_RANGES = [];
 
@@ -325,6 +339,12 @@ var FC = {
 
         this.MOTOR_DATA = new Array(8);
         this.SERVO_DATA = new Array(16);
+        // Per-motor { rpm, frameSuccess, frameTotal } from MSP2_INAV_ESC_RPM.
+        // frameSuccess is the % of telemetry frames decoded in the last 1 s
+        // window (null when the firmware has nothing to count), frameTotal
+        // the frames it expected in that window. Stays empty on firmware that
+        // does not answer the command, so tabs show nothing rather than zeros.
+        this.ESC_RPM = [];
 
         this.GPS_DATA = {
             fix: 0,
@@ -772,6 +792,11 @@ var FC = {
             'CW 180° flip',
             'CW 270° flip'
         ];
+    },
+    // The one ESC protocol that is not a timer waveform: the motor is driven over a UART and takes no output pad
+    SRXL2_MOTOR_PROTOCOL: 7,
+    motorsUseTimers: function () {
+        return Number.parseInt(this.ADVANCED_CONFIG.motorPwmProtocol, 10) !== this.SRXL2_MOTOR_PROTOCOL;
     },
     getEscProtocols: function () {
         return {
