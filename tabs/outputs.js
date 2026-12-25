@@ -439,8 +439,68 @@ outputsTab.initialize = function (callback) {
             $('#dshot-bidir').toggle(isDshot && $bidir.length > 0);
             $('#dshot-bidir-warning').toggle(bidirOn);
             $('#dshot_edt_enabled').closest('.checkbox').toggle(bidirOn);
+            // Only the multirotor mixer has dynamic idle
+            $('#dynamic-idle').toggle(bidirOn && [PLATFORM.MULTIROTOR, PLATFORM.TRICOPTER].includes(FC.MIXER_CONFIG.platformType));
         }
         $('#dshot_bidir_enabled').on('change', dshotBidirUpdateVisibility);
+
+        const $dynamicIdleRpm = $('#dynamic_idle_min_rpm');
+        const $dynamicIdleSize = $('#dynamic-idle-size');
+
+        // The size whose typical RPM is set, Custom for any other: only Custom opens the field
+        function dynamicIdleShowSize() {
+            const rpm = $dynamicIdleRpm.val();
+            const typical = $dynamicIdleSize.find('option').is(function () {
+                return this.value === rpm;
+            });
+            $dynamicIdleSize.val(typical ? rpm : 'custom');
+            $dynamicIdleRpm.prop('disabled', typical);
+        }
+
+        // On while dynamic_idle_min_rpm is above 0: off writes 0, on puts the last value back (the 5" one if none)
+        let dynamicIdleLastRpm = 3500;
+        function dynamicIdleShowEnabled() {
+            const rpm = Number($dynamicIdleRpm.val());
+            if (rpm > 0) {
+                dynamicIdleLastRpm = rpm;
+            }
+            $('#dynamic-idle-enabled').prop('checked', rpm > 0);
+            $('#dynamic-idle-rpm').toggle(rpm > 0);
+        }
+        $dynamicIdleRpm.on('change', dynamicIdleShowEnabled);
+
+        function dynamicIdleSwitch(on) {
+            $dynamicIdleRpm.val(on ? dynamicIdleLastRpm : 0).trigger('change');
+            if (on) {
+                dynamicIdleShowSize();
+            }
+        }
+
+        $('#dynamic-idle-enabled').on('change', function () {
+            dynamicIdleSwitch($(this).is(':checked'));
+        });
+
+        $dynamicIdleSize.on('change', function () {
+            const custom = $(this).val() === 'custom';
+            $dynamicIdleRpm.prop('disabled', !custom);
+            if (custom) {
+                $dynamicIdleRpm.trigger('focus').trigger('select');
+            } else {
+                $dynamicIdleRpm.val($(this).val()).trigger('change');
+            }
+        });
+
+        // Dynamic idle comes on with bidirectional DSHOT, where its row shows: not on an airplane
+        $('#dshot_bidir_enabled').on('change', function () {
+            if ($('#dynamic-idle').is(':visible') && Number($dynamicIdleRpm.val()) <= 0) {
+                dynamicIdleSwitch(true);
+            }
+        });
+
+        function dynamicIdleInit() {
+            dynamicIdleShowEnabled();
+            dynamicIdleShowSize();
+        }
 
         $escProtocol.on('change', function () {
             FC.ADVANCED_CONFIG.motorPwmProtocol = $(this).val();
@@ -466,10 +526,11 @@ outputsTab.initialize = function (callback) {
          * input, so its state is only known once the settings have been read. */
         if (settingsPromise && typeof settingsPromise.then === 'function') {
             settingsPromise.then(srxl2ReverseInit);
-            settingsPromise.then(dshotBidirUpdateVisibility);
+            settingsPromise.then(dshotBidirUpdateVisibility).then(dynamicIdleInit);
         } else {
             srxl2ReverseInit();
             dshotBidirUpdateVisibility();
+            dynamicIdleInit();
         }
 
         $("#esc-protocols").show();

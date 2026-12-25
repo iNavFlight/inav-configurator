@@ -1705,6 +1705,21 @@
     "dshotEdtEnabledHelp": {
         "message": "Also reads temperature, voltage and current from the ESC in addition to eRPM. The ESC is asked for it on every arm, so the values appear after the first arm."
     },
+    "dynamicIdleEnabled": {
+        "message": "Dynamic idle"
+    },
+    "dynamicIdleEnabledHelp": {
+        "message": "Once the throttle has been raised after arming, keeps the slowest motor at least at this RPM, from the RPM the ESCs report. Throttle idle stays the low end until then, and whenever too many of the ESCs' replies are lost. The propeller size fills in a typical value; Custom opens the field, in RPM and not in Betaflight's hundreds: 35 there is 3500 here. It comes on with bidirectional DSHOT; off sets the RPM to 0."
+    },
+    "dynamicIdleSize": {
+        "message": "Propeller size"
+    },
+    "dynamicIdleMinRpm": {
+        "message": "Lowest motor speed"
+    },
+    "dynamicIdleCustom": {
+        "message": "Custom"
+    },
     "portsBaudAuto": {
         "message": "auto"
     },

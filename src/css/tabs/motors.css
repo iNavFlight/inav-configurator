@@ -516,3 +516,31 @@
 .tab-motors .mixer-preview-image-numbers {
     width: fit-content;
 }
+
+.tab-motors #dynamic-idle {
+    line-height: 22px;
+}
+
+/* At the right end of the row; under the label when the window is narrow */
+.tab-motors #dynamic-idle-rpm {
+    float: right;
+    margin-right: 20px;
+}
+
+.tab-motors #dynamic-idle-rpm label {
+    margin: 0 4px 0 0;
+}
+
+.tab-motors #dynamic-idle-rpm select,
+.tab-motors #dynamic-idle-rpm input {
+    width: auto;
+    height: 22px;
+    margin-right: 20px;
+    box-sizing: border-box;
+    vertical-align: top;
+}
+
+.tab-motors #dynamic-idle-rpm input {
+    width: 6em;
+    margin-right: 0;
+}
