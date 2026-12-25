@@ -43,11 +43,13 @@ const INDEXED_OPERAND_DEFS = {
     boundsCode: 'invalid_gvar_index'
   },
   'rc[': {
-    regex: /^rc\[(\d+)\](?:\.value)?$/,
+    regex: /^rc\[(\d+)\](?:\.(value|low|mid|high))?$/,
     type: OPERAND_TYPE.RC_CHANNEL,
+    // Read through the LOW/MID/HIGH condition LC
+    states: ['low', 'mid', 'high'],
     min: RC_CHANNEL.MIN_CHANNEL,
     max: RC_CHANNEL.MAX_CHANNEL,
-    syntaxError: (v) => `Invalid rc syntax '${v}'. Expected rc[1-${RC_CHANNEL.MAX_CHANNEL}] or rc[1-${RC_CHANNEL.MAX_CHANNEL}].value`,
+    syntaxError: (v) => `Invalid rc syntax '${v}'. Expected rc[1-${RC_CHANNEL.MAX_CHANNEL}], rc[1-${RC_CHANNEL.MAX_CHANNEL}].value, or rc[1-${RC_CHANNEL.MAX_CHANNEL}].low, .mid or .high`,
     syntaxCode: 'invalid_rc',
     boundsError: (i) => `Invalid rc channel ${i}. Must be 1-${RC_CHANNEL.MAX_CHANNEL}.`,
     boundsCode: 'invalid_rc_index'
@@ -940,6 +942,10 @@ class INAVCodeGenerator {
           if (index < def.min || index > def.max) {
             this.errorHandler.addError(def.boundsError(index), null, def.boundsCode);
             return { type: OPERAND_TYPE.VALUE, value: 0 };
+          }
+          if (def.states?.includes(match[2])) {
+            const stateId = this.conditionGenerator.generate({ type: 'MemberExpression', value: lookupValue }, activatorId);
+            return { type: OPERAND_TYPE.LC, value: stateId };
           }
           return { type: def.type, value: index };
         }
