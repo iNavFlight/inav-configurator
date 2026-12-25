@@ -1641,7 +1641,8 @@ class Decompiler {
   }
 
   /**
-   * Reconstruct var variable declarations from variable map
+   * Reconstruct var variable declarations from variable map. They have no initial value: that is
+   * written by an LC, which is decompiled as an assignment where the firmware runs it.
    * @returns {string[]} Array of var variable declaration strings
    */
   reconstructVarVariables() {
@@ -1667,7 +1668,7 @@ class Decompiler {
       }
     }
 
-    for (const [name, info] of Object.entries(this.variableMap.var_variables)) {
+    for (const name of Object.keys(this.variableMap.var_variables)) {
       // Skip latch variables - they're handled by sticky declarations
       // Uses structural data (latch_variables) instead of regex pattern matching
       if (latchNames.has(name)) {
@@ -1679,7 +1680,7 @@ class Decompiler {
       if (!this.variableMap.latch_variables && /^latch\d+$/.test(name)) {
         continue;
       }
-      declarations.push(`var ${name} = ${info.expression};`);
+      declarations.push(`var ${name};`);
     }
 
     return declarations;
