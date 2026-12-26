@@ -24,7 +24,7 @@ export function referencesIn(node, found = new Set()) {
     if (node.type === 'MemberExpression' && node.object) {
       referencesIn(extractIdentifier(node, extractValue), found);
       if (node.computed) referencesIn(node.property, found);
-    } else {
+    } else if (node.type !== 'Literal') {
       for (const [key, child] of Object.entries(node)) {
         if (!NOT_REFERENCES.has(key)) referencesIn(child, found);
       }

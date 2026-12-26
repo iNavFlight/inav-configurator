@@ -409,4 +409,30 @@ describe('J. durations and thresholds are constants', () => {
         const lcs = toLcs(compile('on.arm({ delay: 5 * 100 }, () => { inav.gvar[0] = 1; });'));
         assert.equal(lcs.find(l => l.operation === EDGE).operandBValue, 500);
     });
+
+    test('on.arm delay held in a const', () => {
+        const lcs = toLcs(compile('const d = 500;\non.arm({ delay: d }, () => { inav.gvar[0] = 1; });'));
+        assert.equal(lcs.find(l => l.operation === EDGE).operandBValue, 500);
+        assertCompileError('on.arm({ delay: inav.gvar[1] }, () => { inav.gvar[0] = 1; });');
+    });
+});
+
+describe('K. declarations and text', () => {
+    test('an unsupported variable in a list is a compile error', () => {
+        assertCompileError('const { missing } = source, x = 1;\ninav.gvar[0] = 2;');
+    });
+
+    test('const { ... } = inav is still allowed in a list', () => {
+        check('const { flight } = inav, x = 1;\ninav.gvar[0] = x;', { 0: 1 });
+    });
+
+    test('text in a const is not read as a gvar', () => {
+        assertCompileError('const k = "gvar[1]";\ninav.gvar[0] = k;');
+        assertCompileError('const k = "gvar[1]";\nif (inav.gvar[2] > k) { inav.gvar[0] = 1; }');
+    });
+
+    test('text does not reserve a gvar', () => {
+        const vars = Array.from({ length: 8 }, (_, i) => `var v${i} = ${i};`).join('\n');
+        compile(`const s = "gvar[0]";\n${vars}`);
+    });
 });

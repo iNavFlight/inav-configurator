@@ -403,7 +403,10 @@ class INAVCodeGenerator {
    * Uses EDGE to trigger once when armed
    */
   generateOnArm(stmt) {
-    const delay = stmt.config.delay || 0;
+    const delay = this.arrowHelper.getConstantOperand(stmt.config.delay ?? 0, 'Delay');
+    if (delay.value < 0) {
+      this.errorHandler.addError('Delay must not be negative', stmt, 'invalid_args');
+    }
 
     // Create condition: armTimer > 0 (or flight.isArmed if available)
     const conditionId = this.pushLogicCommand(OPERATION.GREATER_THAN,
@@ -414,7 +417,7 @@ class INAVCodeGenerator {
     // Create EDGE operation (triggers once)
     const edgeId = this.pushLogicCommand(OPERATION.EDGE,
       { type: OPERAND_TYPE.LC, value: conditionId },
-      { type: OPERAND_TYPE.VALUE, value: delay }
+      delay
     );
 
     // Generate body actions with EDGE as activator
@@ -899,6 +902,11 @@ class INAVCodeGenerator {
         return { type: OPERAND_TYPE.VALUE, value: 0 };
       }
       if (value.type === 'Literal') {
+        if (typeof value.value === 'string') {
+          this.errorHandler.addError(`Cannot compile the text '${value.value}' as a value. ${SUPPORTED_VALUES}`,
+            value, 'unsupported_expression');
+          return { type: OPERAND_TYPE.VALUE, value: 0 };
+        }
         return this.getOperand(value.value, activatorId);
       }
       if (value.type === 'MemberExpression' && value.value) {

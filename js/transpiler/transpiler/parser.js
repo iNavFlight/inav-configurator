@@ -275,7 +275,10 @@ class JavaScriptParser {
   transformVariableDeclaration(node) {
     // `var a = 1, b = 2;` is one statement per variable
     if (node.declarations.length > 1) {
-      return node.declarations.flatMap(d => this.transformVariableDeclaration({ ...node, declarations: [d] }) ?? []);
+      return node.declarations.flatMap(d => {
+        const single = { ...node, declarations: [d], start: d.start, end: d.end };
+        return this.requireCompiled(single, () => this.transformVariableDeclaration(single)) ?? [];
+      });
     }
 
     // Check for: var latch1 = sticky({on: ..., off: ...}) or var latch1 = inav.events.sticky({on: ..., off: ...})
@@ -491,10 +494,7 @@ class JavaScriptParser {
       if (args[0].type === 'ObjectExpression') {
         for (const prop of args[0].properties) {
           if (prop.key && prop.key.name === 'delay') {
-            config.delay = this.extractValue(prop.value);
-            if (typeof config.delay !== 'number' || config.delay < 0) {
-              this.addWarning('error', `${handler} delay must be a number of milliseconds`, loc ? loc.start.line : 0);
-            }
+            config.delay = prop.value;
           }
         }
       }
