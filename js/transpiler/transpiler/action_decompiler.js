@@ -14,6 +14,8 @@ import {
   OPERAND_TYPE,
   getOperationName
 } from './inav_constants.js';
+import { REBUILT_OPERATIONS } from './condition_decompiler.js';
+import { wrapOperand } from './expression_utils.js';
 
 /**
  * Helper class for decompiling action logic
@@ -24,13 +26,21 @@ class ActionDecompiler {
    * @param {Function} context.decompileOperand - Function to decompile operands
    * @param {Function} context.getVarNameForGvar - Function to get variable name for gvar
    * @param {Function} context.addWarning - Function to add warnings
-   * @param {Function} context.getHoistedVarCounters - Function to get shared hoisted var counters
+   * @param {ConditionDecompiler} context.conditionDecompiler - Builds expressions from decompiled operands
+   * @param {Function} context.isHoisted - Whether an LC already has a variable
+   * @param {Function} context.isUserName - Whether the user gave a variable this name
+   * @param {Function} context.getUserName - The name the user gave an LC, if any
+   * @param {Function} context.getTempNames - Names given to parts of long expressions so far
    */
   constructor(context) {
     this.decompileOperand = context.decompileOperand;
     this.getVarNameForGvar = context.getVarNameForGvar;
     this.addWarning = context.addWarning;
-    this.getHoistedVarCounters = context.getHoistedVarCounters;
+    this.conditionDecompiler = context.conditionDecompiler;
+    this.isHoisted = context.isHoisted;
+    this.isUserName = context.isUserName;
+    this.getUserName = context.getUserName;
+    this.getTempNames = context.getTempNames;
   }
 
   /**
@@ -62,7 +72,8 @@ class ActionDecompiler {
       OPERATION.OVERRIDE_MIN_GROUND_SPEED,
       OPERATION.SET_HEADING_TARGET,
       OPERATION.SET_PROFILE,
-      OPERATION.SET_GIMBAL_SENSITIVITY
+      OPERATION.SET_GIMBAL_SENSITIVITY,
+      OPERATION.DISABLE_GPS_FIX
     ];
 
     // Operations that use no operands (boolean flags only)
@@ -72,7 +83,6 @@ class ActionDecompiler {
       OPERATION.INVERT_ROLL,
       OPERATION.INVERT_PITCH,
       OPERATION.INVERT_YAW,
-      OPERATION.DISABLE_GPS_FIX,
       OPERATION.RESET_MAG_CALIBRATION
     ];
 
@@ -109,10 +119,10 @@ class ActionDecompiler {
     switch (lc.operation) {
       // GVAR operations: operandA = index, operandB = value
       case OPERATION.GVAR_INC:
-        return this.handleGvarInc(lc, valueB);
+        return this.handleGvarInc(lc, valueB, allConditions);
 
       case OPERATION.GVAR_DEC:
-        return this.handleGvarDec(lc, valueB);
+        return this.handleGvarDec(lc, valueB, allConditions);
 
       // OVERRIDE_THROTTLE_SCALE and OVERRIDE_THROTTLE handled in first switch (structural hoisting)
 
@@ -178,7 +188,7 @@ class ActionDecompiler {
         return this.handlePortSet(lc, valueB);
 
       case OPERATION.DISABLE_GPS_FIX:
-        return this.handleDisableGpsFix();
+        return this.handleDisableGpsFix(valueA);
 
       case OPERATION.RESET_MAG_CALIBRATION:
         return this.handleResetMagCalibration();
@@ -202,7 +212,7 @@ class ActionDecompiler {
    * @returns {string} JavaScript statement(s)
    */
   handleGvarSet(lc, allConditions) {
-    const targetName = this.getVarNameForGvar(lc.operandAValue) || `inav.gvar[${lc.operandAValue}]`;
+    const targetName = this.gvarTargetName(lc, allConditions);
     return this.handleAssignmentWithHoisting(
       targetName,
       lc.operandBType, lc.operandBValue,
@@ -255,7 +265,8 @@ class ActionDecompiler {
     }
 
     const lc = allConditions.find(c => c.index === value);
-    if (!lc) {
+    // One that has a name already is read by it
+    if (!lc || this.isHoisted(value)) {
       return this.decompileOperand(type, value, allConditions);
     }
 
@@ -268,11 +279,16 @@ class ActionDecompiler {
       }
 
       // Hoist this sub-expression: decompile it fully and assign to a variable
-      const varName = this.generateHoistVarName(lc.operation);
+      const varName = this.generateHoistVarName(lc);
       const fullExpr = this.decompileOperand(type, value, allConditions);
       statements.push(`let ${varName} = ${fullExpr};`);
       hoistedVars.set(value, varName);
       return varName;
+    }
+
+    // Only ungated arithmetic is rebuilt here; anything else is decompiled as a whole
+    if (!REBUILT_OPERATIONS.has(lc.operation) || lc.activatorId !== -1) {
+      return this.decompileOperand(type, value, allConditions);
     }
 
     // Not hoisting - recursively decompile operands with hoisting enabled
@@ -286,16 +302,16 @@ class ActionDecompiler {
     );
 
     // Build expression string for this LC operation
-    return this.buildOperationExpr(lc.operation, leftExpr, rightExpr);
+    return this.conditionDecompiler.buildExpr(lc.operation, leftExpr, rightExpr);
   }
 
   /**
    * Generate a descriptive variable name for a hoisted expression.
-   * Uses shared counters from decompiler to ensure unique names across all assignments.
-   * @param {number} operation - The LC operation type
+   * An LC that was saved under a name keeps it. Names are unique across all assignments.
+   * @param {Object} lc - The LC to name
    * @returns {string} Variable name
    */
-  generateHoistVarName(operation) {
+  generateHoistVarName(lc) {
     const nameMap = {
       [OPERATION.MIN]: 'min',
       [OPERATION.MAX]: 'max',
@@ -306,49 +322,16 @@ class ActionDecompiler {
       [OPERATION.MAP_INPUT]: 'mapped',
       [OPERATION.MAP_OUTPUT]: 'scaled'
     };
-    const baseName = nameMap[operation] || 'temp';
+    const baseName = nameMap[lc.operation] || 'temp';
 
-    // Use shared counters from decompiler to ensure unique names across all hoisted expressions
-    const counters = this.getHoistedVarCounters?.() || new Map();
-    const currentCount = (counters.get(baseName) || 0) + 1;
-    counters.set(baseName, currentCount);
-
-    return currentCount === 1 ? baseName : `${baseName}${currentCount}`;
-  }
-
-  /**
-   * Build expression string for an operation with given operand expressions.
-   * @param {number} operation - The LC operation type
-   * @param {string} left - Left operand expression string
-   * @param {string} right - Right operand expression string
-   * @returns {string} Combined expression string
-   */
-  buildOperationExpr(operation, left, right) {
-    switch (operation) {
-      case OPERATION.MIN:
-        return `Math.min(${left}, ${right})`;
-      case OPERATION.MAX:
-        return `Math.max(${left}, ${right})`;
-      case OPERATION.ADD:
-        return `(${left} + ${right})`;
-      case OPERATION.SUB:
-        return `(${left} - ${right})`;
-      case OPERATION.MUL:
-        return `(${left} * ${right})`;
-      case OPERATION.DIV:
-        return `(${left} / ${right})`;
-      case OPERATION.MODULUS:
-        return `(${left} % ${right})`;
-      case OPERATION.MAP_INPUT:
-        // MAP_INPUT: scales A from [0:B] to [0:1000]
-        return `Math.min(1000, Math.max(0, ${left} * 1000 / ${right}))`;
-      case OPERATION.MAP_OUTPUT:
-        // MAP_OUTPUT: scales A from [0:1000] to [0:B]
-        return `Math.min(${right}, Math.max(0, ${left} * ${right} / 1000))`;
-      default:
-        // Fallback to decompileOperand for unsupported operations
-        return `/* unsupported op ${operation} */ (${left}, ${right})`;
+    const used = this.getTempNames();
+    let name = this.getUserName(lc.index);
+    if (!name || used.has(name)) {
+      name = baseName;
+      for (let n = 2; used.has(name) || this.isUserName(name); n++) name = `${baseName}${n}`;
     }
+    used.add(name);
+    return name;
   }
 
   /**
@@ -377,14 +360,25 @@ class ActionDecompiler {
   // simplifyNestedExpr, generateVarName) have been removed. Hoisting is now done structurally
   // at the LC level in handleAssignmentWithHoisting/decompileWithHoisting.
 
-  handleGvarInc(lc, value) {
-    const targetName = this.getVarNameForGvar(lc.operandAValue) || `inav.gvar[${lc.operandAValue}]`;
-    return `${targetName} = ${targetName} + ${value};`;
+  /**
+   * Target expression for a GVAR_SET/INC/DEC. operandA is normally a constant index,
+   * but may be any operand (e.g. another gvar), giving inav.gvar[<expr>].
+   */
+  gvarTargetName(lc, allConditions) {
+    if (lc.operandAType !== OPERAND_TYPE.VALUE) {
+      return `inav.gvar[${this.decompileOperand(lc.operandAType, lc.operandAValue, allConditions)}]`;
+    }
+    return this.getVarNameForGvar(lc.operandAValue) || `inav.gvar[${lc.operandAValue}]`;
   }
 
-  handleGvarDec(lc, value) {
-    const targetName = this.getVarNameForGvar(lc.operandAValue) || `inav.gvar[${lc.operandAValue}]`;
-    return `${targetName} = ${targetName} - ${value};`;
+  handleGvarInc(lc, value, allConditions) {
+    const targetName = this.gvarTargetName(lc, allConditions);
+    return `${targetName} = ${targetName} + ${wrapOperand(value, '+', true)};`;
+  }
+
+  handleGvarDec(lc, value, allConditions) {
+    const targetName = this.gvarTargetName(lc, allConditions);
+    return `${targetName} = ${targetName} - ${wrapOperand(value, '-', true)};`;
   }
 
   /**
@@ -472,7 +466,7 @@ class ActionDecompiler {
   }
 
   handleRcChannelOverride(lc, value) {
-    // operandA contains channel number (1-based: 1-18)
+    // operandA contains channel number (1-based)
     // Use cleaner array syntax instead of override.rcChannel()
     return `inav.rc[${lc.operandAValue}] = ${value};`;
   }
@@ -542,8 +536,10 @@ class ActionDecompiler {
     return `/* inav.override.port(${lc.operandAValue}, ${value}); */ // PORT_SET - may not be supported`;
   }
 
-  handleDisableGpsFix() {
-    return `inav.override.disableGpsFix = true;`;
+  handleDisableGpsFix(valueA) {
+    // Firmware: operandA > 0 enables the override, otherwise it disables it
+    if (/^-?\d+$/.test(valueA)) return `inav.override.disableGpsFix = ${Number(valueA) > 0};`;
+    return `inav.override.disableGpsFix = (${valueA}) > 0;`;
   }
 
   handleResetMagCalibration() {
@@ -559,7 +555,7 @@ class ActionDecompiler {
       [OPERATION.DIV]: '/'
     };
     const op = ops[lc.operation];
-    return `${target} = ${target} ${op} ${value};`;
+    return `${target} = ${target} ${op} ${wrapOperand(value, op, true)};`;
   }
 }
 
