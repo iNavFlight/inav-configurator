@@ -26,15 +26,21 @@ class ActionDecompiler {
    * @param {Function} context.decompileOperand - Function to decompile operands
    * @param {Function} context.getVarNameForGvar - Function to get variable name for gvar
    * @param {Function} context.addWarning - Function to add warnings
-   * @param {Function} context.getHoistedVarCounters - Function to get shared hoisted var counters
    * @param {ConditionDecompiler} context.conditionDecompiler - Builds expressions from decompiled operands
+   * @param {Function} context.isHoisted - Whether an LC already has a variable
+   * @param {Function} context.isUserName - Whether the user gave a variable this name
+   * @param {Function} context.getUserName - The name the user gave an LC, if any
+   * @param {Function} context.getTempNames - Names given to parts of long expressions so far
    */
   constructor(context) {
     this.decompileOperand = context.decompileOperand;
     this.getVarNameForGvar = context.getVarNameForGvar;
     this.addWarning = context.addWarning;
     this.conditionDecompiler = context.conditionDecompiler;
-    this.getHoistedVarCounters = context.getHoistedVarCounters;
+    this.isHoisted = context.isHoisted;
+    this.isUserName = context.isUserName;
+    this.getUserName = context.getUserName;
+    this.getTempNames = context.getTempNames;
   }
 
   /**
@@ -259,7 +265,8 @@ class ActionDecompiler {
     }
 
     const lc = allConditions.find(c => c.index === value);
-    if (!lc) {
+    // One that has a name already is read by it
+    if (!lc || this.isHoisted(value)) {
       return this.decompileOperand(type, value, allConditions);
     }
 
@@ -272,7 +279,7 @@ class ActionDecompiler {
       }
 
       // Hoist this sub-expression: decompile it fully and assign to a variable
-      const varName = this.generateHoistVarName(lc.operation);
+      const varName = this.generateHoistVarName(lc);
       const fullExpr = this.decompileOperand(type, value, allConditions);
       statements.push(`let ${varName} = ${fullExpr};`);
       hoistedVars.set(value, varName);
@@ -300,11 +307,11 @@ class ActionDecompiler {
 
   /**
    * Generate a descriptive variable name for a hoisted expression.
-   * Uses shared counters from decompiler to ensure unique names across all assignments.
-   * @param {number} operation - The LC operation type
+   * An LC that was saved under a name keeps it. Names are unique across all assignments.
+   * @param {Object} lc - The LC to name
    * @returns {string} Variable name
    */
-  generateHoistVarName(operation) {
+  generateHoistVarName(lc) {
     const nameMap = {
       [OPERATION.MIN]: 'min',
       [OPERATION.MAX]: 'max',
@@ -315,14 +322,16 @@ class ActionDecompiler {
       [OPERATION.MAP_INPUT]: 'mapped',
       [OPERATION.MAP_OUTPUT]: 'scaled'
     };
-    const baseName = nameMap[operation] || 'temp';
+    const baseName = nameMap[lc.operation] || 'temp';
 
-    // Use shared counters from decompiler to ensure unique names across all hoisted expressions
-    const counters = this.getHoistedVarCounters?.() || new Map();
-    const currentCount = (counters.get(baseName) || 0) + 1;
-    counters.set(baseName, currentCount);
-
-    return currentCount === 1 ? baseName : `${baseName}${currentCount}`;
+    const used = this.getTempNames();
+    let name = this.getUserName(lc.index);
+    if (!name || used.has(name)) {
+      name = baseName;
+      for (let n = 2; used.has(name) || this.isUserName(name); n++) name = `${baseName}${n}`;
+    }
+    used.add(name);
+    return name;
   }
 
   /**

@@ -63,7 +63,9 @@ class Decompiler {
       addWarning: this.addWarning.bind(this),
       isBooleanOperation: this.isBooleanOperation.bind(this),
       isHoisted: index => !!this.hoistingManager?.getHoistedVarName(index),
-      getHoistedVarCounters: () => this.hoistedVarCounters  // Shared counter for unique hoisted var names
+      isUserName: name => this.userNames.has(name),
+      getUserName: index => this.hoistingManager.customNames.get(index),
+      getTempNames: () => this.tempNames
     };
 
     this.conditionDecompiler = new ConditionDecompiler(context);
@@ -197,13 +199,16 @@ class Decompiler {
     this.predeclaredStickyVars = new Set(); // Track stickys with activators that need pre-declaration
     // Note: All INAV objects are always imported for user convenience
     this.inlineDeclaredVars = new Set(); // Track let variables declared inline in body
-    this.hoistedVarCounters = new Map(); // Track counters for hoisted variable names (e.g., min, min2, min3)
+    this.tempNames = new Set(); // Names given to parts of long expressions (e.g., min, min2, min3)
     this.lcToLineMapping = {}; // Track which LC maps to which line in final JavaScript (for active LC highlighting)
     this._tempLcLines = []; // Temporary storage: [{lcIndex, relativeLineOffset}] during generation
 
     // Create hoisting manager for activator-wrapped LCs
+    this.userNames = this.getUserVariableNames();
     this.hoistingManager = new ActivatorHoistingManager({
-      isActionOperation: this.isActionOperation.bind(this)
+      isActionOperation: this.isActionOperation.bind(this),
+      letVariables: variableMap?.let_variables,
+      userNames: this.userNames
     });
 
     if (!logicConditions || !Array.isArray(logicConditions)) {
@@ -249,10 +254,7 @@ class Decompiler {
     // Use tree-based decompilation for proper nesting
     const codeBlocks = this.decompileWithTrees(enabled);
 
-    let code = this.generateBoilerplate(codeBlocks.join('\n\n'));
-
-    // Apply custom variable names from variable map as a final rename pass
-    code = this.applyCustomVariableNames(code, enabled);
+    const code = this.generateBoilerplate(codeBlocks.join('\n\n'));
 
     // Build LC-to-line mapping for active highlighting feature
     // Convert tracked lines to actual line numbers in the final code
@@ -272,47 +274,17 @@ class Decompiler {
   }
 
   /**
-   * Apply custom variable names from variable map as a final rename pass.
-   * This renames cond1, cond2, etc. to user-defined names if available.
-   * @param {string} code - The generated code with generic names
-   * @param {Array} conditions - All logic conditions
-   * @returns {string} Code with custom variable names applied
+   * Names the user gave to variables, which generated names must not repeat. Latch variables are
+   * left out: they are decompiled under generated names, so theirs are free.
+   * @private
+   * @returns {Set<string>}
    */
-  applyCustomVariableNames(code, conditions) {
-    if (!this.variableMap || !this.variableMap.let_variables) {
-      return code;
-    }
-
-    // Build mapping: LC index -> custom variable name
-    const lcIndexToCustomName = new Map();
-    for (const [customName, info] of Object.entries(this.variableMap.let_variables)) {
-      if (info.lcIndex !== null && info.lcIndex !== undefined) {
-        lcIndexToCustomName.set(info.lcIndex, customName);
-      }
-    }
-
-    // Build mapping: LC index -> generated name (cond1, cond2, etc.)
-    const lcIndexToGeneratedName = new Map();
-    for (const [lcIndex, entry] of this.hoistingManager.hoistedActivatorVars.entries()) {
-      lcIndexToGeneratedName.set(lcIndex, entry.varName);
-    }
-
-    // For each LC that has both a custom name and a generated name, rename
-    const renames = new Map(); // generatedName -> customName
-    for (const [lcIndex, customName] of lcIndexToCustomName.entries()) {
-      const generatedName = lcIndexToGeneratedName.get(lcIndex);
-      if (generatedName) {
-        renames.set(generatedName, customName);
-      }
-    }
-
-    // Apply renames (use word boundaries to avoid partial matches)
-    for (const [generatedName, customName] of renames.entries()) {
-      const regex = new RegExp(`\\b${generatedName}\\b`, 'g');
-      code = code.replace(regex, customName);
-    }
-
-    return code;
+  getUserVariableNames() {
+    const { let_variables, var_variables, latch_variables } = this.variableMap ?? {};
+    // Maps saved before latch_variables existed list latches as var_variables
+    const isLatch = name => latch_variables ? name in latch_variables : /^latch\d+$/.test(name);
+    const varNames = Object.keys(var_variables ?? {}).filter(name => !isLatch(name));
+    return new Set([...Object.keys(let_variables ?? {}), ...varNames]);
   }
 
   /**
@@ -381,6 +353,7 @@ class Decompiler {
     for (const lc of conditions) {
       if (lc._gap) continue;
       if (lc.operation === OPERATION.STICKY || lc.operation === OPERATION.TIMER) {
+        while (this.userNames.has(`latch${stickyVarCount}`)) stickyVarCount++;
         const varName = `latch${stickyVarCount++}`;
         this.stickyVarNames.set(lc.index, varName);
         // Track stickys with activators for pre-declaration
@@ -392,8 +365,7 @@ class Decompiler {
     }
 
     // Identify which LCs should be hoisted to variables (via hoisting manager)
-    // Pass variable map to preserve custom variable names (expression match first, LC index fallback)
-    this.hoistingManager.identifyHoistedVars(conditions, referencedAsOperand, referenceCount, this.variableMap, this);
+    this.hoistingManager.identifyHoistedVars(conditions, referencedAsOperand, referenceCount);
     const byIndex = indexLcs(conditions);
     this.warnForwardReads(byIndex);
     this.unhoistStaleTopConsts(byIndex);
@@ -630,8 +602,7 @@ class Decompiler {
 
   /** @private */
   nameLc(lcIndex) {
-    const vars = this.hoistingManager.hoistedActivatorVars;
-    if (!vars.has(lcIndex)) vars.set(lcIndex, { varName: `cond${vars.size + 1}`, scopeLcIndex: 'positioned' });
+    if (!this.hoistingManager.getHoistedVarName(lcIndex)) this.hoistingManager.hoist(lcIndex, 'positioned');
   }
 
   /**
