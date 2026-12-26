@@ -38,12 +38,37 @@ export class ActivatorHoistingManager {
   /**
    * @param {Object} context - Decompiler context
    * @param {Function} context.isActionOperation - Function to check if operation is an action
+   * @param {Object} [context.letVariables] - let_variables of the variable map
+   * @param {Set<string>} [context.userNames] - Names generated names must not repeat
    */
   constructor(context) {
     this.isActionOperation = context.isActionOperation;
+    this.userNames = context.userNames ?? new Set();
+
+    // Maps LC index -> name the user gave the const
+    this.customNames = new Map();
+    for (const [name, { lcIndex }] of Object.entries(context.letVariables ?? {})) {
+      if (Number.isInteger(lcIndex)) this.customNames.set(lcIndex, name);
+    }
 
     // Maps LC index -> variable name for hoisted vars
     this.hoistedActivatorVars = new Map();
+  }
+
+  /**
+   * Give an LC a variable: the user's name for it, or else the first free condN
+   * @param {number} lcIndex
+   * @param {number|string} scopeLcIndex - LC index of the scope, -1 for global, or 'positioned'
+   */
+  hoist(lcIndex, scopeLcIndex) {
+    let varName = this.customNames.get(lcIndex);
+    if (!varName) {
+      const used = new Set([...this.hoistedActivatorVars.values()].map(entry => entry.varName));
+      let n = 1;
+      while (used.has(`cond${n}`) || this.userNames.has(`cond${n}`)) n++;
+      varName = `cond${n}`;
+    }
+    this.hoistedActivatorVars.set(lcIndex, { varName, scopeLcIndex });
   }
 
   /**
@@ -146,13 +171,10 @@ export class ActivatorHoistingManager {
    * @param {Array} conditions - All logic conditions
    * @param {Set} referencedAsOperand - Set of LC indices referenced as operands
    * @param {Map} referenceCount - Map of LC index -> reference count
-   * @param {Object} variableMap - Optional variable map with custom names
-   * @param {Object} decompiler - Decompiler instance for generating expressions
    * @returns {Map} Map of LC index -> variable name
    */
-  identifyHoistedVars(conditions, referencedAsOperand, referenceCount, variableMap = null, decompiler = null) {
+  identifyHoistedVars(conditions, referencedAsOperand, referenceCount) {
     this.hoistedActivatorVars.clear();
-    let condVarCount = 1;
 
     // First pass: identify which GVARs are being written by root-level LCs
     const writtenGvars = this.findWrittenGvars(conditions);
@@ -167,6 +189,11 @@ export class ActivatorHoistingManager {
           lc.operation === OPERATION.TIMER ||
           lc.operation === OPERATION.DELAY ||
           lc.operation === OPERATION.EDGE) {
+        continue;
+      }
+
+      // A nested if: its body is rendered inside it, which a hoisted const would leave out
+      if (lc.activatorId !== -1 && conditions.some(c => !c._gap && c.activatorId === lc.index)) {
         continue;
       }
 
@@ -191,11 +218,7 @@ export class ActivatorHoistingManager {
         // If found, variable should be hoisted to that sticky's if-block
         // If not found, hoist to global scope
         const scopeLcIndex = this.findStickyInActivatorChain(lc.index, conditions);
-
-        // Always generate cond1, cond2, etc.
-        // Custom names from variable map will be applied later via rename pass
-        const varName = `cond${condVarCount++}`;
-        this.hoistedActivatorVars.set(lc.index, { varName, scopeLcIndex });
+        this.hoist(lc.index, scopeLcIndex);
       }
     }
 

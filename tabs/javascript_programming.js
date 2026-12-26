@@ -19,6 +19,7 @@ import * as LCHighlighting from './../js/transpiler/lc_highlighting.js';
 import * as GvarDisplay from './../js/transpiler/gvar_display.js';
 import examples from './../js/transpiler/examples/index.js';
 import settingsCache from './../js/settingsCache.js';
+import dialog from './../js/dialog.js';
 import * as monaco from 'monaco-editor';
 import tsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker'
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
@@ -36,6 +37,7 @@ const javascriptProgrammingTab = {
 
     currentProgrammingPIDProfile: null,
     isDirty: false,
+    discardPrompt: null,
     editor: null,
     transpiler: null,
     decompiler: null,
@@ -109,7 +111,7 @@ const javascriptProgrammingTab = {
                 }
 
             });
-        });
+        }).catch(console.error);
     },
 
     /**
@@ -165,13 +167,15 @@ if (inav.flight.homeDistance > 100) {
 
         // Save to FC button
         $('.tab-programming .save').click(function() {
-            self.saveToFC();
+            self.saveToFC().catch(console.error);
         });
 
         // Clear button
-        $('.tab-programming .clear').click(function() {
-            if (confirm('Clear editor? This cannot be undone.')) {
-                self.editor.setValue(self.getDefaultCode());
+        $('.tab-programming .clear').click(async function() {
+            // A tab switch during the non-modal dialog disposes or replaces the editor
+            const editor = self.editor;
+            if (await dialog.confirm('Clear editor? This cannot be undone.') && editor && self.editor === editor) {
+                editor.setValue(self.getDefaultCode());
                 self.isDirty = false;
                 self.updateSaveButtonState();
             }
@@ -220,9 +224,14 @@ if (inav.flight.homeDistance > 100) {
             if (self.isDirty) {
                 const confirmMsg = i18n.getMessage('loadExampleConfirm') ||
                     'You have unsaved changes. Load example anyway?';
-                if (!confirm(confirmMsg)) {
-                    return; // User cancelled
-                }
+                // Re-enter after the async dialog; the tab may have been left meanwhile
+                dialog.confirm(confirmMsg).then(function(confirmed) {
+                    if (confirmed && self.editor) {
+                        self.isDirty = false;
+                        self.loadExample(exampleId);
+                    }
+                });
+                return;
             }
 
             const example = examples[exampleId];
@@ -324,6 +333,34 @@ if (inav.flight.homeDistance > 100) {
     },
 
     /**
+     * Resolves true when nothing is lost; concurrent callers (tab switch, disconnect) share one dialog
+     */
+    confirmDiscard: function() {
+        if (!this.isDirty) {
+            return Promise.resolve(true);
+        }
+
+        if (!this.discardPrompt) {
+            const confirmMsg = i18n.getMessage('unsavedChanges') ||
+                'You have unsaved changes. Leave anyway?';
+            this.discardPrompt = dialog.confirm(confirmMsg)
+                .catch((error) => {
+                    console.error('Discard prompt failed', error);
+                    return false;
+                })
+                .then((leave) => {
+                    this.discardPrompt = null;
+                    if (leave) {
+                        this.isDirty = false;
+                    }
+                    return leave;
+                });
+        }
+
+        return this.discardPrompt;
+    },
+
+    /**
      * Transpile JavaScript to INAV logic conditions
      */
     transpileCode: function() {
@@ -378,12 +415,51 @@ if (inav.flight.homeDistance > 100) {
             } else {
                 // Show error
                 this.showError(result.error);
-                GUI.log('Transpilation failed: ' + result.error);
+                GUI.log('Transpilation failed: ' + this.escapeHtml(result.error));
             }
+            this.markErrors(result, true);
 
         } catch (error) {
             this.showError(error.message);
             console.error('Transpilation error:', error);
+        }
+    },
+
+    /**
+     * Mark the compile errors in the editor as the code is edited
+     */
+    lintCode: function() {
+        if (!this.editor || !this.transpiler) {
+            return;
+        }
+        this.markErrors(this.transpiler.transpile(this.editor.getValue()), false);
+    },
+
+    /**
+     * Mark a transpile result's errors in the editor, replacing the previous marks
+     * @param {Object} result - Result of transpiler.transpile()
+     * @param {boolean} reveal - Scroll the first error into view
+     */
+    markErrors: function(result, reveal) {
+        const model = this.editor?.getModel();
+        if (!model || !this.monaco) {
+            return;
+        }
+        const located = result.success ? [] : (result.diagnostics || []).filter(d => d.line);
+        const markers = located.map(d => {
+            const endLine = d.endLine ?? d.line;
+            return {
+                severity: this.monaco.MarkerSeverity.Error,
+                message: d.message,
+                startLineNumber: d.line,
+                startColumn: d.column ?? 1,
+                endLineNumber: endLine,
+                endColumn: d.endColumn ?? model.getLineMaxColumn(endLine)
+            };
+        });
+        this.monaco.editor.setModelMarkers(model, 'inav-transpile', markers);
+        if (reveal && markers.length > 0) {
+            this.editor.revealLineInCenterIfOutsideViewport(markers[0].startLineNumber);
         }
     },
 
@@ -586,7 +662,7 @@ if (inav.flight.homeDistance > 100) {
                 }, 0);
             } else {
                 // Decompilation failed
-                GUI.log('Decompilation failed: ' + result.error);
+                GUI.log('Decompilation failed: ' + self.escapeHtml(result.error));
                 self.showError('Decompilation failed: ' + result.error);
                 self.editor.setValue(result.code || self.getDefaultCode());
                 self.isDirty = false;
@@ -595,7 +671,7 @@ if (inav.flight.homeDistance > 100) {
 
         } catch (error) {
             console.error('Decompilation error:', error);
-            GUI.log('Decompilation error: ' + error.message);
+            GUI.log('Decompilation error: ' + self.escapeHtml(error.message));
             self.showError('Decompilation error: ' + error.message);
             self.editor.setValue(self.getDefaultCode());
             self.isDirty = false;
@@ -645,9 +721,10 @@ if (inav.flight.homeDistance > 100) {
      * Save transpiled logic conditions to FC
      * Uses MSP chaining pattern from programming.js
      */
-    saveToFC: function() {
+    saveToFC: async function() {
         const self = this;
-        const code = this.editor.getValue();
+        const editor = this.editor;
+        const code = editor.getValue();
 
         if (!this.transpiler) {
             GUI.log(i18n.getMessage('transpilerNotAvailable') || 'Transpiler not available');
@@ -658,6 +735,7 @@ if (inav.flight.homeDistance > 100) {
         GUI.log(i18n.getMessage('transpilingBeforeSave') || 'Transpiling before save...');
         const result = this.transpiler.transpile(code);
 
+        this.markErrors(result, true);
         if (!result.success) {
             this.showError('Cannot save: Transpilation failed - ' + result.error);
             return;
@@ -674,9 +752,10 @@ if (inav.flight.homeDistance > 100) {
         }
 
         // Confirm save
-        const confirmMsg = i18n.getMessage('confirmSaveLogicConditions') ||
+        const confirmMsg = i18n.getMessage('confirmSaveLogicConditions', [result.logicConditionCount]) ||
             `Save ${result.logicConditionCount} logic conditions to flight controller?`;
-        if (!confirm(confirmMsg)) {
+        // The dialog is non-modal: the tab may have been left or the script edited meanwhile
+        if (!await dialog.confirm(confirmMsg) || self.editor !== editor || editor.getValue() !== code) {
             return;
         }
 
@@ -957,6 +1036,7 @@ if (inav.flight.homeDistance > 100) {
             this.editor.dispose();
             this.editor = null;
         }
+        this.isDirty = false;
 
         if (callback) callback();
     }

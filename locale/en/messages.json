@@ -2641,6 +2641,15 @@
     "mixerSaved": {
         "message": "Mixer <span style=\"color: #37a8db\">saved</span>"
     },
+    "servoMixerRuleRefused": {
+        "message": "The flight controller refused servo mixer rule $1, input \"$2\". This board may not support that input."
+    },
+    "servoMixerNotSavedTitle": {
+        "message": "Mixer not saved"
+    },
+    "servoMixerNotSaved": {
+        "message": "The settings were not written to the flight controller's permanent memory, and it was not rebooted. Until it reboots, it uses the rules it accepted. Change or remove the refused rule, then save again."
+    },
     "mixerWizard": {
         "message": "Motor Mixer Wizard"
     },
@@ -5278,6 +5287,15 @@
     "uploadedCharacters": {
         "message": "Uploaded $1 characters"
     },
+    "osdFontUploadFailed": {
+        "message": "<span style=\"color: red\">Failed</span> to upload the OSD font; the upload is incomplete, please try again"
+    },
+    "ErrorReadingFile": {
+        "message": "<span style=\"color: red\">Failed</span> to read the file"
+    },
+    "osdFontFileInvalid": {
+        "message": "<span style=\"color: red\">Failed</span> to load the font file; it is not a valid MCM font"
+    },
     "portsIdentifier": {
         "message": "Identifier"
     },
@@ -7572,6 +7590,15 @@
     },
     "missionGridTooManyWaypoints": {
         "message": "Grid needs $1 waypoints but only $2 slots remaining. Reduce area or increase spacing."
+    },
+    "unsavedChanges": {
+        "message": "You have unsaved changes. Leave anyway?"
+    },
+    "loadExampleConfirm": {
+        "message": "You have unsaved changes. Load example anyway?"
+    },
+    "confirmSaveLogicConditions": {
+        "message": "Save $1 logic conditions to flight controller?"
     },
     "sensorProfileTitle": {
         "message": "Control profile — stores PID tuning, rates, and filtering settings"
