@@ -273,6 +273,14 @@ class JavaScriptParser {
    * Transform variable declaration (let x = ..., var y = sticky(...), etc.)
    */
   transformVariableDeclaration(node) {
+    // `var a = 1, b = 2;` is one statement per variable
+    if (node.declarations.length > 1) {
+      return node.declarations.flatMap(d => {
+        const single = { ...node, declarations: [d], start: d.start, end: d.end };
+        return this.requireCompiled(single, () => this.transformVariableDeclaration(single)) ?? [];
+      });
+    }
+
     // Check for: var latch1 = sticky({on: ..., off: ...}) or var latch1 = inav.events.sticky({on: ..., off: ...})
     if (node.declarations.length === 1) {
       const decl = node.declarations[0];
@@ -485,9 +493,8 @@ class JavaScriptParser {
       // First arg: config object
       if (args[0].type === 'ObjectExpression') {
         for (const prop of args[0].properties) {
-          if (prop.key && prop.key.name === 'delay' &&
-              prop.value && prop.value.type === 'Literal') {
-            config.delay = prop.value.value;
+          if (prop.key && prop.key.name === 'delay') {
+            config.delay = prop.value;
           }
         }
       }
@@ -508,7 +515,7 @@ class JavaScriptParser {
     if (bodyNode && bodyNode.type === 'BlockStatement' && bodyNode.body) {
       for (const stmt of bodyNode.body) {
         const transformed = this.transformBodyStatement(stmt);
-        if (transformed) body.push(transformed);
+        if (transformed) body.push(...[transformed].flat());
       }
     }
 

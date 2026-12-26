@@ -15,6 +15,19 @@ import * as acorn from 'acorn';
 const COMPLEX_INDEX = '<expression>';
 
 /**
+ * @param {Object} node - a member or identifier, simplified ({value: 'gvar[0]'}) or raw Acorn
+ * @returns {string|null} its path, or null if the path does not say which value it is
+ */
+export function pathOf(node) {
+  const path = typeof node.value === 'string' ? node.value : extractIdentifier(node, extractValue);
+  return path && !path.includes(COMPLEX_INDEX) ? path : null;
+}
+
+/** Range of a logic condition operand */
+export const INT32_MIN = -(2 ** 31);
+export const INT32_MAX = 2 ** 31 - 1;
+
+/**
  * Extract identifier/property path from expression
  *
  * Converts AST nodes to string identifiers like:
@@ -103,8 +116,9 @@ function extractValue(expr, options = {}) {
         case '+': return left + right;
         case '-': return left - right;
         case '*': return left * right;
-        case '/': return Math.floor(left / right); // INAV uses integer division
-        case '%': return left % right;
+        // Integer division, as in the firmware. Division by 0 is left to the firmware, where it gives `left`
+        case '/': if (right !== 0) return Math.trunc(left / right); break;
+        case '%': if (right !== 0) return left % right; break;
       }
     }
 

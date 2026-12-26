@@ -7,6 +7,8 @@
 
 'use strict';
 
+import { referencesIn } from './references.js';
+
 /**
  * Handles JavaScript variable declarations (let/var) for INAV transpiler
  *
@@ -172,96 +174,10 @@ class VariableHandler {
    */
   detectUsedGvars(ast) {
     this.usedGvars.clear();
-
-    // Recursive walker
-    const walk = (node) => {
-      if (!node) return;
-
-      // Check for gvar[N] or inav.gvar[N] in assignment targets
-      if (node.type === 'Assignment' && node.target) {
-        const match = node.target.match(/^(?:inav\.)?gvar\[(\d+)\]$/);
-        if (match) {
-          this.usedGvars.add(parseInt(match[1]));
-        }
-
-        // Check value side too
-        if (typeof node.value === 'string') {
-          const valueMatch = node.value.match(/^(?:inav\.)?gvar\[(\d+)\]$/);
-          if (valueMatch) {
-            this.usedGvars.add(parseInt(valueMatch[1]));
-          }
-        }
-
-        // Check arithmetic operands
-        if (node.left && typeof node.left === 'string') {
-          const leftMatch = node.left.match(/^(?:inav\.)?gvar\[(\d+)\]$/);
-          if (leftMatch) {
-            this.usedGvars.add(parseInt(leftMatch[1]));
-          }
-        }
-
-        if (node.right && typeof node.right === 'string') {
-          const rightMatch = node.right.match(/^(?:inav\.)?gvar\[(\d+)\]$/);
-          if (rightMatch) {
-            this.usedGvars.add(parseInt(rightMatch[1]));
-          }
-        }
+    for (const ref of referencesIn(ast)) {
+      for (const match of ref.matchAll(/\bgvar\[(\d+)\]/g)) {
+        this.usedGvars.add(parseInt(match[1], 10));
       }
-
-      // Check conditions
-      if (node.condition) {
-        this.findGvarInExpression(node.condition);
-      }
-
-      // Walk arrays
-      if (Array.isArray(node)) {
-        node.forEach(walk);
-      }
-      // Walk object properties
-      else if (typeof node === 'object') {
-        // Walk body
-        if (node.body) {
-          walk(node.body);
-        }
-        // Walk statements
-        if (node.statements) {
-          walk(node.statements);
-        }
-      }
-    };
-
-    walk(ast);
-  }
-
-  /**
-   * Find gvar references in expressions recursively
-   * Helper for detectUsedGvars
-   *
-   * @param {Object} expr - Expression AST node
-   */
-  findGvarInExpression(expr) {
-    if (!expr) return;
-
-    // String check
-    if (typeof expr === 'string') {
-      const match = expr.match(/^(?:inav\.)?gvar\[(\d+)\]$/);
-      if (match) {
-        this.usedGvars.add(parseInt(match[1]));
-      }
-      return;
-    }
-
-    // Object check
-    if (typeof expr === 'object') {
-      // Binary/logical expressions
-      if (expr.left) this.findGvarInExpression(expr.left);
-      if (expr.right) this.findGvarInExpression(expr.right);
-
-      // Unary expressions
-      if (expr.argument) this.findGvarInExpression(expr.argument);
-
-      // Member expressions
-      if (expr.value) this.findGvarInExpression(expr.value);
     }
   }
 

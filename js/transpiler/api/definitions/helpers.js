@@ -89,8 +89,8 @@ export default {
 
   approxEqual: {
     type: 'function',
-    desc: 'Approximate equality with tolerance',
-    params: ['a', 'b', 'tolerance'],
+    desc: 'Whether b is within 1% of a',
+    params: ['a', 'b'],
     returns: 'boolean',
     inavOperation: 2 // OPERATION.APPROX_EQUAL
   },
