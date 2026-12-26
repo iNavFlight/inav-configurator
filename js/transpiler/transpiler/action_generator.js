@@ -23,7 +23,6 @@ class ActionGenerator {
    * @param {Function} context.getOverrideOperation - Function to get override operation
    * @param {Object} context.errorHandler - Error handler instance
    * @param {Object} context.variableHandler - Variable handler instance
-   * @param {Object} context.conditionGenerator - Condition generator for CSE cache invalidation
    */
   constructor(context) {
     this.pushLogicCommand = context.pushLogicCommand;
@@ -31,10 +30,8 @@ class ActionGenerator {
     this.getArithmeticOperation = context.getArithmeticOperation;
     this.getOverrideOperation = context.getOverrideOperation;
     this.errorHandler = context.errorHandler;
+    this.beforeWrite = context.beforeWrite;
     this.context = context;
-    this.conditionGenerator = context.conditionGenerator;
-    // Called before an LC that writes gvar[index] (null = any gvar) is emitted
-    this.beforeGvarWrite = context.beforeGvarWrite || (() => {});
   }
 
   get variableHandler() {
@@ -97,15 +94,7 @@ class ActionGenerator {
   generateGvarAssignment(action, activatorId) {
     const gvar = this.resolveGvarTarget(action.target);
     if (!gvar) return;
-    this.beforeGvarWrite(gvar.isLiteral ? gvar.index : null);
-
-    // Invalidate CSE cache for expressions referencing this gvar.
-    // After gvar[N] is mutated, a cached condition like "gvar[N] < 2" must be re-evaluated.
-    // A dynamic index may hit any gvar, so invalidate them all.
-    if (this.conditionGenerator) {
-      const keys = gvar.isLiteral ? [gvar.key] : Array.from({ length: 8 }, (_, i) => `gvar[${i}]`);
-      keys.forEach(key => this.conditionGenerator.invalidateCacheForVariable(key));
-    }
+    this.beforeWrite(OPERATION.GVAR_SET, gvar.indexOperand);
 
     if (action.operation) {
       this.generateGvarArithmetic(action, gvar, activatorId);
@@ -208,12 +197,14 @@ class ActionGenerator {
       return;
     }
 
+    const channelOperand = { type: OPERAND_TYPE.VALUE, value: channel };
+    this.beforeWrite(OPERATION.RC_CHANNEL_OVERRIDE, channelOperand);
     const valueOperand = this.getOperand(value);
 
     // Generate RC_CHANNEL_OVERRIDE operation (38)
     // operandA = channel number (1-based), operandB = value
     this.pushLogicCommand(OPERATION.RC_CHANNEL_OVERRIDE,
-      { type: OPERAND_TYPE.VALUE, value: channel },
+      channelOperand,
       valueOperand,
       activatorId
     );
@@ -225,6 +216,7 @@ class ActionGenerator {
    */
   generateOverride(target, value, activatorId) {
     const operation = this.getOverrideOperation(target);
+    this.beforeWrite(operation);
     // The firmware enables DISABLE_GPS_FIX when operand A > 0, so `disableGpsFix = (x) > 0`
     // (as the decompiler writes it) is operand A = x, with no comparison LC of its own
     const isPositiveTest = (v) => v?.type === 'BinaryExpression' && v.operator === '>' && v.right === 0;
@@ -269,12 +261,7 @@ class ActionGenerator {
       // Resolve to gvar[N] and generate gvar assignment
       const gvarRef = resolution.gvarRef;
       const index = parseInt(gvarRef.match(/\d+/)[0]);
-      this.beforeGvarWrite(index);
-
-      // Invalidate CSE cache for expressions referencing this gvar
-      if (this.conditionGenerator) {
-        this.conditionGenerator.invalidateCacheForVariable(gvarRef);
-      }
+      this.beforeWrite(OPERATION.GVAR_SET, { type: OPERAND_TYPE.VALUE, value: index });
 
       if (action.operation) {
         // Arithmetic operation

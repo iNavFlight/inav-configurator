@@ -88,6 +88,16 @@ export function buildForwardMapping(definitions) {
 }
 
 /**
+ * @param {Object} definitions - API definitions from api/definitions/index.js
+ * @param {string} path - Property path without 'inav.', e.g. 'flight.mode.althold'
+ * @returns {Object|undefined} The property's definition
+ */
+export function findDefinition(definitions, path) {
+  const [objName, propName, ...nested] = path.split('.');
+  return nested.reduce((def, name) => def?.properties?.[name], definitions[objName]?.[propName]);
+}
+
+/**
  * Build reverse mapping: operand → property path
  * Used by decompiler.js for translating INAV operands back to JavaScript properties
  *

@@ -15,7 +15,9 @@ import { ConditionGenerator } from './condition_generator.js';
 import { ExpressionGenerator } from './expression_generator.js';
 import { ActionGenerator } from './action_generator.js';
 import { buildForwardMapping } from './api_mapping_utility.js';
-import { isBooleanExpression } from './expression_utils.js';
+import { isBooleanExpression, INT32_MIN, INT32_MAX } from './expression_utils.js';
+import { writtenOperand } from './decompile_order.js';
+import { referencesIn } from './references.js';
 
 import {
   OPERAND_TYPE,
@@ -100,7 +102,7 @@ class INAVCodeGenerator {
       get variableHandler() { return self.variableHandler; },
       getLcIndex: () => this.lcIndex,
       getLcActivator: (lcIndex) => this.getLcActivator(lcIndex),
-      beforeGvarWrite: (index) => this.keepBindingsBeforeGvarWrite(index),
+      beforeWrite: (operation, operandA) => this.beforeWrite(operation, operandA),
       getBindingOperand: (name) => this.constOperandCache.get(`${name}:-1`),
       setBindingOperand: (name, operand) => this.constOperandCache.set(`${name}:-1`, operand),
       latchVariables: this.latchVariables  // Share latch map with condition generator
@@ -113,9 +115,7 @@ class INAVCodeGenerator {
     const exprContext = Object.assign(Object.create(context), { conditionGenerator: this.conditionGenerator });
     this.expressionGenerator = new ExpressionGenerator(exprContext);
 
-    // ActionGenerator needs conditionGenerator for CSE cache invalidation on mutation
-    const actionContext = Object.assign(Object.create(context), { conditionGenerator: this.conditionGenerator });
-    this.actionGenerator = new ActionGenerator(actionContext);
+    this.actionGenerator = new ActionGenerator(context);
   }
 
   /**
@@ -233,8 +233,7 @@ class INAVCodeGenerator {
   generateVarInitialization(decl, activatorId) {
     const init = this.variableHandler?.getVarInitializations().find(v => v.name === decl.name);
     if (!init) return; // var x; without a value
-    this.keepBindingsBeforeGvarWrite(init.gvarIndex);
-    this.conditionGenerator.invalidateCacheForVariable(`gvar[${init.gvarIndex}]`);
+    this.beforeWrite(OPERATION.GVAR_SET, { type: OPERAND_TYPE.VALUE, value: init.gvarIndex });
     this.pushLogicCommand(OPERATION.GVAR_SET,
       { type: OPERAND_TYPE.VALUE, value: init.gvarIndex },
       this.getOperand(init.initExpr, activatorId),
@@ -301,6 +300,11 @@ class INAVCodeGenerator {
    * @returns {number} The LC index of the pushed command
    */
   pushLogicCommand(operation, operandA, operandB, activatorId = -1, flags = 0) {
+    this.requireInt32(operandA.value);
+    this.requireInt32(operandB.value);
+
+    this.beforeWrite(operation, operandA);
+
     const lcIndex = this.lcIndex;
     this.commands.push(
       `logic ${lcIndex} 1 ${activatorId} ${operation} ${operandA.type} ${operandA.value} ${operandB.type} ${operandB.value} ${flags}`
@@ -314,6 +318,20 @@ class INAVCodeGenerator {
     this.lcActivators[lcIndex] = activatorId;
     this.lcIndex++;
     return lcIndex;
+  }
+
+  /**
+   * Logic condition operands are stored as int32.
+   * @private
+   */
+  requireInt32(value) {
+    if (Number.isInteger(value) && value >= INT32_MIN && value <= INT32_MAX) return;
+    const hint = Number.isInteger(value) ? '' : '. To use a fraction, multiply first and then divide: x * 5 / 10 instead of x * 0.5';
+    this.errorHandler.addError(
+      `${value} cannot be used here. Values must be whole numbers from ${INT32_MIN} to ${INT32_MAX}${hint}`,
+      null,
+      'invalid_number'
+    );
   }
 
   /**
@@ -491,7 +509,6 @@ class INAVCodeGenerator {
 
     // Extract parts using helper
     const condition = this.arrowHelper.extractExpression(stmt.args[0]);
-    const duration = this.arrowHelper.extractDuration(stmt.args[1]);
     const actions = this.arrowHelper.extractBody(stmt.args[2]);
 
     if (!condition) {
@@ -506,10 +523,12 @@ class INAVCodeGenerator {
     // Generate condition LC
     const conditionId = this.generateCondition(condition, -1);
 
+    const duration = this.arrowHelper.getDurationOperand(stmt.args[1]);
+
     // Generate EDGE operation (47)
     const edgeId = this.pushLogicCommand(OPERATION.EDGE,
       { type: OPERAND_TYPE.LC, value: conditionId },
-      { type: OPERAND_TYPE.VALUE, value: duration }
+      duration
     );
 
     // Generate actions
@@ -621,7 +640,6 @@ class INAVCodeGenerator {
 
     // Extract parts using helper
     const condition = this.arrowHelper.extractExpression(stmt.args[0]);
-    const duration = this.arrowHelper.extractDuration(stmt.args[1]);
 
     const actions = this.arrowHelper.extractBody(stmt.args[2]);
 
@@ -637,10 +655,12 @@ class INAVCodeGenerator {
     // Generate condition LC
     const conditionId = this.generateCondition(condition, -1);
 
+    const duration = this.arrowHelper.getDurationOperand(stmt.args[1]);
+
     // Generate DELAY operation (48)
     const delayId = this.pushLogicCommand(OPERATION.DELAY,
       { type: OPERAND_TYPE.LC, value: conditionId },
-      { type: OPERAND_TYPE.VALUE, value: duration }
+      duration
     );
 
     this.generateBody(actions, delayId);
@@ -783,14 +803,27 @@ class INAVCodeGenerator {
   }
 
   /**
-   * A let/const has the value of its declaration, but is compiled where it is first used. So
-   * before an LC that writes gvar[index], every binding declared so far that reads that gvar is
-   * pinned to an LC evaluated here, before the write.
-   * @param {number|null} index - gvar being written, null when the index is not a literal
+   * Keep values computed before a write from being confused with those after it. Every LC goes
+   * through here; an action also calls it before compiling the value it writes, so that pinned
+   * bindings come before that value's LCs, in source order.
    */
-  keepBindingsBeforeGvarWrite(index) {
+  beforeWrite(operation, operandA) {
+    const written = writtenOperand(operation, operandA);
+    if (!written) return;
+    this.keepBindingsBeforeWrite(written);
+    this.conditionGenerator.invalidateCacheForWrite(written);
+  }
+
+  /**
+   * A let/const has the value of its declaration, but is compiled where it is first used. So
+   * before an LC that writes an operand, every binding declared so far that reads it is pinned
+   * to an LC evaluated here, before the write.
+   * @param {{type: number, value: number|null}} written - see writtenOperand
+   * @private
+   */
+  keepBindingsBeforeWrite(written) {
     for (const name of this.declaredBindings) {
-      if (!this.bindingReadsGvar(name, index, new Set())) continue;
+      if (!this.bindingReads(name, written, new Set())) continue;
       const keys = [...this.constOperandCache.keys()].filter(k => k.startsWith(`${name}:`));
       if (keys.length === 0) {
         const ast = this.variableHandler.resolveVariable(name)?.ast;
@@ -808,7 +841,7 @@ class INAVCodeGenerator {
       }
       for (const key of keys) {
         const operand = this.constOperandCache.get(key);
-        if (operand?.type !== OPERAND_TYPE.GVAR) continue; // an LC (or constant) already holds its value
+        if (operand?.type !== written.type) continue; // an LC (or constant) already holds its value
         const activatorId = Number(key.slice(name.length + 1));
         const lcIndex = this.pushLogicCommand(OPERATION.ADD, operand, { type: OPERAND_TYPE.VALUE, value: 0 }, activatorId);
         this.constOperandCache.set(key, { type: OPERAND_TYPE.LC, value: lcIndex });
@@ -817,26 +850,29 @@ class INAVCodeGenerator {
   }
 
   /**
-   * Whether a let/const (directly or through other bindings and var gvars) may read gvar[index].
-   * Conservative: any gvar read counts when index is null or the read index is not a literal.
+   * Whether a let/const (directly or through other bindings and var gvars) may read the written
+   * operand. Conservative: an index that is not a literal, read or written, matches any.
    * @private
    */
-  bindingReadsGvar(name, index, seen) {
+  bindingReads(name, written, seen) {
     if (seen.has(name)) return false;
     seen.add(name);
     const resolution = this.variableHandler?.resolveVariable(name);
     if (!resolution) return false;
-    if (resolution.type === 'var_gvar') {
-      return index === null || resolution.gvarRef === `gvar[${index}]`;
+    const refs = resolution.type === 'var_gvar' ? [resolution.gvarRef] : [...referencesIn(resolution.ast)];
+    return refs.some(ref => this.referenceReads(ref, written) ||
+      (this.variableHandler.isVariable(ref) && this.bindingReads(ref, written, seen)));
+  }
+
+  /** @private */
+  referenceReads(ref, written) {
+    if (written.type === OPERAND_TYPE.FLIGHT) {
+      const operand = this.operandMapping[`inav.${ref}`];
+      return operand?.type === OPERAND_TYPE.FLIGHT && operand.value === written.value;
     }
-    const text = JSON.stringify(resolution.ast ?? null);
-    const reads = [...text.matchAll(/gvar\[([^\]]*)\]|"name":"gvar"/g)];
-    if (reads.some(m => index === null || m[1] === undefined || m[1] === String(index) || !/^\d+$/.test(m[1]))) {
-      return true;
-    }
-    return [...text.matchAll(/"(?:name|value)":"([A-Za-z_$][\w$]*)"|"([A-Za-z_$][\w$]*)"/g)]
-      .map(m => m[1] || m[2])
-      .some(ref => ref !== name && this.variableHandler.isVariable(ref) && this.bindingReadsGvar(ref, index, seen));
+    const match = ref.match(written.type === OPERAND_TYPE.GVAR ? /^gvar\[(.+?)\]/ : /^rc\[(.+?)\]/);
+    if (!match) return false;
+    return written.value === null || !/^\d+$/.test(match[1]) || Number(match[1]) === written.value;
   }
 
   /**
@@ -863,7 +899,7 @@ class INAVCodeGenerator {
         return { type: OPERAND_TYPE.VALUE, value: 0 };
       }
       if (value.type === 'Literal') {
-        return { type: OPERAND_TYPE.VALUE, value: value.value };
+        return this.getOperand(value.value, activatorId);
       }
       if (value.type === 'MemberExpression' && value.value) {
         // Recursively process the string value
