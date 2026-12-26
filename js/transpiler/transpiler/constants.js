@@ -26,9 +26,6 @@ const INAV_CONSTANTS = {
   // Valid event handlers
   VALID_HANDLERS: ['on.arm', 'on.always', 'ifthen'],
   
-  // RC channels
-  RC_CHANNEL_COUNT: 18,
-  
   // Error messages
   ERROR_MESSAGES: {
     INVALID_GVAR: (index, max) => 
