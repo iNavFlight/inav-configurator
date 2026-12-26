@@ -35,31 +35,50 @@ function gnssIsOffered(supported, constellation) {
     return !gnssMasksKnown(supported) || (supported & constellation.bit) !== 0;
 }
 
-// What the firmware leaves out when the selection exceeds what the receiver tracks at once:
-// GLONASS, then BeiDou, then Galileo, as ubloxGnssToEnable() in gps_ublox.c
-const GNSS_LEAVE_OUT_FIRST = ['glonass', 'beidou', 'galileo'];
+// GPS is always on, and a constellation the receiver lacks cannot be asked for
+function gnssWanted(selected, supported) {
+    return (selected | 0x01) & supported;
+}
 
-function gnssLeftOut(selected, supported, maxConcurrent) {
-    if (!gnssMasksKnown(supported) || !maxConcurrent) {
-        return [];
+// INAV sets the constellations of an M8 or newer, and without a count MON-GNSS has not answered
+function gnssCanTry(hwVersion, maxConcurrent) {
+    return hwVersion >= 0x48 && maxConcurrent > 0;
+}
+
+const GNSS_TRY_TIMEOUT_MS = 8000;
+const GNSS_TRY_POLL_MS = 250;
+
+// Has the receiver try a selection that the FC holds unsaved. write(mask) resolves to false when the FC did
+// not take it; read() resolves to the enabled mask, 0 until the receiver has answered for the new selection.
+//   accepted  the receiver runs exactly what was asked
+//   refused   it does not, and the previous selection is written back
+//   silent    no answer in time, and the previous selection is written back
+//   untested  a mask at once: a firmware that configures the receiver only when it starts
+async function gnssTry({ selected, previous, supported, write, read, wait, now = Date.now }) {
+    const deadline = now() + GNSS_TRY_TIMEOUT_MS;
+    let enabled = 0;
+
+    if (await write(selected)) {
+        enabled = await read();
+        if (gnssMasksKnown(enabled)) {
+            return { outcome: 'untested', enabled };
+        }
+
+        while (!gnssMasksKnown(enabled) && now() < deadline) {
+            await wait(GNSS_TRY_POLL_MS);
+            enabled = await read();
+        }
+
+        if ((enabled & supported) === gnssWanted(selected, supported)) {
+            return { outcome: 'accepted', enabled };
+        }
     }
 
-    const count = mask => GNSS_CONSTELLATIONS.filter(c => (mask & c.bit) !== 0).length;
-    let mask = (selected | 0x01) & supported;
-    const leftOut = [];
-
-    for (const key of GNSS_LEAVE_OUT_FIRST) {
-        if (count(mask) <= maxConcurrent) {
-            break;
-        }
-        const c = GNSS_CONSTELLATIONS.find(c => c.key === key);
-        if (mask & c.bit) {
-            mask &= ~c.bit;
-            leftOut.push(c);
-        }
+    // Again if the FC did not confirm it: the write before may still be under way
+    if (!await write(previous)) {
+        await write(previous);
     }
-
-    return leftOut;
+    return { outcome: gnssMasksKnown(enabled) ? 'refused' : 'silent', enabled };
 }
 
 // The other way round: an indicator is shown only when the receiver is known to have it
@@ -74,5 +93,7 @@ export {
     gnssNames,
     gnssIsOffered,
     gnssIsConfirmed,
-    gnssLeftOut
+    gnssWanted,
+    gnssCanTry,
+    gnssTry
 };

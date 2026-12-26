@@ -272,19 +272,12 @@ td.adsbVehicleList {
     cursor: default;
 }
 
-/* Carries the separator of the switches it counts, as the last line of their group */
-.tab-gps .gnss-budget {
-    clear: left;
-    float: left;
-    width: 100%;
-    margin-bottom: 5px;
-    padding-bottom: 5px;
-    border-bottom: 1px solid #ddd;
+.tab-gps .gnss-not-in-use {
+    margin-left: 0.6em;
     color: #a13d20;
-    font-size: 0.9em;
-    line-height: 1.4;
 }
 
-.tab-gps .gnss-budget.is-hidden {
-    display: none;
+.gnss-trying {
+    padding: 14px 6px;
+    text-align: center;
 }

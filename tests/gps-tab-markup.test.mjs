@@ -46,7 +46,7 @@ test('every translation key in the tab exists in the English messages', () => {
 test('every message the tab script asks for exists', () => {
     const script = readFileSync(join(root, 'tabs/gps.js'), 'utf8');
     const keys = [...script.matchAll(/i18n\.getMessage\('([^']+)'/g)].map(m => m[1]);
-    assert.ok(keys.includes('gpsConstellationsLeftOut'), 'the left out warning should be looked up');
+    assert.ok(keys.includes('gpsConstellationsTooMany'), 'the refusal should be looked up');
     for (const key of keys) {
         assert.ok(messages[key], `${key} has no message in locale/en`);
     }
@@ -102,6 +102,32 @@ test('a switch the receiver cannot use is cleared, not just hidden', () => {
     // Hidden rows are still saved, so a withdrawn constellation must be cleared too
     const block = around('const offered = gnssIsOffered', 700);
     assert.match(block, /prop\('checked', false\)/, 'the withdrawn switch stays checked');
+});
+
+test('nothing is saved before the receiver has taken the selection', () => {
+    const block = around("$('a.save').on('click.gpsTab'", 400);
+    const trial = block.indexOf('await try_gnss()');
+    assert.ok(trial > 0 && trial < block.indexOf('saveChainer.execute()'), 'the save no longer waits for the trial');
+});
+
+test('the trial and its refusal have a window each', () => {
+    for (const template of ['modal-gnss-trying', 'modal-gnss-refused']) {
+        assert.ok(ids.has(template), `${template} is not in the tab`);
+        assert.ok(script.includes(`'#${template}'`), `${template} is never opened`);
+    }
+    assert.match(html, /gnss-refused-reason/, 'the refusal has nowhere to say why');
+});
+
+test('every switch the receiver may refuse can be marked as not in use', () => {
+    for (const c of GNSS_CONSTELLATIONS.filter(c => c.box)) {
+        const label = html.match(new RegExp(`<label for="${c.box.slice(1)}">.*</label>`));
+        assert.match(label[0], /class="gnss-not-in-use is-hidden"/, `${c.name} has no mark`);
+    }
+});
+
+test('ground assistance is not listed among the constellations', () => {
+    const box = html.slice(html.indexOf('data-i18n="gpsConstellations"'));
+    assert.ok(ids.has('gps_ubx_sbas') && !box.includes('id="gps_ubx_sbas"'));
 });
 
 test('the title names the receiver, whether or not it names itself', () => {

@@ -14,7 +14,9 @@ import {
     gnssNames,
     gnssIsOffered,
     gnssIsConfirmed,
-    gnssLeftOut
+    gnssWanted,
+    gnssCanTry,
+    gnssTry
 } from '../js/gpsConstellations.js';
 
 // The masks a real receiver reports, measured against an emulated u-blox in SITL
@@ -106,32 +108,119 @@ test('every entry points at something the tab can show', () => {
     }
 });
 
-// The cases the firmware was run through in SITL, with the same outcome
 const ALL = 0x0F;
-const leftOut = (selected, supported, max) => gnssLeftOut(selected, supported, max).map(c => c.key);
+const DEFAULTS = 0x0D;
 
-test('a receiver that tracks three loses GLONASS first', () => {
-    assert.deepEqual(leftOut(ALL, M10, 3), ['glonass']);
-    assert.deepEqual(leftOut(ALL, M10, 2), ['glonass', 'beidou']);
+// An FC with a receiver behind it: takes(mask) says whether the receiver accepts a selection. The FC
+// reports 0 until the receiver has answered, delay reads later; live: false is a firmware without trials,
+// lands(mask) false a write the FC never confirmed, readMs how long the link takes for a read
+function bench({ supported = M10, running = DEFAULTS, takes = () => true, runs = mask => mask, delay = 3, live = true,
+    lands = () => true, readMs = 0 }) {
+    const state = { running, writes: [], pending: 0, clock: 0 };
+    return {
+        state,
+        run: (selected, previous) => gnssTry({
+            selected,
+            previous,
+            supported,
+            write: async mask => {
+                state.writes.push(mask);
+                if (live) {
+                    state.pending = delay;
+                    const wanted = gnssWanted(mask, supported);
+                    state.running = takes(wanted) ? runs(wanted) : state.running;
+                }
+                return lands(mask);
+            },
+            read: async () => {
+                state.clock += readMs;
+                return live && state.pending-- > 0 ? 0 : state.running;
+            },
+            wait: async ms => { state.clock += ms; },
+            now: () => state.clock
+        })
+    };
+}
+
+test('an M10 that says 3 and runs all four keeps them', async () => {
+    const b = bench({});
+    assert.deepEqual(await b.run(ALL, DEFAULTS), { outcome: 'accepted', enabled: ALL });
+    assert.deepEqual(b.state.writes, [ALL], 'nothing to put back');
 });
 
-test('nothing is left out when the selection fits', () => {
-    assert.deepEqual(leftOut(ALL, M10, 4), []);
-    assert.deepEqual(leftOut(0x0D, M10, 3), []);
+test('a refused selection goes back to the one before', async () => {
+    const b = bench({ takes: mask => gnssNames(mask).length <= 3 });
+    assert.deepEqual(await b.run(ALL, DEFAULTS), { outcome: 'refused', enabled: DEFAULTS });
+    assert.deepEqual(b.state.writes, [ALL, DEFAULTS]);
+    assert.equal(b.state.running, DEFAULTS);
 });
 
-test('a constellation the receiver lacks does not take a slot', () => {
-    // An F10 with GLONASS ticked: it has no GLONASS, so three are left and they fit
-    assert.deepEqual(leftOut(ALL, F10, 3), []);
+test('an accepted message with one constellation left off is a refusal too', async () => {
+    // An M10 with SPG 5.00 acknowledges BeiDou next to GLONASS and does not run it (inav#12174)
+    const b = bench({ runs: mask => mask & 0x02 ? mask & ~0x04 : mask });
+    const result = await b.run(ALL, DEFAULTS);
+    assert.equal(result.outcome, 'refused');
+    assert.deepEqual(gnssNames(ALL & ~result.enabled), ['BeiDou']);
+    assert.deepEqual(b.state.writes, [ALL, DEFAULTS]);
 });
 
-test('nothing is left out while the receiver has not answered', () => {
-    assert.deepEqual(leftOut(ALL, UNKNOWN, 3), []);
-    assert.deepEqual(leftOut(ALL, M10, 0), []);
+test('a constellation that stays on against the selection is a refusal', async () => {
+    const b = bench({ takes: () => false });
+    assert.equal((await b.run(0x09, DEFAULTS)).outcome, 'refused');
+});
+
+test('a receiver that never answers leaves the previous selection', async () => {
+    const b = bench({ delay: Infinity });
+    assert.equal((await b.run(ALL, DEFAULTS)).outcome, 'silent');
+    assert.deepEqual(b.state.writes, [ALL, DEFAULTS]);
+    assert.ok(b.state.clock >= 6000, 'MON-GNSS may be asked again only after 5 s');
+});
+
+test('a slow link does not stretch the trial', async () => {
+    const b = bench({ delay: Infinity, readMs: 3500 });
+    assert.equal((await b.run(ALL, DEFAULTS)).outcome, 'silent');
+    assert.ok(b.state.clock <= 12000, `gave up after ${b.state.clock} ms`);
+    assert.deepEqual(b.state.writes, [ALL, DEFAULTS], 'and the previous selection is written back');
+});
+
+test('a write the FC did not confirm is not taken for an older firmware', async () => {
+    // The FC still holds the old selection and answers with its mask at once
+    const b = bench({ live: false, lands: mask => mask !== ALL });
+    assert.equal((await b.run(ALL, DEFAULTS)).outcome, 'silent');
+    assert.deepEqual(b.state.writes, [ALL, DEFAULTS], 'it may have landed: put back');
+});
+
+test('the previous selection is written again when the FC does not confirm it', async () => {
+    let lost = 1;
+    const b = bench({ takes: mask => mask !== ALL, lands: mask => mask === ALL || lost-- <= 0 });
+    assert.equal((await b.run(ALL, DEFAULTS)).outcome, 'refused');
+    assert.deepEqual(b.state.writes, [ALL, DEFAULTS, DEFAULTS]);
+});
+
+test('a firmware that configures the receiver only at start is saved as before', async () => {
+    // It goes on reporting what runs, whatever is written: that is no refusal
+    const b = bench({ live: false });
+    assert.equal((await b.run(ALL, DEFAULTS)).outcome, 'untested');
+    assert.deepEqual(b.state.writes, [ALL], 'the selection stays, to be saved');
+    assert.equal(b.state.clock, 0);
+});
+
+test('what the receiver lacks is not asked for', async () => {
+    // An F10 with GLONASS ticked
+    assert.equal(gnssWanted(ALL, F10), F10);
+    assert.equal((await bench({ supported: F10, running: F10 }).run(ALL, 0x09)).outcome, 'accepted');
 });
 
 test('GPS always counts, ticked or not', () => {
-    assert.deepEqual(leftOut(0x0E, M10, 3), ['glonass']);
+    assert.equal(gnssWanted(0x0E, M10), ALL);
+});
+
+test('a trial needs a receiver that INAV configures and that answers MON-GNSS', () => {
+    assert.equal(gnssCanTry(0x48, 3), true, 'M8');
+    assert.equal(gnssCanTry(0x4A, 3), true, 'M10 and F10');
+    assert.equal(gnssCanTry(0x47, 3), false, 'M7');
+    assert.equal(gnssCanTry(0, 4), false, 'one INAV does not know, such as an X20');
+    assert.equal(gnssCanTry(0x4A, 0), false, 'no answer');
 });
 
 test('the bits match the UBX-MON-GNSS field, not the order of the list', () => {

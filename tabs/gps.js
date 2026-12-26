@@ -26,6 +26,7 @@ import MSP from './../js/msp';
 import interval from './../js/intervals';
 import GUI from './../js/gui';
 import FC from './../js/fc';
+import CONFIGURATOR from './../js/data_storage';
 import i18n from './../js/localization';
 import Settings from './../js/settings';
 import serialPortHelper from './../js/serialPortHelper';
@@ -35,7 +36,17 @@ import jBox from 'jbox';
 import SerialBackend from '../js/serial_backend';
 import ublox from '../js/ublox/UBLOX';
 import dialog from '../js/dialog';
-import { GNSS_CONSTELLATIONS, GNSS_EXTENDED, gnssIsOffered, gnssIsConfirmed, gnssLeftOut } from '../js/gpsConstellations';
+import {
+    GNSS_CONSTELLATIONS,
+    GNSS_EXTENDED,
+    gnssMasksKnown,
+    gnssNames,
+    gnssIsOffered,
+    gnssIsConfirmed,
+    gnssWanted,
+    gnssCanTry,
+    gnssTry
+} from '../js/gpsConstellations';
 
 
 const gpsTab = {};
@@ -603,20 +614,29 @@ gpsTab.initialize = function (callback) {
             field.attr('title', i18n.getMessage('gpsUpdateRateCeiling', [String(ceiling)]));
         }
 
+        const gnssSwitches = GNSS_CONSTELLATIONS.filter(c => c.box);
+        // The settings are loaded by now, and nothing has touched the switches yet
+        const savedGnss = selected_gnss();
+
         function update_gnss_availability() {
             const supported = FC.GPS_DATA.gnssSupported;
             const extended = FC.GPS_DATA.gnssExtended;
+            const enabled = FC.GPS_DATA.gnssEnabled;
+            // Saved, but the receiver did not take it when it started
+            const notInUse = gnssMasksKnown(enabled) ? savedGnss & supported & ~enabled : 0;
 
             // A major's switch is withdrawn only when the receiver has said it lacks it
-            GNSS_CONSTELLATIONS.filter(c => c.box).forEach(function (c) {
+            gnssSwitches.forEach(function (c) {
                 const offered = gnssIsOffered(supported, c);
+                const row = $(c.box).closest('.checkbox');
 
                 // Hidden inputs are still saved: clear the setting too, or nobody could turn it off
                 if (!offered && $(c.box).is(':checked')) {
                     $(c.box).prop('checked', false).trigger('change');
                 }
 
-                show_row($(c.box).closest('.checkbox'), offered);
+                show_row(row, offered);
+                row.find('.gnss-not-in-use').toggleClass('is-hidden', !(notInUse & c.bit) || !$(c.box).is(':checked'));
             });
 
             const sbas = GNSS_EXTENDED.find(e => e.key === 'sbas');
@@ -631,32 +651,108 @@ gpsTab.initialize = function (callback) {
             rows.forEach(function (r) {
                 show_row($(r.el).closest('.checkbox'), r.on);
             });
-
-            update_gnss_budget();
         }
 
-        // Over the receiver's limit (MON-GNSS, the four majors only) the firmware leaves some out and
-        // keeps the setting, so the tab says which
-        function update_gnss_budget() {
-            const note = $('#gps_gnss_budget');
-
-            const selected = GNSS_CONSTELLATIONS
-                .filter(c => c.box && $(c.box).is(':checked'))
+        function selected_gnss() {
+            return gnssSwitches
+                .filter(c => $(c.box).is(':checked'))
                 .reduce((mask, c) => mask | c.bit, 0);
-            const leftOut = gnssLeftOut(selected, FC.GPS_DATA.gnssSupported, FC.GPS_DATA.gnssMaxConcurrent);
+        }
 
-            if (!leftOut.length) {
-                note.addClass('is-hidden');
-                return;
+        function select_gnss(mask) {
+            gnssSwitches.forEach(function (c) {
+                $(c.box).prop('checked', (mask & c.bit) !== 0).trigger('change');
+            });
+        }
+
+        function open_gnss_modal(template, options) {
+            return new jBox('Modal', {
+                animation: false,
+                closeButton: false,
+                closeOnClick: false,
+                closeOnEsc: false,
+                content: $(template).html(),
+                onCloseComplete: function () {
+                    this.destroy();
+                },
+                ...options
+            }).open();
+        }
+
+        function show_gnss_refusal(reason) {
+            const modal = open_gnss_modal('#modal-gnss-refused', { width: 460, height: 210, closeOnEsc: true });
+            modal.content.find('.gnss-refused-reason').text(reason);
+            modal.content.find('.modal__button').on('click', () => modal.close());
+        }
+
+        function gnss_refusal(selected, enabled) {
+            const supported = FC.GPS_DATA.gnssSupported;
+            const max = FC.GPS_DATA.gnssMaxConcurrent;
+            const wanted = gnssWanted(selected, supported);
+            const missing = gnssNames(wanted & ~enabled);
+
+            if (gnssNames(wanted).length > max) {
+                return i18n.getMessage('gpsConstellationsTooMany', [String(max)]);
+            }
+            return missing.length
+                ? i18n.getMessage('gpsConstellationsRefusedOne', [missing.join(', ')])
+                : i18n.getMessage('gpsConstellationsRefused');
+        }
+
+        const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+        // A new selection is saved only once the receiver runs it: all that was asked, or as before
+        async function try_gnss() {
+            const supported = FC.GPS_DATA.gnssSupported;
+            const selected = selected_gnss();
+
+            if (!gnssCanTry(FC.GPS_DATA.hwVersion, FC.GPS_DATA.gnssMaxConcurrent) ||
+                gnssWanted(selected, supported) === gnssWanted(savedGnss, supported)) {
+                return true;
             }
 
-            note.text(i18n.getMessage('gpsConstellationsLeftOut', [
-                String(FC.GPS_DATA.gnssMaxConcurrent),
-                leftOut.map(c => c.name).join(' and ')
-            ])).removeClass('is-hidden');
-        }
+            const trying = open_gnss_modal('#modal-gnss-trying', { width: 400 });
+            gpsTab.gnssTrying = trying;
 
-        $('#gps_use_galileo, #gps_use_beidou, #gps_use_glonass').on('change.gpsTab', update_gnss_budget);
+            const connected = () => gpsTab.gnssTrying === trying;
+            // On a lost link an MSP request never settles. Longer than the time after which a lost one is sent again
+            const replyMs = CONFIGURATOR.connection.getTimeout() + 500;
+            const taken = async request => await Promise.race([request, wait(replyMs).then(() => false)]) !== false;
+            // Only these: the first read has to follow the write that starts the trial
+            const changed = gnssSwitches.filter(c => (selected ^ savedGnss) & c.bit);
+
+            const { outcome, enabled } = await gnssTry({
+                selected, previous: savedGnss, supported, wait,
+                write: async mask => {
+                    let all = true;
+                    for (const c of changed) {
+                        // Not after a disconnection: the next FC may be another one
+                        if (!connected()) {
+                            return false;
+                        }
+                        all = await taken(mspHelper.setSetting($(c.box).data('setting'), mask & c.bit ? 1 : 0)) && all;
+                    }
+                    return all;
+                },
+                read: async () => await taken(MSP.promise(MSPCodes.MSP_GPSSTATISTICS)) ? FC.GPS_DATA.gnssEnabled : 0
+            });
+
+            if (!connected()) {
+                return false;
+            }
+            trying.close();
+            gpsTab.gnssTrying = null;
+
+            if (outcome === 'accepted' || outcome === 'untested') {
+                return true;
+            }
+
+            select_gnss(savedGnss);
+            show_gnss_refusal(outcome === 'silent'
+                ? i18n.getMessage('gpsConstellationsNoAnswer')
+                : gnss_refusal(selected, enabled));
+            return false;
+        }
 
         // Now too, so a row not confirmed is never shown just because its setting loaded
         update_gnss_availability();
@@ -897,7 +993,11 @@ gpsTab.initialize = function (callback) {
             });
         }
 
-        $('a.save').on('click.gpsTab', function () {
+        $('a.save').on('click.gpsTab', async function () {
+            if (gpsTab.gnssTrying || !await try_gnss()) {
+                return;
+            }
+
             serialPortHelper.set($port.val(), 'GPS', $baud.val());
             features.reset();
             features.fromUI($('.tab-gps'));
@@ -976,6 +1076,10 @@ gpsTab.cleanup = function (callback) {
     $('a.save').off('.gpsTab');
     $('a.loadAssistnowOnline').off('.gpsTab');
     $('a.loadAssistnowOffline').off('.gpsTab');
+
+    // Disconnected during a trial: its window cannot be closed by hand
+    gpsTab.gnssTrying?.close();
+    gpsTab.gnssTrying = null;
 
     if (callback) callback();
     if (gpsTab.toolboxAdsbVehicle){

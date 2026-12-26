@@ -31,6 +31,13 @@
                             <select id="gps_baud" class="gps_baud"></select>
                             <label for="gps_baud"><span data-i18n="gpsBaud"></span></label>
                         </div>
+                        <div class="select">
+                            <select id="gps_ubx_sbas" class="gps_ubx_sbas">
+                                <!-- list generated here -->
+                            </select>
+                            <label for="gps_ubx_sbas"><span data-i18n="configurationGPSubxSbas"></span></label>
+                            <div for="gps_ubx_sbas" class="helpicon cf_tip" data-i18n_title="configurationGPSubxSbasHelp"></div>
+                        </div>
                         <div class="number is-hidden">
                             <input type="number" id="mag_declination" name="mag_declination" step="0.1" min="-180" max="180" />
                             <label for="mag_declination"><span data-i18n="configurationMagDeclination"></span></label>
@@ -91,21 +98,19 @@
                         </div>
                         <div class="checkbox">
                             <input type="checkbox" id="gps_use_galileo" class="toggle update_preview preset-controlled" data-setting="gps_ublox_use_galileo">
-                            <label for="gps_use_galileo"><span data-i18n="configurationGPSUseGalileo"></span></label>
+                            <label for="gps_use_galileo"><span data-i18n="configurationGPSUseGalileo"></span><span class="gnss-not-in-use is-hidden" data-i18n="gpsConstellationsNotInUse"></span></label>
                             <div for="gps_use_galileo" class="helpicon cf_tip" data-i18n_title="configurationGPSUseGalileoHelp"></div>
                         </div>
                         <div class="checkbox">
                             <input type="checkbox" id="gps_use_beidou" class="toggle update_preview preset-controlled" data-setting="gps_ublox_use_beidou">
-                            <label for="gps_use_beidou"><span data-i18n="configurationGPSUseBeidou"></span></label>
+                            <label for="gps_use_beidou"><span data-i18n="configurationGPSUseBeidou"></span><span class="gnss-not-in-use is-hidden" data-i18n="gpsConstellationsNotInUse"></span></label>
                             <div for="gps_use_beidou" class="helpicon cf_tip" data-i18n_title="configurationGPSUseBeidouHelp"></div>
                         </div>
                         <div class="checkbox">
                             <input type="checkbox" id="gps_use_glonass" class="toggle update_preview preset-controlled" data-setting="gps_ublox_use_glonass">
-                            <label for="gps_use_glonass"><span data-i18n="configurationGPSUseGlonass"></span></label>
+                            <label for="gps_use_glonass"><span data-i18n="configurationGPSUseGlonass"></span><span class="gnss-not-in-use is-hidden" data-i18n="gpsConstellationsNotInUse"></span></label>
                             <div for="gps_use_glonass" class="helpicon cf_tip" data-i18n_title="configurationGPSUseGlonassHelp"></div>
                         </div>
-                        <!-- Counts the four majors above, the ones the receiver limits -->
-                        <div class="gnss-budget is-hidden" id="gps_gnss_budget"></div>
                         <div class="checkbox is-hidden" id="gps_use_navic_row">
                             <input type="checkbox" id="gps_use_navic" class="toggle" data-setting="gps_ublox_use_navic">
                             <label for="gps_use_navic"><span data-i18n="configurationGPSUseNavic">Use NavIC Satellites (IN)</span></label>
@@ -116,13 +121,6 @@
                             <input type="checkbox" id="gps_have_qzss" class="toggle" checked disabled>
                             <label for="gps_have_qzss"><span data-i18n="configurationGPSUseQzss">Use QZSS Satellites (JP)</span></label>
                             <div for="gps_have_qzss" class="helpicon cf_tip" data-i18n_title="configurationGPSUseQzssHelp"></div>
-                        </div>
-                        <div class="select">
-                            <select id="gps_ubx_sbas" class="gps_ubx_sbas">
-                                <!-- list generated here -->
-                            </select>
-                            <label for="gps_ubx_sbas"><span data-i18n="configurationGPSubxSbas"></span></label>
-                            <div for="gps_ubx_sbas" class="helpicon cf_tip" data-i18n_title="configurationGPSubxSbasHelp"></div>
                         </div>
                     </div>
                 </div>
@@ -258,5 +256,18 @@
         <div class="btn save_btn">
             <a class="loadAssistnowOffline" href="#" data-i18n="gpsLoadAssistnowOfflineButton"></a>
         </div>
+    </div>
+</div>
+<div id="modal-gnss-trying" class="is-hidden">
+    <div class="gnss-trying" data-i18n="gpsConstellationsTrying"></div>
+</div>
+<div id="modal-gnss-refused" class="is-hidden">
+    <div class="modal__content">
+        <h1 class="modal__title" data-i18n="gpsConstellationsNotChanged"></h1>
+        <div class="modal__text gnss-refused-reason"></div>
+        <div class="modal__text" data-i18n="gpsConstellationsBack"></div>
+    </div>
+    <div class="modal__buttons">
+        <a class="modal__button modal__button--main" data-i18n="OK"></a>
     </div>
 </div>

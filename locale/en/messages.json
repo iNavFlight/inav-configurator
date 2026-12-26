@@ -1507,13 +1507,13 @@
         "message": "Use BeiDou Satellites (CN)"
     },
     "configurationGPSUseBeidouHelp": {
-        "message": "China's constellation, and the largest of the four. It is worth having anywhere and is at its best over Asia."
+        "message": "China's constellation, and the largest of the four. It is worth having anywhere and is at its best over Asia. On an M10 it is received on B1I, which all its satellites send, or on B1C when GLONASS is on."
     },
     "configurationGPSUseGlonass": {
         "message": "Use GLONASS Satellites (RU)"
     },
     "configurationGPSUseGlonassHelp": {
-        "message": "Russia's constellation. It earns its place at high latitudes, where the others sit low in the sky."
+        "message": "Russia's constellation. It earns its place at high latitudes, where the others sit low in the sky. An M10 cannot receive it next to BeiDou's B1I signal, so INAV moves BeiDou to B1C, which only the newer BeiDou satellites send. The older ones are mostly over Asia."
     },
     "configurationGPSUseQzss": {
         "message": "Use QZSS Satellites (JP)"
@@ -1530,8 +1530,29 @@
     "gpsConstellations": {
         "message": "Constellations"
     },
-    "gpsConstellationsLeftOut": {
-        "message": "This receiver tracks $1 constellations at a time, so $2 will not be used."
+    "gpsConstellationsTrying": {
+        "message": "Trying the constellations on the receiver..."
+    },
+    "gpsConstellationsNotChanged": {
+        "message": "Constellations not changed"
+    },
+    "gpsConstellationsTooMany": {
+        "message": "The receiver says it can run at most $1 constellations at once, GPS included."
+    },
+    "gpsConstellationsRefusedOne": {
+        "message": "The receiver does not take this combination: $1 stayed off."
+    },
+    "gpsConstellationsRefused": {
+        "message": "The receiver does not take this combination."
+    },
+    "gpsConstellationsNoAnswer": {
+        "message": "The receiver did not answer."
+    },
+    "gpsConstellationsBack": {
+        "message": "Nothing was saved, and the previous selection is back."
+    },
+    "gpsConstellationsNotInUse": {
+        "message": "not in use"
     },
     "gpsUpdateRateCeiling": {
         "message": "This receiver is rated for $1 Hz"
