@@ -67,7 +67,7 @@ class Decompiler {
     };
 
     this.conditionDecompiler = new ConditionDecompiler(context);
-    this.actionDecompiler = new ActionDecompiler(context);
+    this.actionDecompiler = new ActionDecompiler({ ...context, conditionDecompiler: this.conditionDecompiler });
   }
 
   /**
@@ -1351,7 +1351,7 @@ class Decompiler {
     // Dispatch table for pattern renderers
     const patternRenderers = {
       'edge': () => {
-        lines.push(indentStr + `edge(() => ${pattern.condition}, ${pattern.duration}, () => {`);
+        lines.push(indentStr + `edge(() => ${pattern.condition}, { duration: ${pattern.duration} }, () => {`);
         if (body) lines.push(body);
         lines.push(indentStr + '});');
       },
@@ -1474,18 +1474,18 @@ class Decompiler {
         // Fallback to flight param name
         const name = getFlightParamName(value);
         const objName = type === OPERAND_TYPE.FLIGHT ? 'flight' : 'waypoint';
-        return `${objName}.${name}`;
+        return `inav.${objName}.${name}`;
       }
 
       case OPERAND_TYPE.FLIGHT_MODE: {
         // Flight modes are boolean flags accessed as flight.mode.name
         const modeName = this.flightModeNames[value];
         if (modeName) {
-          return `flight.mode.${modeName}`;
+          return `inav.flight.mode.${modeName}`;
         }
 
         this.addWarning(`Unknown flight mode value ${value}`);
-        return `flight.mode[${value}] /* unknown mode */`;
+        return `inav.flight.mode[${value}] /* unknown mode */`;
       }
 
       case OPERAND_TYPE.LC:

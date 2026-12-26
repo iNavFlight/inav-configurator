@@ -14,24 +14,28 @@ import {
   OPERAND_TYPE,
   getOperationName
 } from './inav_constants.js';
+import { wrapOperand } from './expression_utils.js';
+
+/** `left operator right`, parenthesizing operands that would otherwise bind differently */
+const join = (l, operator, r) => `${wrapOperand(l, operator)} ${operator} ${wrapOperand(r, operator, true)}`;
 
 /**
  * Simple binary operations that can be expressed as template strings.
  * These don't need special logic - just format left and right operands.
  */
 const SIMPLE_BINARY_OPS = {
-  [OPERATION.EQUAL]: (l, r) => `${l} === ${r}`,
-  [OPERATION.GREATER_THAN]: (l, r) => `${l} > ${r}`,
-  [OPERATION.LOWER_THAN]: (l, r) => `${l} < ${r}`,
-  [OPERATION.AND]: (l, r) => `${l} && ${r}`,
+  [OPERATION.EQUAL]: (l, r) => join(l, '===', r),
+  [OPERATION.GREATER_THAN]: (l, r) => join(l, '>', r),
+  [OPERATION.LOWER_THAN]: (l, r) => join(l, '<', r),
+  [OPERATION.AND]: (l, r) => join(l, '&&', r),
   // OR wrapped in parentheses to preserve precedence when nested inside AND
   // Without parens: "a && b || c" parses as "(a && b) || c" - wrong!
   // With parens: "a && (b || c)" preserves intended logic
-  [OPERATION.OR]: (l, r) => `(${l} || ${r})`,
+  [OPERATION.OR]: (l, r) => `(${join(l, '||', r)})`,
   [OPERATION.XOR]: (l, r) => `xor(${l}, ${r})`,
   [OPERATION.NAND]: (l, r) => `nand(${l}, ${r})`,
   [OPERATION.NOR]: (l, r) => `nor(${l}, ${r})`,
-  [OPERATION.MODULUS]: (l, r) => `(${l} % ${r})`,
+  [OPERATION.MODULUS]: (l, r) => `(${join(l, '%', r)})`,
   [OPERATION.MIN]: (l, r) => `Math.min(${l}, ${r})`,
   [OPERATION.MAX]: (l, r) => `Math.max(${l}, ${r})`,
 };
@@ -84,7 +88,7 @@ class ConditionDecompiler {
     if (lc.operation === OPERATION.AND && lc.operandBType === OPERAND_TYPE.VALUE && lc.operandBValue !== 0) {
       const isBoolean = lc.operandAType === OPERAND_TYPE.LC &&
         this.isBooleanOperation?.(allConditions?.find(c => c.index === lc.operandAValue)?.operation);
-      return isBoolean ? left : `${left} !== 0`;
+      return isBoolean ? left : join(left, '!==', '0');
     }
 
     // Check simple binary operations (template string with left and right)
@@ -146,6 +150,33 @@ class ConditionDecompiler {
   // AND, OR, XOR, NAND, NOR, MODULUS, MIN, MAX) are handled by lookup tables above.
 
   /**
+   * Expression for an arithmetic operation whose operands are already decompiled
+   * @param {number} operation - One of REBUILT_OPERATIONS
+   * @param {string} left - Left operand expression
+   * @param {string} right - Right operand expression
+   * @returns {string} JavaScript expression
+   */
+  buildExpr(operation, left, right) {
+    const binaryHandler = SIMPLE_BINARY_OPS[operation];
+    if (binaryHandler) return binaryHandler(left, right);
+
+    switch (operation) {
+      case OPERATION.ADD:
+        return this.handleAdd(left, right);
+      case OPERATION.SUB:
+        return this.handleSub(left, right);
+      case OPERATION.MUL:
+        return this.handleMul(left, right);
+      case OPERATION.DIV:
+        return this.handleDiv(left, right);
+      case OPERATION.MAP_INPUT:
+        return this.handleMapInput(left, right);
+      case OPERATION.MAP_OUTPUT:
+        return this.handleMapOutput(left, right);
+    }
+  }
+
+  /**
    * Handle NOT operation using structural pattern matching on LC data.
    *
    * Instead of parsing strings with regex, we inspect the referenced LC directly
@@ -166,46 +197,49 @@ class ConditionDecompiler {
       // If it has an activator, it may be hoisted and we should use decompileOperand
       // to get the hoisted variable name (which preserves the activator relationship)
       // A hoisted inner LC is read by its name, which holds the value from where it is declared
-      if (innerLC && innerLC.activatorId === -1 && !this.isHoisted(innerLcIndex)) {
-        // Double negation: NOT(NOT(x)) -> x
+      // (or only the gate this NOT is under, which already covers it)
+      if (innerLC && (innerLC.activatorId === -1 || innerLC.activatorId === lc.activatorId) && !this.isHoisted(innerLcIndex)) {
+        // Double negation is 0 or 1: NOT(NOT(x)) -> x if x is already that, else x !== 0
         if (innerLC.operation === OPERATION.NOT) {
-          // Recursively decompile the inner NOT's operand
-          return this.decompileOperand(innerLC.operandAType, innerLC.operandAValue, allConditions, visited);
+          const operand = this.decompileOperand(innerLC.operandAType, innerLC.operandAValue, allConditions, visited);
+          const isBoolean = innerLC.operandAType === OPERAND_TYPE.LC &&
+            this.isBooleanOperation?.(allConditions.find(c => c.index === innerLC.operandAValue)?.operation);
+          return isBoolean ? operand : join(operand, '!==', '0');
         }
 
         // NOT(EQUAL(x, y)) -> x !== y
         if (innerLC.operation === OPERATION.EQUAL) {
           const left = this.decompileOperand(innerLC.operandAType, innerLC.operandAValue, allConditions, visited);
           const right = this.decompileOperand(innerLC.operandBType, innerLC.operandBValue, allConditions, visited);
-          return `${left} !== ${right}`;
+          return join(left, '!==', right);
         }
 
         // NOT(GREATER_THAN(x, y)) -> x <= y
         if (innerLC.operation === OPERATION.GREATER_THAN) {
           const left = this.decompileOperand(innerLC.operandAType, innerLC.operandAValue, allConditions, visited);
           const right = this.decompileOperand(innerLC.operandBType, innerLC.operandBValue, allConditions, visited);
-          return `${left} <= ${right}`;
+          return join(left, '<=', right);
         }
 
         // NOT(LOWER_THAN(x, y)) -> x >= y
         if (innerLC.operation === OPERATION.LOWER_THAN) {
           const left = this.decompileOperand(innerLC.operandAType, innerLC.operandAValue, allConditions, visited);
           const right = this.decompileOperand(innerLC.operandBType, innerLC.operandBValue, allConditions, visited);
-          return `${left} >= ${right}`;
+          return join(left, '>=', right);
         }
 
         // NOT(AND(a, b)) -> !(a && b)
         if (innerLC.operation === OPERATION.AND) {
           const left = this.decompileOperand(innerLC.operandAType, innerLC.operandAValue, allConditions, visited);
           const right = this.decompileOperand(innerLC.operandBType, innerLC.operandBValue, allConditions, visited);
-          return `!(${left} && ${right})`;
+          return `!(${join(left, '&&', right)})`;
         }
 
         // NOT(OR(a, b)) -> !(a || b)
         if (innerLC.operation === OPERATION.OR) {
           const left = this.decompileOperand(innerLC.operandAType, innerLC.operandAValue, allConditions, visited);
           const right = this.decompileOperand(innerLC.operandBType, innerLC.operandBValue, allConditions, visited);
-          return `!(${left} || ${right})`;
+          return `!(${join(left, '||', right)})`;
         }
       }
     }
@@ -258,7 +292,7 @@ class ConditionDecompiler {
     if (left === '0') {
       return right;
     }
-    return `(${left} + ${right})`;
+    return `(${join(left, '+', right)})`;
   }
 
   handleSub(left, right) {
@@ -266,7 +300,7 @@ class ConditionDecompiler {
     if (right === '0') {
       return left;
     }
-    return `(${left} - ${right})`;
+    return `(${join(left, '-', right)})`;
   }
 
   handleMul(left, right) {
@@ -280,7 +314,7 @@ class ConditionDecompiler {
     if (right === '0' || left === '0') {
       return '0';
     }
-    return `(${left} * ${right})`;
+    return `(${join(left, '*', right)})`;
   }
 
   handleDiv(left, right) {
@@ -288,7 +322,7 @@ class ConditionDecompiler {
     if (right === '1') {
       return left;
     }
-    return `(${left} / ${right})`;
+    return `(${join(left, '/', right)})`;
   }
 
   // NOTE: MODULUS, MIN, MAX are handled by SIMPLE_BINARY_OPS lookup table above.
@@ -296,37 +330,37 @@ class ConditionDecompiler {
   handleSin(left, right) {
     // SIN: sin(A degrees) * B, or * 500 if B is 0
     if (right === '0') {
-      return `(Math.sin(${left} * Math.PI / 180) * 500)`;
+      return `(Math.sin(${wrapOperand(left, '*')} * Math.PI / 180) * 500)`;
     }
-    return `(Math.sin(${left} * Math.PI / 180) * ${right})`;
+    return `(Math.sin(${wrapOperand(left, '*')} * Math.PI / 180) * ${wrapOperand(right, '*', true)})`;
   }
 
   handleCos(left, right) {
     // COS: cos(A degrees) * B, or * 500 if B is 0
     if (right === '0') {
-      return `(Math.cos(${left} * Math.PI / 180) * 500)`;
+      return `(Math.cos(${wrapOperand(left, '*')} * Math.PI / 180) * 500)`;
     }
-    return `(Math.cos(${left} * Math.PI / 180) * ${right})`;
+    return `(Math.cos(${wrapOperand(left, '*')} * Math.PI / 180) * ${wrapOperand(right, '*', true)})`;
   }
 
   handleTan(left, right) {
     // TAN: tan(A degrees) * B, or * 500 if B is 0
     if (right === '0') {
-      return `(Math.tan(${left} * Math.PI / 180) * 500)`;
+      return `(Math.tan(${wrapOperand(left, '*')} * Math.PI / 180) * 500)`;
     }
-    return `(Math.tan(${left} * Math.PI / 180) * ${right})`;
+    return `(Math.tan(${wrapOperand(left, '*')} * Math.PI / 180) * ${wrapOperand(right, '*', true)})`;
   }
 
   handleMapInput(left, right) {
     // MAP_INPUT: scales A from [0:B] to [0:1000]
     // Note: INAV integer division truncates (floors), no rounding needed
-    return `Math.min(1000, Math.max(0, ${left} * 1000 / ${right}))`;
+    return `Math.min(1000, Math.max(0, ${wrapOperand(left, '*')} * 1000 / ${wrapOperand(right, '/', true)}))`;
   }
 
   handleMapOutput(left, right) {
     // MAP_OUTPUT: scales A from [0:1000] to [0:B]
     // Note: INAV integer division truncates (floors), no rounding needed
-    return `Math.min(${right}, Math.max(0, ${left} * ${right} / 1000))`;
+    return `Math.min(${right}, Math.max(0, ${join(left, '*', right)} / 1000))`;
   }
 
   handleTimer(left, right) {
@@ -342,4 +376,10 @@ class ConditionDecompiler {
   }
 }
 
-export { ConditionDecompiler };
+/** Operations buildExpr() can rebuild from decompiled operands */
+const REBUILT_OPERATIONS = new Set([
+  OPERATION.ADD, OPERATION.SUB, OPERATION.MUL, OPERATION.DIV, OPERATION.MODULUS,
+  OPERATION.MIN, OPERATION.MAX, OPERATION.MAP_INPUT, OPERATION.MAP_OUTPUT
+]);
+
+export { ConditionDecompiler, REBUILT_OPERATIONS };

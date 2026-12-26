@@ -28,6 +28,7 @@ class ConditionGenerator {
     this.pushLogicCommand = context.pushLogicCommand;
     this.getOperand = context.getOperand;
     this.validateFunctionArgs = context.validateFunctionArgs;
+    this.arrowHelper = context.arrowHelper;
     this.errorHandler = context.errorHandler;
     this.getLcIndex = context.getLcIndex;
     this.getLcActivator = context.getLcActivator;
@@ -850,7 +851,7 @@ class ConditionGenerator {
 
       // Get duration value
       const duration = condition.arguments[1];
-      const durationValue = duration?.type === 'Literal' ? duration.value : 0;
+      const durationValue = this.arrowHelper.extractDuration(duration);
 
       // Generate EDGE operation with caching
       return this.generateCachedFunctionCall(
@@ -873,7 +874,7 @@ class ConditionGenerator {
 
       // Get duration value
       const duration = condition.arguments[1];
-      const durationValue = duration?.type === 'Literal' ? duration.value : 0;
+      const durationValue = this.arrowHelper.extractDuration(duration);
 
       // Generate DELAY operation with caching
       return this.generateCachedFunctionCall(

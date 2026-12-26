@@ -275,6 +275,10 @@ class ArrowFunctionHelper {
    * Handles: { duration: 1000 }
    */
   extractDuration(configObj) {
+    if (configObj?.type === 'Literal' && typeof configObj.value === 'number') {
+      return configObj.value;
+    }
+
     if (!configObj || configObj.type !== 'ObjectExpression') {
       return 0;
     }

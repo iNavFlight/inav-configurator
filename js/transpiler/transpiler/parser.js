@@ -580,6 +580,11 @@ class JavaScriptParser {
       };
     }
 
+    // Options object, as in edge(condition, { duration: ms }): read as written
+    if (expr.type === 'ObjectExpression') {
+      return expr;
+    }
+
     // Handle call expressions: approxEqual(), xor(), nand(), nor(), edge(), delay(), delta()
     // Arguments need to be transformed as conditions (preserving AST structure)
     // so condition_generator.generate() can properly dispatch on their types

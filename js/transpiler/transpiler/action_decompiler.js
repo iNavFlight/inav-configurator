@@ -14,6 +14,8 @@ import {
   OPERAND_TYPE,
   getOperationName
 } from './inav_constants.js';
+import { REBUILT_OPERATIONS } from './condition_decompiler.js';
+import { wrapOperand } from './expression_utils.js';
 
 /**
  * Helper class for decompiling action logic
@@ -25,11 +27,13 @@ class ActionDecompiler {
    * @param {Function} context.getVarNameForGvar - Function to get variable name for gvar
    * @param {Function} context.addWarning - Function to add warnings
    * @param {Function} context.getHoistedVarCounters - Function to get shared hoisted var counters
+   * @param {ConditionDecompiler} context.conditionDecompiler - Builds expressions from decompiled operands
    */
   constructor(context) {
     this.decompileOperand = context.decompileOperand;
     this.getVarNameForGvar = context.getVarNameForGvar;
     this.addWarning = context.addWarning;
+    this.conditionDecompiler = context.conditionDecompiler;
     this.getHoistedVarCounters = context.getHoistedVarCounters;
   }
 
@@ -275,6 +279,11 @@ class ActionDecompiler {
       return varName;
     }
 
+    // Only ungated arithmetic is rebuilt here; anything else is decompiled as a whole
+    if (!REBUILT_OPERATIONS.has(lc.operation) || lc.activatorId !== -1) {
+      return this.decompileOperand(type, value, allConditions);
+    }
+
     // Not hoisting - recursively decompile operands with hoisting enabled
     const leftExpr = this.decompileWithHoisting(
       lc.operandAType, lc.operandAValue, allConditions,
@@ -286,7 +295,7 @@ class ActionDecompiler {
     );
 
     // Build expression string for this LC operation
-    return this.buildOperationExpr(lc.operation, leftExpr, rightExpr);
+    return this.conditionDecompiler.buildExpr(lc.operation, leftExpr, rightExpr);
   }
 
   /**
@@ -314,41 +323,6 @@ class ActionDecompiler {
     counters.set(baseName, currentCount);
 
     return currentCount === 1 ? baseName : `${baseName}${currentCount}`;
-  }
-
-  /**
-   * Build expression string for an operation with given operand expressions.
-   * @param {number} operation - The LC operation type
-   * @param {string} left - Left operand expression string
-   * @param {string} right - Right operand expression string
-   * @returns {string} Combined expression string
-   */
-  buildOperationExpr(operation, left, right) {
-    switch (operation) {
-      case OPERATION.MIN:
-        return `Math.min(${left}, ${right})`;
-      case OPERATION.MAX:
-        return `Math.max(${left}, ${right})`;
-      case OPERATION.ADD:
-        return `(${left} + ${right})`;
-      case OPERATION.SUB:
-        return `(${left} - ${right})`;
-      case OPERATION.MUL:
-        return `(${left} * ${right})`;
-      case OPERATION.DIV:
-        return `(${left} / ${right})`;
-      case OPERATION.MODULUS:
-        return `(${left} % ${right})`;
-      case OPERATION.MAP_INPUT:
-        // MAP_INPUT: scales A from [0:B] to [0:1000]
-        return `Math.min(1000, Math.max(0, ${left} * 1000 / ${right}))`;
-      case OPERATION.MAP_OUTPUT:
-        // MAP_OUTPUT: scales A from [0:1000] to [0:B]
-        return `Math.min(${right}, Math.max(0, ${left} * ${right} / 1000))`;
-      default:
-        // Fallback to decompileOperand for unsupported operations
-        return `/* unsupported op ${operation} */ (${left}, ${right})`;
-    }
   }
 
   /**
@@ -390,12 +364,12 @@ class ActionDecompiler {
 
   handleGvarInc(lc, value, allConditions) {
     const targetName = this.gvarTargetName(lc, allConditions);
-    return `${targetName} = ${targetName} + ${value};`;
+    return `${targetName} = ${targetName} + ${wrapOperand(value, '+', true)};`;
   }
 
   handleGvarDec(lc, value, allConditions) {
     const targetName = this.gvarTargetName(lc, allConditions);
-    return `${targetName} = ${targetName} - ${value};`;
+    return `${targetName} = ${targetName} - ${wrapOperand(value, '-', true)};`;
   }
 
   /**
@@ -572,7 +546,7 @@ class ActionDecompiler {
       [OPERATION.DIV]: '/'
     };
     const op = ops[lc.operation];
-    return `${target} = ${target} ${op} ${value};`;
+    return `${target} = ${target} ${op} ${wrapOperand(value, op, true)};`;
   }
 }
 
