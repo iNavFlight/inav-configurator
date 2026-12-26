@@ -203,6 +203,8 @@ class Decompiler {
     this.lcToLineMapping = {}; // Track which LC maps to which line in final JavaScript (for active LC highlighting)
     this._tempLcLines = []; // Temporary storage: [{lcIndex, relativeLineOffset}] during generation
 
+    if (Array.isArray(logicConditions)) this.dropMovedVarNames(logicConditions);
+
     // Create hoisting manager for activator-wrapped LCs
     this.userNames = this.getUserVariableNames();
     this.hoistingManager = new ActivatorHoistingManager({
@@ -271,6 +273,43 @@ class Decompiler {
         groups: codeBlocks.length
       }
     };
+  }
+
+  /**
+   * The compiler gives each `var`, in declaration order, the highest gvar that the code does not
+   * use by number. A variable map saved for other code can name a gvar that rule would not give
+   * the name; such a name is dropped. The compiler does not see every numbered use (see
+   * detectUsedGvars), so this does not cover a gvar read only inside a larger expression.
+   * @private
+   */
+  dropMovedVarNames(logicConditions) {
+    const { var_variables, latch_variables } = this.variableMap ?? {};
+    if (!var_variables) return;
+
+    const used = new Set();
+    const writes = [OPERATION.GVAR_SET, OPERATION.GVAR_INC, OPERATION.GVAR_DEC];
+    for (const lc of logicConditions) {
+      if (!lc.enabled) continue;
+      if (lc.operandAType === OPERAND_TYPE.GVAR) used.add(lc.operandAValue);
+      if (lc.operandBType === OPERAND_TYPE.GVAR) used.add(lc.operandBValue);
+      if (writes.includes(lc.operation) && lc.operandAType === OPERAND_TYPE.VALUE) used.add(lc.operandAValue);
+    }
+
+    const isLatch = name => latch_variables ? name in latch_variables : /^latch\d+$/.test(name);
+    const named = Object.entries(var_variables)
+      .filter(([name]) => !isLatch(name))
+      .sort(([, a], [, b]) => b.gvar - a.gvar);
+    for (;;) {
+      const namedGvars = new Set(named.map(([, info]) => info.gvar));
+      const slots = [7, 6, 5, 4, 3, 2, 1, 0].filter(gvar => namedGvars.has(gvar) || !used.has(gvar));
+      const moved = named.findIndex(([, info], i) => info.gvar !== slots[i]);
+      if (moved === -1) break;
+      const [[name, info]] = named.splice(moved, 1);
+      if (used.has(info.gvar)) {
+        this.addWarning(`Variable '${name}' no longer matches gvar[${info.gvar}]; the gvar is shown by number`);
+      }
+    }
+    this.variableMap = { ...this.variableMap, var_variables: Object.fromEntries(named) };
   }
 
   /**
@@ -544,7 +583,8 @@ class Decompiler {
     }
     if (positioned.has(rootLc.index) && !declared) codeBlocks.push(this.positionedConst(rootLc, conditions));
     const hasChildren = conditions.some(c => c.activatorId === rootLc.index);
-    if (hasChildren && tree.children.length === 0) return null; // all moved by deferOutOfOrderChildren
+    // all moved by deferOutOfOrderChildren
+    if (hasChildren && tree.children.length === 0 && !this.referencedStickyLCs.has(rootLc.index)) return null;
 
     // A standalone condition that could be externally referenced
     // (no children, not an action, could be read by Global Functions or other features)
@@ -663,7 +703,8 @@ class Decompiler {
   /**
    * A const declared at the top of the program is evaluated before every LC. One that reads a
    * value written before the firmware evaluates it is inlined where it is read instead, and
-   * findStaleReads declares it at its own position if that is stale too.
+   * findStaleReads declares it at its own position if that is stale too. So is one that reads
+   * a latch, whose variable is assigned further down.
    * @private
    */
   unhoistStaleTopConsts(byIndex) {
@@ -671,8 +712,10 @@ class Decompiler {
     for (const { lcIndex } of this.hoistingManager.getHoistedVarsInScope(-1)) {
       const lc = byIndex.get(lcIndex);
       if (!lc) continue;
-      const { inlined } = inlinedLcs(lc, byIndex, new Set(), isNamed);
-      if (isStaleAt(inlined, -1, byIndex)) this.hoistingManager.hoistedActivatorVars.delete(lcIndex);
+      const { inlined, named } = inlinedLcs(lc, byIndex, new Set(), isNamed);
+      if (isStaleAt(inlined, -1, byIndex) || named.some(x => this.stickyVarNames.has(x.index))) {
+        this.hoistingManager.hoistedActivatorVars.delete(lcIndex);
+      }
     }
   }
 
@@ -726,7 +769,19 @@ class Decompiler {
       }
       return result;
     };
-    const subtreeEffects = indices => withNames(indices, effectsOf(indices, byIndex));
+    // A sticky assigns its latch variable, so whatever reads the latch runs after it
+    const isNamed = index => this.isReadByName(byIndex.get(index));
+    const withLatches = (indices, result) => {
+      for (const index of indices) {
+        if (this.stickyVarNames.has(index)) result.writes.add(`lc${index}`);
+        const { named } = inlinedLcs(byIndex.get(index), byIndex, new Set(), i => i !== index && isNamed(i));
+        for (const x of named) {
+          if (x.index !== index && this.stickyVarNames.has(x.index)) result.reads.add(`lc${x.index}`);
+        }
+      }
+      return result;
+    };
+    const subtreeEffects = indices => withLatches(indices, withNames(indices, effectsOf(indices, byIndex)));
     const effects = items.map(item => {
       if (item.gap) return null;
       if (item.positioned) return { reads: readsOf(item.lc, byIndex), writes: new Set([`lc${item.lc.index}`]) };
@@ -764,7 +819,8 @@ class Decompiler {
           // LC kept for external reference) is not worth that
           if (child.children.length > 0 && effects[j].writes.size > 0) {
             after = Math.max(after, place(child, [...path, child.lc], mustFollow));
-            if (child.children.length === 0) child.moved = true;
+            // A sticky is still needed where it is: the moved code tests its latch
+            if (child.children.length === 0 && child.lc.operation !== OPERATION.STICKY) child.moved = true;
             straddled.length = 0;
             break;
           }
@@ -784,6 +840,10 @@ class Decompiler {
           last.nodes.push(child);
         } else {
           groups.push({ path, nodes: [child] });
+        }
+        // The split part tests the latch, so its sticky is declared even with nothing left in it
+        for (const lc of path) {
+          if (lc.operation === OPERATION.STICKY) this.referencedStickyLCs.add(lc.index);
         }
         for (const lc of [...path, child.lc]) this.nameStaleInlined(lc, child.lc.index, items, byIndex, positioned, newStatements);
         deferred.set(mustFollow, groups);
@@ -915,7 +975,8 @@ class Decompiler {
   renderDeferred({ path, nodes }, conditions) {
     const pad = depth => '  '.repeat(depth);
     const open = path.map((lc, depth) => {
-      const condition = this.hoistingManager.getHoistedVarName(lc.index) || (depth === 0
+      const latch = lc.operation === OPERATION.STICKY ? this.stickyVarNames.get(lc.index) : null;
+      const condition = latch || this.hoistingManager.getHoistedVarName(lc.index) || (depth === 0
         ? this.decompileCondition(lc, conditions)
         : this.decompileConditionWithActivatorContext(lc, conditions, new Set(), lc.activatorId));
       return `${pad(depth)}if (${condition}) {`;
@@ -1477,7 +1538,7 @@ class Decompiler {
               // If we're inside the same activator context, inline the expression
               // to avoid redundant wrapping (e.g., latch3 ? (latch3 ? ... : 0) : 0)
               // A positioned const holds the value from before later writes, so it is never inlined
-              if (this._currentActivatorContext !== null &&
+              if (referencedLC.activatorId !== -1 &&
                   referencedLC.activatorId === this._currentActivatorContext &&
                   this.hoistingManager.hoistedActivatorVars.get(value)?.scopeLcIndex !== 'positioned') {
                 // Inline the expression while preserving activator context

@@ -29,7 +29,8 @@
 
 'use strict';
 
-import { OPERATION } from './inav_constants.js';
+import { OPERATION, OPERAND_TYPE } from './inav_constants.js';
+import { activatorChain, indexLcs } from './decompile_order.js';
 
 /**
  * Manages hoisted variable identification for the decompiler
@@ -218,11 +219,28 @@ export class ActivatorHoistingManager {
         // If found, variable should be hoisted to that sticky's if-block
         // If not found, hoist to global scope
         const scopeLcIndex = this.findStickyInActivatorChain(lc.index, conditions);
+        // A const declared in that block is out of reach of a reader outside it, which
+        // inlines the expression with its activator test instead
+        if (scopeLcIndex !== -1 && this.isReadOutside(lc.index, scopeLcIndex, conditions)) {
+          continue;
+        }
         this.hoist(lc.index, scopeLcIndex);
       }
     }
 
     return this.hoistedActivatorVars;
+  }
+
+  /**
+   * Whether an LC outside the scope's block reads lcIndex
+   * @private
+   */
+  isReadOutside(lcIndex, scopeLcIndex, conditions) {
+    const reads = (type, value) => type === OPERAND_TYPE.LC && value === lcIndex;
+    const byIndex = indexLcs(conditions);
+    return [...byIndex.values()].some(reader =>
+      (reads(reader.operandAType, reader.operandAValue) || reads(reader.operandBType, reader.operandBValue)) &&
+      reader.index !== scopeLcIndex && !activatorChain(reader.activatorId, byIndex).has(scopeLcIndex));
   }
 
   /**
