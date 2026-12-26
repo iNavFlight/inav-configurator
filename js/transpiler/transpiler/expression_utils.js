@@ -9,6 +9,8 @@
 
 'use strict';
 
+import * as acorn from 'acorn';
+
 /** Stands in for an index expression that has no single-operand form, e.g. gvar[<expression>] */
 const COMPLEX_INDEX = '<expression>';
 
@@ -223,4 +225,38 @@ function createExtractionHelpers(options = {}) {
   };
 }
 
-export { extractValue, extractIdentifier, buildAssignment, isBooleanExpression, createExtractionHelpers, COMPARISON_OPS, COMPLEX_INDEX };
+const PRECEDENCE = {
+  '||': 1, '&&': 2, '===': 3, '!==': 3, '>': 4, '<': 4, '>=': 4, '<=': 4,
+  '+': 5, '-': 5, '*': 6, '/': 6, '%': 6
+};
+
+/**
+ * Parenthesize decompiled text that would otherwise bind differently inside a larger expression.
+ * @param {string} expr - JavaScript expression used as an operand
+ * @param {string} operator - Operator it is an operand of
+ * @param {boolean} [isRight] - True for the right-hand operand
+ * @returns {string} expr, in parentheses if needed
+ */
+function wrapOperand(expr, operator, isRight = false) {
+  let node;
+  try {
+    node = acorn.parseExpressionAt(expr, 0, { ecmaVersion: 'latest', preserveParens: true });
+  } catch {
+    return expr; // Not JavaScript (e.g. a placeholder with a warning): leave it as is
+  }
+
+  const parent = PRECEDENCE[operator];
+  let child = Infinity;
+  if (node.type === 'BinaryExpression' || node.type === 'LogicalExpression') {
+    child = PRECEDENCE[node.operator] ?? Infinity;
+  } else if (node.type === 'ConditionalExpression') {
+    child = 0;
+  }
+
+  // Comparisons of comparisons are parenthesized on either side, for the reader
+  const isComparison = parent === PRECEDENCE['==='] || parent === PRECEDENCE['>'];
+  const needed = child < parent || (child === parent && (isRight || isComparison));
+  return needed ? `(${expr})` : expr;
+}
+
+export { wrapOperand, extractValue, extractIdentifier, buildAssignment, isBooleanExpression, createExtractionHelpers, COMPARISON_OPS, COMPLEX_INDEX };

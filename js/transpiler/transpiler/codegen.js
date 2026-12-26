@@ -621,15 +621,7 @@ class INAVCodeGenerator {
 
     // Extract parts using helper
     const condition = this.arrowHelper.extractExpression(stmt.args[0]);
-
-    // Duration can be a plain number or {duration: ms} object
-    let duration;
-    const durationArg = stmt.args[1];
-    if (durationArg && durationArg.type === 'Literal' && typeof durationArg.value === 'number') {
-      duration = durationArg.value;
-    } else {
-      duration = this.arrowHelper.extractDuration(durationArg);
-    }
+    const duration = this.arrowHelper.extractDuration(stmt.args[1]);
 
     const actions = this.arrowHelper.extractBody(stmt.args[2]);
 
