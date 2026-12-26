@@ -57,6 +57,21 @@ if (l1) { if (!l1) { ${a} += 1; } }`;
     compile(decompile(first.commands, first.variableMap).code);
 });
 
+test('a sticky inside an if is assigned even with nothing to run', () => {
+    const code = `if (${a} > 0) { var l1 = sticky({on: () => ${b} > 0, off: () => ${c} > 0}); }
+${d} = l1 ? ${b} : 0;`;
+    const first = compile(code);
+    const decompiled = decompile(first.commands, first.variableMap).code;
+    assert.match(decompiled, /latch1 = sticky\(/, decompiled);
+    assert.deepEqual(compile(decompiled).variableMap.var_variables, {}, decompiled);
+});
+
+test('a sticky read by another sticky inside the same if is assigned', () => {
+    const code = `if (${a} > 0) { var l1 = sticky({on: () => ${b} > 0, off: () => ${c} > 0}); var l2 = sticky({on: () => !l1, off: () => l1}); }`;
+    const first = compile(code);
+    compile(decompile(first.commands, first.variableMap).code);
+});
+
 // gvar[1] + 1 is computed under a sticky or delay and also read by an LC outside it
 const scoped = (gate) => [
     'logic 0 1 -1 2 5 0 0 0 0',
@@ -90,6 +105,18 @@ test('a top-level value that reads a sticky is declared after it', () => {
 test('a value computed under a delay and read outside it recompiles', () => {
     const { code } = decompile(scoped('48 4 0 0 500'));
     compile(code);
+});
+
+test('a duration that is not a constant is written as what it reads, with a warning', () => {
+    for (const lcs of ['48 4 0 5 4', '47 4 0 5 4', '49 5 4 0 500']) {
+        const { code, warnings } = decompile([
+            'logic 0 1 -1 2 5 0 0 0 0',
+            `logic 1 1 -1 ${lcs} 0`,
+            'logic 2 1 1 18 0 2 0 1 0',
+        ]);
+        assert.match(code, /inav\.gvar\[4\]/, code);
+        assert.ok(warnings.some(w => w.includes('duration or threshold')), warnings.join('\n'));
+    }
 });
 
 const assignsFive = ['logic 0 1 -1 18 0 6 0 5 0'];

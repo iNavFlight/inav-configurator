@@ -218,17 +218,23 @@ export class ActivatorHoistingManager {
         // Determine scope: find first STICKY/TIMER in activator chain
         // If found, variable should be hoisted to that sticky's if-block
         // If not found, hoist to global scope
-        const scopeLcIndex = this.findStickyInActivatorChain(lc.index, conditions);
-        // A const declared in that block is out of reach of a reader outside it, which
-        // inlines the expression with its activator test instead
-        if (scopeLcIndex !== -1 && this.isReadOutside(lc.index, scopeLcIndex, conditions)) {
-          continue;
-        }
-        this.hoist(lc.index, scopeLcIndex);
+        this.hoistInScope(lc.index, conditions);
       }
     }
 
     return this.hoistedActivatorVars;
+  }
+
+  /**
+   * Hoist an LC into the block of the sticky or delay above it, else to the top. A const
+   * declared in that block is out of reach of a reader outside it, which inlines the
+   * expression with its activator test instead.
+   * @private
+   */
+  hoistInScope(lcIndex, conditions) {
+    const scopeLcIndex = this.findStickyInActivatorChain(lcIndex, conditions);
+    if (scopeLcIndex !== -1 && this.isReadOutside(lcIndex, scopeLcIndex, conditions)) return;
+    this.hoist(lcIndex, scopeLcIndex);
   }
 
   /**

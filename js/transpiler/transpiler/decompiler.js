@@ -286,14 +286,7 @@ class Decompiler {
     const { var_variables, latch_variables } = this.variableMap ?? {};
     if (!var_variables) return;
 
-    const used = new Set();
-    const writes = [OPERATION.GVAR_SET, OPERATION.GVAR_INC, OPERATION.GVAR_DEC];
-    for (const lc of logicConditions) {
-      if (!lc.enabled) continue;
-      if (lc.operandAType === OPERAND_TYPE.GVAR) used.add(lc.operandAValue);
-      if (lc.operandBType === OPERAND_TYPE.GVAR) used.add(lc.operandBValue);
-      if (writes.includes(lc.operation) && lc.operandAType === OPERAND_TYPE.VALUE) used.add(lc.operandAValue);
-    }
+    const used = this.numberedGvars(logicConditions);
 
     const isLatch = name => latch_variables ? name in latch_variables : /^latch\d+$/.test(name);
     const named = Object.entries(var_variables)
@@ -310,6 +303,33 @@ class Decompiler {
       }
     }
     this.variableMap = { ...this.variableMap, var_variables: Object.fromEntries(named) };
+  }
+
+  /**
+   * Gvars the enabled LCs use by number, as an operand or as the target of a write
+   * @private
+   */
+  numberedGvars(logicConditions) {
+    const writes = new Set([OPERATION.GVAR_SET, OPERATION.GVAR_INC, OPERATION.GVAR_DEC]);
+    const used = new Set();
+    for (const lc of logicConditions.filter(c => c.enabled)) {
+      if (lc.operandAType === OPERAND_TYPE.GVAR) used.add(lc.operandAValue);
+      if (lc.operandBType === OPERAND_TYPE.GVAR) used.add(lc.operandBValue);
+      if (writes.has(lc.operation) && lc.operandAType === OPERAND_TYPE.VALUE) used.add(lc.operandAValue);
+    }
+    return used;
+  }
+
+  /**
+   * A duration or threshold. The syntax takes a number, but the firmware takes any operand;
+   * one that is not a number is written as what it reads, not as that operand's index.
+   * @private
+   */
+  constantOperand(lc, type, value, allConditions) {
+    if (type === OPERAND_TYPE.VALUE) return value;
+    const warning = `LC ${lc.index} takes its duration or threshold from a value that can change, which JavaScript cannot express`;
+    if (!this.warnings.includes(warning)) this.addWarning(warning);
+    return this.decompileOperand(type, value, allConditions);
   }
 
   /**
@@ -523,7 +543,9 @@ class Decompiler {
     // Pre-declaration makes scope explicit: var latch1; ... if (cond) { latch1 = sticky({...}); }
     for (const lcIndex of this.predeclaredStickyVars) {
       const varName = this.stickyVarNames.get(lcIndex);
-      if (varName) {
+      // One that nothing reads or depends on is not written, so must not be declared
+      const isUsed = referencedStickyLCs.has(lcIndex) || conditions.some(c => !c._gap && c.activatorId === lcIndex);
+      if (varName && isUsed) {
         codeBlocks.push(`var ${varName};`);
       }
     }
@@ -1074,7 +1096,9 @@ class Decompiler {
       // Render pattern - stickys use variable + if style, others use callback style
       if (pattern.type === 'sticky') {
         const varName = this.stickyVarNames.get(node.lc.index);
-        const isReferenced = this.referencedStickyLCs && this.referencedStickyLCs.has(node.lc.index);
+        // Its latch is read by name, or it gates something
+        const isReferenced = this.referencedStickyLCs?.has(node.lc.index) ||
+          allConditions.some(c => !c._gap && c.activatorId === node.lc.index);
         // Skip empty stickys unless they're referenced elsewhere
         if (childCodes.length === 0 && !isReferenced) {
           return '';
@@ -1141,7 +1165,9 @@ class Decompiler {
         }
 
         // Skip conditions that are consumed as operands by STICKY/EDGE/DELAY siblings
-        const bodyNodes = node.children.filter(child => !consumedBySpecial.has(child.lc.index));
+        // A sticky is read by its latch name, not inlined, so it is still assigned here
+        const bodyNodes = node.children.filter(child =>
+          child.lc.operation === OPERATION.STICKY || !consumedBySpecial.has(child.lc.index));
 
         // Build if statement
         const ifLine = indentStr + `if (${condition}) {`;
@@ -1227,7 +1253,7 @@ class Decompiler {
 
     if (lc.operation === OPERATION.EDGE) {
       const conditionId = lc.operandAValue;
-      const duration = lc.operandBValue;
+      const duration = this.constantOperand(lc, lc.operandBType, lc.operandBValue, allConditions);
       // Use decompileOperand to handle action LCs properly
       return {
         type: 'edge',
@@ -1256,7 +1282,7 @@ class Decompiler {
 
     if (lc.operation === OPERATION.DELAY) {
       const conditionId = lc.operandAValue;
-      const duration = lc.operandBValue;
+      const duration = this.constantOperand(lc, lc.operandBType, lc.operandBValue, allConditions);
       // Use decompileOperand to handle action LCs properly
       return {
         type: 'delay',
@@ -1268,8 +1294,8 @@ class Decompiler {
     if (lc.operation === OPERATION.TIMER) {
       return {
         type: 'timer',
-        onMs: lc.operandAValue,
-        offMs: lc.operandBValue
+        onMs: this.constantOperand(lc, lc.operandAType, lc.operandAValue, allConditions),
+        offMs: this.constantOperand(lc, lc.operandBType, lc.operandBValue, allConditions)
       };
     }
 
@@ -1278,7 +1304,7 @@ class Decompiler {
       return {
         type: 'whenChanged',
         value: valueOperand,
-        threshold: lc.operandBValue
+        threshold: this.constantOperand(lc, lc.operandBType, lc.operandBValue, allConditions)
       };
     }
 
@@ -1569,7 +1595,7 @@ class Decompiler {
             // EDGE: returns true on rising edge of condition for duration ms
             if (referencedLC.operation === OPERATION.EDGE) {
               const underlyingCond = this.decompileOperand(OPERAND_TYPE.LC, referencedLC.operandAValue, allConditions, visited);
-              const edgeExpr = `edge(${underlyingCond}, ${referencedLC.operandBValue})`;
+              const edgeExpr = `edge(${underlyingCond}, ${this.constantOperand(referencedLC, referencedLC.operandBType, referencedLC.operandBValue, allConditions)})`;
               // Wrap with activator check if LC has one
               // UNLESS we're already inside the same activator context
               if (referencedLC.activatorId !== -1 && referencedLC.activatorId !== this._currentActivatorContext &&
@@ -1582,7 +1608,7 @@ class Decompiler {
             // DELAY: returns true after condition held for duration ms
             if (referencedLC.operation === OPERATION.DELAY) {
               const underlyingCond = this.decompileOperand(OPERAND_TYPE.LC, referencedLC.operandAValue, allConditions, visited);
-              const delayExpr = `delay(${underlyingCond}, ${referencedLC.operandBValue})`;
+              const delayExpr = `delay(${underlyingCond}, ${this.constantOperand(referencedLC, referencedLC.operandBType, referencedLC.operandBValue, allConditions)})`;
               // Wrap with activator check if LC has one
               // UNLESS we're already inside the same activator context
               if (referencedLC.activatorId !== -1 && referencedLC.activatorId !== this._currentActivatorContext &&
