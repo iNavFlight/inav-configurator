@@ -454,3 +454,58 @@ describe('a run that was started and aborted', () => {
         assert.equal(page.storedBuild(28), undefined);
     });
 });
+
+describe('armed flight controller', () => {
+    test('the provisional mixer is not written, not even to RAM', async () => {
+        const rules = [{ target: 1, input: 0, rate: 100, speed: 0, condition: -1 }];
+        const w = wizard({ ailerons: 1 }, { rules });
+        w.fc.armed = true;
+        await assert.rejects(w.page.ACTIONS['write-provisional'](), /servoWizardArmed/);
+        assert.deepEqual(w.fc.rules, rules);
+        assert.ok(!w.W.provisionalSaved);
+    });
+
+    test('the final mixer is not written, a session still running keeps its watchdog', async () => {
+        const rules = [{ target: 1, input: 0, rate: 100, speed: 0, condition: -1 }];
+        const w = wizard({ ailerons: 1 }, { rules });
+        w.fc.armed = true;
+        await assert.rejects(w.pass(four), /servoWizardArmed/);
+        assert.deepEqual(w.fc.rules, rules);
+        assert.equal(w.W.page, 'review');
+        const action = cut("'to-control': async () => {", '\n    },');
+        assert.ok(action.indexOf('isArmed()') < action.indexOf('stopWatchdog()'));
+    });
+
+    test('a save the FC would refuse is an error, not done', async () => {
+        const fc = { armed: true, writes: 0 };
+        const save = new Function('manualMode', 'fcIo', 'mspCall', 'MSPCodes', 't',
+            `${cut('function saveToEeprom() {', '\n}')}\nreturn saveToEeprom;`)(
+            { without: (fn) => fn() }, { isArmed: async () => fc.armed }, async () => { fc.writes++; }, {}, (k) => k);
+        await assert.rejects(save(), /servoWizardArmed/);
+        assert.equal(fc.writes, 0);
+        fc.armed = false;
+        await save();
+        assert.equal(fc.writes, 1);
+    });
+
+    test('the pages ask for MANUAL again: before the identification and when a value is unlocked', () => {
+        const start = cut('    start: async () => {', '\n    },');
+        assert.ok(start.indexOf('manualMode.sync()') >= 0 && start.indexOf('manualMode.sync()') < start.indexOf('beginSession()'));
+        const throws = readFileSync(new URL('../tabs/servoDeflections.js', import.meta.url), 'utf8');
+        assert.match(throws, /function setUnlocked\(next\) \{[^}]*servoWizard\.fc\.manual\(true\)/);
+    });
+
+    test('MANUAL is not set while armed, but after disarming', async () => {
+        const fc = { armed: true, writes: [] };
+        const manual = new Function('GUI', 'fcIo', 'FC', 'MSPCodes', 'mspCall', 't', 'recordedSlot', 'updateRecovery', 'BOX_MANUAL', 'MODE_STEPS_FULL',
+            `${cut('const manualMode = {', '\n};')}\nreturn manualMode;`)(
+            { connected_to: 'x', log: () => {} }, { isArmed: async () => fc.armed },
+            { MODE_RANGES: [{ id: 0, auxChannelIndex: 0, range: { start: 900, end: 900 } }] }, { MSP_SET_MODE_RANGE: 'set' },
+            async (code, data) => { if (code === 'set') fc.writes.push(data); }, (k) => k, () => null, () => {}, 12, 48);
+        await manual.want('servoWizard', true);
+        assert.deepEqual(fc.writes, []);
+        fc.armed = false;
+        await manual.sync();
+        assert.deepEqual(fc.writes, [[0, 12, 0, 0, 48]]);
+    });
+});

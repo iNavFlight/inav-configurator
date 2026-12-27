@@ -327,7 +327,9 @@ function setUnlocked(next) {
     D.error = null;
     D.note = null;
     render();
-    return next ? holdUnlocked() : releaseAll();
+    if (!next) return releaseAll();
+    servoWizard.fc.manual(true).catch(logError); // not set if the page was opened while armed
+    return holdUnlocked();
 }
 
 // A new value for the unlocked one, from its slider or its number field

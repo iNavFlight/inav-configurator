@@ -346,7 +346,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
     const WRITE = '    async writeDeflections(servos, backup, rules = [], positions = {}) {';
 
     test('every EEPROM write of the wizards runs through manualMode.without (slot out, nothing held)', () => {
-        assert.match(tab, /function saveToEeprom\(\) \{\s*return manualMode\.without\(\(\) => mspCall\(MSPCodes\.MSP_EEPROM_WRITE\)\);\s*\}/);
+        assert.match(tab, /function saveToEeprom\(\) \{\s*return manualMode\.without\(async \(\) => \{[^}]*await mspCall\(MSPCodes\.MSP_EEPROM_WRITE\);\s*\}\);\s*\}/);
         const without = block(tab, '    without(fn) {');
         assert.match(without, /W\.pose && W\.pose\.posed\) \|\| recordedServos\(\)\.length\) throw/);
         assert.match(without, /if \(recordedSlot\(\) !== null\) throw/);

@@ -275,6 +275,11 @@ const manualMode = {
         // the recovery could not undo. Still the MANUAL range on the FC: ours again.
         if (!this.slot && recordedSlot() !== null) await this.adopt();
         if (on && !this.slot) {
+            // never set while armed; "start" and unlocking a value ask again
+            if (await fcIo.isArmed()) {
+                GUI.log(t('servoWizardArmed'));
+                return;
+            }
             await mspCall(MSPCodes.MSP_MODE_RANGES);
             const ranges = FC.MODE_RANGES || [];
             const index = ranges.findIndex((m) => !(m.range.start < m.range.end)); // unused: start == end
@@ -341,7 +346,11 @@ const manualMode = {
 
 // Never with the MANUAL slot, a held servo or a pose in it (manualMode.without)
 function saveToEeprom() {
-    return manualMode.without(() => mspCall(MSPCodes.MSP_EEPROM_WRITE));
+    return manualMode.without(async () => {
+        // the FC refuses it while armed, but MSPHelper reports the refusal as done
+        if (await fcIo.isArmed()) throw new Error(t('servoWizardArmed'));
+        await mspCall(MSPCodes.MSP_EEPROM_WRITE);
+    });
 }
 
 /*
@@ -1668,6 +1677,8 @@ const ACTIONS = {
     },
     'back-build': async () => { W.page = 'build'; },
     'write-provisional': async () => {
+        // the FC takes the rules while armed and refuses only the EEPROM write: no surface would follow the sticks
+        if (await fcIo.isArmed()) throw new Error(t('servoWizardArmed'));
         W.provisionalSaved = true;
         // The build's motor rules are saved with the provisional mixer, so identification
         // runs on the final outputs. The slots go into the run record before they are written.
@@ -1695,6 +1706,7 @@ const ACTIONS = {
         rebootFc();
     },
     start: async () => {
+        await manualMode.sync().catch(logError);
         await beginSession();
         saveRun('identify');
         W.assignment = [];
@@ -1749,6 +1761,8 @@ const ACTIONS = {
         await gotoPosition(0, true);
     },
     'to-control': async () => {
+        // before the watchdog stops: a session still running keeps it
+        if (await fcIo.isArmed()) throw new Error(t('servoWizardArmed'));
         // Back to the saved servo config first, then the final mixer in RAM
         stopWatchdog();
         const identical = await W.session.restore();
