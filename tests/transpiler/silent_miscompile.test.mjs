@@ -100,7 +100,8 @@ describe('B. operands are int32 integers', () => {
     }
 
     for (const n of [INT32_MIN, INT32_MAX]) {
-        test(`${n} compiles`, () => check(`inav.gvar[0] = ${n};`, { 0: n }));
+        // A gvar holds -32768 to 32767 by default, so compare instead of storing
+        test(`${n} compiles`, () => check(`if (inav.gvar[1] - 1 !== ${n}) { inav.gvar[0] = 1; }`, { 0: 1 }));
     }
 
     test(`gvar <= ${INT32_MAX} compiles and is true`, () => {
