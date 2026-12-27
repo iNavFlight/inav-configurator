@@ -431,6 +431,27 @@ describe('K. declarations and text', () => {
         assertCompileError('const k = "gvar[1]";\nif (inav.gvar[2] > k) { inav.gvar[0] = 1; }');
     });
 
+    const textUses = [
+        'inav.gvar[0] = "inav.gvar[1]";',
+        'inav.gvar[0] = "gvar[1]";',
+        'inav.gvar[0] = inav.gvar[2] + "inav.gvar[1]";',
+        'inav.gvar[0] += "inav.gvar[1]";',
+        'if (inav.gvar[2] > "inav.gvar[1]") { inav.gvar[0] = 1; }',
+        'inav.gvar[0] = inav.gvar[2] > 1 ? "inav.gvar[1]" : 0;',
+        'inav.override.throttle = "inav.gvar[1]";',
+        'inav.rc[5] = "inav.gvar[1]";',
+        'on.arm({ delay: 1 }, () => { inav.gvar[0] = "inav.gvar[1]"; });',
+        'if (approxEqual(inav.gvar[2], "inav.gvar[1]")) { inav.gvar[0] = 1; }',
+        'inav.gvar[0] = Math.abs("inav.gvar[1]");',
+        'const k = 5;\ninav.gvar[0] = "k";',
+        'var v = 5;\ninav.gvar[0] = v + "v";',
+    ];
+    for (const code of textUses) {
+        test(`text is not read as a value: ${code.replace('\n', ' ')}`, () => {
+            assert.match(errorsOf(transpile(code)), /Cannot compile the text/);
+        });
+    }
+
     test('text does not reserve a gvar', () => {
         const vars = Array.from({ length: 8 }, (_, i) => `var v${i} = ${i};`).join('\n');
         compile(`const s = "gvar[0]";\n${vars}`);

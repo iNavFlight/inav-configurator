@@ -52,10 +52,11 @@ describe('extractValue() - Parser implementation', () => {
       expect(result).toBe(-10);
     });
 
-    test('should extract string literal', () => {
+    test('should keep a string literal distinct from an identifier', () => {
       const parser = new JavaScriptParser();
       const result = parser.extractValue({ type: 'Literal', value: 'hello' });
-      expect(result).toBe('hello');
+      expect(result.type).toBe('Literal');
+      expect(result.value).toBe('hello');
     });
 
     test('should return null for null input', () => {

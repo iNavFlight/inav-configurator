@@ -10,7 +10,7 @@
 
 import * as acorn from 'acorn';
 import { VariableHandler } from './variable_handler.js';
-import { extractValue as sharedExtractValue, extractIdentifier as sharedExtractIdentifier, buildAssignment } from './expression_utils.js';
+import { extractValue as sharedExtractValue, extractIdentifier as sharedExtractIdentifier, buildAssignment, literalValue } from './expression_utils.js';
 
 /**
  * JavaScript Parser for INAV subset
@@ -627,7 +627,7 @@ class JavaScriptParser {
 
     // Handle literals
     if (expr.type === 'Literal') {
-      return expr.value;
+      return literalValue(expr);
     }
 
     // Handle identifiers
