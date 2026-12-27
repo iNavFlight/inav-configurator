@@ -850,7 +850,7 @@ function positionRate(cfg, us, keep) {
     const r = span && cfg.rate ? Math.round(d * 10000 / (cfg.rate * span)) : 0;
     const fit = (x) => Math.max(-RULE_RATE_MAX, Math.min(RULE_RATE_MAX, x)) || Math.sign(keep) || 1;
     const miss = (x) => Math.abs(positionOutput(cfg, x) - want);
-    return [r, r - 1, r + 1].map(fit).reduce((best, x) => (miss(x) < miss(best) ? x : best));
+    return [r - 1, r + 1].map(fit).reduce((best, x) => (miss(x) < miss(best) ? x : best), fit(r));
 }
 
 /*

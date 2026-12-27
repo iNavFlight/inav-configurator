@@ -335,7 +335,7 @@ function setValue(input, dragged) {
     const index = +input.dataset.servo;
     const { field } = input.dataset;
     if (!isUnlocked(index, field)) return;
-    const us = input.value === '' ? NaN : +input.value;
+    const us = input.value === '' ? Number.NaN : +input.value;
     // a position goes where the servo can be put with whole % of rule rate
     if (Number.isFinite(us) && isPosition(field)) {
         D.outputs[index][field] = setPosition(D.edited[index], us, D.positions[index][field], valueOf(index, field)).us;

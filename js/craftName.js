@@ -41,7 +41,7 @@ function craftNameForDisplay(name) {
 
 // MSP_SET_NAME payload: one byte per character (the name is plain ASCII after cleanCraftName)
 function craftNamePayload(name) {
-    return Array.from(String(name || ''), (c) => c.charCodeAt(0));
+    return Array.from(String(name || ''), (c) => c.codePointAt(0));
 }
 
 export { CRAFT_NAME_MAX, CRAFT_NAME_RADIO_SHORT, cleanCraftName, isValidCraftName, craftNameForDisplay, craftNamePayload };

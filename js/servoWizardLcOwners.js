@@ -161,7 +161,7 @@ function remapLogicLines(lines, reserved, total = LC_COUNT) {
     const used = [];
     lines.forEach((l) => {
         if (!l.startsWith('logic ')) return;
-        const slot = parseInt(l.split(' ')[1], 10);
+        const slot = Number.parseInt(l.split(' ')[1], 10);
         if (!used.includes(slot)) used.push(slot);
     });
     used.sort((a, b) => a - b);
@@ -172,11 +172,11 @@ function remapLogicLines(lines, reserved, total = LC_COUNT) {
     const out = lines.map((l) => {
         if (!l.startsWith('logic ')) return l;
         const p = l.split(' ');
-        p[1] = String(map.get(parseInt(p[1], 10)));
-        const act = parseInt(p[3], 10);
+        p[1] = String(map.get(Number.parseInt(p[1], 10)));
+        const act = Number.parseInt(p[3], 10);
         if (act >= 0 && map.has(act)) p[3] = String(map.get(act));
         for (const [t, v] of [[5, 6], [7, 8]]) {
-            if (parseInt(p[t], 10) === 4 && map.has(parseInt(p[v], 10))) p[v] = String(map.get(parseInt(p[v], 10)));
+            if (Number.parseInt(p[t], 10) === 4 && map.has(Number.parseInt(p[v], 10))) p[v] = String(map.get(Number.parseInt(p[v], 10)));
         }
         return p.join(' ');
     });
