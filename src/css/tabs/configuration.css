@@ -3,10 +3,55 @@
 }
 
 /* Settings.configureInputs() calls .show() while loading each setting.
- * Keep INA226 controls hidden until their visibility is resolved. */
+ * Keep controls hidden until their own visibility logic reveals them. */
 .tab-configuration .ina226-common-setting[hidden],
-.tab-configuration .ina226-current-setting[hidden] {
+.tab-configuration .ina226-current-setting[hidden],
+.tab-configuration .headtracker-channel-fields[hidden],
+.tab-configuration .sbus-mode-setting[hidden] {
     display: none !important;
+}
+
+/* Headtracker: ratio and channel per axis on the left, SBUS settings on the right. */
+.tab-configuration .headtracker-columns {
+    clear: left;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1em 2em;
+}
+
+.tab-configuration .headtracker-axes {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    gap: 5px 1em;
+    align-items: center;
+}
+
+/* Each axis starts a new row, so hidden channels never move the ratios. */
+.tab-configuration .headtracker-axis-name {
+    grid-column: 1;
+}
+
+.tab-configuration .headtracker-axes input {
+    width: 5em;
+}
+
+.tab-configuration .sbus-mode-setting {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-left: 2em;
+    border-left: 1px solid #ddd;
+}
+
+.tab-configuration .sbus-mode-setting select {
+    display: block;
+}
+
+.tab-configuration .headtracker-columns .helpicon {
+    float: none;
+    display: inline-block;
+    margin: 0 0 0 0.3em;
+    vertical-align: middle;
 }
 
 .tab-configuration .leftWrapper {
