@@ -119,7 +119,7 @@ class ActionGenerator {
     }
     const isLiteral = /^\d+$/.test(match[1]);
     const indexOperand = isLiteral
-      ? { type: OPERAND_TYPE.VALUE, value: parseInt(match[1], 10) }
+      ? { type: OPERAND_TYPE.VALUE, value: Number.parseInt(match[1], 10) }
       : this.getOperand(match[1]);
     return { isLiteral, index: isLiteral ? indexOperand.value : null, indexOperand, key: `gvar[${match[1]}]` };
   }
