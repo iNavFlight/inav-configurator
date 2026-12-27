@@ -278,8 +278,7 @@ class Decompiler {
   /**
    * The compiler gives each `var`, in declaration order, the highest gvar that the code does not
    * use by number. A variable map saved for other code can name a gvar that rule would not give
-   * the name; such a name is dropped. The compiler does not see every numbered use (see
-   * detectUsedGvars), so this does not cover a gvar read only inside a larger expression.
+   * the name; such a name is dropped.
    * @private
    */
   dropMovedVarNames(logicConditions) {
