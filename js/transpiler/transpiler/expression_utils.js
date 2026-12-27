@@ -15,6 +15,29 @@ import * as acorn from 'acorn';
 const COMPLEX_INDEX = '<expression>';
 
 /**
+ * @param {Object} node - a member or identifier, simplified ({value: 'gvar[0]'}) or raw Acorn
+ * @returns {string|null} its path, or null if the path does not say which value it is
+ */
+export function pathOf(node) {
+  const path = typeof node.value === 'string' ? node.value : extractIdentifier(node, extractValue);
+  return path && !path.includes(COMPLEX_INDEX) ? path : null;
+}
+
+/** Range of a logic condition operand */
+export const INT32_MIN = -(2 ** 31);
+export const INT32_MAX = 2 ** 31 - 1;
+
+/**
+ * @param {Object} literal - Acorn Literal
+ * @returns {*} its value; text stays a node, because a bare string stands for an identifier
+ */
+export function literalValue(literal) {
+  return typeof literal.value === 'string'
+    ? { type: 'Literal', value: literal.value, loc: literal.loc }
+    : literal.value;
+}
+
+/**
  * Extract identifier/property path from expression
  *
  * Converts AST nodes to string identifiers like:
@@ -38,7 +61,7 @@ function extractIdentifier(expr, extractValueFn) {
 
     if (expr.computed) {
       // Computed access: gvar[0] or rc[5]
-      const property = extractValueFn(expr.property);
+      const property = expr.property.type === 'Literal' ? expr.property.value : extractValueFn(expr.property);
       const index = property !== null && typeof property === 'object' ? COMPLEX_INDEX : property;
       return `${object}[${index}]`;
     } else {
@@ -73,7 +96,7 @@ function extractValue(expr, options = {}) {
   if (!expr) return null;
 
   if (expr.type === 'Literal') {
-    return expr.value;
+    return literalValue(expr);
   }
 
   if (expr.type === 'Identifier') {
@@ -103,8 +126,9 @@ function extractValue(expr, options = {}) {
         case '+': return left + right;
         case '-': return left - right;
         case '*': return left * right;
-        case '/': return Math.floor(left / right); // INAV uses integer division
-        case '%': return left % right;
+        // Integer division, as in the firmware. Division by 0 is left to the firmware, where it gives `left`
+        case '/': if (right !== 0) return Math.trunc(left / right); break;
+        case '%': if (right !== 0) return left % right; break;
       }
     }
 

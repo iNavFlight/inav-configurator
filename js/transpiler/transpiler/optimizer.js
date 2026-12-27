@@ -14,6 +14,22 @@
 
 'use strict';
 
+import apiDefinitions from './../api/definitions/index.js';
+import { buildForwardMapping } from './api_mapping_utility.js';
+import { flightParamWrittenBy } from './decompile_order.js';
+import { OPERAND_TYPE } from './inav_constants.js';
+import { pathOf } from './expression_utils.js';
+import { assignmentTargetsIn } from './references.js';
+
+/** Overrides that change a flight value in the same cycle, e.g. 'override.profile' -> 'flight.activeProfile' */
+const OVERRIDE_READBACK = new Map();
+const API_PATHS = Object.entries(buildForwardMapping(apiDefinitions)).map(([path, def]) => [path.replace('inav.', ''), def]);
+for (const [path, { operation }] of API_PATHS) {
+  const param = path.startsWith('override.') ? flightParamWrittenBy(operation) : undefined;
+  const read = param !== undefined && API_PATHS.find(([, def]) => def.type === OPERAND_TYPE.FLIGHT && def.value === param);
+  if (read) OVERRIDE_READBACK.set(path, read[0]);
+}
+
 class Optimizer {
   constructor() {
     this.stats = {
@@ -144,9 +160,7 @@ class Optimizer {
       // This ensures subsequent statements don't incorrectly reuse conditions
       // that depend on values that have been modified.
       // A top-level assignment between two identical conditions mutates state the same way.
-      const mutatedVars = statement.type === 'EventHandler' && statement.body
-        ? this.findMutatedVariables(statement.body)
-        : this.findMutatedVariables([statement]);
+      const mutatedVars = this.findMutatedVariables(statement);
       for (const varName of mutatedVars) {
         this.invalidateCacheForVariable(conditionMap, invertedMap, varName);
       }
@@ -156,39 +170,25 @@ class Optimizer {
   }
 
   /**
-   * Find all variables that are mutated (assigned to) in a statement body
-   * @param {Array} body - Array of body statements
-   * @returns {Set<string>} Set of mutated variable names (e.g., 'gvar[1]')
+   * Find all values that are mutated (assigned to) in a statement, including its body
+   * @returns {Set<string>} e.g. 'gvar[1]', 'flight.activeProfile'
    */
-  findMutatedVariables(body) {
+  findMutatedVariables(statement) {
     const mutated = new Set();
-
-    for (const stmt of body) {
-      if (stmt.type === 'Assignment' && stmt.target) {
-        this.addMutatedTarget(mutated, stmt.target);
-      }
-
-      // Recursively check nested event handlers
-      if (stmt.type === 'EventHandler' && stmt.body) {
-        for (const varName of this.findMutatedVariables(stmt.body)) {
-          mutated.add(varName);
-        }
-      }
-    }
-
+    assignmentTargetsIn(statement).forEach(target => this.addMutatedTarget(mutated, target));
     return mutated;
   }
 
   /**
-   * Record an assignment target as mutated. A gvar target whose index is not a
-   * literal (gvar[rc[1]] = ..., with or without the inav. prefix) may write any gvar.
+   * @param {Set<string>} mutated
+   * @param {string} target - without the inav. prefix, as in condition keys. A gvar target whose
+   *   index is not a literal (gvar[rc[1]] = ...) may write any gvar.
    */
   addMutatedTarget(mutated, target) {
     mutated.add(target);
-    // Condition cache keys use the form without the inav. prefix
-    const normalized = target.replace(/^inav\./, '');
-    mutated.add(normalized);
-    if (normalized.startsWith('gvar[') && this.extractGVARIndex(normalized) === -1) {
+    if (OVERRIDE_READBACK.has(target)) mutated.add(OVERRIDE_READBACK.get(target));
+    if (target.startsWith('rc[')) mutated.add(target.replace(/\.value$/, ''));
+    if (target.startsWith('gvar[') && this.extractGVARIndex(target) === -1) {
       for (let i = 0; i < 8; i++) mutated.add(`gvar[${i}]`);
     }
   }
@@ -267,15 +267,14 @@ class Optimizer {
         return `un:${condition.operator}(${arg})`;
       }
       case 'MemberExpression':
-        return `mem:${condition.value}`;
+        return pathOf(condition) ? `mem:${pathOf(condition)}` : `other:${JSON.stringify(condition)}`;
       case 'Identifier':
         return `id:${condition.name || condition.value}`;
       case 'Literal':
         return `lit:${JSON.stringify(condition.value)}`;
       case 'CallExpression': {
-        const callee = condition.callee?.name || 'unknown';
         const args = (condition.arguments || []).map(a => this.getConditionKey(a)).join(',');
-        return `call:${callee}(${args})`;
+        return `call:${this.getConditionKey(condition.callee)}(${args})`;
       }
       default:
         return `other:${JSON.stringify(condition)}`;
@@ -417,7 +416,7 @@ class Optimizer {
       case '+': return left + right;
       case '-': return left - right;
       case '*': return left * right;
-      case '/': return right !== 0 ? Math.floor(left / right) : null;
+      case '/': return right !== 0 ? Math.trunc(left / right) : null;
       case '%': return right !== 0 ? left % right : null;
       default: return null;
     }

@@ -122,7 +122,7 @@ class ConditionDecompiler {
 
       // Special patterns (usually handled by detectSpecialPattern)
       case OPERATION.APPROX_EQUAL:
-        return this.handleApproxEqual(left, right, lc.flags);
+        return this.handleApproxEqual(left, right, lc);
       case OPERATION.EDGE:
         return this.handleEdge(left, right);
       case OPERATION.STICKY:
@@ -258,11 +258,11 @@ class ConditionDecompiler {
 
   // NOTE: XOR, NAND, NOR are handled by SIMPLE_BINARY_OPS lookup table above.
 
-  handleApproxEqual(left, right, flags = 0) {
-    // APPROX_EQUAL: B is within 1% of A (default), or custom tolerance in flags
-    // flags field stores custom tolerance percentage (0 = default 1%)
-    if (flags > 0) {
-      return `approxEqual(${left}, ${right}, ${flags})`;
+  handleApproxEqual(left, right, lc) {
+    // Earlier versions of approxEqual() wrote a tolerance to the flags
+    if (lc.flags) {
+      this.addWarning(`LC ${lc.index} (approxEqual) has flags ${lc.flags}, which the decompiled code leaves out. ` +
+        'Flags do not change the 1% tolerance, but an odd value latches the result until disarm');
     }
     return `approxEqual(${left}, ${right})`;
   }

@@ -115,17 +115,33 @@ export function isStaleAt(inlined, at, byIndex) {
   });
 }
 
+/** @returns {number|undefined} the flight operand an operation changes within the cycle */
+export const flightParamWrittenBy = (operation) => FLIGHT_WRITES.get(operation);
+
+/**
+ * The operand whose value an operation changes within the cycle.
+ * @param {number} operation
+ * @param {{type: number, value: number}} [operandA] - the index, for a gvar or rc channel
+ * @returns {{type: number, value: number|null}|null} value is null when the index is not a constant
+ */
+export function writtenOperand(operation, operandA) {
+  if (FLIGHT_WRITES.has(operation)) return { type: OPERAND_TYPE.FLIGHT, value: FLIGHT_WRITES.get(operation) };
+  const index = operandA?.type === OPERAND_TYPE.VALUE ? operandA.value : null;
+  if (GVAR_WRITE_OPS.includes(operation)) return { type: OPERAND_TYPE.GVAR, value: index };
+  if (operation === OPERATION.RC_CHANNEL_OVERRIDE) return { type: OPERAND_TYPE.RC_CHANNEL, value: index };
+  return null;
+}
+
 /**
  * @returns {Set<string>} 'g<n>', or 'g*' when the gvar index is not a constant; 'rc' for an RC override;
  *   'f<n>' for an action that changes flight operand n
  */
 export function writesOf(lc) {
-  if (GVAR_WRITE_OPS.includes(lc.operation)) {
-    return new Set([lc.operandAType === OPERAND_TYPE.VALUE ? `g${lc.operandAValue}` : 'g*']);
-  }
-  if (lc.operation === OPERATION.RC_CHANNEL_OVERRIDE) return new Set(['rc']);
-  if (FLIGHT_WRITES.has(lc.operation)) return new Set([`f${FLIGHT_WRITES.get(lc.operation)}`]);
-  return new Set();
+  const written = writtenOperand(lc.operation, { type: lc.operandAType, value: lc.operandAValue });
+  if (!written) return new Set();
+  if (written.type === OPERAND_TYPE.RC_CHANNEL) return new Set(['rc']);
+  if (written.type === OPERAND_TYPE.FLIGHT) return new Set([`f${written.value}`]);
+  return new Set([`g${written.value ?? '*'}`]);
 }
 
 /** Whether a write set touches a read (or write) set */

@@ -57,8 +57,7 @@ class ExpressionGenerator {
       case 'BinaryExpression':
         return this.generateBinary(expr, activatorId);
       case 'Literal':
-        // Direct literal value (number, boolean, etc.)
-        return { type: OPERAND_TYPE.VALUE, value: expr.value };
+        return this.getOperand(expr, activatorId);
       case 'Identifier':
       case 'MemberExpression':
         // Variable reference - delegate to getOperand
