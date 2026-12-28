@@ -49,7 +49,7 @@ function parseLogicCommand(cmd) {
 }
 
 // Read the VTOL transition LCs
-const lcFile = join(__dirname, '../../../../../claude/developer/work-in-progress/vtol-transistion-lcs.txt');
+const lcFile = join(__dirname, 'test-data/vtol-transistion-lcs.txt');
 const lcText = readFileSync(lcFile, 'utf-8');
 const originalLCs = parseLCCommands(lcText);
 

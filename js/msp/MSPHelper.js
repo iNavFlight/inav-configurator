@@ -1,6 +1,7 @@
 'use strict';
 
 import semver from 'semver';
+import jBox from 'jbox';
 
 import './../injected_methods';
 import GUI from './../gui';
@@ -112,7 +113,32 @@ var mspHelper = (function () {
             }
         }
 
+        reportRejectedWrite(dataHandler);
         completeRequest(dataHandler, new DataView(dataHandler.message_buffer, 0));
+    };
+
+    var lastRejectedWriteNotice = new Map();
+
+    /**
+     * The FC answers a write it refuses with '!' (MSP_RESULT_ERROR): nothing was
+     * stored. Tell the user and the console - once per command per burst, as an
+     * FC that lacks a handler refuses every repeat of a periodic write (the motor
+     * wizard sends MSP_SET_MOTOR every 10 ms).
+     * @param {MSP} dataHandler
+     */
+    var reportRejectedWrite = function (dataHandler) {
+        if (!dataHandler.unsupported || !MSP.isWriteCode(dataHandler.code)) {
+            return;
+        }
+        const now = Date.now();
+        if (now - (lastRejectedWriteNotice.get(dataHandler.code) || 0) < 3000) {
+            return;
+        }
+        lastRejectedWriteNotice.set(dataHandler.code, now);
+
+        const name = MSP.getCodeName(dataHandler.code);
+        console.error('Flight controller refused MSP write ' + name);
+        GUI.log(i18n.getMessage('mspWriteRejectedByFc', [name]));
     };
 
     /**
@@ -2015,9 +2041,9 @@ var mspHelper = (function () {
                     // remove object from array
                     dataHandler.callbacks.splice(i, 1);
 
-                    // fire callback
+                    // fire callback; unsupported marks an '!' reply (MSP_RESULT_ERROR)
                     if (callback) {
-                        callback({ 'command': dataHandler.code, 'data': data, 'length': dataHandler.message_length_expected, 'unsupported': !!dataHandler.unsupported });
+                        callback({ 'command': dataHandler.code, 'data': data, 'length': dataHandler.message_length_expected, 'unsupported': Boolean(dataHandler.unsupported), 'error': dataHandler.unsupported === 1 });
                     }
                     break;
                 }
@@ -2683,14 +2709,34 @@ var mspHelper = (function () {
         }
     };
 
-    self.sendServoMixer = function (onCompleteCallback) {
-        var nextFunction = sendMixer,
-            servoIndex = 0;
+    /**
+     * Sends every servo rule. If the FC refuses any, says which and calls onRefused instead of
+     * onCompleteCallback, so a save chain stops before writing the EEPROM or rebooting.
+     */
+    self.sendServoMixer = function (onCompleteCallback, onRefused) {
+        var servoIndex = 0;
+        const refusedRules = [];
 
         if (FC.SERVO_RULES.length == 0) {
             onCompleteCallback();
         } else {
-            nextFunction();
+            sendMixer();
+        }
+
+        function onReply(reply) {
+            if (reply.error) {
+                refusedRules.push(servoIndex - 1);
+            }
+            if (servoIndex < FC.SERVO_RULES.getServoRulesCount()) {
+                sendMixer();
+            } else if (refusedRules.length > 0) {
+                reportRefusedServoRules(refusedRules);
+                if (onRefused) {
+                    onRefused();
+                }
+            } else {
+                onCompleteCallback();
+            }
         }
 
         function sendMixer() {
@@ -2710,14 +2756,28 @@ var mspHelper = (function () {
             buffer.push(servoRule.getSpeed());
             buffer.push(servoRule.getConditionId());
 
-            // prepare for next iteration
             servoIndex++;
-            if (servoIndex == FC.SERVO_RULES.getServoRulesCount()) { //This is the last rule. Not pretty, but we have to send all rules
-                nextFunction = onCompleteCallback;
-            }
-            MSP.send_message(MSPCodes.MSP2_INAV_SET_SERVO_MIXER, buffer, false, nextFunction);
+            MSP.send_message(MSPCodes.MSP2_INAV_SET_SERVO_MIXER, buffer, false, onReply);
         }
     };
+
+    function reportRefusedServoRules(ruleIndexes) {
+        const rules = FC.SERVO_RULES.get();
+        const lines = ruleIndexes.map(function (index) {
+            return i18n.getMessage('servoMixerRuleRefused', [index + 1, FC.getServoMixInputName(rules[index].getInput())]);
+        });
+        lines.forEach(function (line) {
+            GUI.log(line);
+        });
+        new jBox('Modal', {
+            title: i18n.getMessage('servoMixerNotSavedTitle'),
+            content: $('<div>').append(lines.map(function (line) {
+                return $('<p>').text(line);
+            })).append($('<p>').text(i18n.getMessage('servoMixerNotSaved'))),
+            closeButton: 'title',
+            animation: false
+        }).open();
+    }
 
     self.sendMotorMixer = function (onCompleteCallback) {
 
@@ -2816,12 +2876,23 @@ var mspHelper = (function () {
                             (mask.upper & (1 << (idx - 32))) !== 0;
 
                         if (isConfigured) {
-                            // Fetch from firmware - handler will put() it
-                            const onComplete = function() {
+                            // Fetch from firmware - handler will put() it. Guard
+                            // with a timeout so a dropped response (or a
+                            // disconnect, which discards queued callbacks
+                            // outright) can't stall this loop forever.
+                            let conditionResponseReceived = false;
+                            const advance = function() {
+                                if (conditionResponseReceived) return;
+                                conditionResponseReceived = true;
+                                clearTimeout(conditionTimeout);
                                 idx++;
                                 processNextCondition();
                             };
-                            MSP.send_message(MSPCodes.MSP2_INAV_LOGIC_CONDITIONS_SINGLE, [idx], false, onComplete);
+                            const conditionTimeout = setTimeout(function() {
+                                console.warn('MSP2_INAV_LOGIC_CONDITIONS_SINGLE: timed out waiting for condition ' + idx);
+                                advance();
+                            }, 1000);
+                            MSP.send_message(MSPCodes.MSP2_INAV_LOGIC_CONDITIONS_SINGLE, [idx], false, advance);
                             return; // Wait for async MSP response
                         } else {
                             // Not configured - put default directly and continue loop

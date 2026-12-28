@@ -38,6 +38,10 @@
         "message": "Srpski",
         "_comment": "Don't translate!"
     },
+    "language_es": {
+        "message": "Español",
+        "_comment": "Don't translate!"
+    },
     "language": {
         "message": "Language"
     },
@@ -1001,6 +1005,9 @@
     },
     "initialSetupOpflowCalibEnded": {
         "message": "Optic flow calibration <span style=\"color: #37a8db\">finished</span>"
+    },
+    "calibrationRefusedByFc": {
+        "message": "<span style=\"color: red\">Calibration not started.</span> The flight controller refused it. It does not calibrate while armed: disarm and try again."
     },
     "initialSetupSettingsRestored": {
         "message": "Settings restored to <strong>default</strong>"
@@ -2636,6 +2643,15 @@
     },
     "mixerSaved": {
         "message": "Mixer <span style=\"color: #37a8db\">saved</span>"
+    },
+    "servoMixerRuleRefused": {
+        "message": "The flight controller refused servo mixer rule $1, input \"$2\". This board may not support that input."
+    },
+    "servoMixerNotSavedTitle": {
+        "message": "Mixer not saved"
+    },
+    "servoMixerNotSaved": {
+        "message": "The settings were not written to the flight controller's permanent memory, and it was not rebooted. Until it reboots, it uses the rules it accepted. Change or remove the refused rule, then save again."
     },
     "mixerWizard": {
         "message": "Motor Mixer Wizard"
@@ -5274,6 +5290,15 @@
     "uploadedCharacters": {
         "message": "Uploaded $1 characters"
     },
+    "osdFontUploadFailed": {
+        "message": "<span style=\"color: red\">Failed</span> to upload the OSD font; the upload is incomplete, please try again"
+    },
+    "ErrorReadingFile": {
+        "message": "<span style=\"color: red\">Failed</span> to read the file"
+    },
+    "osdFontFileInvalid": {
+        "message": "<span style=\"color: red\">Failed</span> to load the font file; it is not a valid MCM font"
+    },
     "portsIdentifier": {
         "message": "Identifier"
     },
@@ -6416,6 +6441,9 @@
     },
     "mspWriteBlockedAfterParseFailure": {
         "message": "<span style=\"color: red\">Not saved.</span> These settings come from the flight controller's $1 response, which could not be read this session, so writing them back is refused. Reconnect to try again."
+    },
+    "mspWriteRejectedByFc": {
+        "message": "<span style=\"color: red\">Not saved.</span> The flight controller refused $1, so that change was not stored. For a setting, the value is usually outside the range the firmware accepts."
     },
     "motor_direction_inverted": {
         "message": "Normal motor direction / Props-in configuration"
@@ -7571,6 +7599,15 @@
     },
     "missionGridTooManyWaypoints": {
         "message": "Grid needs $1 waypoints but only $2 slots remaining. Reduce area or increase spacing."
+    },
+    "unsavedChanges": {
+        "message": "You have unsaved changes. Leave anyway?"
+    },
+    "loadExampleConfirm": {
+        "message": "You have unsaved changes. Load example anyway?"
+    },
+    "confirmSaveLogicConditions": {
+        "message": "Save $1 logic conditions to flight controller?"
     },
     "sensorProfileTitle": {
         "message": "Control profile — stores PID tuning, rates, and filtering settings"
