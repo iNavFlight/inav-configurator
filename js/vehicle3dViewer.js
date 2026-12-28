@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
 import { createVehicleModel, addDefaultLights, stepTowards } from './vehicle3dScene.js';
 
-// As the alignment tool (tabs/magnetometer.js): hardware WebGL, else software, else none
+// As js/webgl_utils.js: hardware WebGL, else software, else none
 function webglAvailable() {
     if (typeof window === 'undefined' || !window.WebGLRenderingContext) return false;
     const probe = document.createElement('canvas');

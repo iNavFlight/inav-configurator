@@ -9,7 +9,7 @@
  */
 
 import { Transpiler } from '../../js/transpiler/transpiler/index.js';
-import examples from '../../examples/index.js';
+import examples from '../../js/transpiler/examples/index.js';
 
 let passed = 0;
 let failed = 0;
