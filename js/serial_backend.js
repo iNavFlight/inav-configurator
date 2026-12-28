@@ -204,19 +204,30 @@ var SerialBackend = (function () {
         privateScope.reConnect()
     });
 
-    const servoTesterModal = new jBox('Modal', {
-        width: 480,
-        height: 240,
-        closeButton: 'title',
-        animation: false,
-        closeOnClick: false,
-        content: $('#servoTesterConfirmContent')
+    // Tabs remove every .jBox-wrapper when they are left: a new dialog each time, its content is in one only while it is open
+    const servoTesterContent = $('#servoTesterConfirmContent');
+    let servoTesterModal = null;
+    $('#servotesterbutton a.connect').on('click', () => {
+        if (servoTesterModal?.isOpen) {
+            return;
+        }
+        servoTesterModal = new jBox('Modal', {
+            width: 480,
+            height: 240,
+            closeButton: 'title',
+            animation: false,
+            fade: 0,
+            closeOnClick: false,
+            title: i18n.getMessage('servoTester'),
+            content: servoTesterContent,
+            onClose: () => servoTesterContent.css({ display: 'none' }).appendTo('body'),
+            onCloseComplete: () => servoTesterModal.destroy()
+        });
+        servoTesterModal.open();
     });
-    // The title is set here to follow a language change
-    $('#servotesterbutton a.connect').on('click', () => servoTesterModal.setTitle(i18n.getMessage('servoTester')).open());
     $('#servotester-no').on('click', () => servoTesterModal.close());
     $('#servotester-yes').on('click', () => {
-        if (!servoTesterModal.isOpen) { // No was clicked, the modal is fading out
+        if (!servoTesterModal.isOpen) { // already answered
             return;
         }
         servoTesterModal.close();

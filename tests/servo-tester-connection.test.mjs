@@ -149,24 +149,42 @@ describe('connecting', () => {
 test('the confirmation starts the tester on Yes only, and not over another connection', () => {
     const run = (connected, ...buttons) => {
         const clicks = {};
-        const modal = { isOpen: false, setTitle: () => modal, open() { modal.isOpen = true; }, close() { modal.isOpen = false; } };
+        let created = 0;
+        let home = 'body'; // where the content of the dialog is; destroy() removes the dialog with all that is in it
+        let options;
+        const modal = {
+            isOpen: false, open() { modal.isOpen = true; home = 'modal'; }, destroy() { assert.equal(home, 'body'); },
+            close() {
+                if (!modal.isOpen) return;
+                options.onClose();
+                modal.isOpen = false;
+                options.onCloseComplete();
+            },
+        };
         const GUI = { connected_to: false, connecting_to: false };
         const privateScope = { servoTester: { requested: false, rebootSent: true }, starts: 0, reConnect: () => privateScope.starts++ };
         const stubs = {
-            GUI, privateScope, i18n: { getMessage: key => key }, jBox: function () { return modal; },
-            $: selector => ({ on: (_, handler) => { clicks[selector] = handler; } }),
+            GUI, privateScope, i18n: { getMessage: key => key }, jBox: function (_type, given) { created++; options = given; return modal; },
+            $: selector => ({
+                on: (_, handler) => { clicks[selector] = handler; },
+                css() { return this; },
+                appendTo(target) { home = target; },
+            }),
         };
-        new Function(...Object.keys(stubs), cut('const servoTesterModal = ', 'privateScope.reConnect = function'))(...Object.values(stubs));
+        new Function(...Object.keys(stubs), cut('const servoTesterContent = ', 'privateScope.reConnect = function'))(...Object.values(stubs));
         clicks['#servotesterbutton a.connect']();
         GUI.connected_to = connected;
         buttons.forEach(button => clicks[`#servotester-${button}`]());
         assert.equal(modal.isOpen, false);
+        clicks['#servotesterbutton a.connect']();
+        clicks['#servotesterbutton a.connect']();
+        assert.equal(created, 2, 'a new dialog each time, not over an open one');
         assert.deepEqual(privateScope.servoTester, privateScope.starts ? { requested: true, rebootSent: false } : { requested: false, rebootSent: true });
         return privateScope.starts;
     };
     assert.equal(run(false, 'yes'), 1);
     assert.equal(run(false, 'no'), 0);
-    assert.equal(run(false, 'no', 'yes'), 0, 'while the modal fades out');
+    assert.equal(run(false, 'no', 'yes'), 0, 'already answered');
     assert.equal(run('COM3', 'yes'), 0);
 });
 
