@@ -176,12 +176,12 @@ test('Demo mode: the reboot into the tester keeps the SITL process, every other 
     const GUI = { connected_to: false, connecting_to: false, log() {}, tab_switch_cleanup() {}, defaultAllowedTabsWhenDisconnected: [] };
     const privateScope = {
         servoTester: {},
-        $port: { val: () => 'sitl-demo', find: () => ({ data: () => ({}) }), prop() {} },
+        $port: { val: () => 'sitl-demo', prop() {} },
         $baud: anything, ltmProtocolGate: anything, sensor_status() {},
     };
     const stubs = {
         GUI, privateScope, publicScope: {}, $: anything, i18n: anything, MSP: anything, timeout: anything, interval: anything,
-        mspQueue: anything, mspDeduplicationQueue: anything, javascriptProgrammingTab: {}, PortHandler: anything,
+        mspQueue: anything, mspDeduplicationQueue: anything, javascriptProgrammingTab: {}, PortHandler: { selected_port_name: $port => $port.val() },
         groundstation: { isActivated: () => false }, console: { log() {} }, setTimeout: code => code(),
         CONFIGURATOR: { connection: { connect: () => calls.push('connect'), disconnect() {} } },
         SITLProcess: { start: () => calls.push('start'), stop: () => calls.push('stop') },
