@@ -45,11 +45,11 @@ var defaultsDialogData = [
             },
             {
                 key: "ez_damping",
-                value: 103
+                value: 75
             },
             {
                 key: "ez_stability",
-                value: 105
+                value: 50
             },
             {
                 key: "ez_aggressiveness",
@@ -103,7 +103,7 @@ var defaultsDialogData = [
             },
             {
                 key: "tpa_breakpoint",
-                value: 1200
+                value: 1500
             },
             {
                 key: "platform_type",
@@ -163,11 +163,11 @@ var defaultsDialogData = [
             },
             {
                 key: "ez_damping",
-                value: 108
+                value: 75
             },
             {
                 key: "ez_stability",
-                value: 110
+                value: 50
             },
             {
                 key: "ez_aggressiveness",
@@ -236,7 +236,7 @@ var defaultsDialogData = [
             },
             {
                 key: "tpa_breakpoint",
-                value: 1200
+                value: 1500
             },
             {
                 key: "platform_type",
@@ -296,11 +296,11 @@ var defaultsDialogData = [
             },
             {
                 key: "ez_damping",
-                value: 115
+                value: 75
             },
             {
                 key: "ez_stability",
-                value: 100
+                value: 50
             },
             {
                 key: "ez_aggressiveness",
@@ -354,7 +354,7 @@ var defaultsDialogData = [
             },
             {
                 key: "tpa_breakpoint",
-                value: 1200
+                value: 1500
             },
             {
                 key: "platform_type",
