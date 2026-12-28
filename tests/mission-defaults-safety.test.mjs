@@ -14,7 +14,7 @@ const names = new Set(['altitudeToDisplay', 'resolveHomeElevationCm', 'homePosit
     'settleDraggedWaypoint', 'waypointPositionKey', 'settleLandingApproach',
     'convertLandingApproach', 'writeDefaultsToWaypoint', 'writeSpeedToWaypoint',
     'applySpeedToWaypoints', 'countSpeedWaypoints', 'showLandSpeedNotUpdatedWarning',
-    'resolveGroundsForDefaults']);
+    'resolveGroundsForDefaults', 'altitudeFlown']);
 const functions = [];
 function visit(node) {
     if (!node || typeof node !== 'object') return;
@@ -65,7 +65,7 @@ function harness() {
         groundBeforeDragCm: Promise.resolve(20000),
         mission: {get: () => state.items, updateWaypoint: wp => {state.writes++; state.items[wp.getNumber()] = wp;}, update() {}},
         wpListSelectableWaypoints: () => state.items.slice(),
-        MWNP: {WPTYPE: {WAYPOINT: 1, POSHOLD_TIME: 3, SET_POI: 5, LAND: 8}, P3: {ALT_TYPE: 0}},
+        MWNP: {WPTYPE: {WAYPOINT: 1, POSHOLD_UNLIM: 2, POSHOLD_TIME: 3, SET_POI: 5, LAND: 8}, P3: {ALT_TYPE: 0}},
         missionControlTab: {isBitSet: (value, bit) => !!(value & (1 << bit)), setBit: (value, bit, on) => on ? value | (1 << bit) : value & ~(1 << bit)},
         FC: {FW_APPROACH: {get: () => [approach]}, SAFEHOMES: {getMaxSafehomeCount: () => 0}},
         GUI: {log() {}}, i18n: {getMessage: key => key}, console: {warn() {}},

@@ -312,8 +312,10 @@ export function getMission3DFlightLegs(waypoints, stepLimit = MISSION_3D_WALK_ST
     return {legs: walk.legs, truncated: false, invalidJumps};
 }
 
+// A point of interest sits on the ground: the firmware turns the aircraft toward it but never
+// flies to it or uses its altitude, so drawing it at that altitude would suggest otherwise.
 export function getMission3DPlannedHeight(point, groundHeight, homeGroundHeight) {
-    if (point.isHome) return groundHeight;
+    if (point.isHome || point.action === MWNP.WPTYPE.SET_POI) return groundHeight;
     if (point.absoluteAltitude) return point.altitude;
     if (!Number.isFinite(homeGroundHeight)) return groundHeight + point.altitude;
     return homeGroundHeight + point.altitude;

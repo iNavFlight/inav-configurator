@@ -521,6 +521,12 @@ describe('Mission Planner 3D altitude and labels', () => {
         assert.equal(getMission3DPlannedHeight({isHome: true, absoluteAltitude: true, altitude: 620}, 500, 450), 500);
     });
 
+    test('draws a point of interest on the ground, whatever altitude it stores', () => {
+        assert.equal(getMission3DPlannedHeight({action: 5, absoluteAltitude: false, altitude: 120}, 500, 450), 500);
+        assert.equal(getMission3DPlannedHeight({action: 5, absoluteAltitude: true, altitude: 20}, 500, 450), 500);
+        assert.equal(getMission3DPlannedHeight({action: 1, absoluteAltitude: false, altitude: 120}, 500, 450), 570);
+    });
+
     test('formats home, numeric, and custom waypoint labels', () => {
         assert.equal(getMission3DPointLabel({isHome: true}), 'H');
         assert.equal(getMission3DPointLabel({isHome: false, number: 0}), '1');
