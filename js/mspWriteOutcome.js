@@ -13,7 +13,7 @@ export function refusedByFc(result) {
  * A write landed unless the queue dropped it (the literal false) or the FC
  * refused it.
  */
-function writeLanded(result) {
+export function writeLanded(result) {
     return result !== false && !refusedByFc(result);
 }
 
