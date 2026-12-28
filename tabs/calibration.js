@@ -7,11 +7,42 @@ import MSP from './../js/msp';
 import GUI from './../js/gui';
 import FC from './../js/fc';
 import timeout from './../js/timeouts';
+import { refusedByFc } from './../js/mspWriteOutcome';
 import interval from './../js/intervals';
 import i18n from './../js/localization';
 import jBox from 'jbox';
 
 const calibrationTab = {};
+
+// Module-scoped (not local to initialize()) so cleanup() below can close it too.
+let modalMagAlign;
+
+// Pure functions of their arguments -- module-scoped rather than redeclared on
+// every calibrationTab.initialize() call.
+function magAlignmentSettingsEqual(a, b) {
+    return a.every(function (setting, i) { return setting.value === b[i].value; });
+}
+
+function formatMagAlignment(alignment) {
+    var roll = alignment[0].value / 10;
+    var pitch = alignment[1].value / 10;
+    var yaw = alignment[2].value / 10;
+
+    if (roll === 0 && pitch === 0 && yaw === 0) {
+        var alignSetting = alignment[3];
+        var names = alignSetting.setting?.table?.values || [];
+        return names[alignSetting.value] || alignSetting.value;
+    }
+    return roll + ", " + pitch + ", " + yaw;
+}
+
+// The FC answers a calibration request with '!' while armed and does not start
+// it (fc_msp.c, MSP_ACC_CALIBRATION and siblings) - say so instead of "started".
+function logCalibrationStart(startedKey) {
+    return function (response) {
+        GUI.log(i18n.getMessage(refusedByFc(response) ? 'calibrationRefusedByFc' : startedKey));
+    };
+}
 
 calibrationTab.model = (function () {
     var publicScope = {},
@@ -57,6 +88,8 @@ calibrationTab.initialize = function (callback) {
         modalStart,
         modalStop,
         modalProcessing;
+
+    modalMagAlign = undefined; // reset the module-scoped modal handle for this tab session
 
     if (GUI.active_tab !== this) {
         GUI.active_tab = this;
@@ -118,6 +151,52 @@ calibrationTab.initialize = function (callback) {
         updateCalibrationSteps();
     }
 
+    // Reads the settings the firmware's compass-orientation auto-detect (run as
+    // part of MSP_MAG_CALIBRATION on capable boards, see hasCalibrationOrientationDetection)
+    // writes on success. Detection is confidence-gated and simply leaves these
+    // untouched on failure, so the caller must diff against a before/after snapshot
+    // to tell "detected" from "not confident enough".
+    //
+    // Known limitation: firmware doesn't expose a separate confidence/success flag over
+    // MSP, so a before==after result is ambiguous -- it could mean detection genuinely
+    // wasn't confident, OR it confidently redetected an orientation that was already
+    // correct (e.g. a previous manual wizard run). reportMagCalibrationOrientation()'s
+    // "not detected" modal wording is deliberately hedged to cover both cases; a real fix
+    // would need a firmware-side confidence flag added to the MSP response.
+    function getMagAlignmentSettings() {
+        return Promise.all([
+            mspHelper.getSetting("align_mag_roll"),
+            mspHelper.getSetting("align_mag_pitch"),
+            mspHelper.getSetting("align_mag_yaw"),
+            mspHelper.getSetting("align_mag"),
+        ]);
+    }
+
+    function reportMagCalibrationOrientation(beforePromise) {
+        Promise.all([beforePromise, getMagAlignmentSettings()]).then(function (result) {
+            var before = result[0], after = result[1];
+            var content;
+            if (magAlignmentSettingsEqual(before, after)) {
+                content = $('#modal-mag-align-not-detected');
+            } else {
+                $('#modal-mag-align-setting').text(formatMagAlignment(after));
+                content = $('#modal-mag-align-done');
+            }
+            modalMagAlign = new jBox('Modal', {
+                width: 460,
+                height: 200,
+                animation: false,
+                closeOnClick: true,
+                content: content
+            }).open();
+        }).catch(function (err) {
+            // MSP timeout/disconnect while reading the before/after alignment settings --
+            // without this, the calibration finishes silently with no follow-up modal at all.
+            console.error('Failed to read compass alignment settings after calibration:', err);
+            GUI.log(i18n.getMessage('magCalibOrientationReportFailed'));
+        });
+    }
+
     function checkFinishAccCalibrate() {
         if (calibrationTab.model.next() === null) {
             modalStop = new jBox('Modal', {
@@ -170,9 +249,7 @@ calibrationTab.initialize = function (callback) {
                 content: $('#modal-acc-processing')
             }).open();
 
-            MSP.send_message(MSPCodes.MSP_ACC_CALIBRATION, false, false, function () {
-                GUI.log(i18n.getMessage('initialSetupAccelCalibStarted'));
-            });
+            MSP.send_message(MSPCodes.MSP_ACC_CALIBRATION, false, false, logCalibrationStart('initialSetupAccelCalibStarted'));
 
             timeout.add('acc_calibration_timeout', function () {
                 $button.removeClass('disabled');
@@ -237,9 +314,11 @@ calibrationTab.initialize = function (callback) {
         }
 
         $('#mag_btn').on('click', function () {
-            MSP.send_message(MSPCodes.MSP_MAG_CALIBRATION, false, false, function () {
-                GUI.log(i18n.getMessage('initialSetupMagCalibStarted'));
-            });
+            // Snapshot before the spin so we can tell whether the firmware's
+            // auto-detect actually changed anything (see reportMagCalibrationOrientation).
+            var magAlignBefore = FC.hasCalibrationOrientationDetection() ? getMagAlignmentSettings() : null;
+
+            MSP.send_message(MSPCodes.MSP_MAG_CALIBRATION, false, false, logCalibrationStart('initialSetupMagCalibStarted'));
 
             var button = $(this);
 
@@ -263,13 +342,17 @@ calibrationTab.initialize = function (callback) {
 
                         modalProcessing.close();
                         GUI.log(i18n.getMessage('initialSetupMagCalibEnded'));
-                        
+
                         MSP.send_message(MSPCodes.MSP_CALIBRATION_DATA, false, false, updateSensorData);
                         interval.remove('compass_calibration_interval');
 
                         //Cleanup
                        //delete modalProcessing;
                         $('.jBox-wrapper').remove();
+
+                        if (magAlignBefore !== null) {
+                            reportMagCalibrationOrientation(magAlignBefore);
+                        }
                     }, 1000);
                 } else {
                     modalProcessing.content.find('.modal-compass-countdown').text(countdown);
@@ -279,9 +362,7 @@ calibrationTab.initialize = function (callback) {
         });
 
         $('#opflow_btn').on('click', function () {
-            MSP.send_message(MSPCodes.MSP2_INAV_OPFLOW_CALIBRATION, false, false, function () {
-                GUI.log(i18n.getMessage('initialSetupOpflowCalibStarted'));
-            });
+            MSP.send_message(MSPCodes.MSP2_INAV_OPFLOW_CALIBRATION, false, false, logCalibrationStart('initialSetupOpflowCalibStarted'));
 
             var button = $(this);
 
@@ -320,6 +401,12 @@ calibrationTab.initialize = function (callback) {
             modalStop.close();
         });
 
+        $('#modal-mag-align-done-ok, #modal-mag-align-not-detected-ok').on('click', function () {
+            if (modalMagAlign) {
+                modalMagAlign.close();
+            }
+        });
+
         // translate to user-selected language
        i18n.localize();
 
@@ -333,6 +420,12 @@ calibrationTab.initialize = function (callback) {
 };
 
 calibrationTab.cleanup = function (callback) {
+    // reportMagCalibrationOrientation() can leave this open if the user switches tabs
+    // before dismissing it -- without this, it stays visible over whatever tab they land on.
+    if (modalMagAlign) {
+        modalMagAlign.close();
+    }
+
     if (callback) callback();
 };
 

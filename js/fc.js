@@ -12,7 +12,7 @@ import OutputMappingCollection from './outputMapping';
 import SafehomeCollection from './safehomeCollection';
 import FwApproachCollection from './fwApproachCollection';
 import GeozoneCollection from './geozoneCollection';
-import { PLATFORM } from './model';
+import { PLATFORM, PID_TYPE } from './model';
 import VTX from './vtx';
 import BitHelper from './bitHelper';
 import { FLIGHT_MODES } from './flightModes';
@@ -32,6 +32,10 @@ var FC = {
     RC_tuning: null,
     AUX_CONFIG: [],
     AUX_CONFIG_IDS: [],
+    // Raw MSP_BOXIDS order, unfiltered. Firmware's packBoxModeFlags() sets
+    // CONFIG.mode bit i for the i-th entry of this order (fc_msp_box.c
+    // activeBoxIds[]) - use this, not the filtered AUX_CONFIG_IDS, to resolve bits.
+    AUX_CONFIG_IDS_RAW: [],
     MODE_RANGES: null,
     ADJUSTMENT_RANGES: null,
     SERVO_CONFIG: null,
@@ -49,6 +53,8 @@ var FC = {
     SERVO_DATA: null,
     GPS_DATA: null,
     ADSB_VEHICLES: null,
+    ADSB_LIMITS: null,
+    ADSB_WARNING_ICAO: null,
     MISSION_PLANNER: null,
     ANALOG: null,
     ARMING_CONFIG: null,
@@ -88,6 +94,9 @@ var FC = {
     EZ_TUNE: null,
     FLIGHT_MODES: null,
     GEOZONES: null,
+    DRONECAN_NODES: [],
+    DRONECAN_ASYNC_REQUEST: null,
+    DRONECAN_ASYNC_RESULT: null,
 
     restartRequired: false,
     MAX_SERVO_RATE: 125,
@@ -99,6 +108,19 @@ var FC = {
     isMultirotor: function () {
         return (this.MIXER_CONFIG.platformType == PLATFORM.MULTIROTOR || this.MIXER_CONFIG.platformType == PLATFORM.TRICOPTER);
     },
+    // Airplanes, rovers and boats run the fixed-wing navigation controllers, whatever pid_type says
+    usesFixedWingNavPids: function () {
+        return (this.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE ||
+            this.MIXER_CONFIG.platformType == PLATFORM.ROVER ||
+            this.MIXER_CONFIG.platformType == PLATFORM.BOAT);
+    },
+    // MSP2_PID serves pidBank(), which follows pid_type instead
+    usesFixedWingPidBank: function (pidType) {
+        if (pidType == PID_TYPE.AUTO) {
+            return this.usesFixedWingNavPids();
+        }
+        return (pidType == PID_TYPE.PIFF);
+    },
     isRpyFfComponentUsed: function () {
         return true; // Currently all planes have roll, pitch and yaw FF
     },
@@ -106,6 +128,36 @@ var FC = {
         return true; // Currently all platforms use D term
     },
     resetState: function () {
+        // MassZero thermal camera. MZTC_CONFIG mirrors the 15 byte
+        // MSP2_MZTC_CONFIG payload. MZTC_STATUS stays null until the flight
+        // controller answers MSP2_MZTC_STATUS.
+        this.MZTC_CONFIG = {
+            enabled: 0,
+            port: 1,
+            baudrate: 8,
+            mode: 1,
+            update_rate: 9,
+            palette_mode: 0,
+            auto_shutter: 2,
+            digital_enhancement: 50,
+            spatial_denoise: 50,
+            temporal_denoise: 50,
+            brightness: 50,
+            contrast: 50,
+            zoom_level: 0,
+            mirror_mode: 0,
+            ffc_interval: 5
+        };
+
+        this.MZTC_STATUS = null;
+
+        // Clear on every reset: bit positions are only valid for the connection
+        // that reported them, so a dropped MSP_BOXIDS on reconnect must not leave
+        // getModeId() resolving against a stale controller's box layout.
+        this.AUX_CONFIG = [];
+        this.AUX_CONFIG_IDS = [];
+        this.AUX_CONFIG_IDS_RAW = [];
+
         this.SENSOR_STATUS = {
             isHardwareHealthy: 0,
             gyroHwStatus: 0,
@@ -136,6 +188,7 @@ var FC = {
             multiType: 0,
             msp_version: 0, // not specified using semantic versioning
             capability: 0,
+            capabilities: 0,
             cycleTime: 0,
             i2cError: 0,
             activeSensors: 0,
@@ -207,6 +260,7 @@ var FC = {
             // tabs/auxiliary.js pairs them by position, so an unrecognized id must be
             // dropped from both, not just from the name list.
             const ids = this.AUX_CONFIG_IDS;
+            this.AUX_CONFIG_IDS_RAW = ids.slice();
             this.AUX_CONFIG = [];
             this.AUX_CONFIG_IDS = [];
             for ( let i = 0; i < ids.length; i++ ) {
@@ -216,6 +270,20 @@ var FC = {
                     this.AUX_CONFIG_IDS.push(ids[i]);
                 }
             }
+        };
+
+        // Whether a serial port is assigned to the MZTC thermal camera. This
+        // doubles as the capability check for every MZTC control: firmware
+        // without the driver can never report the MZTC_CAMERA port function,
+        // and firmware with it ignores MZTC commands until the port is
+        // assigned. Needs FC.SERIAL_CONFIG populated (mspHelper.loadSerialPorts).
+        this.isMztcPortAssigned = function () {
+            const ports = this.SERIAL_CONFIG?.ports;
+            if (!Array.isArray(ports)) {
+                return false;
+            }
+
+            return ports.some(port => port.functions?.includes('MZTC_CAMERA'));
         };
 
         this.MODE_RANGES = [];
@@ -229,6 +297,22 @@ var FC = {
         this.GLOBAL_VARIABLES_STATUS = new GlobalVariablesStatus();
         this.PROGRAMMING_PID         = new ProgrammingPidCollection();
         this.PROGRAMMING_PID_STATUS  = new ProgrammingPidStatus();
+
+        /*
+         * What the Smart ESC driver reports about itself. `supported` starts
+         * false and is set by the first reply: firmware built without the driver
+         * answers MSP2_INAV_ESC_SRXL2_STATUS as an unsupported command, which is
+         * what tells the Configurator not to offer the protocol or the port
+         * function on that board.
+         */
+        this.SRXL2_STATUS = {
+            supported: false,
+            phase: 0,
+            connected: false,
+            lastResult: 0,
+            ports: 0,
+            motors: 0
+        };
 
         this.MIXER_CONFIG = {
             yawMotorDirection: 0,
@@ -255,6 +339,7 @@ var FC = {
             gyroscope: [0, 0, 0],
             accelerometer: [0, 0, 0],
             magnetometer: [0, 0, 0],
+            magnetometerUnaligned: [0, 0, 0],
             altitude: 0,
             barometer: 0,
             sonar: 0,
@@ -287,13 +372,24 @@ var FC = {
             packetCount: 0,
             hwVersion: 0
         };
-        
+
         this.ADSB_VEHICLES = {
             vehiclesCount: 0,
             callsignLength: 0,
             vehiclePacketCount: 0,
             heartbeatPacketCount: 0,
             vehicles: []
+        };
+
+        this.ADSB_LIMITS = {
+            adsb_distance_alert: 0,
+            adsb_distance_warning: 0,
+            adsb_ignore_plane_above_me_limit: 0,
+        };
+
+        this.ADSB_WARNING_ICAO = {
+            icao: 0,
+            isAlert: 0,
         };
 
         this.MISSION_PLANNER = new WaypointCollection();
@@ -591,7 +687,7 @@ var FC = {
             sensitivityEnd: null,
             correctionCenter: null,
             correctionEnd: null,
-            weightCenter: null, 
+            weightCenter: null,
             weightEnd: null
         };
 
@@ -617,6 +713,10 @@ var FC = {
            items: [],
         };
 
+        this.DRONECAN_NODES = [];
+        this.DRONECAN_ASYNC_REQUEST = null;
+        this.DRONECAN_ASYNC_RESULT = null;
+
     },
     getOutputUsages: function() {
         return {
@@ -641,7 +741,6 @@ var FC = {
             {bit: 17, group: 'other', name: 'DASHBOARD', showNameInTip: true},
             {bit: 19, group: 'other', name: 'BLACKBOX', haveTip: true, showNameInTip: true},
             {bit: 28, group: 'other', name: 'PWM_OUTPUT_ENABLE', haveTip: true},
-            {bit: 26, group: 'other', name: 'SOFTSPI'},
             {bit: 29, group: 'other', name: 'OSD', haveTip: false, showNameInTip: false},
             {bit: 22, group: 'other', name: 'AIRMODE', haveTip: false, showNameInTip: false},
             {bit: 30, group: 'other', name: 'FW_LAUNCH', haveTip: false, showNameInTip: false},
@@ -667,13 +766,6 @@ var FC = {
     },
     isMotorOutputEnabled: function () {
         return this.isFeatureEnabled('PWM_OUTPUT_ENABLE', this.getFeatures());
-    },
-    getGpsProtocols: function () {
-        return [
-            'UBLOX',
-            'MSP',
-            'FAKE'
-        ];
     },
     getGpsBaudRates: function () {
         return [
@@ -706,6 +798,11 @@ var FC = {
             'CW 180° flip',
             'CW 270° flip'
         ];
+    },
+    // The one ESC protocol that is not a timer waveform: the motor is driven over a UART and takes no output pad
+    SRXL2_MOTOR_PROTOCOL: 7,
+    motorsUseTimers: function () {
+        return Number.parseInt(this.ADVANCED_CONFIG.motorPwmProtocol, 10) !== this.SRXL2_MOTOR_PROTOCOL;
     },
     getEscProtocols: function () {
         return {
@@ -768,6 +865,16 @@ var FC = {
                 defaultRate: 16000,
                 rates: {
                     16000: "16kHz"
+                }
+            },
+            7: {
+                /* Not a timer waveform: the ESC is driven over a UART, so the
+                 * output rate is the protocol's own and nothing here selects it. */
+                name: "SRXL2",
+                message: null,
+                defaultRate: 50,
+                rates: {
+                    50: "50Hz"
                 }
             }
         };
@@ -844,7 +951,7 @@ var FC = {
         var calibrated = true;
         var flagNames = FC.getArmingFlags();
 
-        if (this.CALIBRATION_DATA.accGain.X === 4096 && this.CALIBRATION_DATA.accGain.Y === 4096 && this.CALIBRATION_DATA.accGain.Z === 4096 && 
+        if (this.CALIBRATION_DATA.accGain.X === 4096 && this.CALIBRATION_DATA.accGain.Y === 4096 && this.CALIBRATION_DATA.accGain.Z === 4096 &&
             this.CALIBRATION_DATA.accZero.X === 0 && this.CALIBRATION_DATA.accZero.Y === 0 && this.CALIBRATION_DATA.accZero.Z === 0
            ) {
             calibrated = false;
@@ -857,6 +964,26 @@ var FC = {
         }
 
         return calibrated;
+    },
+    getMagnetometerCalibrated: function () {
+        // CALIBRATION_DATA is null until something actually requests MSP_CALIBRATION_DATA
+        // (e.g. visiting the Calibration tab) -- treat "we don't know yet" as NOT
+        // calibrated (fail-safe) rather than let a caller that forgot to load it silently
+        // treat an absent answer as a pass.
+        if (!this.CALIBRATION_DATA) {
+            return false;
+        }
+        // 1024 gain / 0 zero on all three axes is firmware's own "uncalibrated" sentinel --
+        // see sensors/compass.c's resetCompass() defaults and the matching check this
+        // mirrors (compassIsCalibrationComplete(), same three-axis test). If those defaults
+        // ever change, this needs to change with them.
+        return !(this.CALIBRATION_DATA.magGain.X === 1024 && this.CALIBRATION_DATA.magGain.Y === 1024 && this.CALIBRATION_DATA.magGain.Z === 1024 &&
+                 this.CALIBRATION_DATA.magZero.X === 0 && this.CALIBRATION_DATA.magZero.Y === 0 && this.CALIBRATION_DATA.magZero.Z === 0);
+    },
+    hasCalibrationOrientationDetection: function () {
+        // MSP_BOARD_INFO capabilities bit 2: set iff the firmware auto-detects the
+        // compass's mounting orientation as part of MSP_MAG_CALIBRATION.
+        return !!(this.CONFIG.capabilities & (1 << 2));
     },
     getUserControlMode: function () {
         return [
@@ -876,7 +1003,8 @@ var FC = {
             'Level',
             'Heading Hold',
             'Velocity Z',
-            'Nav Heading'
+            'Nav Heading',
+            'Auto Speed'
         ];
     },
     getRthAltControlMode: function () {
@@ -984,18 +1112,24 @@ var FC = {
         return this.getServoMixInputNames()[input];
     },
     getModeId: function (name) {
-
-        for (var i = 0; i < FC.AUX_CONFIG.length; i++) {
-            if (FC.AUX_CONFIG[i] == name)
-                return i;
+        // Resolve via permanentId against the raw box order (AUX_CONFIG_IDS_RAW),
+        // not the filtered AUX_CONFIG display list, so the index always matches
+        // firmware's actual CONFIG.mode bit position.
+        const mode = FLIGHT_MODES.find((m) => m.boxName === name);
+        if (!mode) {
+            return -1;
         }
-        return -1;
+        return FC.AUX_CONFIG_IDS_RAW.indexOf(mode.permanentId);
     },
     isModeBitSet: function (i) {
         return BitHelper.bit_check(this.CONFIG.mode[Math.trunc(i / 32)], i % 32);
     },
     isModeEnabled: function (name) {
-        return this.isModeBitSet(this.getModeId(name));
+        const modeId = this.getModeId(name);
+        if (modeId < 0) {
+            return false;
+        }
+        return this.isModeBitSet(modeId);
     },
     getBatteryProfileParameters: function () {
         return [

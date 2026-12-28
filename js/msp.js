@@ -21,6 +21,7 @@ const ALWAYS_ALLOWED_WRITE_NAMES = [
     'MSP_RESET_CONF', 'MSP_SET_RESET_CURR_PID',
     'MSP_SELECT_SETTING', 'MSP2_INAV_SELECT_BATTERY_PROFILE', 'MSP2_INAV_SELECT_MIXER_PROFILE',
     'MSP_WP_MISSION_SAVE', 'MSP_DATAFLASH_ERASE', 'MSP_OSD_CHAR_WRITE',
+    'MSP2_SET_MZTC_PRESET',      // explicit user-selected index, not FC-read configuration
     'MSP_SET_BOX',               // legacy, never sent by this Configurator
 ];
 
@@ -132,7 +133,7 @@ var MSP = {
     ledDirectionLetters:        ['n', 'e', 's', 'w', 'u', 'd'],        // in LSB bit order
     ledFunctionLetters:         ['i', 'w', 'f', 'a', 't', 'r', 'c', 'g', 's', 'b', 'l'], // in LSB bit order
     ledBaseFunctionLetters:     ['c', 'f', 'a', 'l', 's', 'g', 'r', 'h'], // in LSB bit
-    ledOverlayLetters:          ['t', 'o', 'b', 'n', 'i', 'w', 'e'], // in LSB bit
+    ledOverlayLetters:          ['t', 'o', 'b', 'n', 'i', 'w', 'e', 'v'], // in LSB bit
 
     last_received_timestamp:   null,
     analog_last_received_timestamp: null,
@@ -150,6 +151,10 @@ var MSP = {
 
     getCodeName(code) {
         return CODE_NAMES.get(code) || ('0x' + code.toString(16));
+    },
+
+    isWriteCode(code) {
+        return WRITE_CODES.has(code);
     },
 
     // Which unreadable response makes this write unsafe, or false if it is safe.
@@ -554,6 +559,9 @@ var MSP = {
     disconnect_cleanup() {
         this.state = 0; // reset packet state for "clean" initial entry (this is only required if user hot-disconnects)
         this.packet_error = 0; // reset CRC packet error counter for next session
+        this.last_received_timestamp = null;
+        this.analog_last_received_timestamp = null;
+        this.lastFrameReceivedMs = 0;
         this.parseFailures.clear(); // the next session re-reads everything from scratch
 
         this.callbacks_cleanup();

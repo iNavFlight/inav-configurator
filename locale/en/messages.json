@@ -10,11 +10,15 @@
         "message": "English",
         "_comment": "Don't translate!"
     },
-	  "language_bg": {
+    "language_it": {
+        "message": "Italiano",
+        "_comment": "Don't translate!"
+    },
+    "language_bg": {
         "message": "Български",
         "_comment": "Don't translate!"
     },
-	  "language_uk": {
+    "language_uk": {
         "message": "українська",
         "_comment": "Don't translate!"
     },
@@ -28,6 +32,14 @@
     },
     "language_ru": {
         "message": "Русский",
+        "_comment": "Don't translate!"
+    },
+    "language_sr": {
+        "message": "Srpski",
+        "_comment": "Don't translate!"
+    },
+    "language_es": {
+        "message": "Español",
         "_comment": "Don't translate!"
     },
     "language": {
@@ -189,6 +201,76 @@
     "tabGPS": {
         "message": "GPS"
     },
+    "tabDroneCAN": {
+        "message": "DroneCAN"
+    },
+    "dronecanColHealth": {
+        "message": "Health"
+    },
+    "dronecanColLastSeen": {
+        "message": "Last Seen"
+    },
+    "dronecanColMode": {
+        "message": "Mode"
+    },
+    "dronecanColName": {
+        "message": "Name"
+    },
+    "dronecanColNodeID": {
+        "message": "Node ID"
+    },
+
+    "dronecanNodesTitle": {
+        "message": "DroneCAN Nodes"
+    },
+    "dronecanNodeDetail": {
+        "message": "Node Detail"
+    },
+    "dronecanNoNodes": {
+        "message": "No DroneCAN nodes detected."
+    },
+    "dronecanBusConfig": {
+        "message": "Bus Configuration"
+    },
+    "dronecanBitrate": {
+        "message": "CAN Baud Rate"
+    },
+    "dronecanNodeId": {
+        "message": "FC Node ID"
+    },
+    "dronecanSave": {
+        "message": "Save & Reboot"
+    },
+    "dronecanNodeIdReservedWarning": {
+        "message": "Node IDs 126 and 127 are reserved for diagnostic tools. Are you sure?"
+    },
+    "dronecanNodeIdInvalid": {
+        "message": "Node ID must be a whole number between 1 and 127."
+    },
+    "dronecanDetailColProperty": {
+        "message": "Property"
+    },
+    "dronecanDetailColValue": {
+        "message": "Value"
+    },
+    "dronecanUseDnaServer": {
+        "message": "Enable Dynamic Node Allocation server"
+    },
+    "dronecanParamColIndex": {
+        "message": "#"
+    },
+    "dronecanParamColName": {
+        "message": "Name"
+    },
+    "dronecanParamColType": {
+        "message": "Type"
+    },
+    "dronecanParamColValue": {
+        "message": "Value"
+    },
+    "dronecanParamColRange": {
+        "message": "Range"
+    },
     "tabOutputs": {
         "message": "Outputs"
     },
@@ -216,11 +298,140 @@
     "tabSitl": {
         "message": "SITL"
     },
+    "tabMapGenerator": {
+        "message": "Map Generator"
+    },
+    "mapgenOutputSettings": {
+        "message": "Output Settings"
+    },
+    "mapgenTarget": {
+        "message": "Target"
+    },
+    "mapgenTerrainSource": {
+        "message": "Elevation Source"
+    },
+    "mapgenProvider": {
+        "message": "Provider"
+    },
+    "mapgenMapType": {
+        "message": "Map Type"
+    },
+    "mapgenGoogleWarning": {
+        "message": "Warning: Google might temporarily ban IPs after bulk downloads for 24 hours."
+    },
+    "mapgenOsmWarning": {
+        "message": "OSM Standard tile policy does not permit offline bulk export. Select ESRI, Google, or MapTiler (OSM Style) for SD/ZIP export."
+    },
+    "mapgenMaptilerKeyHelp": {
+        "message": "MapTiler requires a free API key to serve map tiles. Your key is saved automatically — you only need to enter it once. Free tier includes 5,000 sessions/month, which is plenty for personal use."
+    },
+    "mapgenProjectSettings": {
+        "message": "Project Settings"
+    },
+    "mapgenProjectName": {
+        "message": "Project Folder Name"
+    },
+    "mapgenMinZoom": {
+        "message": "Min Zoom"
+    },
+    "mapgenMaxZoom": {
+        "message": "Max Zoom"
+    },
+    "mapgenAreaUnit": {
+        "message": "Area Unit"
+    },
+    "mapgenSdCard": {
+        "message": "SD Card"
+    },
+    "mapgenLinkSD": {
+        "message": "Select SD Card Folder"
+    },
+    "mapgenChangeSd": {
+        "message": "Change SD Folder"
+    },
+    "mapgenEjectSD": {
+        "message": "Eject SD Card"
+    },
+    "mapgenNoSdLinked": {
+        "message": "No SD card folder selected"
+    },
+    "mapgenForceOverwrite": {
+        "message": "Force Overwrite existing tiles"
+    },
+    "mapgenStatusDefault": {
+        "message": "Draw a rectangle on the map to select your area."
+    },
+    "mapgenSyncToSD": {
+        "message": "Sync to SD Card"
+    },
+    "mapgenExportZip": {
+        "message": "Export as ZIP"
+    },
+    "mapgenSaveSettings": {
+        "message": "Save Settings"
+    },
+    "mapgenRestoreSettings": {
+        "message": "Restore Defaults"
+    },
+    "mapgenSyncTitle": {
+        "message": "Syncing to SD Card"
+    },
+    "mapgenConfirmSync": {
+        "message": "Confirm Sync"
+    },
+    "mapgenTileCache": {
+        "message": "Tile Cache"
+    },
+    "mapgenCacheEnabled": {
+        "message": "Enable local tile cache"
+    },
+    "mapgenCacheSize": {
+        "message": "Cache size:"
+    },
+    "mapgenCacheMaxSize": {
+        "message": "Max cache size"
+    },
+    "mapgenClearCache": {
+        "message": "Clear Cache"
+    },
     "sitlDemoMode": {
         "message": "Demo Mode"
     },
     "sitlResetDemoModeData": {
         "message": "Reset Demo Mode"
+    },
+    "sitlDownloadEeprom": {
+        "message": "Download EEPROM"
+    },
+    "sitlDeleteEeprom": {
+        "message": "Delete EEPROM"
+    },
+    "sitlEepromFileName": {
+        "message": "EEPROM File Name"
+    },
+    "sitlEepromActions": {
+        "message": "Actions"
+    },
+    "sitlWebAssemblyInfo": {
+        "message": "<br/><h4>SITL WebAssembly</h4><br/>SITL WebAssembly allows you to run INAV SITL directly in the browser without the need to install any additional software. <br/>This feature is <b>experimental</b> and may not work on all systems. If you encounter problems, please use the traditional SITL method and download the standalone Configurator for your system.<br/><b>Note:</b> The first start may take a while as the WebAssembly module needs to be downloaded and initialized.<br/>For Network functionality (UARTS 2-8, Simulator), a Websocket-To-Socket proxy server is necessary, please refer to <a href=\"https://github.com/iNavFlight/inav/blob/master/docs/SITL/SITL.md\">INAV SITL Documentation</a>."
+    },
+    "sitlEnableWasmProxy": {
+        "message": "Enable WebAssembly Proxy"
+    },
+    "sitlEnableWasmProxyHelp": {
+        "message": "If enabled, SITL tries to connect to a Websocket to Socket proxy running on the specified port. The proxy forwards data between SITL WebAssembly and the simulator running on the host system. If disabled all network functions (Simulator and UART 2-8) are disabled."
+    },
+    "sitlWasmProxyPort": {
+        "message": "WebAssembly Proxy Port"
+    },
+    "sitlWasmProxyPortHelp": {
+        "message": "Port number of the Websocket to Socket proxy running on the host system."
+    },
+    "sitlEepromFiles": {
+        "message": "EEPROM Files"
+    },
+    "sitlEepromFilesHelp": {
+        "message": "Here you can manage EEPROM files for SITL. You can download or delete existing EEPROM files."
     },
     "sitlOSNotSupported": {
         "message": "SITL is not supported on this operating system."
@@ -537,6 +748,9 @@
     "dfu_connect_message": {
         "message": "Please use the Firmware Flasher to access DFU devices"
     },
+    "webDfuPermission": {
+        "message": "Grant DFU device permission..."
+    },
     "dfu_erased_kilobytes": {
         "message": "Erased $1 kB of flash <span style=\"color: #37a8db\">successfully</span>"
     },
@@ -783,11 +997,17 @@
     "initialSetupMagCalibEnded": {
         "message": "Magnetometer calibration <span style=\"color: #37a8db\">finished</span>"
     },
+    "magCalibOrientationReportFailed": {
+        "message": "Could not read the compass alignment result after calibration -- check the connection and reopen this tab."
+    },
     "initialSetupOpflowCalibStarted": {
         "message": "Optic flow calibration started"
     },
     "initialSetupOpflowCalibEnded": {
         "message": "Optic flow calibration <span style=\"color: #37a8db\">finished</span>"
+    },
+    "calibrationRefusedByFc": {
+        "message": "<span style=\"color: red\">Calibration not started.</span> The flight controller refused it. It does not calibrate while armed: disarm and try again."
     },
     "initialSetupSettingsRestored": {
         "message": "Settings restored to <strong>default</strong>"
@@ -819,14 +1039,8 @@
     "featureTX_PROF_SEL": {
         "message": "Profile selection with TX stick command"
     },
-    "featureINFLIGHT_ACC_CAL": {
-        "message": "In-flight level calibration"
-    },
     "featureMOTOR_STOP": {
         "message": "Stop motors on low throttle"
-    },
-    "featureSERVO_TILT": {
-        "message": "Servo gimbal"
     },
     "featureBAT_PROFILE_AUTOSWITCH": {
         "message": "Automatic battery profile selection"
@@ -852,12 +1066,6 @@
     "featureGPSTip": {
         "message": "Configure port scenario first"
     },
-    "featureFAILSAFE": {
-        "message": "Apply failsafe settings on RX signal loss"
-    },
-    "featureSONAR": {
-        "message": "Sonar"
-    },
     "featureTELEMETRY": {
         "message": "Telemetry output"
     },
@@ -875,12 +1083,6 @@
     },
     "featureDASHBOARD": {
         "message": "OLED Screen Display"
-    },
-    "featureONESHOT125": {
-        "message": "ONESHOT ESC support"
-    },
-    "featureONESHOT125Tip": {
-        "message": "Disconnect flight battery and remove props before enabling."
     },
     "featurePWM_OUTPUT_ENABLE": {
         "message": "Enable motor and servo output"
@@ -900,17 +1102,11 @@
     "onboardLoggingBlackboxRate": {
         "message": "Portion of flight loop iterations to log (logging rate)"
     },
-    "featureCHANNEL_FORWARDING": {
-        "message": "Forward aux channels to servo outputs"
+    "onboardLoggingSecondaryGyroNotSaved": {
+        "message": "Secondary gyro setting was <span style=\"color: #e74c3c\">not saved</span>: the flight controller did not accept it. Nothing was written to EEPROM."
     },
-    "featureSOFTSPI": {
-        "message": "CPU based SPI"
-    },
-    "featurePWM_SERVO_DRIVER": {
-        "message": "External PWM servo driver"
-    },
-    "featurePWM_SERVO_DRIVERTip": {
-        "message": "Use external PCA9685 PWM driver to connect up to 16 servos to flight controller. PCA9685 has to be connected to enable this feature."
+    "onboardLoggingTerrainRateWarning": {
+        "message": "Terrain is enabled, not recommended to use more than 25% logging rate"
     },
     "featureRSSI_ADCTip": {
         "message": "RSSI is a measurement of signal strength and is very handy so you know when your aircraft is going out of range or if it is suffering RF interference."
@@ -929,12 +1125,6 @@
     },
     "featureFW_AUTOTRIMTip": {
         "message": "When flying in a stabilized mode, continuously adjust the servo midpoints so that the airplane keeps flying straight when switching to manual mode. Requires GPS."
-    },
-    "featureDYNAMIC_FILTERS": {
-        "message": "Dynamic Gyro Filters"
-    },
-    "featureDYNAMIC_FILTERSTip": {
-        "message": "Use automatic FFT gyro analysis to setup notch filters to attenuate gyro noise. Should be enabled all the time!"
     },
     "configurationFeatureEnabled": {
         "message": "Enabled"
@@ -1079,6 +1269,24 @@
     },
     "configurationCurrentOffset": {
         "message": "Offset in millivolt steps"
+    },
+    "configurationIna226I2cBus": {
+        "message": "INA226 I2C Bus"
+    },
+    "configurationIna226I2cBusHelp": {
+        "message": "Hardware I2C bus connected to the INA226."
+    },
+    "configurationIna226I2cAddress": {
+        "message": "INA226 I2C Address"
+    },
+    "configurationIna226I2cAddressHelp": {
+        "message": "7-bit I2C address in decimal. 64 is 0x40 and 79 is 0x4F."
+    },
+    "configurationIna226ShuntResistance": {
+        "message": "INA226 Shunt Resistance (µΩ)"
+    },
+    "configurationIna226ShuntResistanceHelp": {
+        "message": "Shunt resistor value in micro-ohms (µΩ) used to calculate current."
     },
     "configurationBatteryMultiwiiCurrent": {
         "message": "Enable support for legacy Multiwii MSP current output"
@@ -1251,6 +1459,12 @@
     "configurationLaunchClimbAngleHelp": {
         "message": "Climb angle (attitude of model, not climb slope) for launch sequence (degrees), is also restrained by global max_angle_inclination_pit. Default: 18 [5-45]"
     },
+    "configurationLaunchManual": {
+        "message": "Manual Throttle Launch"
+    },
+    "configurationLaunchManualHelp": {
+        "message": "Allows launch with throttle controlled directly by throttle stick. Launch control only levels wings and maintains climb pitch during launch. IF USED WITHOUT A GPS LOCK plane must be launched immediately after throttle is increased to avoid issues with climb out stabilisation and the launch ending sooner than expected."
+    },
     "configuration3d": {
         "message": "Reversible motors"
     },
@@ -1280,6 +1494,9 @@
     },
     "configurationGPSProtocol": {
         "message": "Protocol"
+    },
+    "gpsDroneCANInfo": {
+        "message": "GPS is provided via DroneCAN. Configure bus settings on the DroneCAN tab. Serial port and baud rate do not apply."
     },
     "configurationGPSUseGalileo": {
         "message": "Gps use Galileo Satellites (EU)"
@@ -1422,6 +1639,9 @@
     "portsTelemetryDisabled": {
         "message": "Disabled"
     },
+    "portsBaudrateFromFC": {
+        "message": "$1 (from FC)"
+    },
     "portsFunction_MSP": {
         "message": "MSP"
     },
@@ -1433,6 +1653,111 @@
     },
     "portsFunction_OPFLOW": {
         "message": "Optic flow"
+    },
+    "portsBaudFixedByProtocol": {
+        "message": "This protocol sets its own line rate and ignores this setting. SRXL2 opens at 115200, as the specification requires, then negotiates upwards during the handshake."
+    },
+    "portsFunction_ESC_SRXL2": {
+        "message": "Spektrum Smart ESC (SRXL2)"
+    },
+    "srxl2Info": {
+        "message": "The ESC signal wire goes to the TX pin of a port assigned to Spektrum Smart ESC, not to a motor pad, and carries telemetry back on the same wire. One ESC per port: a model with several motors needs a port each, assigned in motor order, so motor 1 is the lowest-numbered port."
+    },
+    "srxl2ProtocolAutoSet": {
+        "message": "ESC protocol set to SRXL2, to match the port assigned to Spektrum Smart ESC. Change it in the Outputs tab if that is not what you wanted."
+    },
+    "srxl2ProtocolNotSet": {
+        "message": "A port is assigned to Spektrum Smart ESC, but the ESC protocol above is not SRXL2 - so the port is never opened and the motor is not driven. Set the protocol to SRXL2, then save and reboot. Assigning the port and choosing the protocol are two separate settings."
+    },
+    "srxl2NoPort": {
+        "message": "No port is assigned to Spektrum Smart ESC. Assign one in the Ports tab, or the motor will not be driven at all - this protocol has no fallback to PWM, because the pin is not a timer output."
+    },
+    "srxl2TooFewPorts": {
+        "message": "This model has $1 motors but the board opened only $2 SRXL2 port(s). One ESC needs one port, so assign one per motor in the Ports tab. The board will refuse to arm until they match."
+    },
+    "srxl2PortCountOpenNoMixer": {
+        "message": "SRXL2 ports open on the board: $1. Choose a model in the Mixer tab to set how many motors it has."
+    },
+    "srxl2PortCountOpen": {
+        "message": "SRXL2 ports open on the board: $1, for $2 motor(s). Motor 1 uses the lowest-numbered port."
+    },
+    "srxl2PortNeedsReboot": {
+        "message": "$1 port(s) assigned to Spektrum Smart ESC, but the board has not opened any. Ports are opened at startup - save and reboot."
+    },
+    "srxl2PortCount": {
+        "message": "Ports assigned to Spektrum Smart ESC: $1. Motor 1 uses the lowest-numbered of them."
+    },
+    "srxl2Telemetry": {
+        "message": "Read telemetry from the ESC"
+    },
+    "srxl2TelemetryHelp": {
+        "message": "Telemetry shares the throttle wire, so unlike a conventional ESC there is no port to leave unassigned. Turn this off to read nothing from the ESC."
+    },
+    "portsBaudAuto": {
+        "message": "auto"
+    },
+    "srxl2TelemetryRate": {
+        "message": "Ask the ESC for telemetry"
+    },
+    "srxl2TelemetryRateHelp": {
+        "message": "The reply shares the throttle wire with the control data, so a faster rate leaves the bus less headroom. Only the RPM filter benefits from the faster settings; everything else is a display and reads fine at a few hertz."
+    },
+    "srxl2ReverseEnable": {
+        "message": "Thrust reverse"
+    },
+    "srxl2ReverseEnableHelp": {
+        "message": "Turn on only if the ESC is programmed for reverse. Once on, assign the THRUST REVERSE mode to a switch in the Modes tab - that is what actually engages it in flight."
+    },
+    "srxl2ReverseChannel": {
+        "message": "Thrust Reverse: ESC channel"
+    },
+    "srxl2ReverseChannelHelp": {
+        "message": "Which channel on the SRXL2 wire carries the reverse signal to the ESC. This is NOT a transmitter channel - it must match the ESC's own \"Thrust Rev.\" parameter, because nothing on the wire advertises it. Spektrum allow channels 5 to 9 and ship channel 7 by default. Set 0 if the ESC has no reverse. To fly with it, assign the THRUST REVERSE mode to a switch in the Modes tab."
+    },
+    "srxl2CalibrateTitle": {
+        "message": "Throttle range calibration"
+    },
+    "srxl2CalibrateWarning": {
+        "message": "REMOVE THE PROPELLER. This presents full throttle to the ESC. The battery must be disconnected to start: the ESC only learns its endpoints as it powers up."
+    },
+    "srxl2CalibrateAck": {
+        "message": "The propeller is removed and the battery is disconnected"
+    },
+    "srxl2CalibrateRefused": {
+        "message": "The flight controller refused to start the calibration."
+    },
+    "srxl2CalibrateRefusedArmed": {
+        "message": "Refused: the aircraft is armed. Disarm first - this sequence presents full throttle."
+    },
+    "srxl2CalibrateRefusedNoPort": {
+        "message": "Refused: no SRXL2 ESC port is open. Assign one in the Ports tab, set the motor protocol to SRXL2, and reboot."
+    },
+    "srxl2CalibrateRefusedBattery": {
+        "message": "Refused: the battery is connected. The ESC only learns its throttle range as it powers up, so it has to start with the pack out."
+    },
+    "srxl2CalibrateRefusedNoSensor": {
+        "message": "Refused: this board cannot sense battery voltage, so it cannot tell when the ESC powers up. Use esc_calibrate high / low from the CLI instead."
+    },
+    "srxl2CalibrateStart": {
+        "message": "Start calibration"
+    },
+    "srxl2CalibrateAbort": {
+        "message": "Abort"
+    },
+    "srxl2CalibrateConnect": {
+        "message": "Full throttle is on the wire. Connect the battery now."
+    },
+    "srxl2CalibrateHeard": {
+        "message": "The ESC has power. Holding full throttle while it accepts the high endpoint."
+    },
+    "srxl2CalibrateLow": {
+        "message": "Throttle lowered. Listen for the cell count, then one long tone."
+    },
+    "srxl2CalibrateDone": {
+        "message": "Finished. A long tone from the ESC means the range was stored."
+    },
+    "srxl2CalibrateAborted": {
+        "message": "Aborted. Throttle returned to normal control."
     },
     "portsFunction_ESC": {
         "message": "ESC output/telemetry"
@@ -1500,6 +1825,57 @@
     "portsFunction_HEADTRACKER": {
         "message": "Serial Headtracker"
     },
+    "portsFunction_MZTC_CAMERA": {
+        "message": "MassZero Thermal Camera"
+    },
+    "osdElement_MZTC_STATUS": {
+        "message": "Thermal Camera Status"
+    },
+    "configurationThermalCamera": {
+        "message": "MassZero Thermal Camera"
+    },
+    "configurationThermalCameraNote": {
+        "message": "Assign MZTC_CAMERA to a UART in the Ports tab to enable the camera. The port and its baud rate are set there. The camera ships at 115200. Compatible modules and how to identify them are listed in the <a href=\"https://github.com/iNavFlight/inav/pull/12172\" target=\"_blank\">thermal camera documentation</a>, docs/MassZero_Thermal_Camera.md in the firmware repository."
+    },
+    "configurationThermalCameraPreset": {
+        "message": "Purpose preset"
+    },
+    "configurationThermalCameraPalette": {
+        "message": "Colour palette"
+    },
+    "configurationThermalCameraZoom": {
+        "message": "Digital zoom"
+    },
+    "configurationThermalCameraAdvanced": {
+        "message": "Advanced image tuning"
+    },
+    "configurationThermalCameraMirror": {
+        "message": "Image mirroring"
+    },
+    "configurationThermalCameraBrightness": {
+        "message": "Brightness [0-100]"
+    },
+    "configurationThermalCameraContrast": {
+        "message": "Contrast [0-100]"
+    },
+    "configurationThermalCameraEnhancement": {
+        "message": "Digital enhancement [0-100]"
+    },
+    "configurationThermalCameraSpatialDenoise": {
+        "message": "Spatial denoising [0-100]"
+    },
+    "configurationThermalCameraTemporalDenoise": {
+        "message": "Temporal denoising [0-100]"
+    },
+    "configurationThermalCameraAutoShutter": {
+        "message": "Automatic shutter mode"
+    },
+    "configurationThermalCameraFFCInterval": {
+        "message": "Shutter interval [minutes]"
+    },
+    "portsFunction_CRSF_SENSOR": {
+        "message": "CRSF Sensor"
+    },
     "pidTuning_Other": {
         "message": "Other"
     },
@@ -1526,6 +1902,24 @@
     },
     "pidTuning_PIDother": {
         "message": "Additional PID Gains"
+    },
+    "pidTuningNavPidBankMismatchFixedWing": {
+        "message": "pid_type = $1 does not match the platform type. This tab shows and saves the fixed-wing PID bank, but navigation uses the multirotor gains, so Position Z, Velocity Z, Position XY, Velocity XY, Nav Heading and Auto Speed below have no effect. Tune nav_mc_pos_z_p, nav_mc_vel_z_*, nav_mc_pos_xy_p and nav_mc_vel_xy_* in the CLI instead."
+    },
+    "pidTuningNavPidBankMismatchMultirotor": {
+        "message": "pid_type = $1 does not match the platform type. This tab shows and saves the multirotor PID bank, but navigation uses the fixed-wing gains, so Position Z, Velocity Z, Position XY, Velocity XY, Nav Heading and Auto Speed below have no effect. Tune nav_fw_pos_z_*, nav_fw_pos_xy_*, nav_fw_pos_hdg_* and nav_fw_auto_speed_* in the CLI instead."
+    },
+    "pidTuningNavPidBankMismatchRoverBoat": {
+        "message": "pid_type = $1 does not match the platform type. This tab shows and saves the multirotor PID bank, but rover and boat navigation only uses the fixed-wing navigation heading gains, so Position Z, Velocity Z, Position XY, Velocity XY, Nav Heading and Auto Speed below have no effect. Tune nav_fw_pos_hdg_p, nav_fw_pos_hdg_i and nav_fw_pos_hdg_d in the CLI instead."
+    },
+    "pidTuningNavPidBankMismatchAutoPid": {
+        "message": "Setting pid_type to AUTO also switches the rate controller to PID with the multirotor Roll, Pitch, Yaw, Level and Heading Hold gains."
+    },
+    "pidTuningNavPidBankMismatchAutoPiff": {
+        "message": "Setting pid_type to AUTO also switches the rate controller to PIFF with the fixed-wing Roll, Pitch, Yaw, Level and Heading Hold gains."
+    },
+    "pidTuningNavPidBankMismatchAutoFromNone": {
+        "message": "With pid_type = NONE the rate controller is off, so Roll, Pitch, Yaw, Level and Heading Hold have no effect either. Setting pid_type to AUTO turns on the fixed-wing rate controller (PIFF) with the fixed-wing Roll, Pitch, Yaw, Level and Heading Hold gains."
     },
     "pidTuning_SelectNewDefaults": {
         "message": "Select New Defaults"
@@ -2193,6 +2587,12 @@
     "adjustmentsFunction60": {
         "message": "Fixed Wing Alt Control Response Adjustment"
     },
+    "adjustmentsFunction61": {
+        "message": "Thermal Camera Zoom Adjustment"
+    },
+    "adjustmentsFunction62": {
+        "message": "Thermal Camera Palette Adjustment"
+    },
     "adjustmentsSave": {
         "message": "Save"
     },
@@ -2243,6 +2643,15 @@
     },
     "mixerSaved": {
         "message": "Mixer <span style=\"color: #37a8db\">saved</span>"
+    },
+    "servoMixerRuleRefused": {
+        "message": "The flight controller refused servo mixer rule $1, input \"$2\". This board may not support that input."
+    },
+    "servoMixerNotSavedTitle": {
+        "message": "Mixer not saved"
+    },
+    "servoMixerNotSaved": {
+        "message": "The settings were not written to the flight controller's permanent memory, and it was not rebooted. Until it reboots, it uses the rules it accepted. Change or remove the refused rule, then save again."
     },
     "mixerWizard": {
         "message": "Motor Mixer Wizard"
@@ -2328,6 +2737,9 @@
     "magnetometerHead": {
         "message": "Alignment Tool"
     },
+    "magnetometerLoadFailed": {
+        "message": "The Alignment Tool did not receive its configuration from the flight controller. The connection stays open; switch to another tab and back to try again."
+    },
     "magnetometerHelp": {
         "message": "1. Adjust Flight Controller orientation to match physical orientation on the aircraft <u>according to \"direction\" arrow on the Flight Controller</u>.<br/>2. Adjust magnetometer model, or magnetometer chip, or magnetometer axes orientation to match physical orientation on the aircraft.<br/><strong>Note:</strong> Magnetometer orientation preset (align_mag) is relative to FC. Make sure to align FC first (align_board_pitch, align_board_roll, align_board_yaw).<br/>If preset is not used (orientation is set using align_mag_roll, align_mag_pitch and align_mag_yaw), then magnetometer orientation is independent."
     },
@@ -2396,6 +2808,9 @@
     },
     "cliInputPlaceholder": {
         "message": "Write your command here"
+    },
+    "cliInputPlaceholderBuilding": {
+        "message": "Building AutoComplete cache, please wait..."
     },
     "cliEnter": {
         "message": "CLI mode detected"
@@ -3450,6 +3865,12 @@
     "cruiseYawRateHelp": {
         "message": "This is the turning rate in Cruise and 3D Cruise."
     },
+    "cruiseLockOnLevel": {
+        "message": "Lock Course when Level"
+    },
+    "cruiseLockOnLevelHelp": {
+        "message": "Fixed wing only: When enabled, Course Hold / Cruise locks the new course only once the aircraft has rolled out level (below 10° bank) after a heading adjustment or a banked mode entry, so the course is not overshot while the aircraft is still turning. When disabled, the course locks as soon as the sticks are centered (legacy behaviour)."
+    },
     "cruiseManualThrottleLabel": {
         "message": "Allow manual throttle increase"
     },
@@ -3597,11 +4018,17 @@
     "wpRestartMissionHelp": {
         "message": "Sets restart behaviour for a WP mission when interrupted mid mission. START from first WP, RESUME from last active WP or SWITCH between START and RESUME each time WP Mode is reselected ON. SWITCH effectively allows resuming once only from a previous mid mission waypoint after which the mission will restart from the first waypoint."
     },
-    "wpTurnSmoothing": {
-        "message": "Waypoint Turn Smoothing"
+    "wpTurnMode": {
+        "message": "Waypoint Turn Mode"
     },
-    "wpTurnSmoothingHelp": {
-        "message": "Smooths turns during WP missions by switching to a loiter turn at waypoints. When set to ON the craft will reach the waypoint during the turn. When set to ON-CUT the craft will turn inside the waypoint without actually reaching it (cuts the corner)."
+    "wpTurnModeHelp": {
+        "message": "Fixed wing only: How the aircraft turns at waypoints during missions. DIRECT uses the classic reactive heading controller (legacy behaviour). The COORD modes fly the turn as an explicit coordinated arc of the aircraft's real turn radius (from speed and maximum navigation bank angle): COORD_FLYBY starts the turn early so the flight path joins the next leg smoothly without overshoot - the corner is cut and the waypoint is passed abeam instead of overflown. COORD_FLYOVER flies directly over the waypoint, then rolls out exactly on the line to the next waypoint. COORD_FLYINTO eases away from the corner before the waypoint and then crosses it already aligned on the outbound course (survey/mapping line entries). Autoland approach turns always fly COORD_FLYBY, regardless of this setting."
+    },
+    "wpTurnMaxLeadTime": {
+        "message": "Waypoint Turn Max Lead Time"
+    },
+    "wpTurnMaxLeadTimeHelp": {
+        "message": "Fixed wing COORD_FLYBY turns only: Limits how early before a waypoint the turn is allowed to start [ms]. The required lead time grows with speed and turn angle; a too-low cap forces late turn-ins and overshoot. Raise towards 12000 for sluggish models, lower towards 3000 to keep turns close to the waypoint [3000-12000]."
     },
     "navMotorStop": {
         "message": "Navigation Motor Stop Override"
@@ -3627,6 +4054,30 @@
     "altControlResponseHelp": {
         "message": "Adjusts the response of fixed wing altitude control as the target altitude is approached. Higher values will sharpen altitude control response but may also cause excessive overshoot or pitch instability if set too high."
     },
+    "minAutoSpeed": {
+        "message": "Minimum Allowed Speed"
+    },
+    "maxAutoSpeed": {
+        "message": "Maximum Allowed Speed"
+    },
+    "autoSpeedChannel": {
+        "message": "Speed Adjustment Channel Number"
+    },
+    "autoSpeedChannelHelp": {
+        "message": "Minimum channel = 4 which is Throttle (default)."
+    },
+    "autoSpeedThrSmoothing": {
+        "message": "Throttle Response Smoothing Factor"
+    },
+    "autoSpeedThrSmoothingHelp": {
+        "message": "Changes how smoothly the throttle responds in Auto speed mode. Increasing the setting makes throttle changes smoother but also reduces throttle response."
+    },
+    "autoSpeedLevelMinThr": {
+        "message": "Minimum Allowed Throttle In Level Flight"
+    },
+    "autoSpeedLevelMinThrHelp": {
+        "message": "Minimum throttle for LEVEL flight in auto speed mode when using ground speed as speed reference [us]. This should be set with just enough margin to avoid stalling. Throttle can go lower than this setting when pitching down to a minimum of nav_fw_min_thr."
+    },
     "waypointRadiusHelp": {
         "message": "This sets the distance away from a waypoint that triggers the waypoint as reached."
     },
@@ -3638,6 +4089,9 @@
     },
     "fixedWingNavigationConfiguration": {
         "message": "Fixed Wing Navigation Settings"
+    },
+    "fixedWingAutoSpeedConfiguration": {
+        "message": "Fixed Wing Auto Speed Settings"
     },
     "fixedWingLandingConfiguration": {
         "message": "Fixed Wing Landing Settings"
@@ -4011,6 +4465,12 @@
     "osd_home_position_arm_screen": {
         "message": "Home Position on Arming Screen"
     },
+    "osd_framerate_hz": {
+        "message": "OSD Framerate (Hz)"
+    },
+    "osd_framerate_hz_help": {
+        "message": "Target refresh rate for OSD elements in Hz. Each element is redrawn at approximately this rate. Values above 10 Hz provide no visible improvement for typical flight data but increase CPU load. Artificial horizon and telemetry are always updated every cycle regardless of this setting. Set to -1 for legacy behavior (one element per frame)."
+    },
     "osd_hud_settings": {
         "message": "Heads-up Display settings"
     },
@@ -4079,6 +4539,27 @@
     },
     "osdLayoutAlternative": {
         "message": "Alternative Layout #$1"
+    },
+    "osdLayoutTabDefault": {
+        "message": "Default"
+    },
+    "osdLayoutTabAlternative": {
+        "message": "ALT $1"
+    },
+    "osdElementSearch": {
+        "message": "Search elements"
+    },
+    "osdMoveInAllLayouts": {
+        "message": "Dragging moves the element in every layout"
+    },
+    "osdPositionsToAllLayouts": {
+        "message": "Use these positions in every layout"
+    },
+    "osdPositionsToAllLayoutsConfirm": {
+        "message": "Move the elements of the other layouts to where the $1 shows them? Elements it hides keep their places, and what each layout shows does not change."
+    },
+    "osdPositionsCopiedToAllLayouts": {
+        "message": "Positions copied to every layout"
     },
     "osdUnitImperial": {
         "message": "Imperial"
@@ -4220,6 +4701,9 @@
     },
     "osdGroupAltitude": {
         "message": "Altitude"
+    },
+    "osdGroupThermalCamera": {
+        "message": "Thermal Camera"
     },
     "osdGroupTimers": {
         "message": "Timers"
@@ -4427,6 +4911,12 @@
     },
     "osdElement_G_FORCE_Z_HELP": {
         "message": "Shows the g force in the Z axis (vertical)"
+    },
+    "osdElement_GPS_EXTRA_STATS": {
+        "message": "GPS Diagnostics"
+    },
+    "osdElement_GPS_EXTRA_STATS_HELP": {
+        "message": "Visible satellite count and locked satellite indicator(5 levels) for each constellation in this order: GPS–Galileo–BeiDou–GLONASS. Followed by SNR level (higher better)"
     },
     "osdElement_ROLL_PIDS": {
         "message": "Roll PIDs"
@@ -4686,6 +5176,9 @@
     "osdElement_OSD_RANGEFINDER": {
         "message": "Rangefinder distance"
     },
+    "osdElement_OSD_TERRAIN_AGL": {
+        "message": "Terrain AGL"
+    },
     "osdElement_COURSE_NEXT_GEOZONE": {
         "message": "Course to next Geozone"
     },
@@ -4797,6 +5290,15 @@
     "uploadedCharacters": {
         "message": "Uploaded $1 characters"
     },
+    "osdFontUploadFailed": {
+        "message": "<span style=\"color: red\">Failed</span> to upload the OSD font; the upload is incomplete, please try again"
+    },
+    "ErrorReadingFile": {
+        "message": "<span style=\"color: red\">Failed</span> to read the file"
+    },
+    "osdFontFileInvalid": {
+        "message": "<span style=\"color: red\">Failed</span> to load the font file; it is not a valid MCM font"
+    },
     "portsIdentifier": {
         "message": "Identifier"
     },
@@ -4866,6 +5368,90 @@
     "removeAllPointButtonSave": {
         "message": "Remove all points"
     },
+    "missionTitleSimulate": {
+        "message": "Show the track a fixed wing will actually fly"
+    },
+    "missionSimulationHead": {
+        "message": "Flight path simulation"
+    },
+    "missionSimulationSpeed": {
+        "message": "Cruise speed (m/s)"
+    },
+    "missionSimulationSpeedHelp": {
+        "message": "Read from fw_reference_airspeed when a flight controller is connected - the same speed the firmware uses for its own coordinated turn calculation when no airspeed sensor is fitted. Override it to see how the mission looks at another speed; the turn radius grows with the square of this figure. Note that nav_auto_speed and the per-waypoint speed do not apply to a fixed wing, which flies a throttle setting."
+    },
+    "missionSimulationLegendCruise": {
+        "message": "cruise"
+    },
+    "missionSimulationLegendTurn": {
+        "message": "turning"
+    },
+    "missionSimulationLegendApproach": {
+        "message": "landing approach"
+    },
+    "missionSimulationTurnRadius": {
+        "message": "Turn radius:"
+    },
+    "missionSimulationTime": {
+        "message": "Flight time:"
+    },
+    "missionSimulationDistance": {
+        "message": "Track length:"
+    },
+    "missionSimulationTooFewPoints": {
+        "message": "Add at least two waypoints to simulate the flight path."
+    },
+    "missionSimulationNoLandingHeading": {
+        "message": "Waypoint $1 lands without a landing heading, so no approach pattern is flown - the aircraft circles down onto the point. Set a landing heading to see the approach."
+    },
+    "missionSimulationNoApproachLength": {
+        "message": "Waypoint $1 has a landing heading, but the approach length is unknown. Connect the flight controller to read nav_fw_land_approach_length."
+    },
+    "missionSimulationApproachNoHome": {
+        "message": "Waypoint $1's approach and the mission use different altitude references, and without the home elevation they cannot be brought together. Set home to see the approach."
+    },
+    "missionSimulationApproachSuspect": {
+        "message": "Waypoint $1's approach lands $2 m away in altitude from the waypoint itself - its landing settings look corrupted. Check Approach Alt and Land Alt."
+    },
+    "missionSimulationApproachAnchored": {
+        "message": "Home is not set, so the approach profile is anchored at its landing altitude. The shape is right; set home for the firmware-exact altitude split."
+    },
+    "missionSimulationWaypointMissed": {
+        "message": "Waypoint $1 is passed at $2 m instead of being reached - the turn onto it is tighter than the aircraft flies."
+    },
+    "missionSimulationLegNotFlyable": {
+        "message": "Waypoint $1 is never reached: at $2 m turn radius the aircraft circles it instead of closing in."
+    },
+    "missionSimulationApproachAltitudes": {
+        "message": "Waypoint $1 has an approach altitude that is not above its landing altitude, so no approach can be drawn. Check the landing settings for this waypoint."
+    },
+    "missionSimulationDefaults": {
+        "message": "No flight controller connected: approach length and loiter radius fall back to the firmware defaults, so the approach shown is generic."
+    },
+    "missionSimulationBankCeiling": {
+        "message": "Turns are limited to $1 degrees of bank by max_angle_inclination_rll, below the angle navigation asks for, so they are wider than nav_fw_bank_angle alone suggests."
+    },
+    "missionSimulationSpeedEstimated": {
+        "message": "Cruise speed is an assumption: connect the flight controller to read fw_reference_airspeed, or set it to what your aircraft really cruises at. The turn radius depends on it squared."
+    },
+    "missionSimulationFixedWingOnly": {
+        "message": "This models a fixed wing. The connected aircraft is not one, so the track shown does not describe how it will fly."
+    },
+    "missionSimulationMultiMission": {
+        "message": "The flight path is simulated one mission at a time. Select a single mission to see it."
+    },
+    "missionSimulationJumps": {
+        "message": "This mission repeats waypoints with a jump, which the simulation does not follow, so flight time and track length are not shown. The track drawn is the first pass only."
+    },
+    "missionSimulationTruncated": {
+        "message": "The mission is longer than the simulation runs for, so the track stops part way and the figures are not shown."
+    },
+    "missionSimulationNoHomeElevation": {
+        "message": "This mission uses absolute altitudes, but the home elevation is unknown, so the vertical profile may be off. Set home to resolve it."
+    },
+    "missionSimulationDisclaimer": {
+        "message": "Altitudes and the landing approach follow the flight controller's own formulas. Turns are flown at the bank-limited radius: with nav_fw_wp_turn_smoothing ON or ON-CUT the aircraft starts its turn before the waypoint and curves inside the corner, which is not modelled here. Also not modelled: wind, holds (a POSHOLD point and the last waypoint of a mission are flown straight through, where the aircraft would circle), jumps, tracking back onto the leg line, and the pitch-held glide and flare over the last few metres, where the simulation stops. Assumes the aircraft follows its commanded track perfectly, so real turns start and finish more gently. A planning aid, not proof that a mission is safe to fly."
+    },
     "missionTotalInformationHead": {
         "message": "Total information"
     },
@@ -4873,7 +5459,7 @@
         "message": "Filename loaded:"
     },
     "missionTotalInfoDistance": {
-        "message": "Distance (m):"
+        "message": "Distance:"
     },
     "missionTotalInfoAvailablePoints": {
         "message": "Available Points"
@@ -4882,10 +5468,10 @@
         "message": "Mission valid"
     },
     "missionDefaultPointAlt": {
-        "message": "Alt (cm): "
+        "message": "Alt: "
     },
     "missionDefaultPointSpeed": {
-        "message": "Speed (cm/s): "
+        "message": "Speed: "
     },
     "missionDefaultSafeRangeSH": {
         "message": "Radius (m): "
@@ -4995,8 +5581,71 @@
     "missionSeaLevelRef": {
         "message": "Sea level Ref: "
     },
+    "missionWpListHead": {
+        "message": "Waypoints"
+    },
+    "missionWpListSelect": {
+        "message": "Waypoint:"
+    },
+    "missionWpListPrev": {
+        "message": "Previous waypoint"
+    },
+    "missionWpListNext": {
+        "message": "Next waypoint"
+    },
+    "missionWpListCount": {
+        "message": "$1 waypoint(s) in the mission"
+    },
+    "missionApplyNoElevation": {
+        "message": "Elevation lookup failed, altitudes were not changed"
+    },
+    "missionApplyMissionChanged": {
+        "message": "The mission changed while elevations were loading, nothing was saved"
+    },
+    "missionApplyViaHome": {
+        "message": "Sea level reference applied to $1 waypoint(s), converted via the home elevation"
+    },
+    "missionApplyViaTerrain": {
+        "message": "Sea level reference applied to $1 waypoint(s), converted via the terrain under each waypoint"
+    },
+    "missionApplyAltApplied": {
+        "message": "Default altitude applied to $1 waypoint(s)"
+    },
+    "missionApplySpeedApplied": {
+        "message": "Default speed applied to $1 waypoint(s)"
+    },
+    "missionApplyBelowGround": {
+        "message": "Warning: $1 waypoint(s) now sit below the ground, check the altitudes"
+    },
+    "missionApplySpeedLandTitle": {
+        "message": "Landing Speed Not Updated"
+    },
+    "missionApplySpeedLandSkipped": {
+        "message": "The default speed was not applied to this mission's LAND waypoint(s), since a landing usually needs a different speed than cruise. Set it directly on the waypoint if it needs to change."
+    },
     "missionElevation": {
         "message": "Elevation (m):"
+    },
+    "missionMap3DEmpty": {
+        "message": "No mission to display in 3D."
+    },
+    "missionMap3DCollisionWarning": {
+        "message": "Warning: Planned route intersects terrain."
+    },
+    "missionMap3DTerrainUnavailable": {
+        "message": "Terrain data unavailable: Route collision check could not be completed."
+    },
+    "missionMap3DHomeRequired": {
+        "message": "HOME is not set: Relative-altitude terrain checks are unavailable."
+    },
+    "missionMap3DRouteIncomplete": {
+        "message": "JUMP loops too long to follow: Route collision check covers only part of the mission."
+    },
+    "missionMap3DInvalidJump": {
+        "message": "A JUMP has settings the flight controller refuses to arm with: its legs are not shown or checked."
+    },
+    "missionMap3DUnavailable": {
+        "message": "3D view unavailable on this system."
     },
     "missionNA": {
         "message": "N/A"
@@ -5017,10 +5666,10 @@
         "message": "Fixed Wing landing settings:"
     },
     "missionFwApproachAlt": {
-        "message": "Approach Alt: (cm):"
+        "message": "Approach Alt:"
     },
     "missionFwLandAlt": {
-        "message": "Land Alt: (cm):"
+        "message": "Land Alt:"
     },
     "missionFwApproachDir": {
         "message": "Approach direction:"
@@ -5235,8 +5884,17 @@
     "eeprom_load_ok": {
         "message": "EEPROM <span style=\"color: #37a8db\">loaded</span>"
     },
+    "missionSearchAddressSrOnly": {
+        "message": "Search for address"
+    },
+    "missionCenterMapSrOnly": {
+        "message": "Center map on latest GPS fix"
+    },
     "confirm_delete_all_points": {
         "message": "Do you really want to delete all points?"
+    },
+    "confirm_delete_selected_point": {
+        "message": "Delete this waypoint?"
     },
     "confirm_delete_point_with_options": {
         "message": "Do you really want to delete this Waypoint with non-Geo JUMP/SET_HEAD/RTH options? \nIf yes, Non-Geo options attached will be removed also!"
@@ -5267,6 +5925,12 @@
     },
     "servoMixerAdd": {
         "message": "Add new mixer rule"
+    },
+    "servoMixRuleInvalidServoTargetTitle": {
+        "message": "Invalid servo target"
+    },
+    "servoMixRuleInvalidServoTarget": {
+        "message": "$1 servos are defined. Cannot output to servo #$2 because only $1 servos exist."
     },
     "platformType": {
         "message": "Platform type"
@@ -5775,6 +6439,9 @@
     "mspWriteBlockedAfterParseFailure": {
         "message": "<span style=\"color: red\">Not saved.</span> These settings come from the flight controller's $1 response, which could not be read this session, so writing them back is refused. Reconnect to try again."
     },
+    "mspWriteRejectedByFc": {
+        "message": "<span style=\"color: red\">Not saved.</span> The flight controller refused $1, so that change was not stored. For a setting, the value is usually outside the range the firmware accepts."
+    },
     "motor_direction_inverted": {
         "message": "Normal motor direction / Props-in configuration"
     },
@@ -5792,6 +6459,9 @@
     },
     "blackboxFields": {
         "message": "Blackbox fields"
+    },
+    "blackboxGyroSecondaryEnabled": {
+        "message": "Log secondary IMU (dual-gyro boards)"
     },
     "BLACKBOX_FEATURE_NAV_ACC": {
         "message": "Navigation accelerometer"
@@ -5951,6 +6621,24 @@
     },
     "ledStripEnableStrobeLightEffectText": {
         "message": "Enable strobe light effect"
+    },
+    "ledStripRainbowOverlay": {
+        "message": "Rainbow"
+    },
+    "ledStripRainbowSettingsTitle": {
+        "message": "Rainbow Overlay Settings"
+    },
+    "ledStripRainbowFreqLabel": {
+        "message": "Sweep Rate"
+    },
+    "ledStripRainbowFreqUnit": {
+        "message": "0-255"
+    },
+    "ledStripRainbowColorDeltaLabel": {
+        "message": "Color Delta"
+    },
+    "ledStripRainbowDeltaUnit": {
+        "message": "Degrees"
     },
     "ledStripOverlayTitle": {
         "message": "Overlay"
@@ -6576,6 +7264,156 @@
     "gpsOptionsAssistnowToken": {
         "message": "AssitNow Token"
     },
+    "googleLocationServices": {
+        "message": "Google Location & Weather Services"
+    },
+    "googleLocationApiKey": {
+        "message": "API Key"
+    },
+    "googleLocationTestButton": {
+        "message": "Test API key"
+    },
+    "googleLocationHelpButton": {
+        "message": "Help and setup instructions"
+    },
+    "googleLocationTestPending": {
+        "message": "Testing…"
+    },
+    "googleLocationTestSuccess": {
+        "message": "Success! Location: $1, $2 (accuracy: $3 m)"
+    },
+    "googleLocationTestNoKey": {
+        "message": "Please enter an API key first."
+    },
+    "googleLocationTestError": {
+        "message": "Error: $1"
+    },
+    "googleLocationTestGeocodingFail": {
+        "message": "Google Geocoding API unavailable: $1 — address search will use OpenStreetMap instead."
+    },
+    "googleLocationTestWeatherSuccess": {
+        "message": "Weather API OK"
+    },
+    "googleLocationTestWeather": {
+        "message": "Weather API OK — Wind: $1 $2"
+    },
+    "googleLocationTestWeatherFail": {
+        "message": "Weather API failed: $1 — Enable the Weather API in Google Cloud Console."
+    },
+    "googleLocationHelpTitle": {
+        "message": "Google Location & Weather Services"
+    },
+    "googleLocationHelpBenefit": {
+        "message": "With a Google API key, Mission Control can determine your approximate IP-based location before the flight controller has a GPS fix. It can also show current weather conditions for offline mission planning or the aircraft's GPS position."
+    },
+    "googleLocationHelpHowTitle": {
+        "message": "How to configure an API key:"
+    },
+    "googleLocationHelpStep1": {
+        "message": "Open the <a href='https://console.cloud.google.com/' target='_blank'>Google Cloud Console</a>."
+    },
+    "googleLocationHelpStep2": {
+        "message": "Create a project or select an existing project."
+    },
+    "googleLocationHelpStep3": {
+        "message": "Enable the Geolocation API, Geocoding API, and Weather API."
+    },
+    "googleLocationHelpStep4": {
+        "message": "Create an API key under APIs &amp; Services → Credentials."
+    },
+    "googleLocationHelpStep5": {
+        "message": "Restrict the key to the Geolocation, Geocoding, and Weather APIs, then paste it here."
+    },
+    "googleLocationHelpNote": {
+        "message": "The key is stored locally. Google API usage may be subject to quotas or billing; review your Google Cloud settings before enabling these services."
+    },
+    "googleLocationHelpClose": {
+        "message": "Close"
+    },
+    "apiLocationBannerPrefix": {
+        "message": "API location (IP-based)"
+    },
+    "apiLocationBannerCoordinates": {
+        "message": "Lat: $1  Lon: $2  (~$3 km)"
+    },
+    "apiLocationBannerWarning": {
+        "message": "accuracy may be low"
+    },
+    "addressSearchTitle": {
+        "message": "Search for Location"
+    },
+    "addressSearchPlaceholder": {
+        "message": "Enter address, city, or coordinates"
+    },
+    "addressSearchCancel": {
+        "message": "Cancel"
+    },
+    "addressSearchSubmit": {
+        "message": "Search"
+    },
+    "addressSearchConfirmation": {
+        "message": "Found: $1\nSource: $2\n\nMove to this location?"
+    },
+    "addressSearchNotFound": {
+        "message": "Address not found."
+    },
+    "addressSearchFailed": {
+        "message": "Search failed. Check your connection."
+    },
+    "conditionsInfoHead": {
+        "message": "Weather Conditions"
+    },
+    "conditionsInfoHeadSource": {
+        "message": "Weather — $1"
+    },
+    "conditionsSourceAircraft": {
+        "message": "Aircraft"
+    },
+    "conditionsSourceWaypoint": {
+        "message": "WP1"
+    },
+    "conditionsSourceMapCenter": {
+        "message": "Map Center"
+    },
+    "conditionsWaiting": {
+        "message": "Waiting for location…"
+    },
+    "conditionsWind": {
+        "message": "Wind: "
+    },
+    "conditionsGusts": {
+        "message": "Gusts: "
+    },
+    "conditionsWindDir": {
+        "message": "Direction: "
+    },
+    "conditionsTemp": {
+        "message": "Temperature: "
+    },
+    "conditionsFeelsLike": {
+        "message": "Feels like: "
+    },
+    "conditionsHumidity": {
+        "message": "Humidity: "
+    },
+    "conditionsUV": {
+        "message": "UV index: "
+    },
+    "conditionsPrecip": {
+        "message": "Precipitation: "
+    },
+    "conditionsThunder": {
+        "message": "Thunderstorm: "
+    },
+    "conditionsVisibility": {
+        "message": "Visibility: "
+    },
+    "conditionsCloud": {
+        "message": "Cloud cover: "
+    },
+    "conditionsUnavailable": {
+        "message": "Weather data unavailable"
+    },
     "gpsLoadAssistnowOfflineButton": {
         "message": "Load AssistNow Offline"
     },
@@ -6617,6 +7455,42 @@
     },
     "adsbHeartbeatTotalMessages": {
         "message": "Heartbeat msgs"
+    },
+    "adsbCallsign": {
+        "message": "Callsign"
+    },
+    "adsbAsl": {
+        "message": "Asl (m)"
+    },
+    "adsbHeading": {
+        "message": "Heading°"
+    },
+    "adsbType": {
+        "message": "Type"
+    },
+    "adsbAlt": {
+        "message": "Alt"
+    },
+    "adsbEmitter": {
+        "message": "Emitter"
+    },
+    "adsbAlert": {
+        "message": "Alert"
+    },
+    "adsbWarning": {
+        "message": "Warning"
+    },
+    "adsbNoWarning": {
+        "message": "None"
+    },
+    "adsbWarningIcao": {
+        "message": "Alert/Warning ICAO"
+    },
+    "adsbWarningType": {
+        "message": "Alert/Warning type"
+    },
+    "noVehicles": {
+        "message": "No vehicles"
     },
     "currentLanguage": {
         "message": "en"
@@ -6683,6 +7557,54 @@
     },
     "javascriptCompleteExample": {
         "message": "Complete Example"
+    },
+    "missionGridPatternTitle": {
+        "message": "Generate grid survey pattern (Ctrl+G)"
+    },
+    "missionGridDrawPrompt": {
+        "message": "Click on the map to draw a survey area polygon. Double-click to finish. Press Escape to cancel."
+    },
+    "missionGridSettingsTitle": {
+        "message": "Grid Survey Settings"
+    },
+    "missionGridSpacing": {
+        "message": "Line Spacing"
+    },
+    "missionGridAltitude": {
+        "message": "Altitude"
+    },
+    "missionGridSpeed": {
+        "message": "Speed"
+    },
+    "missionGridAngle": {
+        "message": "Sweep Angle"
+    },
+    "missionGridOvershoot": {
+        "message": "Overshoot"
+    },
+    "missionGridEndRTH": {
+        "message": "End with RTH"
+    },
+    "missionGridGenerate": {
+        "message": "Generate"
+    },
+    "missionGridNoWaypoints": {
+        "message": "No waypoints generated. Try adjusting spacing or area."
+    },
+    "missionGridWaypointCount": {
+        "message": "Waypoints: $1 (remaining capacity: $2)"
+    },
+    "missionGridTooManyWaypoints": {
+        "message": "Grid needs $1 waypoints but only $2 slots remaining. Reduce area or increase spacing."
+    },
+    "unsavedChanges": {
+        "message": "You have unsaved changes. Leave anyway?"
+    },
+    "loadExampleConfirm": {
+        "message": "You have unsaved changes. Load example anyway?"
+    },
+    "confirmSaveLogicConditions": {
+        "message": "Save $1 logic conditions to flight controller?"
     },
     "sensorProfileTitle": {
         "message": "Control profile — stores PID tuning, rates, and filtering settings"
@@ -6851,5 +7773,98 @@
     },
     "migrationMissingProfileWarning": {
         "message": "No migration profile available for version $1 → $2. Settings will be restored without conversion — some may fail or be ignored by the firmware."
+    },
+    "dronecanParamsLoading": {
+        "message": "Loading parameters..."
+    },
+    "dronecanNoParams": {
+        "message": "No parameters."
+    },
+    "dronecanParamWrite": {
+        "message": "Write"
+    },
+    "dronecanParamError": {
+        "message": "ERR"
+    },
+    "dronecanParamOutOfRange": {
+        "message": "Out of range"
+    },
+    "dronecanParamRangeMustBeBetween": {
+        "message": "Must be between $1 and $2"
+    },
+    "dronecanSaveToEeprom": {
+        "message": "Save to EEPROM"
+    },
+    "dronecanSaved": {
+        "message": "Saved!"
+    },
+    "dronecanFailed": {
+        "message": "Failed"
+    },
+    "dronecanRestartNode": {
+        "message": "Restart Node"
+    },
+    "dronecanRestarting": {
+        "message": "Restarting..."
+    },
+    "dronecanSecondsAgo": {
+        "message": "$1s ago"
+    },
+    "dronecanNameError": {
+        "message": "Error"
+    },
+    "accAlignTitle": {
+        "message": "Automatic Alignment Wizard"
+    },
+    "accAlignFinished": {
+        "message": "Board alignment <span style=\"color: #37a8db\">finished</span>"
+    },
+    "autoAlignWizardTitle": {
+        "message": "New: Auto Alignment Wizard"
+    },
+    "autoAlignWizardButton": {
+        "message": "Launch Wizard"
+    },
+    "accAlignStartText": {
+        "message": "Place the aircraft flat on the table, facing roughly north (+/- 20°).<br />For best results, try to put it as far from the computer screen as you can. Click OK after the aircraft is flat and pointing north."
+    },
+    "accAlign45Text": {
+        "message": "Please tilt the aircraft to about 45 degrees nose up. Then click the OK button while the aircraft is pitched nose up."
+    },
+    "accAlignEastText": {
+        "message": "Place the aircraft flat and pointing roughly <em>east</em>, then click OK."
+    },
+    "accAlignDoneBoardLabel": {
+        "message": "Board alignment set to"
+    },
+    "accAlignDoneCompassLabel": {
+        "message": "Compass alignment set to"
+    },
+    "accAlignCalibrationError": {
+        "message": "Accelerometer is not correctly calibrated for the current planet. Please use the calibration tab to calibrate for the local gravity."
+    },
+    "accAlignVerticalError": {
+        "message": "Readings did not match a supported mount. This can happen if the flight controller is mounted on its edge (sensor pointing sideways rather than up or down), if the board moved between the two readings, or if the nose wasn't raised close enough to 45 degrees. Please use a flat or upside-down mount and try again, or set the board alignment manually."
+    },
+    "accAlignMagUncalibratedError": {
+        "message": "The compass must be calibrated before its alignment can be determined. Please go to the <b>Calibration</b> tab and click <b>Calibrate Magnetometer</b>, then re-run this wizard."
+    },
+    "accAlignMagDisagreementError": {
+        "message": "The compass readings from the north and east positions don't agree. This usually means the aircraft wasn't actually facing north closely enough, or wasn't turned close enough to 90 degrees between the two readings. Please try again, facing as close to true north as you can."
+    },
+    "accAlignMagNoDataError": {
+        "message": "No compass reading was received from the flight controller. This may mean the connection is unstable, or the firmware on this board doesn't support the alignment wizard's compass data request. Please check the connection and try again, or update the firmware."
+    },
+    "accAlignTiltError": {
+        "message": "The second reading looks too similar to the first. Please make sure the nose is raised by about 45 degrees, then try again."
+    },
+    "accAlignNoMagDetected": {
+        "message": "N/A (no magnetometer detected)"
+    },
+    "magCalibOrientationTitle": {
+        "message": "Compass orientation <span style=\"color: #37a8db\">detected</span>"
+    },
+    "magCalibOrientationNotDetected": {
+        "message": "The compass alignment setting didn't change during that calibration spin. This usually means INAV wasn't confident enough to detect the mounting orientation -- but if it was already set correctly (e.g. from a previous run of this wizard), this is also what a successful, unchanged detection looks like. If your compass heading looks wrong on the Status tab, use the auto alignment wizard on the <b>Alignment</b> tab to set it manually."
     }
 }

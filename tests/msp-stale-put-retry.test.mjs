@@ -20,7 +20,7 @@
  * the request is sent once more.
  *
  * Runs the real js/msp.js, serial queue, dedup queue and MSPHelper with only
- * their import specifiers rewritten (tests/helpers/mspModules.mjs). Responses
+ * their import specifiers rewritten (tests/helpers/mspHelperLoader.mjs). Responses
  * are fed as real MSPv2 frames through MSP.read(). setTimeout is replaced by
  * node:test's mock timers where retries are involved, so 25 x 150 ms run
  * instantly.
@@ -31,18 +31,18 @@ import assert from 'node:assert/strict';
 
 import { dataModule } from './helpers/dataModule.mjs';
 import { makeHarness } from './helpers/harness.mjs';
-import { rewriteMspStack, rewriteMspHelper } from './helpers/mspModules.mjs';
+import { makeMspLoader } from './helpers/mspHelperLoader.mjs';
 
 const { repoRoot, rewriteAndWrite } = makeHarness(import.meta.url, 'msp-stale-put-retry.test.mjs', 'msp-stale-put-retry-');
 
-const mspUrls = rewriteMspStack(repoRoot, rewriteAndWrite);
+const { urls: mspUrls, loadMspHelper } = makeMspLoader(repoRoot, rewriteAndWrite);
 
 const SETTINGS_CACHE_ID = '__mspStalePutRetrySettingsCache';
 globalThis[SETTINGS_CACHE_ID] = new Map();
 
-const realMspHelperUrl = rewriteMspHelper(rewriteAndWrite, mspUrls, {
-    fc: dataModule('export default {};'),
-    gui: dataModule('export default { log() {} };'),
+const realMspHelperUrl = loadMspHelper({
+    FC: dataModule('export default {};'),
+    GUI: dataModule('export default { log() {} };'),
     i18n: dataModule('export default { getMessage(key) { return key; } };'),
     settingsCache: dataModule(`export default globalThis['${SETTINGS_CACHE_ID}'];`),
 });

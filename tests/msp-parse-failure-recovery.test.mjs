@@ -32,52 +32,22 @@
  * the code under test actually touches (MSPCodes, the MSP queue, the
  * deduplication queue, statistics) stays wired to the real modules; the
  * remaining imports, which no executed path reaches, become inert stubs. No
- * statement, expression or ordering in the code under test is touched.
+ * statement, expression or ordering in the code under test is touched. The
+ * loading is shared with tests/msp-error-response.test.mjs in
+ * tests/helpers/realMspStack.mjs.
  */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
-import { dataModule } from './helpers/dataModule.mjs';
-import { makeHarness } from './helpers/harness.mjs';
-import { rewriteMspStack, rewriteMspHelper } from './helpers/mspModules.mjs';
-
-const { repoRoot, rewriteAndWrite } = makeHarness(import.meta.url, 'msp-parse-failure-recovery.test.mjs', 'msp-parse-failure-');
-
-const mspUrls = rewriteMspStack(repoRoot, rewriteAndWrite);
+import { loadRealMspStack } from './helpers/realMspStack.mjs';
 
 // FC has to be controllable (the tests set up PID banks); everything below it
-// is only referenced from switch cases these tests never reach, so those
-// imports just have to resolve.
-const FC_STATE_ID = '__mspParseFailureFcState';
-globalThis[FC_STATE_ID] = { PIDs: [], FC_CONFIG: undefined };
-
-const fcStubUrl = dataModule(`
-    const FC = globalThis['${FC_STATE_ID}'];
-    export default FC;
-`);
-// GUI.log and i18n.getMessage are called on the parse-failure path, so these two
-// have to behave like the real thing rather than being inert.
-const guiStubUrl = dataModule(`
-    const GUI = { logged: [], log(message) { GUI.logged.push(message); } };
-    export default GUI;
-`);
-const i18nStubUrl = dataModule(`
-    const i18n = { getMessage(key) { return key; } };
-    export default i18n;
-`);
-
-const realMspHelperUrl = rewriteMspHelper(rewriteAndWrite, mspUrls, { fc: fcStubUrl, gui: guiStubUrl, i18n: i18nStubUrl });
-
-const { default: mspHelper } = await import(realMspHelperUrl);
-const { default: MSPCodes } = await import(mspUrls.mspCodes);
-const { default: MSP } = await import(mspUrls.msp);
-const { default: mspQueue } = await import(mspUrls.mspQueue);
-const { default: mspDeduplicationQueue } = await import(mspUrls.dedup);
-const { default: CONFIGURATOR } = await import(mspUrls.configurator);
-const { default: GUI } = await import(guiStubUrl);
-
-const FC = globalThis[FC_STATE_ID];
+// is only referenced from switch cases these tests never reach.
+const { repoRoot, FC, mspHelper, MSPCodes, MSP, mspQueue, mspDeduplicationQueue, CONFIGURATOR, GUI } =
+    await loadRealMspStack(import.meta.url, 'msp-parse-failure-recovery.test.mjs', 'msp-parse-failure-', { PIDs: [], FC_CONFIG: undefined });
 
 // Wires MSP.onConfigWriteBlocked, the same call configurator_main.js makes at startup.
 mspHelper.init();
@@ -231,7 +201,33 @@ function clearParseFailures() {
     MSP.parseFailures.clear();
 }
 
-test('every write code is classified - none falls through unnoticed', () => {
+// Declared protocol constants with no sender yet. Their conservative production
+// fallback stays in force; implementing a sender requires classifying its input.
+const unusedWriteNames = [
+    'MSP2_SET_MZTC_PALETTE', 'MSP2_SET_MZTC_ZOOM', 'MSP2_SET_MZTC_SHUTTER',
+    'MSP2_SET_MZTC_IMAGE_PARAMS', 'MSP2_SET_MZTC_CORRECTION', 'MSP2_SET_MZTC_VIGNETTING',
+];
+
+test('unused MZTC writes remain unused and conservatively blocked', () => {
+    const sources = ['js', 'tabs'].flatMap(dir =>
+        readdirSync(join(repoRoot, dir), { recursive: true })
+            .filter(file => file.endsWith('.js') && !(dir === 'js' && file === 'msp/MSPCodes.js'))
+            .map(file => readFileSync(join(repoRoot, dir, file), 'utf8'))
+    ).join('\n');
+    clearParseFailures();
+    MSP.parseFailures.add(MSPCodes.MSP_BOARD_INFO);
+    try {
+        for (const name of unusedWriteNames) {
+            assert.notEqual(MSPCodes[name], undefined);
+            assert.equal(sources.includes(name), false, `${name} now has a sender: classify its input source`);
+            assert.equal(MSP.blockedWriteSource(MSPCodes[name]), MSPCodes.MSP_BOARD_INFO);
+        }
+    } finally {
+        clearParseFailures();
+    }
+});
+
+test('every implemented write code is classified - none falls through unnoticed', () => {
     // A write nobody classified would be refused wholesale the moment anything
     // else fails to parse. That is the safe direction, but it is not the intended
     // behaviour, so adding an MSP write command must fail here until it is either
@@ -244,7 +240,8 @@ test('every write code is classified - none falls through unnoticed', () => {
     // probe the classification with one arbitrary failure in place instead.
     MSP.parseFailures.add(MSPCodes.MSP_BOARD_INFO); // a read no write hands back
 
-    const unclassified = writeNames.filter(name => MSP.blockedWriteSource(MSPCodes[name]) !== false);
+    const unclassified = writeNames.filter(name =>
+        !unusedWriteNames.includes(name) && MSP.blockedWriteSource(MSPCodes[name]) !== false);
 
     clearParseFailures();
     assert.deepEqual(
@@ -316,6 +313,8 @@ test('reads, reboot and live commands are never blocked', () => {
         // strand the motors spinning.
         'MSP_SET_MOTOR',
         'MSP_SET_RAW_RC',
+        // Only the user-selected preset index is sent, never parsed FC state.
+        'MSP2_SET_MZTC_PRESET',
         // Persists what is already on the FC; a refused write never got there.
         'MSP_EEPROM_WRITE',
     ];
@@ -346,7 +345,7 @@ test('a write is recognised however its name spells SET', () => {
         'MSPV2_SETTING', 'MSP2_COMMON_SETTING_INFO',
         'MSP_SET_REBOOT', 'MSP_SET_MOTOR', 'MSP_SET_RAW_RC', 'MSP_SET_RAW_GPS',
         'MSP_SET_HEAD', 'MSP_SET_RTC', 'MSP_RESET_CONF', 'MSP_SET_RESET_CURR_PID',
-        'MSP_SELECT_SETTING', 'MSP_SET_BOX',
+        'MSP_SELECT_SETTING', 'MSP_SET_BOX', 'MSP2_SET_MZTC_PRESET',
     ];
 
     clearParseFailures();
@@ -448,6 +447,46 @@ test('setSetting() on a blocked write stops the save chain without invoking the 
     clearParseFailures();
 });
 
+test('setSetting() does not advance the save chain when the queue drops the write after exhausting retries', async () => {
+    // The queue resolves (rather than rejects) with false when it gives up
+    // retrying - a congestion drop, not a rejected write. Mocking MSP.promise()
+    // directly exercises this without waiting out the queue's real retry delay.
+    const originalPromise = MSP.promise;
+    const originalGetSetting = mspHelper._getSetting;
+    MSP.promise = () => Promise.resolve(false);
+    mspHelper._getSetting = () => Promise.resolve({ index: 0, type: 'uint8_t' });
+
+    let callbackCalled = false;
+    const result = await mspHelper.setSetting('test_setting', 5, () => { callbackCalled = true; });
+
+    MSP.promise = originalPromise;
+    mspHelper._getSetting = originalGetSetting;
+
+    assert.equal(result, false, 'a dropped setting write must not be reported as saved');
+    assert.equal(callbackCalled, false, 'the save chain must not advance past a setting that never reached the FC');
+});
+
+test('setSetting() propagates an exception thrown by the success callback instead of swallowing it', async () => {
+    // Drives the encodeSetting() failure branch (unknown setting - no MSP
+    // traffic involved) rather than a real write, so this doesn't depend on
+    // the queue ever draining: setSetting() still runs callback() on that
+    // branch, and a bug in callback must surface either way.
+    const originalGetSetting = mspHelper._getSetting;
+    mspHelper._getSetting = () => Promise.resolve(undefined);
+
+    let rejected = false;
+    try {
+        await mspHelper.setSetting('nonexistent_setting', 5, () => { throw new Error('save chain bug'); });
+    } catch (error) {
+        rejected = true;
+        assert.equal(error.message, 'save chain bug');
+    }
+
+    mspHelper._getSetting = originalGetSetting;
+
+    assert.equal(rejected, true, 'a bug in the save chain must surface, not disappear like a refused write');
+});
+
 test('an unrelated page keeps saving after another page failed to load', () => {
     resetQueue();
     clearParseFailures();
@@ -476,4 +515,32 @@ test('reconnecting clears the block', () => {
     assert.equal(mspQueue.getLength(), 1, 'writes must work again after a reconnect');
 
     resetQueue();
+});
+
+test('sendLedStripConfig() stops mid-chain when the queue drops one LED\'s write', () => {
+    // Witnessed live on real hardware before this fix: with two LEDs queued,
+    // mocking MSP.send_message() to simulate the queue giving up on the
+    // first one (onFinish(false), same as a real exhausted-retries drop)
+    // let the chain advance to the second LED and then call
+    // onCompleteCallback anyway, as if both had landed.
+    FC.LED_STRIP = [
+        { x: 0, y: 0, functions: [], directions: [], color: 0 },
+        { x: 1, y: 1, functions: [], directions: [], color: 0 },
+    ];
+
+    const originalSendMessage = MSP.send_message;
+    const sentCodes = [];
+    MSP.send_message = function (code, data, callbackSent, callbackMsp) {
+        sentCodes.push(code);
+        callbackMsp(false);
+        return true;
+    };
+
+    let completed = false;
+    mspHelper.sendLedStripConfig(() => { completed = true; }, new Set([0, 1]));
+
+    MSP.send_message = originalSendMessage;
+
+    assert.equal(sentCodes.length, 1, 'a dropped write must not advance to the next LED');
+    assert.equal(completed, false, 'onCompleteCallback must not run when an LED write never landed');
 });
