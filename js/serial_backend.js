@@ -115,41 +115,43 @@ var SerialBackend = (function () {
 
 
         GUI.updateManualPortVisibility = function(){
-            var selected_port = privateScope.$port.find('option:selected');
-            if (selected_port.data().isManual || selected_port.data().isTcp || selected_port.data().isUdp) {
+            // No option may be selected (jQuery .val() with a value that has no <option>
+            // clears the selection); .data() of that empty match is undefined.
+            var portData = privateScope.$port.find('option:selected').data() || {};
+            if (portData.isManual || portData.isTcp || portData.isUdp) {
                 $('#port-override-option').show();
             }
             else {
                 $('#port-override-option').hide();
             }
 
-            if (selected_port.data().isTcp || selected_port.data().isUdp) {
+            if (portData.isTcp || portData.isUdp) {
                 $('#port-override-label').text("IP:Port");
             } else {
                 $('#port-override-label').text("Port");
             }
 
-            if (selected_port.data().isDFU || selected_port.data().isBle || selected_port.data().isTcp || selected_port.data().isUdp || selected_port.data().isSitl) {
+            if (portData.isDFU || portData.isBle || portData.isTcp || portData.isUdp || portData.isSitl) {
                 privateScope.$baud.hide();
             }
             else {
                 privateScope.$baud.show();
             }
 
-            if (selected_port.data().isBle || selected_port.data().isTcp || selected_port.data().isUdp || selected_port.data().isSitl) {
+            if (portData.isBle || portData.isTcp || portData.isUdp || portData.isSitl) {
                 $('.tab_firmware_flasher').hide();
             } else {
                 $('.tab_firmware_flasher').show();
             }
             var type = ConnectionType.Serial;
-            if (selected_port.data().isBle) {
+            if (portData.isBle) {
                 type = ConnectionType.BLE;
-            } else if (selected_port.data().isSitl && globalThis.__INAV_BROWSER_BUILD__) {
+            } else if (portData.isSitl && globalThis.__INAV_BROWSER_BUILD__) {
                 // Browser build talks to WASM SITL in-process via ccall, not TCP.
                 type = ConnectionType.serialEXT;
-            } else if (selected_port.data().isTcp || selected_port.data().isSitl) {
+            } else if (portData.isTcp || portData.isSitl) {
                 type = ConnectionType.TCP;
-            } else if (selected_port.data().isUdp) {
+            } else if (portData.isUdp) {
                 type = ConnectionType.UDP;
             }
             CONFIGURATOR.connection = connectionFactory(type, CONFIGURATOR.connection);
@@ -165,8 +167,8 @@ var SerialBackend = (function () {
         publicScope.$portOverride.val(store.get('portOverride', ''));
 
         privateScope.$port.on('change', function (target) {
-            var selected_port = privateScope.$port.find('option:selected');
-            if (selected_port.data().isDfuPermission) {
+            var portData = privateScope.$port.find('option:selected').data() || {};
+            if (portData.isDfuPermission) {
                 requestDfuPermission().then(() => PortHandler.check_usb_devices());
             }
             if (privateScope.$port.val() === ConnectionWebSerial.CHOOSE_PORT_ID) {
@@ -200,12 +202,14 @@ var SerialBackend = (function () {
                 // async aborts could desync.
                 const isIdle = (GUI.connected_to === false) && (GUI.connecting_to === false);
                 var selected_baud = parseInt(privateScope.$baud.val());
-                var selected_port = privateScope.$port.find('option:selected').data().isManual ?
-                    publicScope.$portOverride.val() :
-                        String(privateScope.$port.val());
+                var selected_port = PortHandler.selected_port_name(privateScope.$port, publicScope.$portOverride);
 
                 if (selected_port === 'DFU') {
                     GUI.log(i18n.getMessage('dfu_connect_message'));
+                }
+                else if (isIdle && selected_port === null) {
+                    // No option selected: nothing to connect to. Disconnecting still works.
+                    console.log('No port selected, not connecting');
                 }
                 else if (selected_port != '0') {
                     if (isIdle) {
@@ -250,17 +254,13 @@ var SerialBackend = (function () {
                         // Check for unsaved changes in JavaScript Programming tab
                         if (GUI.active_tab === javascriptProgrammingTab &&
                             javascriptProgrammingTab.isDirty) {
-                            console.log('[Disconnect] Checking for unsaved changes in JavaScript Programming tab');
-                            const confirmMsg = i18n.getMessage('unsavedChanges') ||
-                                'You have unsaved changes. Leave anyway?';
-
-                            if (!confirm(confirmMsg)) {
-                                console.log('[Disconnect] User cancelled disconnect due to unsaved changes');
-                                return; // Cancel disconnect
-                            }
-                            console.log('[Disconnect] User confirmed, proceeding with disconnect');
-                            // Clear isDirty flag so tab switch during disconnect doesn't show warning again
-                            javascriptProgrammingTab.isDirty = false;
+                            // confirmDiscard clears isDirty, so the landing-tab switch after disconnect does not prompt again
+                            javascriptProgrammingTab.confirmDiscard().then(leave => {
+                                if (leave && (GUI.connected_to !== false || GUI.connecting_to !== false)) {
+                                    privateScope.reConnect();
+                                }
+                            });
+                            return;
                         }
 
                         if (this.isDemoRunning) {
@@ -359,7 +359,7 @@ var SerialBackend = (function () {
                     }
 
                     update.firmwareVersion();
-                });
+                }).catch(console.error);
             });
         });
     });
@@ -640,27 +640,23 @@ var SerialBackend = (function () {
             hw_status.flowHwStatus;
     }
 
-    /**
-     * Legacy sensor handler used in INAV < 1.5 versions
-     * @param sensors_detected
-     * @deprecated
-     */
+    // Only caller left is the sensor row reset in finishDisconnect().
     privateScope.sensor_status = function (sensors_detected) {
 
-        if (typeof SENSOR_STATUS === 'undefined') {
+        if (!FC.SENSOR_STATUS) {
             return;
         }
 
-        SENSOR_STATUS.isHardwareHealthy = 1;
-        SENSOR_STATUS.gyroHwStatus      = publicScope.have_sensor(sensors_detected, 'gyro') ? 1 : 0;
-        SENSOR_STATUS.accHwStatus       = publicScope.have_sensor(sensors_detected, 'acc') ? 1 : 0;
-        SENSOR_STATUS.magHwStatus       = publicScope.have_sensor(sensors_detected, 'mag') ? 1 : 0;
-        SENSOR_STATUS.baroHwStatus      = publicScope.have_sensor(sensors_detected, 'baro') ? 1 : 0;
-        SENSOR_STATUS.gpsHwStatus       = publicScope.have_sensor(sensors_detected, 'gps') ? 1 : 0;
-        SENSOR_STATUS.rangeHwStatus     = publicScope.have_sensor(sensors_detected, 'sonar') ? 1 : 0;
-        SENSOR_STATUS.speedHwStatus     = publicScope.have_sensor(sensors_detected, 'airspeed') ? 1 : 0;
-        SENSOR_STATUS.flowHwStatus      = publicScope.have_sensor(sensors_detected, 'opflow') ? 1 : 0;
-        privateScope.sensor_status_ex(SENSOR_STATUS);
+        FC.SENSOR_STATUS.isHardwareHealthy = 1;
+        FC.SENSOR_STATUS.gyroHwStatus      = publicScope.have_sensor(sensors_detected, 'gyro') ? 1 : 0;
+        FC.SENSOR_STATUS.accHwStatus       = publicScope.have_sensor(sensors_detected, 'acc') ? 1 : 0;
+        FC.SENSOR_STATUS.magHwStatus       = publicScope.have_sensor(sensors_detected, 'mag') ? 1 : 0;
+        FC.SENSOR_STATUS.baroHwStatus      = publicScope.have_sensor(sensors_detected, 'baro') ? 1 : 0;
+        FC.SENSOR_STATUS.gpsHwStatus       = publicScope.have_sensor(sensors_detected, 'gps') ? 1 : 0;
+        FC.SENSOR_STATUS.rangeHwStatus     = publicScope.have_sensor(sensors_detected, 'sonar') ? 1 : 0;
+        FC.SENSOR_STATUS.speedHwStatus     = publicScope.have_sensor(sensors_detected, 'airspeed') ? 1 : 0;
+        FC.SENSOR_STATUS.flowHwStatus      = publicScope.have_sensor(sensors_detected, 'opflow') ? 1 : 0;
+        privateScope.sensor_status_ex(FC.SENSOR_STATUS);
     }
 
     publicScope.have_sensor = function (sensors_detected, sensor_code) {
