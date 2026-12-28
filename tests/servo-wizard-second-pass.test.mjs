@@ -72,7 +72,7 @@ function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key =
         render: () => {},
     };
     for (const name of ['setMixerConfigForBuild', 'saveMixerConfig', 'sendServoRules', 'stopWatchdog', 'startWatchdog', 'saveRun', 'showCheck',
-        'releasePose', 'clearRun', 'applyTuning', 'rebootFc']) env[name] = noop;
+        'releasePose', 'clearRun', 'applyTuning', 'rebootFc', 'requireLogicConditions']) env[name] = noop;
     const page = new Function(...Object.keys(env), `${SOURCE}\nreturn { ACTIONS, unskip, nextPosition, open, writeDeflections };`)(...Object.values(env));
     const pass = async (assignment, skipped = []) => {
         W.assignment = assignment;

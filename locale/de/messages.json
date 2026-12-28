@@ -7019,6 +7019,9 @@
     "logicWizardOwner_motorLock": {
         "message": "Servo Wizard: Motorsperre"
     },
+    "logicConditionsIncomplete": {
+        "message": "Die Logic Conditions konnten nicht vollständig vom Flight Controller gelesen werden. Damit keine überschrieben wird, ist das Speichern gesperrt. Verbindung prüfen, dann diesen Tab neu öffnen."
+    },
     "javascriptWizardSlots": {
         "message": "Logic Conditions $1 gehören dem Servo Wizard: nicht im Skript, das Skript nutzt die übrigen Slots."
     },

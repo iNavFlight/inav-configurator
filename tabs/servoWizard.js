@@ -229,7 +229,14 @@ async function mspCall(code, data) {
 }
 
 async function loadLogicConditions() {
-    await withTimeout(new Promise((resolve) => mspHelper.loadLogicConditions(resolve)), LOAD_TIMEOUT_MS, 'logic conditions');
+    const complete = await withTimeout(new Promise((resolve) => mspHelper.loadLogicConditions(resolve)), LOAD_TIMEOUT_MS, 'logic conditions');
+    if (!complete) throw new Error(t('logicConditionsIncomplete'));
+}
+
+// The build page stays usable after a failed load: with a gap in the list every later condition
+// stands in the wrong slot, so it gives no backup and no free slots
+function requireLogicConditions() {
+    if (!mspHelper.logicConditionsComplete()) throw new Error(t('logicConditionsIncomplete'));
 }
 
 const saveMixerConfig = () => mspCall(MSPCodes.MSP2_INAV_SET_MIXER, mspHelper.crunch(MSPCodes.MSP2_INAV_SET_MIXER));
@@ -1594,6 +1601,7 @@ async function loadState() {
 }
 
 function currentFcPlain() {
+    requireLogicConditions();
     return {
         mixer: { ...FC.MIXER_CONFIG },
         servoRules: readServoRulesPlain(),
@@ -1763,6 +1771,7 @@ const ACTIONS = {
     'to-control': async () => {
         // before the watchdog stops: a session still running keeps it
         if (await fcIo.isArmed()) throw new Error(t('servoWizardArmed'));
+        requireLogicConditions();
         // Back to the saved servo config first, then the final mixer in RAM
         stopWatchdog();
         const identical = await W.session.restore();

@@ -2797,19 +2797,47 @@ var mspHelper = (function () {
         }
     };
 
+    /*
+     * Slot i of the list is condition i only if every reply arrived, one per request. A lost reply
+     * leaves a gap, a late one is appended: every later condition then stands in the wrong slot.
+     * False until a load ended without either; such a list is never written. 64 conditions are no
+     * proof, a late reply can fill the list. More than 64 prove that a request was answered twice.
+     */
+    let logicLoad = {};
+    self.logicConditionsComplete = () =>
+        logicLoad.complete === true && FC.LOGIC_CONDITIONS.getCount() <= FC.LOGIC_CONDITIONS.getMaxLogicConditionCount();
+
+    /** callback(complete): false if the list has a gap or a condition in the wrong slot. */
     self.loadLogicConditions = function (callback) {
+        let complete = true;
+        // Timers of a load survive a tab change: it stops as soon as a newer one has started
+        const load = {};
+        logicLoad = load;
+
+        function checkReply(reply, index) {
+            if (!reply || reply.error || FC.LOGIC_CONDITIONS.getCount() !== index + 1) complete = false;
+        }
+
+        function finish() {
+            load.complete = complete;
+            if (!complete) GUI.log(i18n.getMessage('logicConditionsIncomplete'));
+            if (callback) callback(complete);
+        }
+
         // Helper function for legacy path: fetch all 64 conditions one by one
         function loadAllConditionsLegacy() {
             FC.LOGIC_CONDITIONS.flush();
             let idx = 0;
             MSP.send_message(MSPCodes.MSP2_INAV_LOGIC_CONDITIONS_SINGLE, [idx], false, nextLogicCondition);
 
-            function nextLogicCondition() {
+            function nextLogicCondition(reply) {
+                if (load !== logicLoad) return;
+                checkReply(reply, idx);
                 idx++;
-                if (idx < FC.LOGIC_CONDITIONS.getMaxLogicConditionCount() - 1) {
+                if (idx < FC.LOGIC_CONDITIONS.getMaxLogicConditionCount()) {
                     MSP.send_message(MSPCodes.MSP2_INAV_LOGIC_CONDITIONS_SINGLE, [idx], false, nextLogicCondition);
                 } else {
-                    MSP.send_message(MSPCodes.MSP2_INAV_LOGIC_CONDITIONS_SINGLE, [idx], false, callback);
+                    finish();
                 }
             }
         }
@@ -2820,14 +2848,14 @@ var mspHelper = (function () {
 
         // Set up timeout fallback - if no response in 500ms, use legacy path
         const fallbackTimeout = setTimeout(function() {
-            if (!maskResponseReceived) {
+            if (!maskResponseReceived && load === logicLoad) {
                 maskResponseReceived = true;
                 loadAllConditionsLegacy();
             }
         }, 500);
 
         MSP.send_message(MSPCodes.MSP2_INAV_LOGIC_CONDITIONS_CONFIGURED, false, false, function() {
-            if (maskResponseReceived) return; // Timeout already triggered legacy path
+            if (maskResponseReceived || load !== logicLoad) return; // Timeout already triggered legacy path
             maskResponseReceived = true;
             clearTimeout(fallbackTimeout);
 
@@ -2852,16 +2880,17 @@ var mspHelper = (function () {
                             // disconnect, which discards queued callbacks
                             // outright) can't stall this loop forever.
                             let conditionResponseReceived = false;
-                            const advance = function() {
-                                if (conditionResponseReceived) return;
+                            const advance = function(reply) {
+                                if (conditionResponseReceived || load !== logicLoad) return;
                                 conditionResponseReceived = true;
                                 clearTimeout(conditionTimeout);
+                                checkReply(reply, idx);
                                 idx++;
                                 processNextCondition();
                             };
                             const conditionTimeout = setTimeout(function() {
                                 console.warn('MSP2_INAV_LOGIC_CONDITIONS_SINGLE: timed out waiting for condition ' + idx);
-                                advance();
+                                advance(false);
                             }, 1000);
                             MSP.send_message(MSPCodes.MSP2_INAV_LOGIC_CONDITIONS_SINGLE, [idx], false, advance);
                             return; // Wait for async MSP response
@@ -2881,7 +2910,7 @@ var mspHelper = (function () {
                         }
                     }
                     // All conditions processed
-                    if (callback) callback();
+                    finish();
                 }
 
                 processNextCondition();
@@ -2893,6 +2922,12 @@ var mspHelper = (function () {
     }
 
     self.sendLogicConditions = function (onCompleteCallback) {
+        // By position: never a list with a gap. The save chain stops here
+        if (!self.logicConditionsComplete()) {
+            GUI.log(i18n.getMessage('logicConditionsIncomplete'));
+            return;
+        }
+
         let nextFunction = sendCondition,
             conditionIndex = 0;
 

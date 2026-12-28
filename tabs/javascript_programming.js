@@ -755,6 +755,12 @@ if (inav.flight.homeDistance > 100) {
             return;
         }
 
+        // The list has a gap: the conditions to keep or clear would be written to the wrong slots
+        if (!mspHelper.logicConditionsComplete()) {
+            this.showError(i18n.getMessage('logicConditionsIncomplete'));
+            return;
+        }
+
         // The servo wizard's conditions keep their slots: the script goes into the others
         const owners = wizardLcOwners(store, FC);
         // a condition linked to the wizard's would lose its activator or operand (always active)
@@ -868,18 +874,13 @@ if (inav.flight.homeDistance > 100) {
                 }
             }
         }
+        // the next save without a new load has to clear these
+        self.previouslyOccupiedSlots = new Set(conditionMap.keys());
 
-        if (owners.size) {
-            // every slot in its place, the servo wizard's and untouched ones as they were
-            placeAroundOwners(conditionMap, new Set(owners.keys()), before, createEmptyCondition)
-                .forEach((c) => FC.LOGIC_CONDITIONS.put(c));
-        } else {
-            // Sort by slot index and add to FC.LOGIC_CONDITIONS in order
-            const sortedSlots = Array.from(conditionMap.keys()).sort((a, b) => a - b);
-            for (const slotIndex of sortedSlots) {
-                FC.LOGIC_CONDITIONS.put(conditionMap.get(slotIndex));
-            }
-        }
+        // every slot in its place (sendLogicConditions writes by position), the servo wizard's and
+        // untouched ones as they were
+        placeAroundOwners(conditionMap, new Set(owners.keys()), before, createEmptyCondition)
+            .forEach((c) => FC.LOGIC_CONDITIONS.put(c));
 
         const saveChainer = new MSPChainerClass();
 
