@@ -141,11 +141,16 @@ sitlTab.initialize = (callback) => {
         
         SitlSerialPortUtils.resetPortsList();
         SitlSerialPortUtils.pollSerialPorts(ports => {
-            serialPorts_e.find('*').remove();
+            serialPorts_e.empty();
             ports.forEach(port => {
-                serialPorts_e.append(`<option value="${port}">${port}</option>`)
+                serialPorts_e.append(new Option(port, port));
             });
 
+            // Profiles load before the first port scan. Never fall back to a
+            // different receiver if the selected port disappears.
+            if (currentProfile.serialPort) {
+                serialPorts_e.val(currentProfile.serialPort);
+            }
         });
         
         enableSim_e.on('change', () => {
