@@ -120,7 +120,7 @@ function probeFirmware(done) {
     }, PROBE_TIMEOUT_MS);
 
     MSP.send_message(MSPCodes.MSP2_INAV_MOTOR_WIZARD_STOP, false, false, function (resp) {
-        finish(Boolean(resp) && !resp.unsupported);
+        finish(Boolean(resp) && !resp.error);
     });
 }
 
@@ -176,7 +176,7 @@ function onStartReply(output, resp) {
         return;     // the queue gave up; the repeat timer tries again
     }
     const wanted = wantedOutput();
-    if (resp.unsupported) {
+    if (resp.error) {
         // Armed, invalid index or no firmware support: say so and stand still.
         if (wanted !== -1) {
             showError('motorReorderRefused');
