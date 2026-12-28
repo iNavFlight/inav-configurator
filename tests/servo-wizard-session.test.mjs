@@ -192,6 +192,18 @@ describe('hold recovery plan', () => {
         assert.equal(plan.slotWrite, null);
     });
 
+    test('servos left unsaved by the Throws Wizard: original config back while still exactly the unsaved one', async () => {
+        const { holdRecoveryPlan } = await import('../js/servoWizardSession.js');
+        const orig = { min: 1100, max: 1900, middle: 1500, rate: 100 };
+        const unsaved = { min: 1100, max: 1850, middle: 1462, rate: 100 };
+        const servoConfig = [];
+        servoConfig[1] = { ...unsaved };                         // connection lost after a lock
+        servoConfig[2] = { ...orig };                            // power cycled: EEPROM values
+        servoConfig[3] = { ...unsaved, middle: 1470 };           // changed elsewhere since: not ours
+        const rec = { slot: null, slotBefore: null, servos: { 1: { ...orig, unsaved }, 2: { ...orig, unsaved }, 3: { ...orig, unsaved } } };
+        assert.deepEqual(holdRecoveryPlan({ record: rec, servoConfig }).servoWrites, [{ index: 1, cfg: orig }]);
+    });
+
     test('no record: nothing to do', async () => {
         const { holdRecoveryPlan } = await import('../js/servoWizardSession.js');
         assert.deepEqual(holdRecoveryPlan({ record: null }), { slotWrite: null, servoWrites: [] });

@@ -93,7 +93,8 @@ mixerTab.initialize = function (callback, scrollPosition) {
             currentProfile: FC.CONFIG.profile,
         };
         if (!armed) {
-            helper.selectProfile = (i) => MSP.promise(MSPCodes.MSP_SELECT_SETTING, [i]).then((r) => r !== false);
+            // the FC answers error while armed (fc_msp.c:2237-2240): not switched
+            helper.selectProfile = (i) => MSP.promise(MSPCodes.MSP_SELECT_SETTING, [i]).then((r) => r !== false && !r.error);
         }
         // a status poll that saw a temporary profile would reload this tab mid-save
         periodicStatusUpdater.stop();

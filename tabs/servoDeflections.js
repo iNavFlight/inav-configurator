@@ -16,12 +16,14 @@
  * the Mixer tab). Can be opened any time later, to set the throws found in flight.
  * The button stays greyed until the servo wizard has run (its rules are on the FC).
  *
- * Safety: nothing is driven while the FC is armed; while servos are held a watchdog reads
- * the status every second and releases them when the FC is armed or does not answer.
- * A servo is held from where it stands (read from the FC) and released back there before
- * its config is restored (ServoHolder, js/servoDeflections.js). Leaving the page, the tab
- * or the connection releases first and waits for a running save (cleanup,
- * holdsConnection); "back" refuses while a servo could not be released.
+ * Safety: nothing is driven while the FC is armed; while servos are held or unsaved a
+ * watchdog reads the status every second and puts the loaded values back when the FC is armed
+ * or does not answer. It also shows when MANUAL is not on.
+ * A servo is held from where it stands (read from the FC); locking releases it where it stands
+ * with the values set on the page, which stay in RAM unsaved until "Save" (ServoHolder,
+ * js/servoDeflections.js). Leaving the page, the tab or the connection puts the values as
+ * loaded back, slowly, and waits for a running save (cleanup, holdsConnection); arming or no
+ * answer puts them back at once; "back" refuses while a servo could not be released.
  */
 
 import FC from './../js/fc';
@@ -68,7 +70,6 @@ const logError = (e) => console.error('throws wizard', e);
 /* ---------------- page ---------------- */
 
 const isUnlocked = (index, field) => D.unlocked?.index === index && D.unlocked.field === field;
-
 // A value as it is now: an endpoint or the middle as edited, a position where the servo goes
 // with the edited servo config
 const valueOf = (index, field) => (isPosition(field)
@@ -95,10 +96,14 @@ function surfaceBox(b) {
       </div></div>
       <div class="spacer_box">
         ${b.rows.map((row) => valueRow(b, row)).join('')}
-        <p class="servo-wizard-warning note note_spacer servo-deflections-autotrim">${t('servoDeflectionsAutotrim')}</p>
+        ${warningP('servo-deflections-autotrim', t('servoDeflectionsAutotrim'))}
       </div>
     </div>`;
 }
+
+// The wizards' warning note; cls names it for the toggles that show or hide it in place
+const warningP = (cls, html, shown = true) =>
+    `<p class="servo-wizard-warning note note_spacer ${cls}" ${shown ? '' : 'style="display: none"'}>${html}</p>`;
 
 function box(title, body) {
     return `<div class="servo-wizard-box config-section gui_box grey is-active">
@@ -122,8 +127,10 @@ function render() {
     let html = errorHtml();
     if (D.note) html += `<p class="servo-wizard-status note note_spacer">${esc(D.note)}</p>`;
     html += `<p>${t('servoDeflectionsIntro')}</p>`;
+    html += warningP('servo-deflections-manual', t('servoWizardManualOff'), servoWizard.fc.manualOff());
     html += D.boxes.map(surfaceBox).join('');
     html += box(t('servoDeflectionsSaveTitle'), `
+        ${warningP('servo-deflections-unsaved', t('servoDeflectionsUnsaved'))}
         <div class="servo-wizard-buttons">
           <a class="modal__button modal__button--main" data-action="save">${t('servoDeflectionsSave')}</a>
         </div>
@@ -143,8 +150,9 @@ function updateBox(b, dragged) {
     if (!dragged) $b.find('.servo-deflections-slider').attr(sliderRange(cfg));
     $b.find('[data-field]').each(function () { this.value = valueOf(b.index, this.dataset.field); });
     $b.find('.servo-deflections-autotrim').toggle(beyondAutotrim(b.surface, cfg));
-    const savable = (changedServos(D.loaded, D.edited).length > 0 || changedPositions().length > 0) && !D.working;
-    $view().find('[data-action="save"]').toggleClass('is-disabled', !savable);
+    const changed = changedServos(D.loaded, D.edited).length > 0 || changedPositions().length > 0;
+    $view().find('[data-action="save"]').toggleClass('is-disabled', !changed || D.working);
+    $view().find('.servo-deflections-unsaved').toggle(changed);
 }
 
 function updateModel() {
@@ -165,6 +173,7 @@ function holder() {
             readOutputs: () => servoWizard.fc.readServoOutputs(),
             writeServoConfig: (index, cfg) => servoWizard.fc.writeServoConfig(index, cfg),
             noteHold: (index, orig) => servoWizard.fc.noteHold(index, orig),
+            noteUnsaved: (index, cfg) => servoWizard.fc.noteUnsaved(index, cfg),
             clearHold: (index) => servoWizard.fc.clearHold(index),
         }, {
             onError: (e) => {
@@ -176,27 +185,25 @@ function holder() {
     }
     return D.holder;
 }
-const isHeld = () => !!D.holder && D.holder.held;
+// Held servos, or configs left in RAM unsaved after a lock (ServoHolder.dirty)
+const isHeld = () => !!D.holder && D.holder.dirty;
 
 /*
- * The servo of the unlocked value goes there, slowly; every other held servo goes slowly back
- * to where it stood and is released there. The first hold checks that the FC is not armed;
- * nothing is held without the servo positions from the FC.
+ * The servo of the unlocked value goes there, slowly; every other held servo goes slowly to
+ * where it stands with the values set on the page and is released there with them (a changed
+ * neutral point is its neutral point from then on). The first hold checks that the FC is not
+ * armed; nothing is held without the servo positions from the FC.
  */
 async function holdUnlocked() {
     if (D.closing || D.working || !D.shown || !D.unlocked) return;
     const { index, field } = D.unlocked;
-    const result = await holder().hold([{ index, us: valueOf(index, field) }], D.loaded);
-    if (result === 'held') {
-        startWatchdog();
-        return;
-    }
-    if (result === 'cancelled' || result === 'busy') return;
+    const result = await holder().hold([{ index, us: valueOf(index, field) }], D.loaded, D.edited);
+    if (['held', 'cancelled', 'busy'].includes(result)) return;
     // refused: every value locked, so nothing may stay held either
     D.error = t({ armed: 'servoWizardPoseArmed', lost: 'servoWizardPoseLost', noOutput: 'servoDeflectionsNoOutput' }[result]);
     D.unlocked = null;
     render();
-    releaseAll().catch(releaseFailed);
+    holder().release().catch(releaseFailed);
 }
 
 // A servo could not be released: said on the page
@@ -205,21 +212,12 @@ function releaseFailed(e) {
     render();
 }
 
-// Every held servo back and released; rejects if one could not be released (it stays held)
-async function releaseAll() {
-    try {
-        await holder().release();
-    } finally {
-        if (!isHeld()) stopWatchdog();
-    }
-}
-
+// While the page is open: MANUAL on the FC (shown if not), and while servos are held or
+// unsaved, the arming status (released at once when armed or not answering)
 async function watchdogTick() {
-    if (D.watchBusy) return;
-    if (!isHeld()) {
-        stopWatchdog();
-        return;
-    }
+    // in place: a render would end a drag
+    $view().find('.servo-deflections-manual').toggle(servoWizard.fc.manualTick());
+    if (D.watchBusy || !isHeld()) return;
     D.watchBusy = true;
     let state;
     try {
@@ -297,15 +295,21 @@ function save() {
     render();
     D.saving = (async () => {
         try {
-            await releaseAll();
-            await servoWizard.writeDeflections(servos, D.loaded, ruleWrites, memory);
+            await holder().release();
+            // RAM already has the values set on the page: they are written and saved as they are
+            // (no jump). They stay recorded as unsaved until right before the EEPROM write (the
+            // EEPROM refuses while servos are recorded, manualMode.without).
+            await servoWizard.writeDeflections(servos, D.loaded, ruleWrites, memory, () => holder().forgetUnsaved());
             GUI.log(t('servoDeflectionsSaved'));
             if (!D.closing) await load();
             D.note = t('servoDeflectionsSaved');
         } catch (e) {
+            // refused before anything was written (armed, no answer): the configs as loaded back
+            // at once; after a write error writeDeflections wrote them back already
+            await holder().releaseNow().catch(logError);
+            // the reload shows the FC as it is now (load clears the error, so it comes after)
+            if (!D.closing) await load();
             D.error = errorText(e);
-            // the reload shows the FC as it is now
-            if (!D.closing) await load().catch(() => {});
         } finally {
             D.working = false;
             D.saving = null;
@@ -317,9 +321,9 @@ function save() {
 
 /*
  * One value unlocked at a time: unlocking one locks every other at once (the page shows it
- * right away); its servo then goes slowly to that value, another held servo slowly back to
- * where it stood. Locking it releases its servo. Any change of the lock voids a hold still
- * waiting for the FC's answer.
+ * right away); its servo then goes slowly to that value, another held servo slowly to where it
+ * stands with the values set on the page. Locking it releases its servo there. Any change of
+ * the lock voids a hold still waiting for the FC's answer.
  */
 function setUnlocked(next) {
     holder().cancel();
@@ -327,7 +331,7 @@ function setUnlocked(next) {
     D.error = null;
     D.note = null;
     render();
-    if (!next) return releaseAll();
+    if (!next) return holder().release();
     servoWizard.fc.manual(true).catch(logError); // not set if the page was opened while armed
     return holdUnlocked();
 }
@@ -360,8 +364,9 @@ function show() {
     D.note = null;
     const stage = $view().find('.servo-wizard-stage').empty()[0];
     D.viewer = stage ? createServoWizardViewer(stage, { onPick: pickSurface }) : null;
-    // MANUAL in the background while the page is open (stick inputs give the full throws)
+    // MANUAL in the background while the page is open: a free servo follows the sticks alone
     servoWizard.fc.manual(true).catch(logError);
+    startWatchdog();
     load().catch(logError);
 }
 
@@ -375,6 +380,7 @@ function pickSurface(id) {
 function hide() {
     D.shown = false;
     D.unlocked = null;
+    stopWatchdog();
     if (D.viewer) D.viewer.dispose();
     D.viewer = null;
     $view().addClass('is-hidden').removeClass('is-working');
@@ -392,7 +398,7 @@ async function leave() {
     D.unlocked = null;
     render();
     try {
-        await releaseAll();
+        await holder().release(true); // the values as loaded back, also the unsaved ones
     } catch (e) {
         D.closing = false;
         releaseFailed(e);
@@ -488,7 +494,7 @@ const servoDeflections = {
         // a failed slow release falls back to the original configs at once; if that fails too,
         // the recovery record stays and the next connection or mixer tab load undoes it.
         Promise.resolve(D.saving).catch(() => {})
-            .then(() => releaseAll())
+            .then(() => holder().release(true))
             .catch(() => holder().releaseNow())
             .catch((e) => GUI.log(t('servoDeflectionsReleaseFailed', [errorText(e)])))
             .finally(done);

@@ -7970,7 +7970,10 @@
         "message": "Save to flight controller"
     },
     "servoDeflectionsSaveNote": {
-        "message": "Saving writes endpoints (min / max) and neutral point (middle) of the changed servos and the mixer weights of the changed speed, thermal and butterfly positions, reads them back and saves to EEPROM; the surfaces then go to their new neutral point. All other mixer weights stay as they are; set them on the Mixer tab."
+        "message": "Saving writes endpoints (min / max) and neutral point (middle) of the changed servos and the mixer weights of the changed speed, thermal and butterfly positions, reads them back and saves to EEPROM. All other mixer weights stay as they are; set them on the Mixer tab."
+    },
+    "servoDeflectionsUnsaved": {
+        "message": "Not saved yet: after a lock, endpoints and neutral point set here apply in RAM only; the speed, thermal and butterfly positions only after saving. Save keeps them; back to the mixer, another tab, arming or a lost connection puts the saved values back."
     },
     "servoDeflectionsSaved": {
         "message": "Control surface deflections saved to the flight controller."
@@ -8614,6 +8617,9 @@
     "servoWizardPoseReleased": {
         "message": "The servos follow the mixer: a radio moves them. Click a function to show it on the servos again."
     },
+    "servoWizardManualOff": {
+        "message": "MANUAL is not active on the flight controller: wherever no servo is held, the stabilization moves the surfaces (gyro, attitude) instead of the sticks alone. Check on the Modes tab: a free mode slot for the wizard, no other MANUAL range while mode ranges are AND-ed (mode_range_logic_operator), CH5 between 900 and 2100 µs."
+    },
     "servoDeflectionsSaveArmed": {
         "message": "The flight controller is armed: nothing was written."
     },
@@ -8627,7 +8633,7 @@
         "message": "No status from the flight controller: the servos were released and follow the mixer."
     },
     "servoWizardControlIntro": {
-        "message": "The new mixer is active in RAM. Click a function: the servos stand where the mixer moves them for it, scaled to $1 µs off middle (safety page) and never beyond the endpoints, and the model shows where each surface must go. Compare and confirm each function. No radio needed; with a radio already set up, release the servos and check the sticks and switches as well."
+        "message": "The new mixer is active in RAM. Click a function: from neutral, every surface it moves goes the full $1 µs of the safety page in its direction, never beyond the endpoints (spoilers, gear, mast and free channels their share of it), and the model shows where each surface must go. This checks directions and assignment only: these are not the real throws, the Throws Wizard sets those afterwards. Compare and confirm each function. No radio needed; with a radio already set up, release the servos and check the sticks and switches as well."
     },
     "servoWizardCheck_rollRight": {
         "message": "Roll stick right"
@@ -8690,7 +8696,16 @@
         "message": "Servo 1 and 2 have rate 0: the flight controller probably still holds the driving state of an interrupted servo wizard run. Power cycle it, then start again. If rate 0 is intended, set another rate in the Outputs tab first."
     },
     "servoWizardProblem_PWM_OUTPUT_DISABLED": {
-        "message": "PWM output is off (feature PWM_OUTPUT_ENABLE): the flight controller holds the servo outputs low and no servo moves. Enable it in the Outputs tab, save and reboot, then start the wizard again."
+        "message": "PWM output is off (feature PWM_OUTPUT_ENABLE): the flight controller holds the motor and servo outputs low and no servo moves. Switch it on here; the wizard saves it with the provisional mixer and reboots."
+    },
+    "servoWizardOutputOnReboot": {
+        "message": "This reboot switches the motor and servo output on, with the motor and servo outputs of this build: from then on ESCs and servos get a signal, also after a power cycle. Remove the propellers first."
+    },
+    "servoWizardOutputRefused": {
+        "message": "The flight controller did not take the change of PWM output (feature PWM_OUTPUT_ENABLE). Nothing was saved; try again."
+    },
+    "servoWizardOutputStillOff": {
+        "message": "PWM output is still off after the reboot (feature PWM_OUTPUT_ENABLE): the flight controller did not keep it and no servo would move. Use \"Abort and restore\", then switch it on in the Outputs tab."
     },
     "servoWizardRamRestored": {
         "message": "Servo wizard: servo settings restored (RAM)."

@@ -6930,7 +6930,10 @@
         "message": "Auf den Flight Controller schreiben"
     },
     "servoDeflectionsSaveNote": {
-        "message": "Speichern schreibt Endpunkte (min / max) und Neutralpunkt (Mitte) der geänderten Servos und die Mixer-Gewichte der geänderten Positionen Speed, Thermik und Butterfly, liest sie zurück und speichert ins EEPROM; danach gehen die Flächen auf ihren neuen Neutralpunkt. Alle anderen Mixer-Gewichte bleiben, wie sie sind; sie werden im Mixer-Tab eingestellt."
+        "message": "Speichern schreibt Endpunkte (min / max) und Neutralpunkt (Mitte) der geänderten Servos und die Mixer-Gewichte der geänderten Positionen Speed, Thermik und Butterfly, liest sie zurück und speichert ins EEPROM. Alle anderen Mixer-Gewichte bleiben, wie sie sind; sie werden im Mixer-Tab eingestellt."
+    },
+    "servoDeflectionsUnsaved": {
+        "message": "Noch nicht gespeichert: Nach dem Sperren gelten Endpunkte und Neutralpunkt von hier nur im RAM, die Positionen Speed, Thermik und Butterfly erst nach dem Speichern. Speichern behält sie; zurück zum Mixer, ein anderer Tab, Scharfschalten oder Verbindungsverlust stellen die gespeicherten Werte wieder her."
     },
     "servoDeflectionsSaved": {
         "message": "Ruderausschläge auf den Flight Controller geschrieben."
@@ -7574,6 +7577,9 @@
     "servoWizardPoseReleased": {
         "message": "Die Servos folgen dem Mischer: Eine Funke bewegt sie. Klicke eine Funktion an, um sie wieder an den Servos zu zeigen."
     },
+    "servoWizardManualOff": {
+        "message": "MANUAL ist auf dem Flugcontroller nicht aktiv: Wo kein Servo gehalten wird, bewegt die Stabilisierung die Flächen (Kreisel, Lage) statt nur der Knüppel. Im Tab Modes prüfen: ein freier Mode-Platz für den Wizard, kein weiterer MANUAL-Bereich, solange Mode-Bereiche UND-verknüpft sind (mode_range_logic_operator), CH5 zwischen 900 und 2100 µs."
+    },
     "servoDeflectionsSaveArmed": {
         "message": "Der Flight Controller ist scharf: Es wurde nichts geschrieben."
     },
@@ -7587,7 +7593,7 @@
         "message": "Kein Status vom Flugcontroller: Die Servos wurden freigegeben und folgen dem Mischer."
     },
     "servoWizardControlIntro": {
-        "message": "Der neue Mischer ist im RAM aktiv. Klicke eine Funktion an: Die Servos stellen sich so, wie der Mischer sie dafür bewegt, begrenzt auf $1 µs aus der Mitte (Safety-Seite) und nie über die Endpunkte hinaus, und das Modell zeigt, wohin jede Fläche muss. Vergleiche und bestätige jede Funktion. Eine Funke ist nicht nötig; ist sie schon eingerichtet, gib die Servos frei und prüfe zusätzlich Knüppel und Schalter."
+        "message": "Der neue Mischer ist im RAM aktiv. Klicke eine Funktion an: Aus der Neutralstellung fährt jede Fläche, die sie bewegt, die vollen $1 µs der Safety-Seite in ihre Richtung, nie über die Endpunkte hinaus (Störklappen, Fahrwerk, Mast und freie Kanäle ihren Anteil davon), und das Modell zeigt, wohin jede Fläche muss. Geprüft werden nur Richtung und Zuordnung: Das sind nicht die echten Ausschläge, die stellt danach der Throws Wizard ein. Vergleiche und bestätige jede Funktion. Eine Funke ist nicht nötig; ist sie schon eingerichtet, gib die Servos frei und prüfe zusätzlich Knüppel und Schalter."
     },
     "servoWizardCheck_rollRight": {
         "message": "Querruderknüppel rechts"
@@ -7650,7 +7656,16 @@
         "message": "Servo 1 und 2 haben Rate 0: Der Flugcontroller hat vermutlich noch den Fahrzustand eines abgebrochenen Servo-Wizard-Laufs. Einmal stromlos machen, dann neu starten. Ist Rate 0 gewollt, erst im Outputs-Tab eine andere Rate setzen."
     },
     "servoWizardProblem_PWM_OUTPUT_DISABLED": {
-        "message": "PWM-Ausgabe ist aus (Feature PWM_OUTPUT_ENABLE): Der Flugcontroller hält die Servoausgänge auf Low, kein Servo bewegt sich. Im Tab Ausgänge einschalten, speichern und neu starten, dann den Wizard neu starten."
+        "message": "PWM-Ausgabe ist aus (Feature PWM_OUTPUT_ENABLE): Der Flugcontroller hält die Motor- und Servoausgänge auf Low, kein Servo bewegt sich. Hier einschalten; der Wizard speichert sie mit dem vorläufigen Mixer und startet neu."
+    },
+    "servoWizardOutputOnReboot": {
+        "message": "Dieser Neustart schaltet den Motor- und Servo-Ausgang ein, mit den Motor- und Servoausgängen dieses Builds: Ab dann bekommen Regler und Servos ein Signal, auch nach dem Aus- und Einschalten. Vorher die Propeller abnehmen."
+    },
+    "servoWizardOutputRefused": {
+        "message": "Der Flugcontroller hat die Änderung der PWM-Ausgabe nicht übernommen (Feature PWM_OUTPUT_ENABLE). Nichts wurde gespeichert; noch einmal versuchen."
+    },
+    "servoWizardOutputStillOff": {
+        "message": "PWM-Ausgabe ist nach dem Neustart noch aus (Feature PWM_OUTPUT_ENABLE): Der Flugcontroller hat sie nicht behalten, kein Servo würde sich bewegen. \"Abbrechen und wiederherstellen\" wählen, dann im Tab Ausgänge einschalten."
     },
     "servoWizardRamRestored": {
         "message": "Servo-Wizard: Servo-Einstellungen wiederhergestellt (RAM)."

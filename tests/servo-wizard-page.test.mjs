@@ -274,6 +274,12 @@ describe('wiring of the disconnect and the mixer tab', () => {
         assert.match(backend, /if \(CONFIGURATOR\.cliActive \|\| tabHoldsConnection\) \{\s*GUI\.tab_switch_cleanup\(finishDisconnect\);/);
     });
 
+    test('a write the FC answered as error does not count as done: profile switch of the tuning, craft name of the defaults dialog', () => {
+        assert.match(mixer, /MSP\.promise\(MSPCodes\.MSP_SELECT_SETTING, \[i\]\)\.then\(\(r\) => r !== false && !r\.error\)/);
+        const dialog = readFileSync(new URL('../js/defaults_dialog.js', import.meta.url), 'utf8');
+        assert.match(dialog, /MSP\.promise\(MSPCodes\.MSP_SET_NAME, craftNamePayload\(name\)\)\.then\(\(r\) => r !== false && !r\.error, \(\) => false\)/);
+    });
+
     test('mixer tab: holdsConnection from the wizard and the deflections page, callback only after both cleanups', () => {
         assert.match(mixer, /mixerTab\.holdsConnection = \(\) => servoWizard\.holdsConnection\(\) \|\| servoDeflections\.holdsConnection\(\);/);
         assert.match(mixer, /servoDeflections\.cleanup\(\(\) => servoWizard\.cleanup\(function \(\) \{[\s\S]*?if \(callback\) callback\(\);\s*\}\)\);/);
@@ -343,7 +349,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
         assert.ok(i >= 0, start);
         return src.slice(i, src.indexOf('\n    },\n', i) + 6);
     };
-    const WRITE = '    async writeDeflections(servos, backup, rules = [], positions = {}) {';
+    const WRITE = '    async writeDeflections(servos, backup, rules = [], positions = {}, beforeSave = () => {}) {';
 
     test('every EEPROM write of the wizards runs through manualMode.without (slot out, nothing held)', () => {
         assert.match(tab, /function saveToEeprom\(\) \{\s*return manualMode\.without\(async \(\) => \{[^}]*await mspCall\(MSPCodes\.MSP_EEPROM_WRITE\);\s*\}\);\s*\}/);
@@ -388,10 +394,15 @@ describe('nothing held or half written reaches the EEPROM', () => {
 
     test('Throws Wizard save: holds the connection, cleanup waits for it, back disabled, backup written back on an error', () => {
         assert.match(throws, /holdsConnection\(\) \{\s*return isHeld\(\) \|\| D\.working;/);
-        assert.match(throws, /Promise\.resolve\(D\.saving\)\.catch\(\(\) => \{\}\)\s*\.then\(\(\) => releaseAll\(\)\)/);
+        // leaving the tab puts the values as loaded back (restore), also the unsaved ones
+        assert.match(throws, /Promise\.resolve\(D\.saving\)\.catch\(\(\) => \{\}\)\s*\.then\(\(\) => holder\(\)\.release\(true\)\)/);
         assert.match(throws, /\$v\.find\('\[data-action="leave"\]'\)\.toggleClass\('is-disabled', D\.working \|\| D\.closing\);/);
         assert.match(throws, /async function leave\(\) \{\s*if \(D\.working \|\| D\.closing\) return;/);
-        assert.match(throws, /writeDeflections\(servos, D\.loaded, ruleWrites, memory\)/);
+        // the unsaved record is dropped only right before the EEPROM write; a refused save puts
+        // the loaded configs back at once and its error stays after the reload
+        assert.match(throws, /writeDeflections\(servos, D\.loaded, ruleWrites, memory, \(\) => holder\(\)\.forgetUnsaved\(\)\)/);
+        assert.match(tab, /beforeSave\(\);\s*await saveToEeprom\(\);/);
+        assert.match(throws, /catch \(e\) \{[^}]*await holder\(\)\.releaseNow\(\)\.catch\(logError\);[^}]*await load\(\);\s*D\.error = errorText\(e\);/);
         const write = block(tab, WRITE);
         assert.match(write, /catch \(e\) \{\s*await restoreDeflectionBackup\(backup, servos\.map\(\(sv\) => sv\.index\), rules\);\s*throw e;/);
     });
@@ -408,7 +419,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
         assert.ok(write.indexOf('await fcIo.readServoConfig()') < write.indexOf('await saveToEeprom()'));
         assert.ok(write.indexOf('await fcIo.readServoRules()') < write.indexOf('await saveToEeprom()'));
         assert.equal(write.match(/saveToEeprom\(\)/g).length, 1);
-        assert.match(write, /\['min', 'max', 'middle', 'rate'\]\.every\(\(k\) => back\[sv\.index\]\[k\] === sv\[k\]\)/);
+        assert.match(write, /servos\.every\(\(sv\) => sameServoConfig\(back\[sv\.index\], sv\)\)/);
         assert.match(write, /\['target', 'input', 'rate', 'speed', 'condition'\]\.every\(\(k\) => backRules\[r\.slot\]\?\.\[k\] === r\[k\]\)/);
     });
 
@@ -451,8 +462,8 @@ describe('nothing held or half written reaches the EEPROM', () => {
     });
 
     test('Throws Wizard: a refused hold releases everything; a failed release on leaving the tab falls back to the original configs at once', () => {
-        assert.match(throws, /D\.unlocked = null;\s*render\(\);\s*releaseAll\(\)\.catch\(/);
-        assert.match(throws, /\.then\(\(\) => releaseAll\(\)\)\s*\.catch\(\(\) => holder\(\)\.releaseNow\(\)\)\s*\.catch\(\(e\) => GUI\.log\(t\('servoDeflectionsReleaseFailed'/);
+        assert.match(throws, /D\.unlocked = null;\s*render\(\);\s*holder\(\)\.release\(\)\.catch\(/);
+        assert.match(throws, /\.then\(\(\) => holder\(\)\.release\(true\)\)\s*\.catch\(\(\) => holder\(\)\.releaseNow\(\)\)\s*\.catch\(\(e\) => GUI\.log\(t\('servoDeflectionsReleaseFailed'/);
     });
 
     test('header profile selects: disabled while the active tab holds the FC, and every change refused then', () => {

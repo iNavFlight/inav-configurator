@@ -45,10 +45,9 @@ function oscillateTarget(cfg, t, offset = DRIVE_OFFSET_US) {
 const THROTTLE_INPUTS = [3, 7];
 const PLATFORM_AIRPLANE = 1;   // src/main/flight/mixer.h:39
 
-function sameConfig(a, b) {
-    return a.length === b.length && a.every((x, i) =>
-        x.min === b[i].min && x.max === b[i].max && x.middle === b[i].middle && x.rate === b[i].rate);
-}
+// One servo config (min, max, middle, rate), and a list of them
+const sameServoConfig = (a, b) => !!a && !!b && ['min', 'max', 'middle', 'rate'].every((k) => a[k] === b[k]);
+const sameConfig = (a, b) => a.length === b.length && a.every((x, i) => sameServoConfig(x, b[i]));
 
 // Used rules only: the firmware list ends at the first rule with rate 0 (servos.c:170)
 function usedRules(rules) {
@@ -268,21 +267,23 @@ class ServoWizardSession {
 }
 
 /*
- * Check page without a radio: the servos show a stick or switch position as the
- * final mixer will move them for it. Per servo as the firmware mixes (servos.c:843-874):
- *   sum over its rules of input * rule rate / 100, times servo rate / 100, plus middle,
- * with the inputs at +1 / -1 for full stick (500 us in the firmware). The wizard scales full
- * stick to the distance of the safety page (100 / 175 / 250 us), so only the direction and
- * the share of each surface are the mixer's; never beyond min / max.
+ * Check page without a radio: the servos show a stick or switch position the way the final
+ * mixer moves them for it. The direction per servo is the firmware's mix (servos.c:843-874):
+ *   sign of (sum over its rules of input * rule rate / 100) * servo rate,
+ * with the inputs at +1 / -1 for full stick. The check tests direction and assignment, not
+ * throws: every moving servo goes the whole distance of the safety page (100 / 175 / 250 us),
+ * whatever its mixer share. Servos in `scaled` (functions with an end stop near the middle:
+ * spoilers, gear, mast, free channels) keep their share of that distance. Never beyond min / max.
  *   mixer: { rules: [{ target, input, rate }], servos: [{ index, min, max, middle, rate }] }
  */
-function poseTargets(mixer, inputs, offset = DRIVE_OFFSET_US) {
+function poseTargets(mixer, inputs, offset = DRIVE_OFFSET_US, scaled = []) {
     return mixer.servos.map((s) => {
         // a rule with a switch condition acts only in its switch position, input MAX is always
         // full (ruleActive, inputValue: as the expected directions of the checks)
         const sum = mixer.rules.filter((r) => r.target === s.index && ruleActive(r, inputs))
             .reduce((v, r) => v + inputValue(r.input, inputs) * r.rate / 100, 0);
-        const u = Math.max(-1, Math.min(1, sum * s.rate / 100));
+        const mix = sum * s.rate / 100;
+        const u = scaled.includes(s.index) ? Math.max(-1, Math.min(1, mix)) : Math.sign(mix);
         const us = Math.round(s.middle + u * offset);
         return { index: s.index, us: Math.max(s.min, Math.min(s.max, us)) };
     });
@@ -293,25 +294,44 @@ function poseTargets(mixer, inputs, offset = DRIVE_OFFSET_US) {
  * middle = target, as on the identification page), until release() writes the final config
  * back. Not while armed: show() refuses, and watchdog() releases as soon as the FC is armed
  * or its status cannot be read (frozen surfaces with a running motor).
+ * opts: { offset: distance of the safety page, scaled: servo indexes for poseTargets, sleep }
  */
+const POSE_NEUTRAL_MS = 400; // every pose starts from neutral this long
+
 class ControlPose {
     constructor(io, servos, opts = {}) {
         this.io = io;
         this.servos = servos.map((s) => ({ ...s }));
         this.offset = DRIVE_OFFSETS_US.includes(opts.offset) ? opts.offset : DRIVE_OFFSET_US;
+        this.scaled = opts.scaled || [];
+        this.sleep = opts.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
         this.posed = false;
         this.targets = null;
     }
 
-    async show(mixer, inputs) {
-        if (await this.io.isArmed()) throw new Error('ARMED');
-        const targets = poseTargets({ rules: mixer.rules, servos: this.servos }, inputs, this.offset);
-        this.posed = true;
-        this.targets = targets;
+    async hold(targets) {
         for (const t of targets) {
             const cfg = this.servos.find((s) => s.index === t.index);
             await this.io.writeServoConfig(t.index, { ...cfg, middle: t.us, rate: 0 });
         }
+    }
+
+    // Every pose starts from neutral, so each click shows a movement, also the same check again
+    async show(mixer, inputs) {
+        if (await this.io.isArmed()) throw new Error('ARMED');
+        const targets = poseTargets({ rules: mixer.rules, servos: this.servos }, inputs, this.offset, this.scaled);
+        this.posed = true;
+        this.targets = null;
+        const neutral = poseTargets({ rules: [], servos: this.servos }, {});
+        await this.hold(neutral);
+        await this.sleep(POSE_NEUTRAL_MS);
+        if (await this.io.isArmed()) {
+            await this.release();
+            throw new Error('ARMED');
+        }
+        this.targets = targets;
+        // servos that stay at neutral already stand there
+        await this.hold(targets.filter((x, k) => x.us !== neutral[k].us));
         return targets;
     }
 
@@ -344,13 +364,15 @@ class ControlPose {
  * first held a record goes to the configurator store, and is removed once undone:
  *   record: { slot: mode slot index | null, slotBefore: [permanentId, aux, startStep,
  *             endStep] | null (MSP_SET_MODE_RANGE fields of the slot before),
- *             servos: { index: original servo config } }
+ *             servos: { index: original servo config, with unsaved: the config the Throws
+ *             Wizard left in RAM after a lock, not saved yet } }
  * On the next connection to that FC the plan undoes what is still on it (RAM only):
  *   - the slot, if it still is exactly the wizards' MANUAL range (permanent id 12 on CH5
  *     over 900..2100 us, fc_msp_box.c:70, rc_modes.c:239-251); an unused slot goes back with
  *     ARM (0), whose box always exists (fc_msp.c:2300)
  *   - every recorded servo whose config still has the hold pattern (heldConfig: rate 0,
- *     endpoints only widened to the held middle) gets its original config
+ *     endpoints only widened to the held middle) or still exactly its unsaved config gets its
+ *     original config
  * modeRanges: FC.MODE_RANGES as read; servoConfig: [{ min, max, middle, rate }] as read.
  * Returns { slotWrite: MSP_SET_MODE_RANGE payload | null, servoWrites: [{ index, cfg }] }.
  */
@@ -374,7 +396,7 @@ function holdRecoveryPlan({ record, modeRanges = [], servoConfig = [] }) {
         plan.slotWrite = [record.slot, b[2] < b[3] ? b[0] : 0, b[1], b[2], b[3]];
     }
     Object.entries(record.servos || {}).forEach(([i, orig]) => {
-        if (isHoldPattern(servoConfig[i], orig)) plan.servoWrites.push({ index: +i, cfg: { min: orig.min, max: orig.max, middle: orig.middle, rate: orig.rate } });
+        if (isHoldPattern(servoConfig[i], orig) || sameServoConfig(servoConfig[i], orig.unsaved)) plan.servoWrites.push({ index: +i, cfg: { min: orig.min, max: orig.max, middle: orig.middle, rate: orig.rate } });
     });
     return plan;
 }
@@ -613,10 +635,12 @@ const reopenEmpty = (assignment) => assignment.map((a) => a ?? undefined);
 /*
  * MSP.promise resolves with false when the request was never sent (queue busy,
  * retries used up, js/msp.js:507-512); the FC state objects then still hold old
- * values. The wizard treats that as an error.
+ * values. An answer flagged error is the FC refusing it (MSP_RESULT_ERROR, e.g.
+ * MSP_EEPROM_WRITE while armed, fc_msp.c:3149). The wizard treats both as errors.
  */
 function mspResult(result, name) {
     if (result === false) throw new Error(`No answer to ${name}`);
+    if (result?.error) throw new Error(`${name} refused by the FC`);
     return result;
 }
 
@@ -691,6 +715,6 @@ export {
     driveTarget, servoRange, preflight, restoreMismatches, mspResult, closePlan, safetyNote, DRIVE_OFFSET_US, DRIVE_OFFSETS_US,
     oscillateTarget, OSCILLATE_PERIOD_MS, poseTargets, ControlPose,
     bootedSince, continuePage, BOOT_TOLERANCE_S, motorRestoreWrites, provisionalNeeded, motorRulePayload,
-    holdRecoveryPlan, usedRules, readArmed,
+    holdRecoveryPlan, usedRules, readArmed, sameServoConfig,
     logicBeforeRun, logicRestoreWrites, finalServoConfigs, nextOpenPosition, reopenEmpty,
 };

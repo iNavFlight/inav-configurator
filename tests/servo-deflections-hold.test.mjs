@@ -292,3 +292,232 @@ describe('release() and a newer hold', () => {
         assert.equal(h.held, false);
     });
 });
+
+/*
+ * The neutral point set on the page is the neutral point after locking (1500 -> 1462,
+ * lock, the elevon stays at 1462). This fake FC computes every output from the config in its
+ * RAM and the mixer value, as servos.c:843-866 does: rate 0 -> middle; else
+ * rate * mix / 100, scaled by (max - middle) / 500 above, (middle - min) / 500 below,
+ * cut toward zero, + middle, clamped. So a jump shows as a step of more than 10 us.
+ */
+function physFc(configs, mix) {
+    const ram = structuredClone(configs);
+    const fc = fakeFc({});
+    fc.mix = mix;            // { index: mixer value -500..500 }
+    fc.trace = {};           // { index: [outputs after each write] }
+    fc.unsaved = [];
+    const output = (i) => {
+        const c = ram[i];
+        if (c.rate === 0) return Math.max(c.min, Math.min(c.max, c.middle));
+        const v = c.rate * (fc.mix[i] || 0) / 100;
+        const s = Math.trunc(v > 0 ? v * (c.max - c.middle) / 500 : v * (c.middle - c.min) / 500);
+        return Math.max(c.min, Math.min(c.max, c.middle + s));
+    };
+    Object.keys(ram).forEach((i) => { fc.trace[i] = [output(i)]; });
+    fc.io.readOutputs = async () => Object.keys(ram).reduce((a, i) => { a[i] = output(i); return a; }, []);
+    const write = fc.io.writeServoConfig;
+    fc.io.writeServoConfig = async (i, cfg) => {
+        await write(i, cfg);
+        ram[i] = { ...cfg };
+        fc.trace[i].push(output(i));
+    };
+    fc.io.noteUnsaved = (i, cfg) => fc.unsaved.push([i, cfg.middle, cfg.max]);
+    fc.ram = ram;
+    fc.output = output;
+    return fc;
+}
+const smooth = (list) => list.every((us, k) => k === 0 || Math.abs(us - list[k - 1]) <= 10);
+const ELEVON = { min: 1000, max: 2000, middle: 1500, rate: 100 };
+const GEAR = { min: 1000, max: 1900, middle: 1500, rate: 100 };
+
+describe('neutral point after locking: the values set on the page, unsaved until Save', () => {
+    test('elevon 1500 -> 1462, locked: stays at 1462 under the new config, recorded as unsaved', async () => {
+        const fc = physFc({ 3: ELEVON }, {});
+        const h = new ServoHolder(fc.io, quick);
+        const edited = { 3: { ...ELEVON, middle: 1462 } };
+        assert.equal(await h.hold([{ index: 3, us: 1462 }], { 3: ELEVON }, edited), 'held');
+        await h.kick();
+        await h.release();
+        assert.equal(fc.output(3), 1462);
+        assert.deepEqual(fc.ram[3], edited[3]);
+        assert.ok(smooth(fc.trace[3]), fc.trace[3].join(' '));
+        assert.equal(h.held, false);
+        assert.equal(h.dirty, true);
+        assert.deepEqual(fc.unsaved, [[3, 1462, 2000]]);
+        assert.deepEqual(fc.notes, [['note', 3, 1500]], 'the record stays until saved or put back');
+    });
+
+    test('then an endpoint unlocked and locked: from 1462 to it and back to 1462, never through 1500', async () => {
+        const fc = physFc({ 3: ELEVON }, {});
+        const h = new ServoHolder(fc.io, quick);
+        const edited = { 3: { ...ELEVON, middle: 1462 } };
+        await h.hold([{ index: 3, us: 1462 }], { 3: ELEVON }, edited);
+        await h.kick();
+        await h.release();
+        edited[3].max = 1900;
+        assert.equal(await h.hold([{ index: 3, us: 1900 }], { 3: ELEVON }, edited), 'held');
+        await h.kick();
+        assert.equal(fc.output(3), 1900);
+        await h.release();
+        assert.equal(fc.output(3), 1462);
+        assert.deepEqual(fc.ram[3], { ...ELEVON, middle: 1462, max: 1900 });
+        assert.ok(smooth(fc.trace[3]), fc.trace[3].join(' '));
+        assert.deepEqual(fc.unsaved.at(-1), [3, 1462, 1900]);
+    });
+
+    test('another surface unlocked: the first stays where its new neutral point is', async () => {
+        const fc = physFc({ 3: ELEVON, 4: ELEVON }, {});
+        const h = new ServoHolder(fc.io, quick);
+        const loaded = { 3: ELEVON, 4: ELEVON };
+        const edited = { 3: { ...ELEVON, middle: 1462 }, 4: { ...ELEVON } };
+        await h.hold([{ index: 3, us: 1462 }], loaded, edited);
+        await h.kick();
+        // straight to the other surface, servo 3 still held: it goes to its free position
+        assert.equal(await h.hold([{ index: 4, us: 1600 }], loaded, edited), 'held');
+        await h.kick();
+        assert.equal(fc.output(3), 1462);
+        assert.equal(fc.output(4), 1600);
+        assert.deepEqual(Object.keys(h.unsaved), ['3']);
+        assert.ok(smooth(fc.trace[3]) && smooth(fc.trace[4]));
+    });
+
+    test('gear standing at its end (rest far from the middle): no jump when its middle and max change', async () => {
+        const fc = physFc({ 5: GEAR }, { 5: 500 });
+        assert.equal(fc.output(5), 1900);
+        const h = new ServoHolder(fc.io, quick);
+        const edited = { 5: { ...GEAR, middle: 1450 } };
+        await h.hold([{ index: 5, us: 1450 }], { 5: GEAR }, edited);
+        await h.kick();
+        edited[5].max = 1850;
+        await h.release();
+        assert.equal(fc.output(5), 1850, 'extended, at the new endpoint');
+        assert.ok(smooth(fc.trace[5]), fc.trace[5].join(' '));
+    });
+
+    test('back to the loaded value before locking: released as before, nothing unsaved', async () => {
+        const fc = physFc({ 3: ELEVON }, {});
+        const h = new ServoHolder(fc.io, quick);
+        const edited = { 3: { ...ELEVON, middle: 1462 } };
+        await h.hold([{ index: 3, us: 1462 }], { 3: ELEVON }, edited);
+        await h.kick();
+        edited[3].middle = 1500;
+        await h.release();
+        assert.equal(h.dirty, false);
+        assert.deepEqual(fc.notes, [['note', 3, 1500], ['clear', 3]]);
+        assert.deepEqual(fc.unsaved, []);
+    });
+
+    test('left without saving (back, tab, disconnect): slowly back to the loaded config, from where the servo stands now', async () => {
+        const fc = physFc({ 3: ELEVON }, {});
+        const h = new ServoHolder(fc.io, quick);
+        await h.hold([{ index: 3, us: 1462 }], { 3: ELEVON }, { 3: { ...ELEVON, middle: 1462 } });
+        await h.kick();
+        await h.release();
+        fc.mix[3] = 100;   // a stick moved it meanwhile: 1462 + 100 * 538 / 500 = 1569
+        assert.equal(fc.output(3), 1569);
+        fc.trace[3] = [fc.output(3)];
+        await h.release(true);
+        assert.deepEqual(fc.ram[3], ELEVON);
+        assert.equal(fc.output(3), 1600);
+        assert.ok(smooth(fc.trace[3]), fc.trace[3].join(' '));
+        assert.equal(h.dirty, false);
+        assert.deepEqual(fc.notes.at(-1), ['clear', 3]);
+    });
+
+    test('armed or no answer with only unsaved servos: the loaded configs at once', async () => {
+        for (const [setup, state] of [[(fc) => { fc.armed = true; }, 'released'], [(fc) => { fc.armed = null; }, 'lost']]) {
+            const fc = physFc({ 3: ELEVON }, {});
+            const h = new ServoHolder(fc.io, quick);
+            await h.hold([{ index: 3, us: 1462 }], { 3: ELEVON }, { 3: { ...ELEVON, middle: 1462 } });
+            await h.kick();
+            await h.release();
+            assert.equal(await h.watchdog(), 'ok');
+            setup(fc);
+            assert.equal(await h.watchdog(), state);
+            assert.deepEqual(fc.ram[3], ELEVON);
+            assert.equal(h.dirty, false);
+            assert.equal(await h.watchdog(), 'idle');
+        }
+    });
+
+    test('a failed write of the loaded config: it stays unsaved, the next try gets it out', async () => {
+        const fc = physFc({ 3: ELEVON }, {});
+        const h = new ServoHolder(fc.io, quick);
+        await h.hold([{ index: 3, us: 1462 }], { 3: ELEVON }, { 3: { ...ELEVON, middle: 1462 } });
+        await h.kick();
+        await h.release();
+        fc.failWrites = 1;
+        await assert.rejects(h.releaseNow());
+        assert.equal(h.dirty, true);
+        await h.releaseNow();
+        assert.deepEqual(fc.ram[3], ELEVON);
+        assert.equal(h.dirty, false);
+    });
+
+    test('saved: nothing left to put back, no write', async () => {
+        const fc = physFc({ 3: ELEVON }, {});
+        const h = new ServoHolder(fc.io, quick);
+        await h.hold([{ index: 3, us: 1462 }], { 3: ELEVON }, { 3: { ...ELEVON, middle: 1462 } });
+        await h.kick();
+        await h.release();
+        const writes = fc.writes.length;
+        h.forgetUnsaved();
+        assert.equal(h.dirty, false);
+        assert.equal(fc.writes.length, writes);
+        assert.deepEqual(fc.notes.at(-1), ['clear', 3]);
+        await h.release(true);
+        assert.equal(fc.writes.length, writes, 'leaving after the save puts nothing back');
+    });
+});
+
+// The write of the free config takes one MSP round trip: what happens meanwhile
+describe('while the config set on the page is being written', () => {
+    const lockedUntilWrite = async () => {
+        const fc = physFc({ 3: ELEVON }, {});
+        const h = new ServoHolder(fc.io, quick);
+        await h.hold([{ index: 3, us: 1462 }], { 3: ELEVON }, { 3: { ...ELEVON, middle: 1462 } });
+        await h.kick();
+        const g = gate();
+        fc.writeGate = g.p;
+        const locked = h.release();
+        await new Promise((r) => setTimeout(r, 0));
+        return { fc, h, g, locked };
+    };
+
+    test('recorded as unsaved before the write: a connection lost before its answer is still undone', async () => {
+        const { fc, g, locked } = await lockedUntilWrite();
+        assert.deepEqual(fc.unsaved, [[3, 1462, 2000]]);
+        fc.writeGate = null;
+        g.open();
+        await locked;
+    });
+
+    test('page left meanwhile (restore): the loaded config ends up on the FC, nothing unsaved', async () => {
+        const { fc, h, g, locked } = await lockedUntilWrite();
+        const restored = h.release(true);
+        fc.writeGate = null;
+        g.open();
+        await Promise.all([locked, restored]);
+        assert.deepEqual(fc.ram[3], ELEVON);
+        assert.equal(h.dirty, false);
+        assert.ok(smooth(fc.trace[3]), fc.trace[3].join(' '));
+    });
+
+    test('an unsaved servo unlocked while its loaded config is written at once: busy, its record stays', async () => {
+        const fc = physFc({ 3: ELEVON }, {});
+        const h = new ServoHolder(fc.io, quick);
+        await h.hold([{ index: 3, us: 1462 }], { 3: ELEVON }, { 3: { ...ELEVON, middle: 1462 } });
+        await h.kick();
+        await h.release();
+        const g = gate();
+        fc.writeGate = g.p;
+        const now = h.releaseNow();
+        assert.equal(await h.hold([{ index: 3, us: 1600 }], { 3: ELEVON }, { 3: { ...ELEVON } }), 'busy');
+        fc.writeGate = null;
+        g.open();
+        await now;
+        assert.deepEqual(fc.ram[3], ELEVON);
+        assert.deepEqual(fc.notes.at(-1), ['clear', 3]);
+        assert.equal(h.dirty, false);
+    });
+});

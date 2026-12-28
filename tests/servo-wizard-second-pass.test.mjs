@@ -26,7 +26,7 @@ const SOURCE = [
         'async function writeRunServoConfigs() {', 'async function unskip(', 'async function nextPosition() {',
         'async function open(', 'function rememberThrows(', 'async function restoreDeflectionBackup(', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
     ...['const runGen = ', 'const runServoConfigs = ', 'const buildIndexes = '].map((s) => cut(s, ';\n')),
-    `async function ${cut('writeDeflections(servos, backup, rules = [], positions = {}) {', '\n    }')}`,
+    `async function ${cut('writeDeflections(servos, backup, rules = [], positions = {}, beforeSave = () => {}) {', '\n    }')}`,
 ].join('\n');
 
 const lcOf = (patch = {}) => ({ ...G.EMPTY_LOGIC_CONDITION, ...patch });
@@ -69,7 +69,7 @@ function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key =
         },
         fcKey: () => key, showView: call('showView'), guarded: call('guarded'), ensureSession: call('session'),
         gotoPosition: async (p) => { W.pos = p; }, fixedWingKind: () => null, problemText: (p) => p.code,
-        render: () => {},
+        render: () => {}, manualMode: { offTicks: 0 },
     };
     for (const name of ['setMixerConfigForBuild', 'saveMixerConfig', 'sendServoRules', 'stopWatchdog', 'startWatchdog', 'saveRun', 'showCheck',
         'releasePose', 'clearRun', 'applyTuning', 'rebootFc', 'requireLogicConditions']) env[name] = noop;
@@ -412,6 +412,17 @@ describe('camber and butterfly positions set in the Throws Wizard survive the ne
         assert.deepEqual({ servo: w.fc.servo, rules: w.fc.rules, eeprom: w.fc.eeprom }, before);
     });
 
+    test('beforeSave (the unsaved record dropped) only right before the EEPROM write; refused there: loaded configs back', async () => {
+        for (const [setup, called] of [[(fc) => { fc.armed = true; }, 0], [(fc) => { fc.refuses = true; }, 1], [() => {}, 1]]) {
+            const w = await afterPositions();
+            setup(w.fc);
+            let calls = 0;
+            await w.page.writeDeflections([], structuredClone(w.loaded), [], {}, () => { calls++; }).catch(() => {});
+            assert.equal(calls, called);
+            assert.deepEqual(w.fc.servo, w.loaded);
+        }
+    });
+
     test('a failed save writes configs and rules as loaded back and records nothing', async () => {
         const w = await afterPositions();
         w.fc.refuses = true;
@@ -507,5 +518,27 @@ describe('armed flight controller', () => {
         fc.armed = false;
         await manual.sync();
         assert.deepEqual(fc.writes, [[0, 12, 0, 0, 48]]);
+    });
+
+    test('MANUAL off is shown after three ticks without it, counted anew when a page asks for it', () => {
+        const fc = { manual: false };
+        const manual = new Function('GUI', 'fcIo', 'FC', 'recoveryRun', 'MANUAL_OFF_TICKS',
+            `${cut('const manualMode = {', '\n};')}\nreturn manualMode;`)(
+            { connected_to: null }, {}, { isModeEnabled: (m) => m === 'MANUAL' && fc.manual }, null, 3);
+        manual.sync = () => {};
+        assert.deepEqual([manual.tick(), manual.tick(), manual.tick()], [false, false, true]);
+        manual.want('servoWizard', true);
+        assert.equal(manual.isOff(), false, 'a page that asks anew starts from zero');
+        manual.tick(); manual.tick(); manual.tick();
+        manual.want('deflections', true);
+        assert.equal(manual.isOff(), false);
+        manual.tick(); manual.tick(); manual.tick();
+        manual.want('deflections', true);
+        assert.equal(manual.isOff(), true, 'asking again while it already wants it changes nothing');
+        fc.manual = true;
+        assert.equal(manual.tick(), false);
+        manual.offTicks = 5;
+        manual.reset();
+        assert.equal(manual.isOff(), false, 'a new tab load starts from zero');
     });
 });

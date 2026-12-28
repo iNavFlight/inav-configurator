@@ -1381,6 +1381,15 @@ function controlChecks(generated) {
         .filter((c) => Object.keys(c.expected).length > 0);
 }
 
+// A function with an end stop near the middle: spoilers, gear, mast (kind 'ext'), free channels
+const isEndStop = (s) => s.kind === 'ext' || s.kind === 'free';
+
+// Their servo numbers: the check page keeps their mixer share (poseTargets `scaled`)
+function endStopServos(surfaces, assignment, firstServo = 1) {
+    const ids = new Set(surfaces.filter(isEndStop).map((s) => s.id));
+    return assignment.flatMap((a, p) => (a && ids.has(a.surface) ? [firstServo + p] : []));
+}
+
 // Per surface: sign of the mix for the given inputs (+1/-1), surfaces at rest omitted.
 // A rule with a switch condition acts only in its switch position: whenSign 0 = neutral
 // (input 0), +1 = high, -1 = low. Input MAX is always full (+1).
@@ -1432,6 +1441,8 @@ export {
     positionRate,
     differentialOf,
     controlChecks,
+    endStopServos,
+    isEndStop,
     expectedDeflection,
     ruleActive,
     inputValue,

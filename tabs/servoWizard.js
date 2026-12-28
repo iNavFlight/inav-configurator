@@ -40,7 +40,7 @@ import ServoMixRule from './../js/servoMixRule';
 import BitHelper from './../js/bitHelper';
 import { PLATFORM } from './../js/model';
 import {
-    generate, buildMixer, checkAssignment, controlChecks, provisionalMixer, planLogicConditions, endpointMemory,
+    generate, buildMixer, checkAssignment, controlChecks, endStopServos, isEndStop, provisionalMixer, planLogicConditions, endpointMemory,
     radioChannelPlan, rcChannelsInRules, skipElements, skipChoices, gimbalAxisChoices, throwsMemory, differentialOf,
     normalizeBuild, DIFFERENTIAL, TAIL, isFlyingWing, SPOILER, DRIVE, GIMBAL_SOURCE, SW_LIMITS,
     presetFor, presetAirframe, startBuild, planMotorRules, usedMotorRules, motorOutputCount, drivesFor, isTwin, isMast,
@@ -49,7 +49,7 @@ import { renderAvatar } from './../js/servoWizardAvatar';
 import {
     ServoWizardSession, makeBackup, resumePlan, preflight, restoreMismatches,
     mspResult, safetyNote, driveTarget, isProvisionalMixer, bootedSince, continuePage, DRIVE_OFFSETS_US, DRIVE_OFFSET_US,
-    provisionalNeeded, motorRestoreWrites, motorRulePayload, ControlPose, holdRecoveryPlan,
+    provisionalNeeded, motorRestoreWrites, motorRulePayload, ControlPose, holdRecoveryPlan, sameServoConfig,
     logicBeforeRun, logicRestoreWrites, finalServoConfigs, nextOpenPosition, reopenEmpty,
 } from './../js/servoWizardSession';
 import {
@@ -117,6 +117,8 @@ const W = {
     ctrl: null,
     pose: null,          // ControlPose of the check page
     pwmOutput: undefined, // feature PWM_OUTPUT_ENABLE, undefined = not known (preflight)
+    enableOutput: false, // switched on on the build page, written with the provisional mixer
+    outputEnabled: false, // the run switched PWM_OUTPUT_ENABLE on ("abort" switches it off again)
     mixer: null,
     lc: null,
     lcWrites: [],        // logic condition slots of the final mixer to write (planFinal)
@@ -253,21 +255,38 @@ const saveMixerConfig = () => mspCall(MSPCodes.MSP2_INAV_SET_MIXER, mspHelper.cr
  */
 const BOX_MANUAL = 12;         // permanent id, fc_msp_box.c:70
 const MODE_STEPS_FULL = 48;    // 900 + 48 x 25 us = 2100 us
+const MANUAL_OFF_TICKS = 3;    // watchdog ticks without MANUAL before it is shown (setting the slot takes a moment)
 const manualMode = {
     owners: new Set(),
     slot: null,                // { index, before: [permanentId, aux, start, end] } while set
     chain: Promise.resolve(),
+    offTicks: 0,               // watchdog ticks of the open page without MANUAL on the FC
     // a new tab load; a recovery still under way (started on connecting) stays first in the chain
     reset() {
         this.owners.clear();
         this.slot = null;
+        this.offTicks = 0;
         this.chain = recoveryRun ? recoveryRun.then(() => {}) : Promise.resolve();
     },
     // owner: 'servoWizard' | 'deflections'; resolves once the FC has the wanted state
     want(owner, on) {
+        if (on && !this.owners.has(owner)) this.offTicks = 0;
         if (on) this.owners.add(owner);
         else this.owners.delete(owner);
         return this.sync();
+    },
+    /*
+     * Watchdog tick of a page that wants MANUAL: is it really on (the FC's flight mode,
+     * fc_msp_box.c:441, from the status poll)? Not with no free mode slot, another MANUAL range
+     * AND-ed (rc_modes.c:278-283), CH5 outside 900..2100 us or a navigation mode that needs
+     * ANGLE (fc_core.c:812). Returns whether to show that it is off.
+     */
+    tick() {
+        this.offTicks = FC.isModeEnabled('MANUAL') ? 0 : this.offTicks + 1;
+        return this.isOff();
+    },
+    isOff() {
+        return this.offTicks >= MANUAL_OFF_TICKS;
     },
     sync() {
         this.chain = this.chain.catch(() => {}).then(() => this.set(this.owners.size > 0));
@@ -354,7 +373,7 @@ const manualMode = {
 // Never with the MANUAL slot, a held servo or a pose in it (manualMode.without)
 function saveToEeprom() {
     return manualMode.without(async () => {
-        // the FC refuses it while armed, but MSPHelper reports the refusal as done
+        // the FC refuses it while armed (mspResult): said in the wizard's words first
         if (await fcIo.isArmed()) throw new Error(t('servoWizardArmed'));
         await mspCall(MSPCodes.MSP_EEPROM_WRITE);
     });
@@ -536,7 +555,7 @@ function servoOutputs(count, motorOutputs) {
 
 function saveRun(phase) {
     const ok = writePerFc(store, STORE_RUN, FC, { fc: fcKey(), phase, build: W.build, backup: W.backup, provisionalSaved: W.provisionalSaved,
-        provisionalBoot: W.provisionalBoot, lcTouched: W.lcTouched, motorSlots: W.motorSlots, date: new Date().toISOString() });
+        provisionalBoot: W.provisionalBoot, lcTouched: W.lcTouched, motorSlots: W.motorSlots, outputEnabled: W.outputEnabled, date: new Date().toISOString() });
     // without the run record there is no way back after a reboot: never go on without it
     if (!ok) throw new Error(t('servoWizardNoFcId'));
 }
@@ -697,9 +716,28 @@ function preflightProblems() {
         rules: readServoRulesPlain(),
         otherRules: W.otherRules,
         servoConfig: FC.SERVO_CONFIG,
-        pwmOutput: W.pwmOutput,
+        // switched on in the wizard: saved with the provisional mixer
+        pwmOutput: W.enableOutput || W.pwmOutput,
         sitl: isSitl(),
     });
+}
+
+// Output off on a real FC: the switch of the Outputs tab, same label and tip
+const outputOff = () => W.pwmOutput === false && !isSitl();
+const outputRow = () => (outputOff()
+    ? toggleRow('data-output', 'pwm', W.enableOutput, t('featurePWM_OUTPUT_ENABLE'), t('featurePWM_OUTPUT_ENABLETip')) : '');
+
+/*
+ * PWM_OUTPUT_ENABLE in RAM on a freshly read mask (no other feature changes), read back.
+ * Takes effect at boot only (pwm_mapping.c:478, :529), so it is saved with the next EEPROM write.
+ */
+async function writePwmOutput(on) {
+    await mspCall(MSPCodes.MSP_FEATURE);
+    const bit = FC.getFeatures().find((f) => f.name === 'PWM_OUTPUT_ENABLE').bit;
+    FC.FEATURES = on ? BitHelper.bit_set(FC.FEATURES, bit) : BitHelper.bit_clear(FC.FEATURES, bit);
+    await mspCall(MSPCodes.MSP_SET_FEATURE, mspHelper.crunch(MSPCodes.MSP_SET_FEATURE));
+    await mspCall(MSPCodes.MSP_FEATURE);
+    if (FC.isMotorOutputEnabled() !== on) throw new Error(t('servoWizardOutputRefused'));
 }
 
 // SITL: no servo pins and no airplane to look at; the model plays the airplane while identifying
@@ -837,6 +875,7 @@ function resultRows(g, plan, errors) {
         valueRow(`${g.ruleCount} / ${SW_LIMITS.MAX_RULES}`, t('servoWizardBudgetRules'), budgetState(g.ruleCount <= SW_LIMITS.MAX_RULES)),
         valueRow(outputs, t('servoWizardBudgetOutputs'), budgetState(!g.outputs.missing), t('servoWizardSbusState', [W.servoProtocol || '?'])),
         servoOutputs(0).known ? '' : warningP(t('servoWizardOutputsUnknown')),
+        outputRow(),
         ...errors.map((p) => errorP(problemText(p) + (p.suggestions || []).map(suggestionHtml).join(''))),
         ...warnings.map((p) => warningP(problemText(p))),
         nonEmpty ? warningP(t('servoWizardReplacesMixer')) : '',
@@ -870,28 +909,35 @@ function motorLines() {
 
 function contentReboot() {
     const lines = [...smixLines(provisionalMixer(W.gen.servoCount, FIRST_SERVO)), ...motorLines(),
-        ...mixerSetLines(presetFor(W.build), WIZARD_HAS_FLAPS), 'save'];
+        ...mixerSetLines(presetFor(W.build), WIZARD_HAS_FLAPS), ...(W.enableOutput ? ['feature PWM_OUTPUT_ENABLE'] : []), 'save'];
     // After an interruption the backup is the run's: no way back to the build (a new backup
     // would be taken from the provisional mixer), only write again and reboot, or restore
     const back = W.resumed ? button('abort', t('servoWizardAbortRestore'), 'modal__button--warning') : button('back-build', t('servoWizardBack'));
+    // The first boot with output signals: propellers off before it
+    const output = W.enableOutput ? warningP(t('servoWizardOutputOnReboot')) + propRow() : '';
     return `${W.resumed ? warningP(t('servoWizardRebootMissing')) : ''}
     <p>${t('servoWizardRebootIntro', [W.gen.servoCount])}</p>
+    ${output}
     <div class="servo-wizard-buttons">
       ${back}
-      ${button('write-provisional', t('servoWizardWriteProvisional'), 'modal__button--main')}
+      ${button('write-provisional', t('servoWizardWriteProvisional'), 'modal__button--main', !provisionalReady())}
     </div>
     ${cliBlock(lines, 'servoWizardCliSaved')}`;
 }
 
+const provisionalReady = () => !W.enableOutput || !!W.safety.prop;
+// "Propellers removed": on the safety page, and on the reboot page before the output is switched on
+const propRow = () => toggleRow('data-safety', 'prop', !!W.safety.prop, t('servoWizardSafetyProp'));
+
 // Functions with an end stop near their middle, or that switch at the middle (electronic retracts)
-function endStopFunctions(build) {
-    return build.spoilers !== SPOILER.NONE || build.gear || isMast(build.drive) || build.free.length > 0;
+function endStopFunctions() {
+    return W.gen.surfaces.some(isEndStop);
 }
 
 // All safety switches on (the end stop switch only when the build has such a function)
 function safetyComplete() {
-    const keys = ['prop', 'bench', 'centred', ...(endStopFunctions(W.gen.build) ? ['endstops'] : [])];
-    return keys.every((k) => W.safety[k]);
+    const keys = ['prop', 'bench', 'centred', ...(endStopFunctions() ? ['endstops'] : [])];
+    return !outputOff() && keys.every((k) => W.safety[k]);
 }
 
 /*
@@ -936,12 +982,14 @@ function confirmCentred() {
 function contentSafety() {
     const out = servoOutputs(W.gen.servoCount);
     const offsets = DRIVE_OFFSETS_US.map((us) => opt(us, W.driveOffset, t('servoWizardDriveOffset_' + us))).join('');
-    return `<p>${t('servoWizardSafetyIntro')}</p>
+    // Still off after the boot (the FC did not keep it): nothing would move
+    return `${outputOff() ? errorP(t('servoWizardOutputStillOff')) : ''}
+    <p>${t('servoWizardSafetyIntro')}</p>
     ${selectRow('driveOffset', offsets, t('servoWizardDriveOffset'), t('servoWizardDriveOffsetHelp'), 'data-offset')}
-    ${toggleRow('data-safety', 'prop', !!W.safety.prop, t('servoWizardSafetyProp'))}
+    ${propRow()}
     ${toggleRow('data-safety', 'bench', !!W.safety.bench, t('servoWizardSafetyBench'), t('servoWizardSafetyBenchHelp'))}
     ${toggleRow('data-safety', 'centred', !!W.safety.centred, t('servoWizardSafetyCentred'), t('servoWizardSafetyCentredHelp'))}
-    ${endStopFunctions(W.gen.build) ? toggleRow('data-safety', 'endstops', !!W.safety.endstops, t('servoWizardSafetyEndStops', [W.driveOffset])) : ''}
+    ${endStopFunctions() ? toggleRow('data-safety', 'endstops', !!W.safety.endstops, t('servoWizardSafetyEndStops', [W.driveOffset])) : ''}
     <p>${t('servoWizardSafetyOutputs')}</p>
     <p class="servo-wizard-outputs">${out.positions.map((p) => `<span>Servo ${p.servo}: ${esc(p.label)}</span>`).join('')}</p>
     <p class="${W.provisionalSaved ? 'servo-wizard-warning' : 'servo-wizard-note'}">${t(safetyNote(W.provisionalSaved))}</p>
@@ -1100,6 +1148,7 @@ function contentControl() {
         ...servoLines(runServoConfigs()), ...logicLines(W.lcWrites)] : [];
     return `
     <p>${t('servoWizardControlIntro', [W.driveOffset])}</p>
+    <div class="servo-wizard-manual" ${manualMode.isOff() ? '' : 'style="display: none"'}>${warningP(t('servoWizardManualOff'))}</div>
     <p class="servo-wizard-hint">${t('servoWizardModelHintControl')}</p>
     ${twinWarning()}
     <div class="servo-wizard-checks">
@@ -1446,6 +1495,11 @@ function bindView() {
         }
         W.safety[key] = this.checked;
         $view.find('[data-action="start"]').toggleClass('is-disabled', !safetyComplete());
+        $view.find('[data-action="write-provisional"]').toggleClass('is-disabled', !provisionalReady());
+    });
+    $view.on('change.servoWizard', '[data-output]', function () {
+        W.enableOutput = this.checked;
+        render();
     });
     $view.on('click.servoWizard', '.servo-wizard-stage.is-clickable [data-surface]', function () {
         pickSurface($(this).attr('data-surface'));
@@ -1673,7 +1727,8 @@ const ACTIONS = {
         // MSP2_INAV_SET_MIXER writes mixerConfig, but the state flags read currentMixerConfig,
         // copied at boot (fc_msp.c:3732-3744, mixer.c:206-209, mixer_profile.c:130); the motor
         // count is computed once at boot (mixer.c:125-146).
-        const reboot = provisionalNeeded({ rules: saved, count: W.gen.servoCount, otherRules: W.otherRules,
+        // Switching the output on needs a boot too
+        const reboot = W.enableOutput || provisionalNeeded({ rules: saved, count: W.gen.servoCount, otherRules: W.otherRules,
             flapsNow: FC.MIXER_CONFIG.hasFlaps, flapsAfter: WIZARD_HAS_FLAPS,
             motorsNow: motorOutputCount(readMotorRulesPlain(), W.otherMotorRules), motorsAfter: W.motorPlan.outputs });
         if (reboot) {
@@ -1687,14 +1742,18 @@ const ACTIONS = {
     'write-provisional': async () => {
         // the FC takes the rules while armed and refuses only the EEPROM write: no surface would follow the sticks
         if (await fcIo.isArmed()) throw new Error(t('servoWizardArmed'));
+        if (!provisionalReady()) throw new Error(t('servoWizardOutputOnReboot'));
         W.provisionalSaved = true;
         // The build's motor rules are saved with the provisional mixer, so identification
         // runs on the final outputs. The slots go into the run record before they are written.
         const plan = motorPlanFor(W.build);
         if (plan.write) W.motorSlots = Math.max(W.motorSlots, plan.slots);
+        // The output goes on with the build's motor and servo outputs, never with the old mixer's
+        if (W.enableOutput) W.outputEnabled = true;
         saveRun('safety');
         W.ramDirty = true;
         try {
+            if (W.enableOutput) await writePwmOutput(true);
             setMixerConfigForBuild();
             putServoRules(provisionalMixer(W.gen.servoCount));
             await saveMixerConfig();
@@ -1714,6 +1773,7 @@ const ACTIONS = {
         rebootFc();
     },
     start: async () => {
+        if (outputOff()) throw new Error(t('servoWizardOutputStillOff'));
         await manualMode.sync().catch(logError);
         await beginSession();
         saveRun('identify');
@@ -1790,9 +1850,10 @@ const ACTIONS = {
         saveRun('control');
         await writeFinalToRam();
         W.checks = {};
+        manualMode.offTicks = 0;
         W.page = 'control';
         // the servos show the first check right away, as the model does (no radio needed)
-        W.pose = new ControlPose(fcIo, W.mixer.servos, { offset: W.driveOffset });
+        W.pose = new ControlPose(fcIo, W.mixer.servos, { offset: W.driveOffset, scaled: endStopServos(W.gen.surfaces, W.assignment, FIRST_SERVO) });
         startWatchdog();
         const first = controlChecks(runGen())[0];
         W.ctrl = first ? first.id : null;
@@ -1839,6 +1900,7 @@ const ACTIONS = {
             skipped: runGen().skipped });
         clearRun();
         W.provisionalSaved = false;
+        W.outputEnabled = false; // the output stays on with the applied mixer
         // Then the flight values of a tail or a flying wing with the preset (only untuned ones,
         // js/fixedWingTuning.js), in all three control profiles. Every profile switch writes the
         // EEPROM (fc_msp.c:2236-2238, config.c setConfigProfileAndWriteEEPROM), so it runs
@@ -1949,6 +2011,8 @@ async function restoreBackupToFc() {
     await sendServoRules();
     await writeServoConfigs(b.servoConfig);
     await writeLogicConditionSlots(backupSlots(W.lcTouched));
+    // Off again as before the run: the old mixer's outputs never get a signal
+    if (W.outputEnabled) await writePwmOutput(false);
 
     await mspCall(MSPCodes.MSP2_INAV_MIXER);
     await mspCall(MSPCodes.MSP2_INAV_SERVO_MIXER);
@@ -1975,6 +2039,7 @@ async function abortAndRestore() {
     W.provisionalSaved = false;
     W.lcTouched = [];
     W.motorSlots = 0;
+    W.outputEnabled = false;
     hideView();
     GUI.log(t('servoWizardRestored'));
     if (reboot) rebootFc();
@@ -2071,6 +2136,8 @@ const POSE_WATCHDOG_ERROR = { released: 'servoWizardPoseArmedReleased', lost: 's
 const SESSION_WATCHDOG_ERROR = { aborted: 'servoWizardArmedAbort', lost: 'servoWizardStatusLost', failed: 'servoWizardWatchdogFailed' };
 
 async function watchdogTick() {
+    // in place, every tick: a render could be skipped while busy
+    if (W.page === 'control') $('#servo-wizard-view .servo-wizard-manual').toggle(manualMode.tick());
     if (W.busy) return;
     // check page: a pose freezes the surfaces, released as soon as the FC is armed
     if (W.page === 'control' && W.pose) {
@@ -2105,7 +2172,7 @@ function resetRun() {
     Object.assign(W, {
         provisionalSaved: false, backup: null, lc: null, lcWrites: [], lcTouched: [], motorSlots: 0, motorPlan: null, ramDirty: false, mixer: null,
         assignment: [], skipped: [], skipPick: '', checks: {}, session: null, applied: false, provisionalBoot: null, resumed: false, pose: null,
-        safety: {},
+        safety: {}, enableOutput: false, outputEnabled: false,
     });
 }
 
@@ -2239,6 +2306,8 @@ const servoWizard = {
             W.buildPreset = Number(FC.MIXER_CONFIG.appliedMixerPreset);
             W.provisionalSaved = !!run.provisionalSaved;
             W.provisionalBoot = run.provisionalBoot || null;
+            // a reboot page after an interruption writes the output again with the provisional mixer
+            W.enableOutput = W.outputEnabled = !!run.outputEnabled;
             W.resumed = true;
             // Straight to the safety page only after the boot with the provisional mixer
             const page = plan.page === 'safety' ? await continueTarget() : plan.page;
@@ -2302,6 +2371,9 @@ const servoWizard = {
     // FC access of the deflections page: the same MSP calls with timeouts as the wizard's
     fc: {
         manual: (on) => manualMode.want('deflections', on),
+        // the Throws Wizard's watchdog: whether to show that MANUAL is off
+        manualTick: () => manualMode.tick(),
+        manualOff: () => manualMode.isOff(),
         // rejects if leftovers of an interrupted session could not be undone
         async recovered() {
             if (!(await W.recovery)) throw new Error(t('servoWizardRecoveryFailed', [recoveryError]));
@@ -2315,6 +2387,8 @@ const servoWizard = {
         },
         // recovery record of a held servo: before its first held write, cleared once released
         noteHold: (index, orig) => updateRecovery((r) => (r.servos[index] ? r : { ...r, servos: { ...r.servos, [index]: orig } })),
+        // a config left in RAM unsaved after a lock: the recovery undoes it too while unchanged
+        noteUnsaved: (index, cfg) => updateRecovery((r) => (r.servos[index] ? { ...r, servos: { ...r.servos, [index]: { ...r.servos[index], unsaved: cfg } } } : r)),
         clearHold: (index) => updateRecovery((r) => {
             const servos = { ...r.servos };
             delete servos[index];
@@ -2339,7 +2413,8 @@ const servoWizard = {
      * missing answer; nothing is saved then, and backup ({ index: config }, the FC as the page
      * loaded it) and the loaded rates are written back. positions: for the store (rememberThrows).
      */
-    async writeDeflections(servos, backup, rules = [], positions = {}) {
+    // beforeSave: called right before the EEPROM write, once everything was read back
+    async writeDeflections(servos, backup, rules = [], positions = {}, beforeSave = () => {}) {
         // armed: new configs and rates would act in flight at once, before anything could check them
         if ((await fcIo.isArmed()) !== false) throw new Error(t('servoDeflectionsSaveArmed'));
         let back;
@@ -2349,11 +2424,12 @@ const servoWizard = {
             }
             for (const r of rules) await writeServoRule(r.slot, r);
             back = await fcIo.readServoConfig();
-            const cfgOk = servos.every((sv) => ['min', 'max', 'middle', 'rate'].every((k) => back[sv.index][k] === sv[k]));
+            const cfgOk = servos.every((sv) => sameServoConfig(back[sv.index], sv));
             if (!cfgOk) throw new Error(t('servoWizardRestoreMismatch', [t('servoWizardPart_servoConfig')]));
             const backRules = rules.length ? await fcIo.readServoRules() : [];
             const rulesOk = rules.every((r) => ['target', 'input', 'rate', 'speed', 'condition'].every((k) => backRules[r.slot]?.[k] === r[k]));
             if (!rulesOk) throw new Error(t('servoWizardRestoreMismatch', [t('servoWizardPart_servoRules')]));
+            beforeSave();
             await saveToEeprom();
         } catch (e) {
             await restoreDeflectionBackup(backup, servos.map((sv) => sv.index), rules);

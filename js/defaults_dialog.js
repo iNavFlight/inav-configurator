@@ -364,8 +364,9 @@ var defaultsDialog = (function () {
         privateScope.applying = true;
         const { currentTarget } = event;
         // the name goes to the FC first; the preset's EEPROM save keeps it. A write the FC
-        // never got (refused, or dropped after the retries) stops here; the dialog stays open
-        MSP.promise(MSPCodes.MSP_SET_NAME, craftNamePayload(name)).then((r) => r !== false, () => false).then((landed) => {
+        // never got (refused, or dropped after the retries) or answered as error stops here;
+        // the dialog stays open
+        MSP.promise(MSPCodes.MSP_SET_NAME, craftNamePayload(name)).then((r) => r !== false && !r.error, () => false).then((landed) => {
             if (!landed) {
                 privateScope.applying = false;
                 GUI.log(i18n.getMessage('defaultsDialogCraftNameFailed'));

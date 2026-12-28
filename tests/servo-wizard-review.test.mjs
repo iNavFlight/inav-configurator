@@ -204,8 +204,12 @@ describe('B6: restore is checked by reading back, refused MSP requests are error
 
     test('an MSP request given up after the retries (result false) is an error', () => {
         assert.throws(() => S.mspResult(false, 'MSP2_INAV_SERVO_CONFIG'), /MSP2_INAV_SERVO_CONFIG/);
-        const ok = { command: 1, data: null };
+        const ok = { command: 1, data: null, error: false };
         assert.equal(S.mspResult(ok, 'X'), ok);
+    });
+
+    test('an answer the FC flagged as error (refused, e.g. EEPROM write while armed) is an error, not a success', () => {
+        assert.throws(() => S.mspResult({ command: 250, data: null, error: true }, 'MSP_EEPROM_WRITE'), /MSP_EEPROM_WRITE refused/);
     });
 
     test('watchdog without an answer to the arming status: stop and restore', async () => {
