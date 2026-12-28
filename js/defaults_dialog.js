@@ -200,6 +200,31 @@ var defaultsDialog = (function () {
         }
     };
 
+    /**
+     * Undoes what a preset changed before it stopped part-way: the selected profiles, and the
+     * applied_defaults marker that would otherwise hide this dialog on the next connection.
+     */
+    privateScope.abandonPreset = function (controlProfile, batteryProfile) {
+        const undoChainer = MSPChainerClass();
+        undoChainer.setChain([
+            function (callback) {
+                MSP.send_message(MSPCodes.MSP_SELECT_SETTING, [controlProfile], false, callback);
+            },
+            function (callback) {
+                MSP.send_message(MSPCodes.MSP2_INAV_SELECT_BATTERY_PROFILE, [batteryProfile], false, callback);
+            },
+            function (callback) {
+                mspHelper.setSetting('applied_defaults', 0, callback);
+            }
+        ]);
+        undoChainer.setExitPoint(function () {
+            savingDefaultsModal.close();
+            periodicStatusUpdater.resume();
+            $container.show();
+        });
+        undoChainer.execute();
+    };
+
     privateScope.setSettings = function (selectedDefaultPreset) {
         if(selectedDefaultPreset.reboot) {
             periodicStatusUpdater.stop();
@@ -271,7 +296,11 @@ var defaultsDialog = (function () {
             
             chain = chain.concat([
                 mspHelper.saveMixerConfig,
-                mspHelper.sendServoMixer,
+                function (callback) {
+                    mspHelper.sendServoMixer(callback, function () {
+                        privateScope.abandonPreset(currentControlProfile, currentBatteryProfile);
+                    });
+                },
                 mspHelper.sendMotorMixer
             ]);
         }

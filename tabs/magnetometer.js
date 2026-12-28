@@ -23,8 +23,14 @@ import {
     findBestBoardAlignment,
     computeCompassYaw,
 } from './../js/boardAlignmentMath';
+import timeout from './../js/timeouts';
+import CONFIGURATOR from './../js/data_storage';
+import { initializeWebGLRenderer } from './../js/webgl_utils';
 
 const magnetometerTab = {};
+
+// An unanswered MSP request stalls the load chain and blocks the tab switcher
+const LOAD_TIMEOUT = 10000;
 
 
 magnetometerTab.initialize = function (callback) {
@@ -117,9 +123,15 @@ magnetometerTab.initialize = function (callback) {
         }
     ];
 
+    let loadFinished = false;
+    // The MSP queue waits 3 s per try on fast links and longer on slow ones
+    const loadTimeout = Math.round(LOAD_TIMEOUT * CONFIGURATOR.connection.getTimeout() / 3000);
+
     loadChainer.setChain(loadChain);
     loadChainer.setExitPoint(load_html);
     loadChainer.execute();
+
+    timeout.add('magnetometer_load', load_timed_out, loadTimeout);
 
     function areAnglesZero() {
         return self.alignmentConfig.pitch === 0 && self.alignmentConfig.roll === 0 && self.alignmentConfig.yaw === 0;
@@ -196,7 +208,34 @@ magnetometerTab.initialize = function (callback) {
     }
 
     function load_html() {
-        import('./magnetometer.html?raw').then(({default: html}) => GUI.load(html, process_html));
+        if (loadFinished) {
+            return;
+        }
+        loadFinished = true;
+        timeout.remove('magnetometer_load');
+
+        import('./magnetometer.html?raw').then(({default: html}) => GUI.load(html, process_html)).catch(console.error);
+    }
+
+    function load_timed_out() {
+        if (loadFinished) {
+            return;
+        }
+
+        // A hidden window throttles the timers that drive the MSP queue
+        if (document.hidden) {
+            timeout.add('magnetometer_load', load_timed_out, loadTimeout);
+            return;
+        }
+
+        loadFinished = true;
+
+        GUI.log(i18n.getMessage('magnetometerLoadFailed'));
+
+        GUI.load('<div class="tab-magnetometer"><div class="content_wrapper"><div class="note"><p data-i18n="magnetometerLoadFailed"></p></div></div></div>', function () {
+            i18n.localize();
+            GUI.content_ready(callback);
+        });
     }
 
     function generateRange(min, max, step) {
@@ -1122,78 +1161,10 @@ magnetometerTab.initialize3D = function () {
     canvas = $('.model-and-info #canvas');
     wrapper = $('.model-and-info #canvas_wrapper');
 
-    // Robust WebGL capability detection with fallback
-    function tryCreateWebGLContext() {
-        if (!window.WebGLRenderingContext) {
-            return null;
-        }
-
-        const detector_canvas = document.createElement('canvas');
-        let gl = null;
-        let renderMethod = null;
-
-        // Try 1: Hardware-accelerated WebGL (best performance)
-        try {
-            gl = detector_canvas.getContext('webgl') || detector_canvas.getContext('experimental-webgl');
-            if (gl) {
-                renderMethod = 'hardware';
-                console.log('[3D Magnetometer] Using hardware-accelerated WebGL');
-            }
-        } catch (e) {
-            console.warn('[3D Magnetometer] Hardware WebGL failed:', e);
-        }
-
-        // Try 2: Software-rendered WebGL (slower but more compatible)
-        if (!gl) {
-            try {
-                gl = detector_canvas.getContext('webgl', { failIfMajorPerformanceCaveat: false }) ||
-                     detector_canvas.getContext('experimental-webgl', { failIfMajorPerformanceCaveat: false });
-                if (gl) {
-                    renderMethod = 'software';
-                    console.log('[3D Magnetometer] Using software-rendered WebGL (slower performance)');
-                }
-            } catch (e) {
-                console.warn('[3D Magnetometer] Software WebGL failed:', e);
-            }
-        }
-
-        return gl ? { context: gl, method: renderMethod } : null;
-    }
-
-    const webglResult = tryCreateWebGLContext();
-
-    if (webglResult) {
-        try {
-            renderer = new THREE.WebGLRenderer({canvas: canvas.get(0), alpha: true, antialias: true});
-            useWebGlRenderer = true;
-
-            // Show performance notice if using software rendering
-            if (webglResult.method === 'software') {
-                GUI_control.prototype.log('<span style="color: orange;">3D view using software rendering (slower). Consider updating graphics drivers or disabling hardware acceleration in Options.</span>');
-            }
-        } catch (e) {
-            console.error('[3D Magnetometer] Failed to create THREE.WebGLRenderer:', e);
-            renderer = null;
-            useWebGlRenderer = false;
-        }
-    }
+    ({ renderer, useWebGlRenderer } = initializeWebGLRenderer(THREE, canvas, wrapper, '[3D Magnetometer]', GUI.log));
 
     // Check if WebGL is available
     if (!renderer) {
-        // WebGL not supported - show fallback message
-        wrapper.html('<div class="webgl-fallback" style="display: flex; align-items: center; justify-content: center; height: 100%; color: #888; text-align: center; padding: 20px;">' +
-            '<div>' +
-            '<p style="margin: 0 0 10px 0; font-size: 14px; font-weight: bold;">3D view unavailable</p>' +
-            '<p style="margin: 0 0 10px 0; font-size: 12px;">WebGL could not be initialized. This may be due to:</p>' +
-            '<ul style="text-align: left; margin: 10px 0; padding-left: 20px; font-size: 12px;">' +
-            '<li>Graphics drivers need updating</li>' +
-            '<li>Hardware acceleration issues</li>' +
-            '<li>Browser or system limitations</li>' +
-            '</ul>' +
-            '<p style="margin: 10px 0 0 0; font-size: 12px; font-style: italic;">Try: Options → Disable 3D Hardware Acceleration, then restart</p>' +
-            '</div>' +
-            '</div>');
-
         // Provide no-op functions so the rest of the tab doesn't break
         this.render3D = function () {};
         this.resize3D = function () {};
@@ -1353,7 +1324,7 @@ magnetometerTab.initialize3D = function () {
                         magModels[i]=gps;
                         this.resize3D();
                     });
-                });
+                }).catch(console.error);
             });
 
             //Load the FC model
@@ -1367,17 +1338,22 @@ magnetometerTab.initialize3D = function () {
                     modelScene.add(fc);
                     this.render3D();
                 });
-            });
+            }).catch(console.error);
 
         });
         this.render3D();
         this.resize3D();
-    });
+    }).catch(console.error);
 };
 
 
 magnetometerTab.cleanup = function (callback) {
-    $(window).off('resize', this.resize3D);
+    timeout.remove('magnetometer_load');
+
+    // Without the handler, off() would drop every resize listener on the window.
+    if (this.resize3D) {
+        $(window).off('resize', this.resize3D);
+    }
 
     if (callback) callback();
 };
