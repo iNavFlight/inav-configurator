@@ -516,8 +516,65 @@ describe('armed flight controller', () => {
         await manual.want('servoWizard', true);
         assert.deepEqual(fc.writes, []);
         fc.armed = false;
+        manual.armed = false; // the next watchArmed()
         await manual.sync();
         assert.deepEqual(fc.writes, [[0, 12, 0, 0, 48]]);
+        await manual.want('servoWizard', false); // ends its timer
+    });
+
+    test('armed with a wizard open: MANUAL off at once, tried again without an answer, back after disarming', async (ctx) => {
+        ctx.mock.timers.enable({ apis: ['setInterval'] });
+        const fc = { answers: true, writes: [], recorded: null };
+        const FC = { CONFIG: { armingFlags: 0 }, MODE_RANGES: [{ id: 0, auxChannelIndex: 0, range: { start: 900, end: 900 } }] };
+        const armed = () => (FC.CONFIG.armingFlags & 4) !== 0;
+        const manual = new Function('GUI', 'fcIo', 'FC', 'MSPCodes', 'mspCall', 't', 'recordedSlot', 'updateRecovery', 'BOX_MANUAL', 'MODE_STEPS_FULL',
+            'BitHelper', 'ARMED_BIT', 'logError', `${cut('const manualMode = {', '\n};')}\nreturn manualMode;`)(
+            { connected_to: 'x', log: () => {} }, { isArmed: async () => armed() }, FC, { MSP_SET_MODE_RANGE: 'set' },
+            async (code, data) => {
+                if (code !== 'set') return;
+                if (!fc.answers) throw new Error('TIMEOUT');
+                fc.writes.push(data);
+            }, (k) => k, () => fc.recorded, () => {}, 12, 48, { bit_check: (v, b) => ((v >> b) & 1) === 1 }, 2, () => {});
+        const tick = async () => {
+            ctx.mock.timers.tick(500);
+            await new Promise((r) => setImmediate(r));
+        };
+        const on = [0, 12, 0, 0, 48];
+        const off = [0, 0, 0, 0, 0];
+        await manual.want('servoWizard', true);
+        await tick();
+        assert.deepEqual(fc.writes, [on]);
+        fc.answers = false;
+        FC.CONFIG.armingFlags = 4;
+        await tick();
+        assert.ok(manual.slot, 'still ours without an answer');
+        fc.answers = true;
+        await tick();
+        await tick();
+        assert.deepEqual(fc.writes, [on, off]);
+        FC.CONFIG.armingFlags = 0;
+        await tick();
+        assert.deepEqual(fc.writes, [on, off, on]);
+
+        // the answer to setting it was lost: only recorded, and reading it back fails once
+        const { slot } = manual;
+        const adopts = [() => { throw new Error('TIMEOUT'); }, () => { manual.slot = slot; }];
+        manual.adopt = async () => adopts.shift()();
+        manual.slot = null;
+        fc.recorded = slot.index;
+        FC.CONFIG.armingFlags = 4;
+        await tick();
+        await tick();
+        assert.deepEqual(fc.writes, [on, off, on, off]);
+        fc.recorded = null;
+        FC.CONFIG.armingFlags = 0;
+        await tick();
+        assert.deepEqual(fc.writes, [on, off, on, off, on]);
+
+        await manual.want('servoWizard', false);
+        FC.CONFIG.armingFlags = 4;
+        await tick();
+        assert.deepEqual(fc.writes, [on, off, on, off, on, off], 'no watch without a wizard');
     });
 
     test('MANUAL off is shown after three ticks without it, counted anew when a page asks for it', () => {

@@ -105,12 +105,18 @@ class ServoWizardSession {
         this.driven = null;
         this.drivenSign = 0;
         this.active = false;
+        this.restored = false;
         // while searching: { index, loop: Promise } of the oscillating servo (oscillate)
         this.osc = null;
         // us off middle for oscillate and drive (safety page choice)
         this.offset = DRIVE_OFFSETS_US.includes(opts.offset) ? opts.offset : DRIVE_OFFSET_US;
         this.sleep = opts.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
         this.now = opts.now || (() => Date.now());
+    }
+
+    // The FC may still have the driving state: running, or a restore did not get through
+    get pending() {
+        return !!this.snapshot && !this.restored;
     }
 
     get oscillating() {
@@ -137,6 +143,7 @@ class ServoWizardSession {
         // without stick control, and a shifted middle.
         if (isLeftover(current, this.firstServo)) throw new Error('LEFTOVER');
         this.snapshot = current;
+        this.restored = false;
         this.active = true;
         for (const i of this.indexes()) {
             await this.write(i, { ...this.snapshot[i], rate: 0 });
@@ -248,7 +255,8 @@ class ServoWizardSession {
             await this.io.writeServoConfig(i, this.snapshot[i]);
         }
         const after = await this.io.readServoConfig();
-        return sameConfig(after, this.snapshot);
+        this.restored = sameConfig(after, this.snapshot);
+        return this.restored;
     }
 
     // Called by the UI on a timer: aborts and restores as soon as the FC is armed,

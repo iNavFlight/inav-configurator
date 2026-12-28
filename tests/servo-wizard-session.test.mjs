@@ -94,6 +94,23 @@ describe('servo wizard session', () => {
         assert.deepEqual(fc.cfg, before);
         await assert.rejects(s.drive(1), /NOT_ACTIVE/);
     });
+
+    test('a restore that did not get through stays pending until one did', async () => {
+        const fc = fakeFc();
+        const before = fc.cfg.map((c) => ({ ...c }));
+        const s = new ServoWizardSession(fc.io, { offset: 250 });
+        assert.equal(s.pending, false);
+        await s.begin();
+        await s.drive(5);
+        const { isArmed, writeServoConfig } = fc.io;
+        fc.io.isArmed = fc.io.writeServoConfig = async () => { throw new Error('TIMEOUT'); };
+        await assert.rejects(s.watchdog(), /TIMEOUT/);
+        assert.deepEqual([s.active, s.pending], [false, true]);
+        Object.assign(fc.io, { isArmed, writeServoConfig });
+        assert.equal(await s.restore(), true);
+        assert.equal(s.pending, false);
+        assert.deepEqual(fc.cfg, before);
+    });
 });
 
 describe('provisional mixer and reboot', () => {

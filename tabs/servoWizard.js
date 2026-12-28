@@ -261,9 +261,13 @@ const manualMode = {
     slot: null,                // { index, before: [permanentId, aux, start, end] } while set
     chain: Promise.resolve(),
     offTicks: 0,               // watchdog ticks of the open page without MANUAL on the FC
+    armed: false,              // as last seen by watchArmed()
+    timer: null,               // runs watchArmed() while a wizard wants MANUAL
+    watching: false,
     // a new tab load; a recovery still under way (started on connecting) stays first in the chain
     reset() {
         this.owners.clear();
+        this.watch();
         this.slot = null;
         this.offTicks = 0;
         this.chain = recoveryRun ? recoveryRun.then(() => {}) : Promise.resolve();
@@ -273,7 +277,24 @@ const manualMode = {
         if (on && !this.owners.has(owner)) this.offTicks = 0;
         if (on) this.owners.add(owner);
         else this.owners.delete(owner);
+        this.watch();
         return this.sync();
+    },
+    watch() {
+        clearInterval(this.timer);
+        this.timer = this.owners.size ? setInterval(() => this.watchArmed(), 500) : null;
+        if (!this.timer) this.armed = false;
+    },
+    // Armed with a wizard open: MANUAL off at once (again until the FC answered), back after disarming
+    async watchArmed() {
+        const armed = BitHelper.bit_check(FC.CONFIG.armingFlags, ARMED_BIT); // status poll
+        const ours = this.slot || recordedSlot() !== null; // recorded only: the answer to setting it was lost
+        if (this.watching || (armed === this.armed && !(armed && ours))) return;
+        if (armed && !this.armed) GUI.log(t('servoWizardArmed'));
+        this.armed = armed;
+        this.watching = true;
+        await this.sync().catch(logError);
+        this.watching = false;
     },
     /*
      * Watchdog tick of a page that wants MANUAL: is it really on (the FC's flight mode,
@@ -289,7 +310,7 @@ const manualMode = {
         return this.offTicks >= MANUAL_OFF_TICKS;
     },
     sync() {
-        this.chain = this.chain.catch(() => {}).then(() => this.set(this.owners.size > 0));
+        this.chain = this.chain.catch(() => {}).then(() => this.set(this.owners.size > 0 && !this.armed));
         return this.chain;
     },
     async set(on) {
@@ -303,6 +324,7 @@ const manualMode = {
         if (on && !this.slot) {
             // never set while armed; "start" and unlocking a value ask again
             if (await fcIo.isArmed()) {
+                this.armed = true;
                 GUI.log(t('servoWizardArmed'));
                 return;
             }
@@ -1232,7 +1254,7 @@ function box(step, body, title = boxTitle(step)) {
 const errorHtml = () => (W.error ? errorP(esc(W.error)) : '');
 
 function leaveState() {
-    return { busy: W.busy, applied: W.applied, sessionActive: !!(W.session && W.session.active), ramDirty: W.ramDirty };
+    return { busy: W.busy, applied: W.applied, sessionActive: !!(W.session && W.session.pending), ramDirty: W.ramDirty };
 }
 
 /* ---------------- page ---------------- */
@@ -1666,6 +1688,10 @@ function currentFcPlain() {
 }
 
 async function beginSession() {
+    // a restore that did not get through: first, or the driving state is taken for a leftover
+    if (W.session && W.session.pending && !(await W.session.restore())) {
+        throw new Error(t('servoWizardRestoreMismatch', [t('servoWizardPart_servoConfig')]));
+    }
     W.session = new ServoWizardSession(fcIo, { count: W.gen.servoCount, offset: W.driveOffset });
     try {
         await W.session.begin();
@@ -2024,14 +2050,15 @@ async function restoreBackupToFc() {
     const diff = restoreMismatches(b, readBack, W.lcTouched, W.motorSlots > 0);
     if (diff.length) throw new Error(t('servoWizardRestoreMismatch', [diff.map((d) => t('servoWizardPart_' + d)).join(', ')]));
     W.ramDirty = false;
-    // every servo config is the backup's again, read back: no pose stands any more
+    // every servo config is the backup's again, read back: no pose or session stands any more
     W.pose = null;
+    W.session = null;
 }
 
 // On any error nothing is saved and the run stays, the user sees the error and can try again
 async function abortAndRestore() {
     stopWatchdog();
-    if (W.session && W.session.active) await W.session.restore();
+    if (W.session && W.session.pending) await W.session.restore();
     await restoreBackupToFc();
     const reboot = W.provisionalSaved;
     if (reboot) await saveToEeprom();
