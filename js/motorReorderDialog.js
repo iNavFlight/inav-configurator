@@ -6,8 +6,11 @@
 // tab, which stays as it is. Any other caller can open it with its own positions
 // and its own way of saving, e.g. a VTOL setup that writes both mixer profiles.
 //
-// Flow, after betaflight-configurator 95db6d4 (GPL-3.0)
-// src/components/dialogs/MotorOutputReorderingDialog.vue:
+// The flow and the wording of two safety texts (motorReorderRiskNotice and
+// motorReorderPropsOff in locale/en/messages.json) are adapted from the "Reorder
+// motors" dialog of Betaflight Configurator, GPL-3.0-or-later, commit 95db6d4,
+// src/components/dialogs/MotorOutputReorderingDialog.vue. Changed for INAV in
+// December 2026, the code is written new. Flow:
 //   1. safety screen; nothing moves until "props are off" is ticked and Start clicked
 //   2. one motor output twitches at a time, the user clicks where it sits on the frame
 //   3. when every output has its place: Save, or Start over without closing the dialog
