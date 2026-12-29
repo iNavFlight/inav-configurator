@@ -41,14 +41,16 @@ const hasHoverProfile = () => FC.AUX_CONFIG_IDS.includes(VTOL_BOX.MIXER_PROFILE_
 
 // A VTOL: its switch on the FC, the hover profile active, or a VTOL preset in the active profile.
 // The preset belongs to the mixer profile: a VTOL hovering at connect reports its multirotor preset.
-// Valid after load(); the radio wizard asks this without shows().
+// Valid after load().
 const isVtolAircraft = () => hasHoverProfile()
     && (!!current || FC.CONFIG.mixer_profile === 1 || !!mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset)?.vtol);
 
 const owns = (range) => !!current && vtolModeRanges(current).some((own) => sameRange(own, range));
 
-// The plain profile modes have no row: a VTOL gets the switch. A mode the FC uses keeps its row.
-const hidesMode = (id) => changesProfile({ id }) && !FC.MODE_RANGES.some((r) => r.id === id && isUsedRange(r) && !owns(r));
+const shows = () => conditions.length > 0 && isVtolAircraft();
+
+// The plain profile modes have no row where the switch replaces them. A mode the FC uses keeps its row.
+const hidesMode = (id) => shows() && changesProfile({ id }) && !FC.MODE_RANGES.some((r) => r.id === id && isUsedRange(r) && !owns(r));
 
 const $boxes = () => $('.tab-auxiliary .vtol-switch');
 const modeOn = (name) => FC.AUX_CONFIG.includes(name) && FC.isModeEnabled(name);
@@ -238,7 +240,7 @@ const vtolSwitch = {
         }
     },
 
-    shows: () => conditions.length > 0 && isVtolAircraft(),
+    shows,
 
     // The boxes, at the end of $body
     render($body) {
@@ -273,5 +275,5 @@ const vtolSwitch = {
     isSaving: () => saving,
 };
 
-export { hasHoverProfile, isVtolAircraft, vtolSwitchIo, problemTexts, reasonText };
+export { hasHoverProfile, vtolSwitchIo, problemTexts, reasonText };
 export default vtolSwitch;

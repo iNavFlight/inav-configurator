@@ -185,7 +185,9 @@ describe('a new run starts from the wiring on the FC, not from an earlier run', 
         assert.deepEqual(withFcWiring(b, fc([rule(1, 0, 0, 0.25), rule(1, 0, 0, -0.25)], -1)).motorOrder, ['R', 'L']);
         assert.deepEqual(withFcWiring(airplane({ drive: 'twin' }), fc([rule(1, 0, 0, -0.3), rule(1, 0, 0, 0.3)])).motorOrder, ['R', 'L']);
         assert.equal(withFcWiring(b, fc([rule(1, 0, 0, 0)])).motorOrder, undefined);
-        assert.equal(withFcWiring(b, fc([rule(1, 0, 0, 0), rule(1, 0, 0, 0)])).motorOrder, undefined);
+        // two motors without yaw (0 % differential thrust): the order found before stays, none is made up
+        assert.deepEqual(withFcWiring(b, fc([rule(1, 0, 0, 0), rule(1, 0, 0, 0)])).motorOrder, ['R', 'L']);
+        assert.equal(withFcWiring(airplane({ drive: 'twin' }), fc([rule(1, 0, 0, 0), rule(1, 0, 0, 0)])).motorOrder, undefined);
         assert.deepEqual(withFcWiring(b, fc([rule(1, 0, 0, 0.25), rule(1, 0, 0, -0.25)])).motorSpin, { L: 'cw', R: 'ccw' });
     });
 
@@ -425,6 +427,23 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         assert.deepEqual(log, ['error servoWizardPoseArmedReleased']);
     });
 
+    test('on the way to the motors the watchdog stays on, also when the hold or the restore fails', async () => {
+        const run = async (fail) => {
+            const log = [];
+            const step = (name) => async () => {
+                log.push(name);
+                if (fail === name) throw new Error(name);
+            };
+            const toMotors = cut(page, 'async function toMotors() {', { hasTilt: () => true, startWatchdog: () => log.push('watchdog'),
+                endSession: step('restore'), holdAirplane: step('hold'), enterMotors: () => log.push('motors') });
+            const error = await toMotors().then(() => null, (e) => e.message);
+            return [log, error];
+        };
+        assert.deepEqual(await run(null), [['restore', 'watchdog', 'hold', 'motors'], null]);
+        assert.deepEqual(await run('hold'), [['restore', 'watchdog', 'hold'], 'hold']);
+        assert.deepEqual(await run('restore'), [['restore', 'watchdog'], 'restore']);
+    });
+
     test('nothing twitches before the props are off, and never while armed', async () => {
         const S = { phase: 'warning', propsOff: false };
         let ran = 0;
@@ -558,8 +577,21 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
             const missing = [...keys].filter((k) => !messages[k]?.message);
             assert.deepEqual(missing, [], lang);
         }
-        // the twin note names the left motor by its output
-        assert.match(JSON.parse(read('locale/en/messages.json')).servoWizardControlTwin.message, /motor \$1/);
+    });
+
+    test('an airplane gets the step only with one motor rule per motor it finds', () => {
+        const W = { build: null };
+        const rules = { rules: [] };
+        const hasMotorStep = cut(page, 'function hasMotorStep() {', { W, wizardMotors, motorPlanFor: () => rules });
+        assert.equal(hasMotorStep(), false, 'no build');
+        W.build = airplane({ drive: 'twin' });
+        rules.rules = [{}, {}];
+        assert.equal(hasMotorStep(), true, 'two twin rules');
+        // "two engines or more": four motors that steer like twins, the step only knows left and right
+        rules.rules = [{}, {}, {}, {}];
+        assert.equal(hasMotorStep(), false, 'four twin rules');
+        W.build = vtolBuild('tiltQuad');
+        assert.equal(hasMotorStep(), true, 'a VTOL has its motors in the layout');
     });
 
     test('the step comes after the servos and the tilt positions, before the checks; a VTOL without servos on to apply', async () => {
@@ -681,9 +713,9 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         const source = read('tabs/servoWizardVtol.js');
         const backup = { servoConfig: [{ min: 1000, max: 2000, middle: 1500, rate: 100 }] };
         // restore: what the FC does with the backup; returns the run record while the servos are written back, the first thing sent
-        // store: false for a store that cannot write
-        async function abortWith(restore, store = true) {
-            const W = { page: 'motors', backup, provisionalSaved: true, provisionalBoot: { uptime: 5, at: 0 } };
+        // store: false for a store that cannot write; servos: what releasing the tilt servos leaves held, null: released
+        async function abortWith(restore, store = true, servos = null) {
+            const W = { page: 'motors', backup, provisionalSaved: true, provisionalBoot: { uptime: 5, at: 0 }, vtol: { holder: { held: servos === 'held' } } };
             const log = [];
             let run = { fc: 'A', phase: 'safety', backup, provisionalSaved: true };
             let during = null;
@@ -691,8 +723,12 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
                 if (!store) throw new Error('quota');
                 run = { ...run, phase, provisionalBoot: W.provisionalBoot };
             };
-            const abort = cutLoose(source, 'async function abort() {', { W, endSession: async () => {}, restoreServos: async () => { during = run; log.push('servos'); },
-                saveRun, logError: () => log.push('logged'), vtolTask: (fn) => fn({}),
+            const abort = cutLoose(source, 'async function abort() {', { W, endSession: async () => {}, restoreServos: async () => {
+                during = run;
+                log.push('servos');
+                if (servos) throw new Error('not released');
+            },
+                saveRun, startWatchdog: () => log.push('watchdog'), logError: () => log.push('logged'), vtolTask: (fn) => fn({}),
                 restoreVtol: restore, t: (k) => k, reasonText: (e) => e.message, GUI: { log: () => {} },
                 endRun: () => { run = null; log.push('ended'); }, hideView: () => log.push('closed'), rebootFc: () => log.push('reboot') });
             const error = await abort().then(() => null, (e) => e.message);
@@ -714,6 +750,13 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         // a store that cannot write does not hold up the stop: held servos are released all the same
         const unsaved = await abortWith(async () => {}, false);
         assert.deepEqual([unsaved.log, unsaved.error], [['logged', 'servos', 'ended', 'closed', 'reboot'], null]);
+
+        // the tilt servos not released: still held, the page stays with the watchdog that lets them go once armed
+        const held = await abortWith(async () => {}, true, 'held');
+        assert.deepEqual([held.page, held.log, held.error], ['motors', ['servos', 'watchdog'], 'not released']);
+        // released, but their configs not written back: nothing on the old page works any more
+        const free = await abortWith(async () => {}, true, 'free');
+        assert.deepEqual([free.page, free.log, free.error], ['interrupted', ['servos'], 'not released']);
     });
 });
 

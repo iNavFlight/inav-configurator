@@ -8375,7 +8375,7 @@
         "message": "The wizard rewrites the motor rules: one per motor, the yaw weight from the differential thrust."
     },
     "servoWizardControlTwin": {
-        "message": "Differential thrust cannot be checked here: the motors only run under power when armed. Check it on the bench with the propellers removed: armed, yaw right must speed up the left motor (motor $1)."
+        "message": "Differential thrust cannot be checked here: the motors only run under power when armed. Check it on the bench with the propellers removed: armed, yaw right must speed up the left motor."
     },
     "servoWizardApplyMotors": {
         "message": "The motor mixer is saved with $1 motor(s)."
@@ -9072,6 +9072,9 @@
     },
     "mixerVtolMode": {
         "message": "Active now: <b>$1</b> (mixer profile $2). No VTOL switch yet: set it in the Modes tab."
+    },
+    "mixerVtolModeProfile": {
+        "message": "Active now: <b>$1</b> (mixer profile $2)."
     },
     "mixerVtolModeSwitch": {
         "message": "Active now: <b>$1</b> (mixer profile $2). The VTOL switch is on CH $3."

@@ -79,14 +79,16 @@ const valueOf = (index, field) => (isPosition(field)
 const changedPositions = () => changedRules(D.positions, D.edited, D.outputs);
 
 // A value: its button takes the servo there and frees the slider, a second click locks it again
-function valueRow({ index }, { id, field }) {
-    const open = isUnlocked(index, field);
-    const label = t('servoDeflectionsFn_' + id);
-    const value = `data-servo="${index}" data-field="${field}" aria-label="${label}" ${open && !D.working ? '' : 'disabled'}`;
+const valueRow = ({ index }, { id, field }) => positionRow({ label: t('servoDeflectionsFn_' + id), open: isUnlocked(index, field), disabled: D.working,
+    value: `data-servo="${index}" data-field="${field}"`, set: `data-set-servo="${index}" data-set-field="${field}"` });
+
+// Button, slider and number of one position in us; value, set: data attributes of the inputs and of the button
+function positionRow({ label, open, disabled, value, set }) {
+    const input = `${value} aria-label="${label}" ${open && !disabled ? '' : 'disabled'}`;
     return `<div class="servo-deflections-fn ${open ? 'is-selected' : ''}">
-      <a class="modal__button ${open ? 'modal__button--main' : ''} ${D.working ? 'is-disabled' : ''}" data-set-servo="${index}" data-set-field="${field}">${label}</a>
-      <input type="range" class="servo-deflections-slider" step="1" ${value}>
-      <input type="number" class="servo-deflections-value" min="500" max="2500" step="1" ${value}>
+      <a class="modal__button ${open ? 'modal__button--main' : ''} ${disabled ? 'is-disabled' : ''}" ${set}>${label}</a>
+      <input type="range" class="servo-deflections-slider" step="1" ${input}>
+      <input type="number" class="servo-deflections-value" min="500" max="2500" step="1" ${input}>
     </div>`;
 }
 
@@ -496,5 +498,5 @@ const servoDeflections = {
     },
 };
 
-export { newHolder };
+export { newHolder, positionRow };
 export default servoDeflections;

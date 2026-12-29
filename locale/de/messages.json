@@ -7335,7 +7335,7 @@
         "message": "Der Wizard schreibt die Motorregeln neu: eine je Motor, das Yaw-Gewicht aus dem Differenzschub."
     },
     "servoWizardControlTwin": {
-        "message": "Den Differenzschub kann der Wizard hier nicht prüfen: Die Motoren laufen nur scharfgeschaltet unter Last. Prüfe ihn am Bench ohne Propeller: scharfgeschaltet muss Gieren rechts den linken Motor (Motor $1) schneller machen."
+        "message": "Den Differenzschub kann der Wizard hier nicht prüfen: Die Motoren laufen nur scharfgeschaltet unter Last. Prüfe ihn am Bench ohne Propeller: scharfgeschaltet muss Gieren rechts den linken Motor schneller machen."
     },
     "servoWizardApplyMotors": {
         "message": "Der Motormischer wird mit $1 Motor(en) gespeichert."
@@ -8032,6 +8032,9 @@
     },
     "mixerVtolMode": {
         "message": "Gerade aktiv: <b>$1</b> (Mixer-Profil $2). Noch kein VTOL-Schalter: Setze ihn im Modes-Tab."
+    },
+    "mixerVtolModeProfile": {
+        "message": "Gerade aktiv: <b>$1</b> (Mixer-Profil $2)."
     },
     "mixerVtolModeSwitch": {
         "message": "Gerade aktiv: <b>$1</b> (Mixer-Profil $2). Der VTOL-Schalter liegt auf CH $3."

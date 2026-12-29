@@ -27,8 +27,8 @@
 
 import MSPCodes from './msp/MSPCodes.js';
 import { FIXED_WING_TUNING, tuningChanges } from './fixedWingTuning.js';
-import { PLATFORM, SW_INPUT } from './servoWizardGenerator.js';
-import { sameConfig, sameLogicCondition, sameMotorRule, sameRule, usedRules } from './servoWizardSession.js';
+import { PLATFORM, SW_INPUT, sameMotorRule } from './servoWizardGenerator.js';
+import { sameConfig, sameLogicCondition, sameRule, usedRules } from './servoWizardSession.js';
 import { isTiltOrdered } from './vtolBuild.js';
 import { reorderMotorRulesByIndex } from './motorReorder.js';
 import { VTOL_BOX, applyVtolSwitch, changesProfile, differs, isHoverPlatform, isUsedRange, planVtolSwitch, readVtolSwitch, refuse, sameSwitch, selectProfile,

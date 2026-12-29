@@ -98,7 +98,7 @@ describe('2: Throws Wizard, a button per value', () => {
     function row({ unlocked = null, working = false } = {}) {
         const D = { unlocked, working };
         const isUnlocked = (index, field) => D.unlocked?.index === index && D.unlocked.field === field;
-        return cut(throwsTab, 'function valueRow({ index }, { id, field }) {', { D, isUnlocked, t })({ index: 3 }, { id: 'up', field: 'max' });
+        return cut(throwsTab, 'const valueRow = ', { D, isUnlocked, t, positionRow: cut(throwsTab, 'function positionRow(', {}) }, ';\n')({ index: 3 }, { id: 'up', field: 'max' });
     }
     const inputs = (html) => html.match(/<input [^>]*>/g);
 
@@ -148,6 +148,7 @@ describe('3: check page, the switch next to its button', () => {
         const checkTable = cut(tab, 'const checkTable = (rows) =>', {}, '</table>`;');
         const env = { W, t, checkTable, isPosed: () => !!W.pose && W.pose.posed, controlChecks: () => checks, runGen: () => ({ lcBuild: {} }), manualMode: { isOff: () => false },
             warningP: (s) => s, noteP: (s) => s, twinWarning: () => '', button: (a, l, c, d) => `[${a}${d ? ' off' : ''}]`, cliBlock: () => '' };
+        env.checkRows = cut(tab, 'const checkRows = ', env, '\n});');
         const html = cut(tab, 'function contentControl() {', env)();
         const rows = [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => m[1]);
         return rows.map((r) => ({
@@ -180,8 +181,10 @@ describe('3: check page, the switch next to its button', () => {
         const W = { checks: {}, ctrl: null, reached: null, pose, working: false, lc: null, mixer: null, motorPlan: null, driveOffset: 100 };
         const showCheck = cut(tab, 'async function showCheck(id) {', { W, t, runChecks: () => checks });
         const checkTable = cut(tab, 'const checkTable = (rows) =>', {}, '</table>`;');
-        const html = () => cut(tab, 'function contentControl() {', { W, t, checkTable, isPosed: () => !!W.pose && W.pose.posed, controlChecks: () => checks, runGen: () => ({ lcBuild: {} }),
-            manualMode: { isOff: () => false }, warningP: (s) => s, noteP: (s) => s, twinWarning: () => '', button: () => '', cliBlock: () => '' })();
+        const env = { W, t, checkTable, isPosed: () => !!W.pose && W.pose.posed, controlChecks: () => checks, runGen: () => ({ lcBuild: {} }),
+            manualMode: { isOff: () => false }, warningP: (s) => s, noteP: (s) => s, twinWarning: () => '', button: () => '', cliBlock: () => '' };
+        env.checkRows = cut(tab, 'const checkRows = ', env, '\n});');
+        const html = () => cut(tab, 'function contentControl() {', env)();
         const free = () => [...html().matchAll(/data-ok="(\w+)"([^>]*)>/g)].filter((m) => !/ disabled/.test(m[2])).map((m) => m[1]);
         await showCheck('rollRight');
         assert.deepEqual(free(), ['rollRight']);

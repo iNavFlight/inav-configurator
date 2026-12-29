@@ -27,7 +27,7 @@ import {
 import { SPIN } from './../js/vtolMixer.js';
 import { isTailsitter } from './../js/servoWizardGenerator.js';
 import {
-    W, t, fcIo, render, button, toggleRow, noteP, warningP, errorP, problemText, saveBuild, saveRun, generateForFc, endSession, startWatchdog,
+    W, t, fcIo, render, button, toggleRow, noteP, warningP, errorP, problemText, saveBuild, saveRun, generateForFc, motorPlanFor, endSession, startWatchdog,
 } from './servoWizard.js';
 
 const S = {
@@ -61,7 +61,11 @@ function nameOf(id) {
     return t('servoWizardVtolMotorName', [motorOrderOf(W.build).indexOf(id) + 1, placeOf(id)]);
 }
 
-const hasMotorStep = () => !!W.build && wizardMotors(W.build).length > 0;
+// An airplane only with a motor rule per motor to find: three or more twin rules keep their order
+function hasMotorStep() {
+    const motors = W.build ? wizardMotors(W.build) : [];
+    return motors.length > 0 && (!!W.build.vtol || motorPlanFor(W.build).rules.length === motors.length);
+}
 
 /* ---------------- twitch ---------------- */
 
@@ -116,10 +120,14 @@ function cleanupMotorStep() {
 // From the review (or the tilt positions): the servos back as before, the tilt servos held
 // horizontal, then the probe whether the firmware can twitch at all
 async function toMotors() {
-    await endSession();
+    // the watchdog on again first: a step that fails leaves the tilt page with servos it may hold
+    try {
+        await endSession();
+    } finally {
+        if (hasTilt()) startWatchdog();
+    }
     await holdAirplane();
     enterMotors();
-    if (hasTilt()) startWatchdog();
 }
 
 // Also straight here without servos, after the boot with the provisional mixer
@@ -330,7 +338,7 @@ function bindMotors($view) {
 
 const MOTOR_ACTIONS = {
     'motors-start': start,
-    'motors-cancel': async () => cancelMotorStep(),
+    'motors-cancel': cancelMotorStep,
     'motors-stop': async () => emergencyStop(),
 };
 

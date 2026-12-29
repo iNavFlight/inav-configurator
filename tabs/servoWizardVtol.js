@@ -28,12 +28,12 @@ import { isTilt, isTiltOrdered, TILT_POSITIONS, tiltRear, limitTilt, tiltStart, 
 import { writeProvisionalVtol, writeFinalVtol, restoreVtol, latestSwitch, hadAutotransition, vtolSwitchProblems, mixerIo, fitTransition, FULL_POWER, TRANSITION_RAMP, TRANSITION_TIMER_SETTING } from './../js/vtolWrite.js';
 import { differs, helperChannel, readVtolSwitch, hasAutotransition, transitionTimer, shortestTimer, VTOL_SWITCH_DEFAULTS } from './../js/vtolSwitch.js';
 import { hasHoverProfile, vtolSwitchIo, problemTexts, reasonText } from './vtolSwitch.js';
-import { newHolder } from './servoDeflections';
+import { newHolder, positionRow } from './servoDeflections';
 import { motorOrderOf } from './../js/servoWizardMotors.js';
 import { hasMotorStep, toMotors } from './servoWizardMotors.js';
 import {
     W, t, logError, fcIo, manualMode, mspCall, readLogicConditionsPlain, putServoRules, sendServoRules, writeMotorRule, writeServoConfigs, savedEntry,
-    render, box, button, selectRow, toggleRow, options, noteP, warningP, errorHtml, cliBlock, rebootHtml, isPosed, problemText, checkTable,
+    render, box, button, selectRow, toggleRow, options, noteP, warningP, errorHtml, cliBlock, rebootHtml, isPosed, problemText, checkTable, checkRows,
     surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck, releasePose,
     identifyAgain, runApplied, endRun, hideView, rebootFc,
@@ -341,16 +341,8 @@ const isUnlocked = (id, field) => W.vtol.unlocked?.id === id && W.vtol.unlocked.
 
 // Every button on these pages moves servos, every switch only confirms. A position: its button
 // takes the servo there and frees the slider, a second click locks it again
-function tiltRow(id, field) {
-    const open = isUnlocked(id, field);
-    const label = t(`servoWizardVtolPosition_${field}`);
-    const input = `data-tilt="${id}" data-tilt-field="${field}" aria-label="${label}" min="500" max="2500" step="1" ${open ? '' : 'disabled'}`;
-    return `<div class="servo-deflections-fn ${open ? 'is-selected' : ''}">
-      <a class="modal__button ${open ? 'modal__button--main' : ''}" data-tilt-set="${id}" data-tilt-set-field="${field}">${label}</a>
-      <input type="range" class="servo-deflections-slider" ${input}>
-      <input type="number" class="servo-deflections-value" ${input}>
-    </div>`;
-}
+const tiltRow = (id, field) => positionRow({ label: t(`servoWizardVtolPosition_${field}`), open: isUnlocked(id, field), disabled: false,
+    value: `data-tilt="${id}" data-tilt-field="${field}"`, set: `data-tilt-set="${id}" data-tilt-set-field="${field}"` });
 
 function contentTilt(step) {
     const rows = POSITIONS.map((p) => ({ move: `data-tilt-show="${p}"`, moving: W.vtol.shown === p, label: t(`servoWizardVtolPosition_${p}`),
@@ -433,6 +425,7 @@ async function holdAirplane() {
     Object.assign(W.vtol, { unlocked: null, shown: 'horizontal' });
     const result = await W.vtol.holder.hold(tiltServos().map(({ id, index }) => ({ index, us: targetOf(id, 'horizontal') })), W.vtol.configs);
     if (result === 'held') return;
+    W.vtol.shown = null;
     await W.vtol.holder.release().catch(() => {});
     throw new Error(t({ armed: 'servoWizardPoseArmed', noOutput: 'servoDeflectionsNoOutput' }[result] ?? 'servoWizardPoseLost'));
 }
@@ -453,13 +446,6 @@ async function toControl() {
     await showCheck(vtolChecks(runGen())[0].id);
 }
 
-function checkRows(checks) {
-    return checks.map((c) => {
-        const moving = W.reached === c.id && isPosed();
-        return { move: `data-check="${c.id}"`, moving, label: checkName(c), ok: `data-ok="${c.id}"`, confirmed: W.checks[c.id], text: t('servoWizardCorrect'),
-            locked: W.working || !(moving || W.checks[c.id]) };
-    });
-}
 const checkName = ({ id, profile }) => `${profileName(profile)}: ${t(`servoWizardCheck_${id.replace(/^hover(.)/, (_, c) => c.toLowerCase())}`)}`;
 
 function contentControl() {
@@ -471,7 +457,7 @@ function contentControl() {
     });
     return `
     <p>${t('servoWizardVtolControlIntro', [W.driveOffset])}${hasTilt() ? ` ${t('servoWizardVtolControlTilt')}` : ''}</p>
-    ${checkTable(checkRows(checks))}
+    ${checkTable(checkRows(checks, checkName))}
     ${moves ? `<p class="servo-wizard-hint">${t('servoWizardVtolExpected', [moves.join(', ')])}</p>` : ''}
     ${warningP(t('servoWizardVtolControlMotors'))}
     <div class="servo-wizard-buttons">
@@ -615,8 +601,16 @@ async function abort() {
     // A store that cannot write must not hold up the stop: the run record of the earlier phase stays then.
     W.provisionalBoot = null;
     try { saveRun('restore'); } catch (e) { logError(e); }
-    await endSession();
-    await restoreServos();
+    try {
+        await endSession();
+        await restoreServos();
+    } catch (e) {
+        // tilt servos still held: the page stays with the watchdog that lets them go once armed;
+        // else nothing on the old page works any more
+        if (W.vtol.holder.held) startWatchdog();
+        else W.page = 'interrupted';
+        throw e;
+    }
     await vtolTask((io) => restoreVtol(W.backup, io)).catch((e) => {
         W.page = 'interrupted';
         throw new Error(t('servoWizardVtolRestoreFailed', [t('servoWizardAbortRestore'), reasonText(e)]));

@@ -448,11 +448,15 @@ test('Modes tab: the switch only on a VTOL, the profile modes only where the FC 
     assert.equal(vtol({ channel: 8 }, 0, 14), true);         // a switch on the FC never disappears
     assert.equal(vtol({ channel: 8 }, 0, 38, []), false);    // one mixer profile: no such mode
     const own = { id: BOX.MIXER_PROFILE_2, auxChannelIndex: 4, range: { start: 1300, end: 2100 } };
-    const hides = (ranges) => (id) => cut(src, 'const hidesMode', { FC: { MODE_RANGES: ranges }, owns: (r) => r === own, changesProfile, isUsedRange }, ';\n')(id);
+    let shown = true;
+    const hides = (ranges) => (id) => cut(src, 'const hidesMode', { FC: { MODE_RANGES: ranges }, shows: () => shown, owns: (r) => r === own, changesProfile, isUsedRange }, ';\n')(id);
     const empty = { id: BOX.MIXER_TRANSITION, auxChannelIndex: 0, range: { start: 900, end: 900 } };
     assert.deepEqual([BOX.MIXER_PROFILE_2, BOX.MIXER_TRANSITION, BOX.ANGLE].map(hides([own, empty])), [true, true, false]);
     const byHand = { id: BOX.MIXER_TRANSITION, auxChannelIndex: 2, range: { start: 1700, end: 2100 } };
     assert.deepEqual([BOX.MIXER_PROFILE_2, BOX.MIXER_TRANSITION].map(hides([own, byHand])), [true, false]);
+    // no switch shown (no VTOL, or its logic conditions not read): the plain rows stay, else nothing could switch the profile
+    shown = false;
+    assert.deepEqual([BOX.MIXER_PROFILE_2, BOX.MIXER_TRANSITION].map(hides([own, empty])), [false, false]);
 });
 
 test('logic conditions are read from the FC with their flags', async () => {

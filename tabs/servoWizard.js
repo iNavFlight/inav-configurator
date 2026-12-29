@@ -71,7 +71,7 @@ import {
     hasMotorStep, toMotors, enterMotors, contentMotors, summaryMotors, motorLabels, motorModelState, motorDirection, pickMotor,
     stopMotorStep, cleanupMotorStep, bindMotors, MOTOR_ACTIONS,
 } from './servoWizardMotors.js';
-import { motorOrderOf, withFcWiring } from './../js/servoWizardMotors.js';
+import { withFcWiring } from './../js/servoWizardMotors.js';
 
 // Store entries by physical FC (js/fcIdentity.js, board and MCU unique ID): an interrupted
 // run with its backup, the builds, the recovery records. The run was one record for all
@@ -1264,7 +1264,7 @@ function contentReview() {
 }
 
 // Two motors on the wing: differential thrust is not part of the checks
-const twinWarning = () => (isTwin(W.gen.build.drive) ? warningP(t('servoWizardControlTwin', [motorOrderOf(W.build).indexOf('L') + 1])) : '');
+const twinWarning = () => (isTwin(W.gen.build.drive) ? warningP(t('servoWizardControlTwin')) : '');
 
 const isPosed = () => !!W.pose && W.pose.posed;
 
@@ -1274,6 +1274,13 @@ const checkTable = (rows) => `<table class="servo-wizard-table">${rows.map(({ mo
       <td><a class="modal__button ${moving ? 'modal__button--main' : ''}" ${move}>${label}</a></td>
       <td class="${locked ? 'is-disabled' : ''}"><input type="checkbox" class="toggle" id="servo-wizard-ok-${i}" ${ok} ${confirmed ? 'checked' : ''} ${locked ? 'disabled' : ''}>
         <label for="servo-wizard-ok-${i}">${text}</label></td></tr>`).join('')}</table>`;
+
+// The rows of checkTable for the checks of the check page; name(check): the label of its button
+const checkRows = (checks, name) => checks.map((c) => {
+    const moving = W.reached === c.id && isPosed();
+    return { move: `data-check="${c.id}"`, moving, label: name(c), ok: `data-ok="${c.id}"`, confirmed: W.checks[c.id], text: t('servoWizardCorrect'),
+        locked: W.working || !(moving || W.checks[c.id]) };
+});
 
 function contentControl() {
     const checks = controlChecks(runGen());
@@ -1287,11 +1294,7 @@ function contentControl() {
     <div class="servo-wizard-manual" ${manualMode.isOff() ? '' : 'style="display: none"'}>${warningP(t('servoWizardManualOff'))}</div>
     <p class="servo-wizard-hint">${t('servoWizardModelHintControl')}</p>
     ${twinWarning()}
-    ${checkTable(checks.map((c) => {
-        const moving = W.reached === c.id && posed;
-        return { move: `data-check="${c.id}"`, moving, label: t('servoWizardCheck_' + c.id), ok: `data-ok="${c.id}"`, confirmed: W.checks[c.id],
-            text: t('servoWizardCorrect'), locked: W.working || !(moving || W.checks[c.id]) };
-    }))}
+    ${checkTable(checkRows(checks, (c) => t('servoWizardCheck_' + c.id)))}
     ${W.lc && W.lc.conditions.length && runGen().lcBuild.motorLock ? noteP(t('servoWizardControlMotorLock')) : ''}
     ${noteP(t(posed ? 'servoWizardPoseHeld' : 'servoWizardPoseReleased'))}
     <div class="servo-wizard-buttons">
@@ -2801,11 +2804,11 @@ export function servoWizardRunPending() {
     return !!readRun();
 }
 
-// For tabs/servoWizardVtol.js and tabs/vtolSwitch.js
+// For tabs/servoWizardVtol.js, tabs/servoWizardMotors.js and tabs/vtolSwitch.js
 export {
     W, t, logError, fcIo, manualMode, mspCall, loadLogicConditions, readLogicConditionsPlain, writeLogicConditionSlots, putServoRules, sendServoRules,
-    writeMotorRule, writeServoConfigs, savedEntry, saveBuild, generateForFc,
-    render, box, button, selectRow, toggleRow, options, noteP, warningP, errorP, errorHtml, cliBlock, rebootHtml, isPosed, problemText, checkTable,
+    writeMotorRule, writeServoConfigs, savedEntry, saveBuild, generateForFc, motorPlanFor,
+    render, box, button, selectRow, toggleRow, options, noteP, warningP, errorP, errorHtml, cliBlock, rebootHtml, isPosed, problemText, checkTable, checkRows,
     surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck, releasePose,
     identifyAgain, runApplied, endRun, hideView, rebootFc,

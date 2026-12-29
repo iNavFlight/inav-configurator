@@ -23,12 +23,13 @@ test('a tilt position: the first click takes the servo there and frees its slide
     env.isUnlocked = cut(page, 'const isUnlocked = ', env, ';\n');
     env.targetOf = cut(page, 'const targetOf = ', env, ';\n');
     env.unlockTilt = cut(page, 'function unlockTilt(next) {', env);
-    const row = cut(page, 'function tiltRow(id, field) {', env);
+    env.positionRow = cut(read('tabs/servoDeflections.js'), 'function positionRow(', {});
+    const row = cut(page, 'const tiltRow = ', env, ';\n');
     const handlers = {};
     cutLoose(page, 'function bindVtol($view) {', env)({ on: (event, selector, fn) => { handlers[`${event} ${selector}`] = fn; } });
     const click = (field) => handlers['click.servoWizard [data-tilt-set]'].call({ dataset: { tiltSet: 'tilt_frontL', tiltSetField: field } });
     const inputs = (field) => [...row('tilt_frontL', field).matchAll(/<input [^>]*>/g)].map(([input]) => !/ disabled/.test(input));
-    const main = (field) => /<a class="modal__button modal__button--main" data-tilt-set="tilt_frontL"/.test(row('tilt_frontL', field));
+    const main = (field) => /<a class="modal__button modal__button--main " data-tilt-set="tilt_frontL"/.test(row('tilt_frontL', field));
 
     assert.deepEqual([inputs('horizontal'), main('horizontal')], [[false, false], false], 'locked: slider and number');
     click('horizontal');
@@ -95,7 +96,7 @@ function controlPage() {
     const env = { W, t, checkTable, runChecks: () => CHECKS, vtolChecks: () => CHECKS, runGen: () => ({}), checkName: (c) => c.id, hasTilt: () => false,
         surfaceById: (id) => id, surfaceName: (s) => s, dirsFor: () => [[1, 'up']], warningP: () => '', button: () => '', cliBlock: () => '', servoLines: () => [], runServoConfigs: () => [] };
     env.isPosed = cut(wizard, 'const isPosed = ', env, ';\n');
-    env.checkRows = cut(page, 'function checkRows(checks) {', env);
+    env.checkRows = cut(wizard, 'const checkRows = ', env, '\n});');
     const content = cutLoose(page, 'function contentControl() {', env);
     return { W, fc, showCheck: cut(wizard, 'async function showCheck(id) {', env), releasePose: cut(wizard, 'async function releasePose() {', env),
         free: () => rowsOf(content()).filter((r) => !r.disabled).map((r) => r.button), moving: () => rowsOf(content()).filter((r) => r.main).map((r) => r.button),

@@ -18,19 +18,19 @@ const SWITCH = { channel: 8, low: 1300, high: 1700 };
 const view = (platformType, vtolPreset, mixerProfile, vtolSwitch = SWITCH) => vtolMixerView({ platformType, vtolPreset, mixerProfile, vtolSwitch });
 
 test('airplane profile of a VTOL: airplane shown, not locked, mode airplane in profile 1', () => {
-    assert.deepEqual(view(1, true, 0), { platform: 1, locked: false, mode: { hover: false, profile: 1, channel: 8 } });
-    assert.deepEqual(view(1, true, 0, null), { platform: 1, locked: false, mode: { hover: false, profile: 1, channel: null } });
+    assert.deepEqual(view(1, true, 0), { platform: 1, locked: false, mode: { hover: false, profile: 1, channel: 8, offered: true } });
+    assert.deepEqual(view(1, true, 0, null), { platform: 1, locked: false, mode: { hover: false, profile: 1, channel: null, offered: true } });
 });
 
 test('hover profile with the VTOL preset: airplane shown and locked, mode hover in profile 2', () => {
-    assert.deepEqual(view(0, true, 1), { platform: 1, locked: true, mode: { hover: true, profile: 2, channel: 8 } });
-    assert.deepEqual(view(3, true, 1), { platform: 1, locked: true, mode: { hover: true, profile: 2, channel: 8 } });
+    assert.deepEqual(view(0, true, 1), { platform: 1, locked: true, mode: { hover: true, profile: 2, channel: 8, offered: true } });
+    assert.deepEqual(view(3, true, 1), { platform: 1, locked: true, mode: { hover: true, profile: 2, channel: 8, offered: true } });
     // the platform as MSP2_INAV_MIXER decodes it (getInt8)
     assert.equal(view('3', true, 1).locked, true);
 });
 
 test('hover profile of an older VTOL (Quad X there): shown as today, the mode line only with its switch', () => {
-    assert.deepEqual(view(0, false, 1), { platform: 0, locked: false, mode: { hover: true, profile: 2, channel: 8 } });
+    assert.deepEqual(view(0, false, 1), { platform: 0, locked: false, mode: { hover: true, profile: 2, channel: 8, offered: true } });
     assert.deepEqual(view(0, false, 1, null), { platform: 0, locked: false, mode: null });
 });
 
@@ -89,6 +89,10 @@ test('Mixer tab: the mode line in English and German, the old hover text is gone
     assert.equal(line('en', view(1, true, 0, null)), 'Active now: <b>Airplane</b> (mixer profile 1). No VTOL switch yet: set it in the Modes tab.');
     assert.equal(line('de', view(0, true, 1)), 'Gerade aktiv: <b>Schwebeflug</b> (Mixer-Profil 2). Der VTOL-Schalter liegt auf CH 8. Plattform und Preset zeigen das Flugzeug.');
     assert.equal(line('de', view(1, true, 0, null)), 'Gerade aktiv: <b>Flugzeug</b> (Mixer-Profil 1). Noch kein VTOL-Schalter: Setze ihn im Modes-Tab.');
+    // set up by hand, airplane profile: the Modes tab has no VTOL switch for it, so no word of one
+    const byHand = vtolMixerView({ platformType: 1, vtolPreset: false, mixerProfile: 0, vtolSwitch: null, otherUsed: true });
+    assert.equal(line('en', byHand), 'Active now: <b>Airplane</b> (mixer profile 1).');
+    assert.equal(line('de', byHand), 'Gerade aktiv: <b>Flugzeug</b> (Mixer-Profil 1).');
     for (const l of ['en', 'de']) {
         assert.equal(line(l, view(0, false, 0, null)), '', 'no VTOL, no line');
         assert.equal(texts[l].mixerVtolHover, undefined, l);
@@ -99,14 +103,15 @@ test('a VTOL set up by hand: its own switch on MIXER PROFILE 2 or two used profi
     const own = (id, aux, start, end) => ({ id, auxChannelIndex: aux, range: { start, end } });
     const mode = (platformType, mixerProfile, more) => vtolMixerView({ platformType, vtolPreset: false, mixerProfile, vtolSwitch: null, ...more }).mode;
     // aux 2 is CH 7
-    assert.deepEqual(mode(1, 0, { ranges: [own(62, 2, 1700, 2100)] }), { hover: false, profile: 1, channel: 7 });
-    assert.deepEqual(mode(0, 1, { ranges: [own(62, 2, 1700, 2100)] }), { hover: true, profile: 2, channel: 7 });
+    assert.deepEqual(mode(1, 0, { ranges: [own(62, 2, 1700, 2100)] }), { hover: false, profile: 1, channel: 7, offered: false });
+    assert.deepEqual(mode(0, 1, { ranges: [own(62, 2, 1700, 2100)] }), { hover: true, profile: 2, channel: 7, offered: true });
     assert.equal(mode(1, 0, { ranges: [own(62, 2, 900, 900)] }), null, 'an empty range is no switch');
     assert.equal(mode(1, 0, { ranges: [own(63, 2, 1300, 1700)] }), null, 'MIXER TRANSITION alone never changes the profile');
     assert.deepEqual(vtolMixerView({ platformType: 1, vtolPreset: true, mixerProfile: 0, vtolSwitch: SWITCH, ranges: [own(62, 2, 1700, 2100)] }).mode.channel, 8, 'the switch of the wizard first');
-    // no switch: both profiles have motors; a multirotor in the first one is no VTOL
-    assert.deepEqual(mode(1, 0, { otherUsed: true }), { hover: false, profile: 1, channel: null });
-    assert.deepEqual(mode(0, 1, { otherUsed: true }), { hover: true, profile: 2, channel: null });
+    // no switch: both profiles have motors; a multirotor in the first one is no VTOL. The Modes tab
+    // offers the VTOL switch only from the hover profile on (tabs/vtolSwitch.js isVtolAircraft)
+    assert.deepEqual(mode(1, 0, { otherUsed: true }), { hover: false, profile: 1, channel: null, offered: false });
+    assert.deepEqual(mode(0, 1, { otherUsed: true }), { hover: true, profile: 2, channel: null, offered: true });
     assert.equal(mode(0, 0, { otherUsed: true }), null);
     assert.equal(mode(1, 0, { otherUsed: false }), null);
 });
