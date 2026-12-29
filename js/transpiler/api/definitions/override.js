@@ -150,9 +150,9 @@ export default {
   // Profile Override
   profile: {
     type: 'number',
-    desc: 'Override active profile (0-2)',
+    desc: 'Override active profile (1-3, numbered as flight.activeProfile reports it)',
     readonly: false,
-    range: [0, 2],
+    range: [1, 3],
     inavOperation: OPERATION.SET_PROFILE
   },
 

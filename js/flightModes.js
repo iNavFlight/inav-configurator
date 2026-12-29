@@ -300,6 +300,31 @@ var FLIGHT_MODES = [
         boxId: 59,
         boxName: "GIMBAL HEADTRACKER",
         permanentId: 68
+    },
+    {
+        boxId: 60,
+        boxName: "AUTO SPEED",
+        permanentId: 69
+    },
+    {
+        boxId: 61,
+        boxName: "TERRAIN AGL HOLD",
+        permanentId: 70
+    },
+    {
+        boxId: 62,
+        boxName: "IN FLIGHT MENU",
+        permanentId: 71
+    },
+    {
+        boxId: 63,
+        boxName: "THRUST REVERSE",
+        permanentId: 72
+    },
+    {
+        boxId: 64,
+        boxName: "THERMAL CALIBRATE",
+        permanentId: 73
     }
 ];
 

@@ -37,56 +37,24 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { dataModule } from './helpers/dataModule.mjs';
 import { makeHarness } from './helpers/harness.mjs';
+import { makeMspLoader } from './helpers/mspHelperLoader.mjs';
 
-const { repoRoot, tmpDir, rewriteAndWrite } = makeHarness(import.meta.url, 'msp-parse-failure-recovery.test.mjs', 'msp-parse-failure-');
+const { repoRoot, rewriteAndWrite } = makeHarness(import.meta.url, 'msp-parse-failure-recovery.test.mjs', 'msp-parse-failure-');
 
-function realModuleUrl(relPath) {
-    return pathToFileURL(join(repoRoot, relPath)).href;
-}
+const { urls, realModuleUrl, loadMspHelper } = makeMspLoader(repoRoot, rewriteAndWrite);
+const realMspCodesUrl = urls.mspCodes;
+const realMspUrl = urls.msp;
+const realMspQueueUrl = urls.mspQueue;
+const realDedupUrl = urls.dedup;
+const realConfiguratorUrl = urls.configurator;
 
-// --- real, import-free leaf modules, loadable straight by absolute URL -------
-const realMspCodesUrl = realModuleUrl('js/msp/MSPCodes.js');
-const realTimeoutsUrl = realModuleUrl('js/timeouts.js');
-const realConfiguratorUrl = realModuleUrl('js/data_storage.js');
-const realDedupUrl = realModuleUrl('js/msp/mspDeduplicationQueue.js');
-const realStatisticsUrl = realModuleUrl('js/msp/mspStatistics.js');
-const realSmoothFilterUrl = realModuleUrl('js/simple_smooth_filter.js');
-const realInjectedMethodsUrl = realModuleUrl('js/injected_methods.js');
-
-// eventFrequencyAnalyzer and serial_queue start un-refed intervals in their
-// IIFEs. `.unref()` changes nothing about whether or how they run - it only
-// stops Node from waiting on them to decide when the process may exit, which
-// would otherwise hang `node --test` forever.
-const realEventFrequencyAnalyzerUrl = rewriteAndWrite('js/eventFrequencyAnalyzer.js', [
-    [/privateScope\.intervalHandler = setInterval\(publicScope\.analyze, bufferPeriod\);/g, 'privateScope.intervalHandler = setInterval(publicScope.analyze, bufferPeriod).unref();', "analyze setInterval"],
-], 'eventFrequencyAnalyzer-generated');
-
-const realMspQueueUrl = rewriteAndWrite('js/serial_queue.js', [
-    [/^import CONFIGURATOR from '\.\/data_storage';$/m, `import CONFIGURATOR from '${realConfiguratorUrl}';`, "import CONFIGURATOR"],
-    [/^import MSPCodes from '\.\/msp\/MSPCodes';$/m, `import MSPCodes from '${realMspCodesUrl}';`, "import MSPCodes"],
-    [/^import SimpleSmoothFilter from '\.\/simple_smooth_filter';$/m, `import SimpleSmoothFilter from '${realSmoothFilterUrl}';`, "import SimpleSmoothFilter"],
-    [/^import eventFrequencyAnalyzer from '\.\/eventFrequencyAnalyzer';$/m, `import eventFrequencyAnalyzer from '${realEventFrequencyAnalyzerUrl}';`, "import eventFrequencyAnalyzer"],
-    [/^import mspDeduplicationQueue from '\.\/msp\/mspDeduplicationQueue';$/m, `import mspDeduplicationQueue from '${realDedupUrl}';`, "import mspDeduplicationQueue"],
-    [/setInterval\(publicScope\.executor, Math\.round\(1000 \/ privateScope\.handlerFrequency\)\);/, 'setInterval(publicScope.executor, Math.round(1000 / privateScope.handlerFrequency)).unref();', "executor setInterval"],
-    [/setInterval\(publicScope\.balancer, Math\.round\(1000 \/ privateScope\.balancerFrequency\)\);/, 'setInterval(publicScope.balancer, Math.round(1000 / privateScope.balancerFrequency)).unref();', "balancer setInterval"],
-], 'serial_queue-generated');
-
-const realMspUrl = rewriteAndWrite('js/msp.js', [
-    [/^import MSPCodes from '\.\/msp\/MSPCodes';$/m, `import MSPCodes from '${realMspCodesUrl}';`, "import MSPCodes"],
-    [/^import mspQueue from '\.\/serial_queue';$/m, `import mspQueue from '${realMspQueueUrl}';`, "import mspQueue"],
-    [/^import eventFrequencyAnalyzer from '\.\/eventFrequencyAnalyzer';$/m, `import eventFrequencyAnalyzer from '${realEventFrequencyAnalyzerUrl}';`, "import eventFrequencyAnalyzer"],
-    [/^import timeout from '\.\/timeouts';$/m, `import timeout from '${realTimeoutsUrl}';`, "import timeout"],
-    [/^import CONFIGURATOR from '\.\/data_storage';$/m, `import CONFIGURATOR from '${realConfiguratorUrl}';`, "import CONFIGURATOR"],
-], 'msp-generated');
-
-// FC has to be controllable (the tests set up PID banks); everything below it
-// is only referenced from switch cases these tests never reach, so those
-// imports just have to resolve.
+// FC has to be controllable (the tests set up PID banks); everything else MSPHelper
+// imports is only referenced from switch cases these tests never reach.
 const FC_STATE_ID = '__mspParseFailureFcState';
 globalThis[FC_STATE_ID] = { PIDs: [], FC_CONFIG: undefined };
 
@@ -94,7 +62,6 @@ const fcStubUrl = dataModule(`
     const FC = globalThis['${FC_STATE_ID}'];
     export default FC;
 `);
-const inertDefaultUrl = dataModule('export default {};');
 // GUI.log and i18n.getMessage are called on the parse-failure path, so these two
 // have to behave like the real thing rather than being inert.
 const guiStubUrl = dataModule(`
@@ -105,37 +72,10 @@ const i18nStubUrl = dataModule(`
     const i18n = { getMessage(key) { return key; } };
     export default i18n;
 `);
-const inertFwApproachUrl = dataModule('export const FwApproach = class {};');
-const inertGeozoneUrl = dataModule(`
-    export const Geozone = class {};
-    export const GeozoneVertex = class {};
-    export const GeozoneShapes = {};
-`);
 
-const realMspHelperUrl = rewriteAndWrite('js/msp/MSPHelper.js', [
-    [/^import semver from 'semver';$/m, `import semver from '${inertDefaultUrl}';`, "import semver"],
-    [/^import '\.\/\.\.\/injected_methods';$/m, `import '${realInjectedMethodsUrl}';`, "import injected_methods"],
-    [/^import GUI from '\.\/\.\.\/gui';$/m, `import GUI from '${guiStubUrl}';`, "import GUI"],
-    [/^import i18n from '\.\/\.\.\/localization';$/m, `import i18n from '${i18nStubUrl}';`, "import i18n"],
-    [/^import MSP from '\.\/\.\.\/msp';$/m, `import MSP from '${realMspUrl}';`, "import MSP"],
-    [/^import MSPCodes from '\.\/MSPCodes';$/m, `import MSPCodes from '${realMspCodesUrl}';`, "import MSPCodes"],
-    [/^import FC from '\.\/\.\.\/fc';$/m, `import FC from '${fcStubUrl}';`, "import FC"],
-    [/^import VTX from '\.\/\.\.\/vtx';$/m, `import VTX from '${inertDefaultUrl}';`, "import VTX"],
-    [/^import mspQueue from '\.\/\.\.\/serial_queue';$/m, `import mspQueue from '${realMspQueueUrl}';`, "import mspQueue"],
-    [/^import ServoMixRule from '\.\/\.\.\/servoMixRule';$/m, `import ServoMixRule from '${inertDefaultUrl}';`, "import ServoMixRule"],
-    [/^import MotorMixRule from '\.\/\.\.\/motorMixRule';$/m, `import MotorMixRule from '${inertDefaultUrl}';`, "import MotorMixRule"],
-    [/^import LogicCondition from '\.\/\.\.\/logicCondition';$/m, `import LogicCondition from '${inertDefaultUrl}';`, "import LogicCondition"],
-    [/^import BitHelper from '\.\.\/bitHelper';$/m, `import BitHelper from '${inertDefaultUrl}';`, "import BitHelper"],
-    [/^import serialPortHelper from '\.\/\.\.\/serialPortHelper';$/m, `import serialPortHelper from '${inertDefaultUrl}';`, "import serialPortHelper"],
-    [/^import ProgrammingPid from '\.\/\.\.\/programmingPid';$/m, `import ProgrammingPid from '${inertDefaultUrl}';`, "import ProgrammingPid"],
-    [/^import Safehome from '\.\/\.\.\/safehome';$/m, `import Safehome from '${inertDefaultUrl}';`, "import Safehome"],
-    [/^import \{ FwApproach \} from '\.\/\.\.\/fwApproach';$/m, `import { FwApproach } from '${inertFwApproachUrl}';`, "import FwApproach"],
-    [/^import Waypoint from '\.\/\.\.\/waypoint';$/m, `import Waypoint from '${inertDefaultUrl}';`, "import Waypoint"],
-    [/^import mspDeduplicationQueue from '\.\/mspDeduplicationQueue';$/m, `import mspDeduplicationQueue from '${realDedupUrl}';`, "import mspDeduplicationQueue"],
-    [/^import mspStatistics from '\.\/mspStatistics';$/m, `import mspStatistics from '${realStatisticsUrl}';`, "import mspStatistics"],
-    [/^import settingsCache from '\.\/\.\.\/settingsCache';$/m, `import settingsCache from '${inertDefaultUrl}';`, "import settingsCache"],
-    [/^import \{Geozone, GeozoneVertex, GeozoneShapes \} from '\.\/\.\.\/geozone';$/m, `import { Geozone, GeozoneVertex, GeozoneShapes } from '${inertGeozoneUrl}';`, "import Geozone"],
-], 'MSPHelper-generated');
+const realMspHelperUrl = loadMspHelper({
+    GUI: guiStubUrl, i18n: i18nStubUrl, FC: fcStubUrl, BitHelper: realModuleUrl('js/bitHelper.js'),
+});
 
 const { default: mspHelper } = await import(realMspHelperUrl);
 const { default: MSPCodes } = await import(realMspCodesUrl);
@@ -299,7 +239,33 @@ function clearParseFailures() {
     MSP.parseFailures.clear();
 }
 
-test('every write code is classified - none falls through unnoticed', () => {
+// Declared protocol constants with no sender yet. Their conservative production
+// fallback stays in force; implementing a sender requires classifying its input.
+const unusedWriteNames = [
+    'MSP2_SET_MZTC_PALETTE', 'MSP2_SET_MZTC_ZOOM', 'MSP2_SET_MZTC_SHUTTER',
+    'MSP2_SET_MZTC_IMAGE_PARAMS', 'MSP2_SET_MZTC_CORRECTION', 'MSP2_SET_MZTC_VIGNETTING',
+];
+
+test('unused MZTC writes remain unused and conservatively blocked', () => {
+    const sources = ['js', 'tabs'].flatMap(dir =>
+        readdirSync(join(repoRoot, dir), { recursive: true })
+            .filter(file => file.endsWith('.js') && !(dir === 'js' && file === 'msp/MSPCodes.js'))
+            .map(file => readFileSync(join(repoRoot, dir, file), 'utf8'))
+    ).join('\n');
+    clearParseFailures();
+    MSP.parseFailures.add(MSPCodes.MSP_BOARD_INFO);
+    try {
+        for (const name of unusedWriteNames) {
+            assert.notEqual(MSPCodes[name], undefined);
+            assert.equal(sources.includes(name), false, `${name} now has a sender: classify its input source`);
+            assert.equal(MSP.blockedWriteSource(MSPCodes[name]), MSPCodes.MSP_BOARD_INFO);
+        }
+    } finally {
+        clearParseFailures();
+    }
+});
+
+test('every implemented write code is classified - none falls through unnoticed', () => {
     // A write nobody classified would be refused wholesale the moment anything
     // else fails to parse. That is the safe direction, but it is not the intended
     // behaviour, so adding an MSP write command must fail here until it is either
@@ -312,7 +278,8 @@ test('every write code is classified - none falls through unnoticed', () => {
     // probe the classification with one arbitrary failure in place instead.
     MSP.parseFailures.add(MSPCodes.MSP_BOARD_INFO); // a read no write hands back
 
-    const unclassified = writeNames.filter(name => MSP.blockedWriteSource(MSPCodes[name]) !== false);
+    const unclassified = writeNames.filter(name =>
+        !unusedWriteNames.includes(name) && MSP.blockedWriteSource(MSPCodes[name]) !== false);
 
     clearParseFailures();
     assert.deepEqual(
@@ -384,6 +351,8 @@ test('reads, reboot and live commands are never blocked', () => {
         // strand the motors spinning.
         'MSP_SET_MOTOR',
         'MSP_SET_RAW_RC',
+        // Only the user-selected preset index is sent, never parsed FC state.
+        'MSP2_SET_MZTC_PRESET',
         // Persists what is already on the FC; a refused write never got there.
         'MSP_EEPROM_WRITE',
     ];
@@ -414,7 +383,7 @@ test('a write is recognised however its name spells SET', () => {
         'MSPV2_SETTING', 'MSP2_COMMON_SETTING_INFO',
         'MSP_SET_REBOOT', 'MSP_SET_MOTOR', 'MSP_SET_RAW_RC', 'MSP_SET_RAW_GPS',
         'MSP_SET_HEAD', 'MSP_SET_RTC', 'MSP_RESET_CONF', 'MSP_SET_RESET_CURR_PID',
-        'MSP_SELECT_SETTING', 'MSP_SET_BOX',
+        'MSP_SELECT_SETTING', 'MSP_SET_BOX', 'MSP2_SET_MZTC_PRESET',
     ];
 
     clearParseFailures();
@@ -516,6 +485,46 @@ test('setSetting() on a blocked write stops the save chain without invoking the 
     clearParseFailures();
 });
 
+test('setSetting() does not advance the save chain when the queue drops the write after exhausting retries', async () => {
+    // The queue resolves (rather than rejects) with false when it gives up
+    // retrying - a congestion drop, not a rejected write. Mocking MSP.promise()
+    // directly exercises this without waiting out the queue's real retry delay.
+    const originalPromise = MSP.promise;
+    const originalGetSetting = mspHelper._getSetting;
+    MSP.promise = () => Promise.resolve(false);
+    mspHelper._getSetting = () => Promise.resolve({ index: 0, type: 'uint8_t' });
+
+    let callbackCalled = false;
+    const result = await mspHelper.setSetting('test_setting', 5, () => { callbackCalled = true; });
+
+    MSP.promise = originalPromise;
+    mspHelper._getSetting = originalGetSetting;
+
+    assert.equal(result, false, 'a dropped setting write must not be reported as saved');
+    assert.equal(callbackCalled, false, 'the save chain must not advance past a setting that never reached the FC');
+});
+
+test('setSetting() propagates an exception thrown by the success callback instead of swallowing it', async () => {
+    // Drives the encodeSetting() failure branch (unknown setting - no MSP
+    // traffic involved) rather than a real write, so this doesn't depend on
+    // the queue ever draining: setSetting() still runs callback() on that
+    // branch, and a bug in callback must surface either way.
+    const originalGetSetting = mspHelper._getSetting;
+    mspHelper._getSetting = () => Promise.resolve(undefined);
+
+    let rejected = false;
+    try {
+        await mspHelper.setSetting('nonexistent_setting', 5, () => { throw new Error('save chain bug'); });
+    } catch (error) {
+        rejected = true;
+        assert.equal(error.message, 'save chain bug');
+    }
+
+    mspHelper._getSetting = originalGetSetting;
+
+    assert.equal(rejected, true, 'a bug in the save chain must surface, not disappear like a refused write');
+});
+
 test('an unrelated page keeps saving after another page failed to load', () => {
     resetQueue();
     clearParseFailures();
@@ -544,4 +553,32 @@ test('reconnecting clears the block', () => {
     assert.equal(mspQueue.getLength(), 1, 'writes must work again after a reconnect');
 
     resetQueue();
+});
+
+test('sendLedStripConfig() stops mid-chain when the queue drops one LED\'s write', () => {
+    // Witnessed live on real hardware before this fix: with two LEDs queued,
+    // mocking MSP.send_message() to simulate the queue giving up on the
+    // first one (onFinish(false), same as a real exhausted-retries drop)
+    // let the chain advance to the second LED and then call
+    // onCompleteCallback anyway, as if both had landed.
+    FC.LED_STRIP = [
+        { x: 0, y: 0, functions: [], directions: [], color: 0 },
+        { x: 1, y: 1, functions: [], directions: [], color: 0 },
+    ];
+
+    const originalSendMessage = MSP.send_message;
+    const sentCodes = [];
+    MSP.send_message = function (code, data, callbackSent, callbackMsp) {
+        sentCodes.push(code);
+        callbackMsp(false);
+        return true;
+    };
+
+    let completed = false;
+    mspHelper.sendLedStripConfig(() => { completed = true; }, new Set([0, 1]));
+
+    MSP.send_message = originalSendMessage;
+
+    assert.equal(sentCodes.length, 1, 'a dropped write must not advance to the next LED');
+    assert.equal(completed, false, 'onCompleteCallback must not run when an LED write never landed');
 });
