@@ -50,23 +50,21 @@ function cdiv(n, d) {
     return Math.trunc(n / d);
 }
 
-export function divRoundClosest(n, d) {
-    if (d === 0) return 0;
-    return ((n < 0) !== (d < 0)) ? cdiv(n - cdiv(d, 2), d) : cdiv(n + cdiv(d, 2), d);
+// n / d for d > 0, rounded to the nearest whole number, halves away from zero (+ 0: never -0).
+export function roundedQuotient(n, d) {
+    return Math.sign(n) * Math.round(Math.abs(n) / d) + 0;
 }
 
 // chans[] value (256-fold) of one mix line "source value v x weight %" (no curve, no offset).
 export function edgetxMixDv(v, weight) {
-    const weight256 = divRoundClosest(weight * 10 * 256, 100);
-    return divRoundClosest(v * weight256, 10);
+    const weight256 = roundedQuotient(weight * 10 * 256, 100);
+    return roundedQuotient(v * weight256, 10);
 }
 
 // applyLimits with default limits: clamp to +-100 %, scale by 1024, round away from zero.
 function applyDefaultLimits(value) {
     const v = Math.max(-RESX * 256, Math.min(RESX * 256, value));
-    if (v === 0) return 0;
-    const scaled = v * RESX;
-    return Math.floor((scaled + (scaled < 0 ? (1 << 17) - 1 : (1 << 17))) / (1 << 18));
+    return roundedQuotient(v * RESX, 2 ** 18);
 }
 
 // EdgeTX channel output (-1024..1024) of a channel whose winning mix line is MAX x weight %.
@@ -82,13 +80,15 @@ export function edgetxChannelSourceValue(weight) {
 
 // Logical switch threshold: a value in % is compared as calc100toRESX(v) (switches.cpp:556-560).
 export function calc100toRESX(percent) {
-    return divRoundClosest(percent * RESX, 100);
+    return roundedQuotient(percent * RESX, 100);
 }
 
 export function edgetxToCrsf(output) {
     return Math.max(0, Math.min(2 * CRSF_CENTER, CRSF_CENTER + cdiv(output * 4, 5)));
 }
 
+// crsfToN() to elrsReceivedCrsf() are ported to JavaScript from ExpressLRS 4.1.0, src/include/crsf_protocol.h and
+// src/lib/OTA/OTA.cpp (https://github.com/ExpressLRS/ExpressLRS, GPL-3.0), December 2026.
 function crsfToN(val, cnt) {
     if (val <= CRSF_1000) return 0;
     if (val >= CRSF_2000) return cnt - 1;

@@ -35,7 +35,7 @@
 //     mixes two of them for a time (mixer.cpp:1170-1224, 1271-1294): not computed.
 //   - Global variables: see gvar().
 
-import { divRoundClosest, calc100toRESX } from './elrs.js';
+import { roundedQuotient, calc100toRESX } from './elrs.js';
 import { edgetxFunctionGroupValues, edgetxMultiposValues, EDGETX_RESX as RESX } from './ranges.js';
 import { isMap, text, int, indexed, listed } from './edgetxRead.js';
 import { constrain } from '../helpers.js';
@@ -903,7 +903,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
                     if (!line.active() || !line.swtch()) continue;
                     const v = constrain(line.get(), -RESX, RESX);
                     off = false;
-                    if (v < 0 ? line.mode & 1 : line.mode & 2) return divRoundClosest(v * line.weight(), 1000) + divRoundClosest(calc100toRESX(line.offset()), 10);
+                    if (v < 0 ? line.mode & 1 : line.mode & 2) return roundedQuotient(v * line.weight(), 1000) + roundedQuotient(calc100toRESX(line.offset()), 10);
                 }
                 if (off) throw hold;
                 return 0;
@@ -933,8 +933,8 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
                 let sum = 0;
                 lines.forEach((line, i) => {
                     if (!line.active() || !line.swtch()) return;
-                    const weight = divRoundClosest(line.weight() * 256, 100);
-                    const dv = divRoundClosest(line.get() * weight, 10) + divRoundClosest(calc100toRESX(line.offset()), 10) * 256;
+                    const weight = roundedQuotient(line.weight() * 256, 100);
+                    const dv = roundedQuotient(line.get() * weight, 10) + roundedQuotient(calc100toRESX(line.offset()), 10) * 256;
                     if (i === 0 || line.mltpx === 'REPL') {
                         sum = dv;
                     } else if (line.mltpx === 'MUL') {
@@ -973,7 +973,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         // Moves the CRSF centre, by the position in the link, not by the model's channel (crossfire.cpp:38, 116;
         // pulses.cpp:570-575 hands over the outputs from channelsStart on)
         if (int(limits.get(index - start), 'ppmCenter') !== 0) no('LIMITS', `CH${index - start + 1}`);
-        const resx = (v) => divRoundClosest(v * RESX, 1000);
+        const resx = (v) => roundedQuotient(v * RESX, 1000);
         const high = resx(max);
         const low = resx(min);
         const center = constrain(resx(offset), low, high);
@@ -986,7 +986,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
             if (value) {
                 const from = symmetrical ? 0 : center;
                 const scaled = value * (value > 0 ? high - from : from - low);
-                out += Math.floor((scaled + (scaled < 0 ? (1 << 17) - 1 : (1 << 17))) / (1 << 18));
+                out += roundedQuotient(scaled, 2 ** 18);
             }
             out = constrain(out, low, high);
             return revert ? 0 - out : out;
