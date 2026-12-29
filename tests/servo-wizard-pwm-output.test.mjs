@@ -24,8 +24,8 @@ function cut(start, end) {
 }
 const SOURCE = [
     ...['function preflightProblems() {', 'async function writePwmOutput(', 'function toggleRow(', 'function safetyComplete() {',
-        'function endStopFunctions(', 'async function restoreBackupToFc() {', 'async function abortAndRestore() {', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
-    ...['const outputOff = ', 'const outputRow = ', 'const provisionalReady = ', 'const propRow = '].map((s) => cut(s, ';\n')),
+        'function endStopFunctions(', 'async function restoreBackupToFc() {', 'async function abortAndRestore() {', 'function endRun() {', 'function startBuildRun() {', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
+    ...['const outputOff = ', 'const outputWanted = ', 'const outputRow = ', 'const provisionalReady = ', 'const propRow = '].map((s) => cut(s, ';\n')),
 ].join('\n');
 
 const PWM = 1 << 28;
@@ -38,7 +38,7 @@ const copy = (x) => JSON.parse(JSON.stringify(x));
  * fcMode: 'ok', 'refuse' (MSP error on MSP_SET_FEATURE), 'ignore' (answers but keeps the old
  * mask), 'silent' (no answer to any feature request).
  */
-function wizard({ features = TELEMETRY | AUTOTRIM, pwmOutput = false, sitl = false, fcMode = 'ok', reboot = false, build = { ailerons: 1 } } = {}) {
+function wizard({ features = TELEMETRY | AUTOTRIM, pwmOutput = false, sitl = false, fcMode = 'ok', reboot = false, vtol = false, build = { ailerons: 1 } } = {}) {
     const fc = { features: u32(features), eeprom: null, calls: [], runs: [], reboots: 0, rules: [], servo: [{ min: 1000, max: 2000, middle: 1500, rate: 100 }] };
     const gen = G.generate(build);
     const W = { build: gen.build, gen, safety: {}, page: 'build', pwmOutput, enableOutput: false, outputEnabled: false, otherRules: [], otherMotorRules: [],
@@ -55,7 +55,8 @@ function wizard({ features = TELEMETRY | AUTOTRIM, pwmOutput = false, sitl = fal
     const feature = (code) => code === MSPCodes.MSP_FEATURE || code === MSPCodes.MSP_SET_FEATURE;
     const noop = async () => {};
     const env = {
-        ...G, ...S, W, FC, MSPCodes, BitHelper, WIZARD_HAS_FLAPS: true, t: (k) => k, esc: String, helpIcon: (h) => (h ? `<tip ${h}>` : ''),
+        ...G, ...S, W, FC, MSPCodes, BitHelper, identifyAgain: async () => {}, withFcWiring: (b) => b, fcWiring: () => null, generateForFc: G.generate, markBoot: async () => {}, isVtol: () => vtol, hasTilt: () => false, vtolPreflight: S.preflight, errorText: String,
+        WIZARD_HAS_FLAPS: true, t: (k) => k, esc: String, helpIcon: (h) => (h ? `<tip ${h}>` : ''),
         // as MSPHelper.crunch(MSP_SET_FEATURE): FC.FEATURES as U32 little endian (MSPHelper.js:2031-2035)
         mspHelper: { crunch: () => [0, 1, 2, 3].map((i) => BitHelper.specificByte(FC.FEATURES, i)) },
         mspCall: async (code, data) => {
@@ -85,6 +86,15 @@ function wizard({ features = TELEMETRY | AUTOTRIM, pwmOutput = false, sitl = fal
 }
 
 const throwsKey = async (fn, key) => assert.rejects(fn, (e) => (key instanceof RegExp ? key.test(e.message) : e.message === key));
+
+describe('VTOL: output off', () => {
+    test('no switch, the error sends to the Outputs tab, a switch set before for an airplane does nothing', () => {
+        const w = wizard({ vtol: true });
+        w.W.enableOutput = true;
+        assert.equal(w.page.outputRow(), '');
+        assert.deepEqual(w.page.preflightProblems().map((p) => [p.code, p.text]), [['PWM_OUTPUT_DISABLED', 'servoWizardVtolOutputDisabled']]);
+    });
+});
 
 describe('fixed wing: output off', () => {
     test('the build page offers the Outputs tab switch, unchecked, with its label and tip', () => {

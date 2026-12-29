@@ -25,28 +25,15 @@
 // The dialog only collects the assignment (output -> position, js/motorReorder.js)
 // and hands it to the caller's save().
 
-import MSP from './msp';
-import MSPCodes from './msp/MSPCodes';
 import GUI from './gui';
 import i18n from './localization';
-import CONFIGURATOR from './data_storage';
 import {
     assignPosition, nextUnassignedOutput, isCompleteAssignment, isValidMotorPositions,
 } from './motorReorder';
+import { TEST_SEQUENCE_MS, probeMotorWizard, createMotorTwitch } from './motorTwitch';
+import { motorTwitchIo, sendMotorStopDirect } from './motorTwitchMsp';
 import jBox from 'jbox';
 import dialogHtml from './motorReorderDialog.html?raw';
-
-// Repeat interval for the start while the user looks for the motor. The firmware
-// ends a sequence 2.2 s after the start at the earliest (cycle 800 ms, limit 3000 ms
-// counted from the cycle the last start fell into: mixer.h MOTOR_WIZARD_*), so this
-// leaves a full second of margin for MSP latency.
-const RESTART_MS = 1000;
-
-// Longest a single start keeps a motor twitching (MOTOR_WIZARD_DURATION_MS).
-const TEST_SEQUENCE_MS = 3000;
-
-// No reply to the probe within this time counts as "firmware cannot do it".
-const PROBE_TIMEOUT_MS = 3000;
 
 const PHASE = {
     CLOSED: 'closed',
@@ -60,7 +47,7 @@ const PHASE = {
 
 const state = {
     firmwareSupport: null,    // probe result: null = unknown, true, false
-    probeTimer: null,
+    cancelProbe: null,
     modal: null,
     $content: null,
     source: null,             // what the caller passed to open()
@@ -69,8 +56,6 @@ const state = {
     testOutput: -1,           // output started by a click on the finished image
     rotationOutput: -1,       // output whose direction is being checked
     rotationSeenAll: false,   // the last motor was shown once, so Save may come
-    repeatTimer: null,
-    startSentAt: 0,           // a start is waiting for its reply since then, 0 = none
 };
 
 function motorCount() {
@@ -92,45 +77,27 @@ function canSaveAfterRotation() {
     return state.phase === PHASE.ROTATION && state.rotationSeenAll;
 }
 
-// Asks the firmware whether it knows the motor wizard commands. A stop is harmless
-// either way: firmware with #12247 answers it normally, older firmware answers
-// "unsupported". Firmware version numbers cannot tell: next-10.1 with and without
-// #12247 both report 10.0.0.
+// Asks the firmware whether it knows the motor wizard commands (js/motorTwitch.js).
 // The Outputs tab runs it in its load chain before it reads the motor values, so a
 // sequence still running from an earlier visit is over by then and cannot be
 // mistaken for a motor test that the tab would pick up and keep running.
 function probeFirmware(done) {
-    let settled = false;
-    const finish = function (supported) {
-        if (settled) {
-            return;
-        }
-        settled = true;
-        clearTimeout(state.probeTimer);
+    state.firmwareSupport = null;
+    if (state.cancelProbe) {
+        state.cancelProbe();
+    }
+    state.cancelProbe = probeMotorWizard(motorTwitchIo, function (supported) {
+        state.cancelProbe = null;
         state.firmwareSupport = supported;
         if (done) {
             done();
         }
-    };
-    state.firmwareSupport = null;
-    clearTimeout(state.probeTimer);
-    // No answer counts as "cannot", and the caller goes on
-    state.probeTimer = setTimeout(function () {
-        finish(false);
-    }, PROBE_TIMEOUT_MS);
-
-    MSP.send_message(MSPCodes.MSP2_INAV_MOTOR_WIZARD_STOP, false, false, function (resp) {
-        finish(Boolean(resp) && !resp.error);
     });
 }
 
 /*
  * Talking to the firmware
  */
-
-function sendStop() {
-    MSP.send_message(MSPCodes.MSP2_INAV_MOTOR_WIZARD_STOP, false, false);
-}
 
 // The output that should be twitching right now, -1 for none.
 function wantedOutput() {
@@ -146,76 +113,18 @@ function wantedOutput() {
     return -1;
 }
 
-// Phases in which the wanted motor keeps twitching until the user moves on.
-function isRepeatingPhase() {
-    return state.phase === PHASE.LOCATING || state.phase === PHASE.ROTATION;
-}
-
-// A start is lost for good after the MSP queue's last retry; until then a second
-// one would collide with it in the queue's deduplication and arrive late.
-function startLostAfterMs() {
-    const perTry = CONFIGURATOR.connection ? CONFIGURATOR.connection.getTimeout() : 6000;
-    return perTry * 6;
-}
-
-function sendStart(output) {
-    // Only one start in flight. The reply handler sends the next one if the
-    // wanted motor changed meanwhile, so nothing is lost by waiting.
-    if (state.startSentAt && Date.now() - state.startSentAt < startLostAfterMs()) {
-        return;
-    }
-    state.startSentAt = Date.now();
-    MSP.send_message(MSPCodes.MSP2_INAV_MOTOR_WIZARD_START, [output], false, function (resp) {
-        onStartReply(output, resp);
-    });
-}
-
-function onStartReply(output, resp) {
-    state.startSentAt = 0;
-    if (!resp) {
-        return;     // the queue gave up; the repeat timer tries again
-    }
-    const wanted = wantedOutput();
-    if (resp.error) {
-        // Armed, invalid index or no firmware support: say so and stand still.
-        if (wanted !== -1) {
-            showError('motorReorderRefused');
-        }
-        return;
-    }
-    // The queue can deliver a start after the dialog moved on. Correct the FC
-    // as soon as the reply shows it.
-    if (wanted === -1) {
-        sendStop();
-    } else if (wanted !== output) {
-        sendStart(wanted);
-    }
-}
-
-function startRepeating() {
-    stopRepeating();
-    state.repeatTimer = setInterval(function () {
-        if (isRepeatingPhase()) {
-            const output = wantedOutput();
-            if (output !== -1) {
-                sendStart(output);
-            }
-        }
-    }, RESTART_MS);
-}
-
-function stopRepeating() {
-    if (state.repeatTimer) {
-        clearInterval(state.repeatTimer);
-        state.repeatTimer = null;
-    }
-}
+// Starts, repeats while locating, corrects a late reply; a refusal (armed, invalid index or
+// no firmware support) is said and everything stands still.
+const twitch = createMotorTwitch(motorTwitchIo, {
+    wanted: wantedOutput,
+    repeating: () => state.phase === PHASE.LOCATING || state.phase === PHASE.ROTATION,
+    onRefused: () => showError('motorReorderRefused'),
+});
 
 // Stops everything the dialog may have started. Safe to call in any state.
 function stopMotors() {
-    stopRepeating();
     state.testOutput = -1;
-    sendStop();
+    twitch.stop();
 }
 
 /*
@@ -310,22 +219,21 @@ function startRotation() {
     state.testOutput = -1;
     state.rotationSeenAll = false;
     showRotationOutput(0);
-    startRepeating();
+    twitch.run();
 }
 
 function showRotationOutput(output) {
     state.rotationOutput = output;
     state.rotationSeenAll = state.rotationSeenAll || isLastRotationOutput();
     showScreen(PHASE.ROTATION);
-    sendStart(output);
+    twitch.start(output);
 }
 
 function startLocating() {
     state.assignment = [];
     state.testOutput = -1;
     showScreen(PHASE.LOCATING);
-    sendStart(wantedOutput());
-    startRepeating();
+    twitch.run();
 }
 
 function onTargetClicked(position) {
@@ -342,7 +250,7 @@ function onTargetClicked(position) {
         } else {
             // No stop in between: a start for another output replaces the running
             // sequence, so the next motor follows at once.
-            sendStart(output);
+            twitch.start(output);
             updateTargets();
         }
     } else if (state.phase === PHASE.ROTATION) {
@@ -357,7 +265,7 @@ function onTargetClicked(position) {
         const output = state.assignment.indexOf(position);
         if (output !== -1) {
             state.testOutput = output;
-            sendStart(output);
+            twitch.start(output);
             updateTargets();
             // The firmware ends the sequence by itself; drop the mark with it.
             setTimeout(function () {
@@ -409,8 +317,8 @@ function save() {
 function onOpen() {
     state.assignment = [];
     state.testOutput = -1;
+    twitch.reset();
     state.rotationOutput = -1;
-    state.startSentAt = 0;
 
     if (state.source.onOpen) {
         state.source.onOpen();
@@ -474,7 +382,7 @@ function bindDialog() {
         event.preventDefault();
         if (state.phase === PHASE.LOCATING || state.phase === PHASE.DONE || state.phase === PHASE.ROTATION ||
             state.phase === PHASE.ERROR) {
-            stopRepeating();
+            twitch.stopRepeating();
             startLocating();
         }
     });
@@ -521,17 +429,6 @@ function createModal() {
         onOpen: onOpen,
         onClose: onClose,
     });
-}
-
-// MSPv2 request without payload, framed like MSP.send_message() does it.
-function mspV2Frame(code) {
-    const frame = [0x24, 0x58, 0x3C, 0, code & 0xFF, (code >> 8) & 0xFF, 0, 0];
-    let crc = 0;
-    for (let i = 3; i < frame.length; i++) {
-        crc = MSP._crc8_dvb_s2(crc, frame[i]);
-    }
-    frame.push(crc);
-    return new Uint8Array(frame).buffer;
 }
 
 const motorReorderDialog = {};
@@ -584,20 +481,20 @@ motorReorderDialog.isOpen = function () {
 };
 
 // To be called from the opening tab's cleanup, i.e. on a tab change and on
-// disconnect. GUI.tab_switch_cleanup() has flushed the MSP queue before it gets
-// here, and on a disconnect it is flushed once more right after, so a queued stop
-// could be dropped. The stop is therefore written to the connection directly. If
-// even that does not get through, the firmware ends the sequence by itself within 3 s.
+// disconnect. The stop is written to the connection directly (sendMotorStopDirect).
 motorReorderDialog.cleanup = function () {
-    const wasActive = state.phase !== PHASE.CLOSED || state.repeatTimer !== null;
-    stopRepeating();
-    clearTimeout(state.probeTimer);
+    const wasActive = state.phase !== PHASE.CLOSED || twitch.repeatingNow;
+    twitch.stopRepeating();
+    if (state.cancelProbe) {
+        state.cancelProbe();
+        state.cancelProbe = null;
+    }
     $(document).off('keydown.motorReorder');
     state.phase = PHASE.CLOSED;
     state.source = null;
 
-    if (wasActive && CONFIGURATOR.connectionValid && CONFIGURATOR.connection) {
-        CONFIGURATOR.connection.send(mspV2Frame(MSPCodes.MSP2_INAV_MOTOR_WIZARD_STOP));
+    if (wasActive) {
+        sendMotorStopDirect();
     }
     if (state.modal) {
         state.modal.destroy();

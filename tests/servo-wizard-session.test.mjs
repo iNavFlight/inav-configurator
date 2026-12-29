@@ -1,25 +1,20 @@
 #!/usr/bin/env node
 /**
  * Tests for the servo wizard session (js/servoWizardSession.js) against a
- * fake flight controller that models the firmware's servo output:
- *   output = clamp(middle + rate/100 * mix * scale, min, max)   (servos.c:851-874)
+ * fake flight controller that models the firmware's servo output (helpers/firmwareServo.mjs).
  * Covers S2 (abort restores bit-identical), S3 (narrow max) and S5 (armed).
  */
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ServoWizardSession, needsProvisionalMixer, isProvisionalMixer, makeBackup } from '../js/servoWizardSession.js';
+import { firmwareServo } from './helpers/firmwareServo.mjs';
 
 function fakeFc(n = 18) {
     const cfg = Array.from({ length: n }, (_, i) => ({ min: 1000, max: 2000, middle: 1500, rate: i % 2 ? -100 : 100 }));
     const fc = {
         cfg, armed: false, writes: 0, stick: 0, // stick: mix value -500..500 on every servo
-        output(i) {
-            const c = cfg[i];
-            let v = (c.rate / 100) * fc.stick;
-            v = v > 0 ? v * (c.max - c.middle) / 500 : v * (c.middle - c.min) / 500;
-            return Math.max(c.min, Math.min(c.max, Math.round(c.middle + v)));
-        },
+        output: (i) => Math.round(firmwareServo(cfg[i], [[0, 100]], { 0: fc.stick })),
         io: {
             readServoConfig: async () => cfg.map((c) => ({ ...c })),
             writeServoConfig: async (i, c) => { fc.writes++; cfg[i] = { ...c }; },

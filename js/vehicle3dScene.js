@@ -33,6 +33,8 @@ const BASE_MATERIALS = {
     lens: { color: 0x101418, roughness: 0.1, metalness: 0.2 },
     tyre: { color: 0x2b2b2b, roughness: 0.9 },
     accent: { color: 0x2f6f9f, roughness: 0.5 },
+    // flight direction arrow, red as in resources/motor_order/tri.svg
+    arrow: { color: 0xfa0600, roughness: 0.5 },
 };
 const EDGE_COLOR = 0x495057;
 const NEUTRAL_SPIN_COLOR = 0x868e96;
@@ -283,7 +285,12 @@ function createVehicleModel(description, opts = {}) {
     content.name = 'content';
     const labelLayer = new THREE.Group();
     labelLayer.name = 'labels';
-    root.add(content, labelLayer);
+    // description.pose turns the model frame for display (tail sitters stand nose up)
+    const posed = new THREE.Group();
+    posed.name = 'pose';
+    if (description.pose) posed.quaternion.setFromAxisAngle(v3(description.pose.axis).normalize(), THREE.MathUtils.degToRad(description.pose.deg));
+    root.add(posed);
+    posed.add(content, labelLayer);
 
     const shared = {};
     const disposables = [];
@@ -523,13 +530,15 @@ function createVehicleModel(description, opts = {}) {
         },
         /** Bounding sphere of the model (without labels). */
         bounds() {
+            // from the pose group down: setFromObject would take its stale world matrix
+            posed.updateMatrixWorld(true);
             const b = new THREE.Box3().setFromObject(content);
             return b.getBoundingSphere(new THREE.Sphere());
         },
         /** Place a perspective camera so the whole model is visible. Returns the target point. */
         frame(camera, view = 'default', margin = 1.12) {
             const direction = (typeof view === 'string' ? VIEW_DIRECTIONS[view] : view) || description.view;
-            content.updateMatrixWorld(true);
+            posed.updateMatrixWorld(true);
             const pts = [];
             const tmp = new THREE.Vector3();
             content.traverse((o) => {
@@ -638,11 +647,12 @@ function createVehicleModel(description, opts = {}) {
                 const box = new THREE.Box3();
                 // the meshes of joint 0 only (they come first): a part with a joint on each wing
                 // (one servo for both ailerons) would otherwise centre the arrow on the fuselage
-                e.meshes.slice(0, joint.meshes.length).forEach((m) => box.expandByObject(m));
+                // and not a click volume (material 'hit'), which may reach far beyond the surface
+                e.meshes.slice(0, joint.meshes.length).filter((m) => !m.userData.hit).forEach((m) => box.expandByObject(m));
                 e.deflection = deflection;
                 applyDeflection(e);
                 if (box.isEmpty()) return;
-                const centre = root.worldToLocal(box.getCenter(new THREE.Vector3()));
+                const centre = posed.worldToLocal(box.getCenter(new THREE.Vector3()));
                 const dir = v3(joint.axis).normalize().cross(centre.clone().sub(v3(joint.origin)));
                 if (dir.lengthSq() < 1e-12) return;
                 dir.normalize().multiplyScalar(Math.sign(turn));
@@ -691,7 +701,7 @@ function createVehicleModel(description, opts = {}) {
         inner: arrowShape(0.035),
     };
     arrows.group.name = 'motionArrows';
-    root.add(arrows.group);
+    posed.add(arrows.group);
     disposables.push(arrows.material, arrows.fill, arrows.outline, arrows.inner);
     function clearArrows() {
         arrows.group.clear();

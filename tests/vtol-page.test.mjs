@@ -1,0 +1,315 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cut, cutLoose, read } from './helpers/cut.mjs';
+import { stepStates, directionsFor, profileLines } from '../js/servoWizardUi.js';
+import { EMPTY_LOGIC_CONDITION, isTailsitter, startBuild } from '../js/servoWizardGenerator.js';
+import { isProvisionalMixer, resumePlan, usedRules } from '../js/servoWizardSession.js';
+import { helperChannel, planVtolSwitch, readVtolSwitch } from '../js/vtolSwitch.js';
+import { latestSwitch, hadAutotransition } from '../js/vtolWrite.js';
+import { LAYOUTS } from '../js/vtolMixer.js';
+import { isTiltOrdered, tiltConfig, tiltStart } from '../js/vtolBuild.js';
+
+const page = read('tabs/servoWizardVtol.js');
+const wizard = read('tabs/servoWizard.js');
+const t = (key, args) => (args ? `${key} ${args.join(' ')}` : key);
+
+test('the tilt step is there only with tilt servos', () => {
+    const steps = (...args) => stepStates(...args).map((s) => `${s.number} ${s.id} ${s.state}`);
+    assert.deepEqual(steps('control'), ['1 build done', '2 safety done', '3 identify done', '4 review done', '5 control active', '6 apply locked']);
+    assert.deepEqual(steps('tilt', { tilt: true }), ['1 build done', '2 safety done', '3 identify done', '4 review done', '5 tilt active', '6 control locked', '7 apply locked']);
+    assert.deepEqual(directionsFor({ kind: 'motorTilt' }), [[1, 'servoWizardDirThrustForward'], [-1, 'servoWizardDirThrustUp']]);
+});
+
+test('CLI lines of both profiles', () => {
+    const motors = [{ throttle: 1, roll: 0, pitch: 0, yaw: 0 }];
+    const lines = profileLines([
+        { settings: { platform_type: 1, model_preview_type: 38, motor_direction_inverted: 0, transition_pid_mmix_multiplier_yaw: 1000 }, motorRules: motors, servoRules: [{ target: 5, input: 29, rate: 100, speed: 0, condition: -1 }] },
+        { settings: { platform_type: 3, mixer_control_profile_linking: 1 }, motorRules: motors, servoRules: [] },
+    ]);
+    const squeezed = lines.map((l) => l.replace(/\s+/g, ' '));
+    assert.deepEqual(squeezed.slice(0, 6), ['mixer_profile 1', 'set platform_type = AIRPLANE', 'set model_preview_type = 38', 'set motor_direction_inverted = OFF',
+        'set transition_pid_mmix_multiplier_yaw = 1000', 'mmix reset']);
+    assert.ok(squeezed.includes('smix 0 5 29 100 0 -1'));
+    const second = squeezed.slice(squeezed.indexOf('mixer_profile 2'));
+    assert.deepEqual(second.slice(0, 4), ['mixer_profile 2', 'set platform_type = TRICOPTER', 'set mixer_control_profile_linking = ON', 'mmix reset']);
+});
+
+test('every text the page builds from an id exists in English and German', () => {
+    const ids = (prefix, list) => list.map((id) => `${prefix}_${id}`);
+    const codes = (source, pattern) => [...source.matchAll(pattern)].map((m) => m[1]);
+    const mixerCodes = codes(read('js/vtolMixer.js'), /'([A-Z]+(?:_[A-Z]+)+)'/g);
+    assert.ok(mixerCodes.includes('SPIN_NO_YAW'));
+    const keys = [
+        ...ids('servoWizardProblem', [...mixerCodes, 'ONE_MIXER_PROFILE', 'NOT_LOADED']),
+        ...ids('servoWizardVtolPos', Object.values(LAYOUTS).flatMap((l) => l.motors.map((m) => m.id))),
+        ...ids('servoWizardVtolPosition', ['horizontal', 'middle', 'vertical', 'rear']),
+        ...ids('servoWizardVtolAxis', ['roll', 'pitch', 'yaw']),
+        ...ids('servoWizardVtolProfile', [0, 1]),
+        ...ids('servoWizardVtolAccept', ['experimental', 'swapped']),
+        ...ids('servoWizardPart', ['mixer', 'motorRules', 'servoRules', 'servoConfig', 'logicConditions', 'modes', 'profile']),
+        ...ids('fixedWingKind', ['tail', 'wing', 'hover']),
+        ...[...page.matchAll(/\bt\('([A-Za-z_]+)'/g)].map((m) => m[1]),
+        'servoWizardPage_tilt', 'servoWizardDirThrustForward', 'servoWizardDirThrustUp', 'mixerVtolOneProfile', 'mixerVtolUseWizard',
+    ];
+    for (const locale of ['en', 'de']) {
+        const texts = JSON.parse(read(`locale/${locale}/messages.json`));
+        assert.deepEqual(keys.filter((k) => !texts[k]?.message), [], locale);
+    }
+});
+
+test('identify again: the tilt positions of another servo or another direction are not kept', async () => {
+    const W = { vtol: { tilt: {} } };
+    let servos; let saved = null;
+    const toTilt = cut(page, 'async function toTilt() {', { W, tiltStart, tiltServos: () => servos, endSession: async () => {}, startWatchdog: () => {},
+        savedEntry: () => ({ result: { tilt: saved } }), fcIo: { readServoConfig: async () => Array.from({ length: 8 }, () => ({ middle: 1500 })) } });
+    servos = [{ id: 'tilt_frontL', index: 4, rate: 1 }, { id: 'tilt_frontR', index: 5, rate: -1 }];
+    await toTilt();
+    Object.assign(W.vtol.tilt.tilt_frontL, { horizontal: 2000, middle: 1480, vertical: 1100 });
+    Object.assign(W.vtol.tilt.tilt_frontR, { horizontal: 1000, middle: 1520, vertical: 1900 });
+    const first = structuredClone(W.vtol.tilt);
+    await toTilt();
+    assert.deepEqual(W.vtol.tilt, first, 'the same servos: positions stay');
+
+    servos = [{ id: 'tilt_frontL', index: 4, rate: -1 }, { id: 'tilt_frontR', index: 6, rate: -1 }];
+    await toTilt();
+    const us = ({ horizontal, middle, vertical }) => [horizontal, middle, vertical];
+    assert.deepEqual(us(W.vtol.tilt.tilt_frontL), [1300, 1500, 1700]);
+    assert.deepEqual(us(W.vtol.tilt.tilt_frontR), [1300, 1500, 1700]);
+    Object.entries(W.vtol.tilt).forEach(([id, p]) => assert.ok(isTiltOrdered(tiltConfig(p, servos.find((s) => s.id === id).rate)), id));
+
+    saved = { tilt_frontL: { index: 4, rate: -1, horizontal: 900, middle: 1500, vertical: 1900 } };
+    W.vtol.tilt = {};
+    await toTilt();
+    assert.deepEqual(us(W.vtol.tilt.tilt_frontL), [900, 1500, 1900], 'of the last run');
+});
+
+test('without servos: no step for them, after the reboot straight to apply', () => {
+    const steps = (p) => stepStates(p, { servos: false }).map((s) => `${s.number} ${s.id} ${s.state}`);
+    assert.deepEqual(steps('build'), ['1 build active', '2 apply locked']);
+    assert.deepEqual(steps('apply'), ['1 build done', '2 apply active']);
+    // with motors the motor step comes first (it goes on to apply), without straight to apply
+    for (const [servoCount, motors, before, after] of [[0, false, 'safety', 'apply'], [2, false, 'safety', 'safety'], [0, false, 'interrupted', 'interrupted'],
+        [0, true, 'safety', 'motors'], [2, true, 'safety', 'safety']]) {
+        const W = { page: before, gen: { servoCount } };
+        let taken = 0;
+        cut(wizard, 'function skipServoPages() {', { W, takeFinal: () => { taken++; }, hasMotorStep: () => motors, enterMotors: () => { W.page = 'motors'; } })();
+        assert.deepEqual([W.page, taken], [after, Number(after === 'apply')]);
+    }
+    assert.deepEqual(stepStates('motors', { servos: false, motors: true }).map((s) => `${s.number} ${s.id} ${s.state}`),
+        ['1 build done', '2 motors active', '3 apply locked']);
+    const rule = { target: 1, input: 14, rate: 1 };
+    const onFc = (rules, servoCount) => cut(wizard, 'function hasProvisional(build) {', { isProvisionalMixer, usedRules,
+        readServoRulesPlain: () => rules, generateBuild: () => ({ servoCount }) })({});
+    assert.deepEqual([onFc([], 0), onFc([], 1), onFc([rule], 1), onFc([rule], 0)], [true, false, true, false]);
+    const run = { fc: 'A', phase: 'safety', backup: { servoConfig: [] } };
+    assert.equal(resumePlan({ run, fcKey: 'A', rules: [], servoConfig: [], provisional: true }).page, 'safety');
+    assert.equal(resumePlan({ run, fcKey: 'A', rules: [], servoConfig: [] }).page, 'interrupted');
+});
+
+test('an airplane on an FC with a VTOL switch: a hint, without the switch nothing', () => {
+    const conditions = Array.from({ length: 64 }, () => ({ ...EMPTY_LOGIC_CONDITION }));
+    const empty = { id: 0, auxChannelIndex: 0, range: { start: 900, end: 900 } };
+    const plan = planVtolSwitch({ channel: 8, helper: 16, controller: true }, { conditions, ranges: [], current: null, maxRanges: 40 });
+    const hint = (lcs, ranges) => {
+        const fcVtolSwitch = cut(page, 'const fcVtolSwitch = ', { readVtolSwitch, readLogicConditionsPlain: () => lcs, FC: { MODE_RANGES: ranges } }, ';\n');
+        const hasVtolSwitch = cut(page, 'const hasVtolSwitch = ', { fcVtolSwitch }, ';\n');
+        return cut(page, 'const switchStays = ', { hasVtolSwitch, warningP: (text) => text, t: (key) => key }, ';\n')();
+    };
+    assert.equal(hint(conditions, [empty]), '');
+    assert.equal(hint(conditions, plan.ranges), '');
+    const set = conditions.map((c, i) => plan.conditions.find((x) => x.index === i) ?? c);
+    assert.equal(hint(set, [...plan.ranges, empty]), 'servoWizardVtolSwitchStays');
+    assert.match(wizard, /isVtol\(\) \? warningP\(t\('servoWizardVtolReplaces'\)\) : switchStays\(\),/);
+});
+
+test('Mixer tab: no VTOL preset with one mixer profile, the other presets as before', () => {
+    const mixer = read('tabs/mixer.js');
+    assert.match(mixer, /const unavailable = m\.vtol && !hasHoverProfile\(\);/);
+    assert.match(mixer, /const kind = airframe\?\.vtol \? null : fixedWingKind\(/);
+});
+
+/* ---------------- apply: the notes on the switch and what has to be confirmed ---------------- */
+
+const range = (id, aux, start, end) => ({ id, auxChannelIndex: aux, range: { start, end } });
+const noLogic = Array.from({ length: 64 }, () => ({ ...EMPTY_LOGIC_CONDITION }));
+const NONE = { logicConditions: noLogic, ranges: [] };
+// MIXER PROFILE 2 on CH 7, MIXER TRANSITION on CH 9
+const OWN = { logicConditions: noLogic, ranges: [range(62, 2, 1700, 2100), range(63, 4, 1300, 1700), range(63, 2, 1300, 1700)] };
+function oursOn(channel) {
+    const plan = planVtolSwitch({ channel, helper: 14, controller: true }, { conditions: noLogic, ranges: [], current: null, maxRanges: 40 });
+    return { logicConditions: noLogic.map((c, i) => plan.conditions.find((x) => x.index === i) ?? c), ranges: plan.ranges };
+}
+const withProfiles = (state, ...platforms) => ({ ...state, profiles: platforms.map((platform_type) => ({ settings: { platform_type } })) });
+
+// The apply page for what the FC holds now and the backup of the run
+function applyPage(now, backup, { preset = 38, problems = [], accepted = {} } = {}) {
+    const W = { build: startBuild(null, preset), gen: { problems }, backup, vtol: { fc: now, accepted, hover: { rules: [] } }, mixer: { servos: [], rules: [] }, lcWrites: [] };
+    const env = { W, t, latestSwitch, hadAutotransition, isTailsitter, SW_LIMITS: { RC_CHANNEL_MIN: 5 }, ACCEPT: ['SPIN_NO_YAW'], problemText: (p) => p.code,
+        noteP: (text) => `<note>${text}</note>`, warningP: (text) => `<warning>${text}</warning>`,
+        profileLines: () => [], servoLines: () => [], logicLines: () => [], finalProfiles: () => [], runServoConfigs: () => [], motorTable: () => '',
+        button: (action, label, cls, disabled) => `[${action}${disabled ? ' disabled' : ''}]`, cliBlock: () => '' };
+    for (const name of ['switchAfter', 'channelsOf', 'channelsOfSwitch']) env[name] = cut(page, `const ${name} = `, env, ';\n');
+    for (const name of ['confirmations', 'switchNotes']) env[name] = cut(page, `function ${name}() {`, env);
+    env.canApply = cut(page, 'const canApply = ', env, ';\n');
+    return { html: cutLoose(page, 'function contentApply() {', env)(), keys: env.confirmations().map((c) => c.key), canApply: env.canApply(),
+        apply: cutLoose(page, 'async function apply() {', { ...env, refusePlanErrors: () => { throw new Error('goes on'); } }) };
+}
+
+test('apply page: hints instead of a channel, and of ticks for centre and profile', () => {
+    const none = applyPage(NONE, withProfiles(NONE, 0, 0));
+    assert.doesNotMatch(none.html, /data-vtol-channel|<select/);
+    assert.doesNotMatch(none.html, /data-accept/, 'nothing to tick on a tilt rotor without warnings');
+    assert.match(none.html, /<note>servoWizardVtolCentre<\/note>/);
+    assert.match(none.html, /<note>servoWizardVtolProfileHint<\/note>/);
+    assert.match(none.html, /<warning>servoWizardVtolSwitchHint<\/warning>/, 'no switch at all: the model cannot reach hover');
+    assert.deepEqual([none.keys, none.canApply], [[], true]);
+});
+
+test('apply page: what stays and what goes of the switch from before the run, or of one set since', () => {
+    const notes = (now, backup) => [...applyPage(now, withProfiles(backup, 1, 3)).html.matchAll(/<(note|warning)>(servoWizardVtolSwitch[^<]*)</g)].map((m) => `${m[1]} ${m[2]}`);
+    assert.deepEqual(notes(NONE, oursOn(9)), ['note servoWizardVtolSwitchKept 9']);
+    assert.deepEqual(notes(NONE, OWN), ['note servoWizardVtolSwitchOwn CH 7, CH 9']);
+    const both = { ...oursOn(9), ranges: [...oursOn(9).ranges, OWN.ranges[0]] };
+    assert.deepEqual(notes(NONE, both), ['note servoWizardVtolSwitchKept 9', 'note servoWizardVtolSwitchOwnDropped CH 7'], 'next to ours they go, and the page names them');
+    // set since the first write: that one is written, the one before is gone
+    assert.deepEqual(notes(OWN, oursOn(9)), ['note servoWizardVtolSwitchOwn CH 7, CH 9']);
+    assert.deepEqual(notes(oursOn(10), OWN), ['note servoWizardVtolSwitchKept 10']);
+    assert.deepEqual(notes(oursOn(10), NONE), ['note servoWizardVtolSwitchKept 10']);
+    // MIXER TRANSITION alone never changes the profile
+    const transition = { ...NONE, ranges: [OWN.ranges[1]] };
+    assert.deepEqual(notes(NONE, transition), ['warning servoWizardVtolSwitchHint']);
+    assert.deepEqual(notes(transition, oursOn(9)), ['note servoWizardVtolSwitchKept 9', 'note servoWizardVtolSwitchOwnDropped CH 9']);
+});
+
+test('apply page: a switch from before the run with the profiles the other way round: warned, and no apply without the tick', async () => {
+    for (const [name, state, channels] of [['own', OWN, 'CH 7, CH 9'], ['ours', oursOn(9), 'CH 9']]) {
+        const backup = withProfiles(state, 0, 1);
+        const open = applyPage(NONE, backup);
+        assert.ok(open.html.includes(`<warning>servoWizardVtolSwitchSwapped ${channels}</warning>`), name);
+        assert.doesNotMatch(open.html, /SwitchOwn|SwitchKept/, 'not "stays as it is"');
+        assert.match(open.html, /data-accept="swapped"/);
+        assert.match(open.html, /\[apply disabled\]/);
+        assert.deepEqual([open.keys, open.canApply], [['swapped'], false]);
+        await open.apply(); // returns before anything
+        const ticked = applyPage(NONE, backup, { accepted: { swapped: true } });
+        assert.match(ticked.html, /\[apply\]/);
+        await assert.rejects(ticked.apply(), /goes on/);
+    }
+    for (const [now, backup] of [[NONE, withProfiles(OWN, 1, 0)], [NONE, withProfiles(NONE, 0, 1)], [OWN, withProfiles(OWN, 0, 1)]]) {
+        assert.deepEqual(applyPage(now, backup).keys, [], 'the usual order, no switch, or set after the profiles were written');
+    }
+});
+
+test('ticks for the experimental tail sitter and for warnings of the plan', () => {
+    const keys = (preset, problems) => applyPage(NONE, withProfiles(NONE, 0, 0), { preset, problems }).keys;
+    assert.deepEqual(keys(44), ['experimental']);
+    assert.deepEqual(keys(38, [{ code: 'SPIN_NO_YAW', severity: 'warning' }, { code: 'OTHER' }]), ['SPIN_NO_YAW-']);
+});
+
+test('continued or restored: the page says what becomes of the modes and logic conditions', () => {
+    const reboot = (backup) => cut(page, 'const contentReboot = ', { W: { backup, gen: { servoCount: 1, vtol: { motors: [] } } }, t,
+        warningP: (x) => `${x} `, rebootHtml: () => 'reboot', profileLines: () => [], provisionalProfiles: () => [] }, ';\n')();
+    assert.equal(reboot(null), 'reboot', 'a new run: the backup is taken now, nothing is lost');
+    assert.equal(reboot(NONE), 'servoWizardVtolContinued reboot');
+    const interrupted = (vtol) => cut(wizard, 'function contentInterrupted() {', { t, isVtol: () => vtol, noteP: (x) => x, button: () => '' })();
+    assert.match(interrupted(true), /servoWizardVtolRestoreModes/);
+    assert.doesNotMatch(interrupted(false), /servoWizardVtolRestoreModes/);
+});
+
+test('apply page: an own switch of a tail sitter that will change the profile at once', () => {
+    const ALWAYS = { vtol_autotransition_always: 1 };
+    const atOnce = (state, settings, manual, preset = 40) => applyPage(NONE, { ...state, settings,
+        profiles: [0, manual].map((on) => ({ settings: { platform_type: 1, mixer_vtol_manualswitch_autotransition_controller: on } })) }, { preset })
+        .html.match(/<warning>servoWizardVtolSwitchAtOnce ?([^<]*)/)?.[1];
+    assert.equal(atOnce(OWN, ALWAYS, 0), 'CH 7, CH 9');
+    assert.equal(atOnce(OWN, {}, 1), 'CH 7, CH 9');
+    assert.equal(atOnce(OWN, {}, 0), undefined, 'it did so before the run too');
+    assert.equal(atOnce(OWN, ALWAYS, 1, 38), undefined, 'a tilt rotor keeps the settings');
+    assert.equal(atOnce(oursOn(9), ALWAYS, 1), undefined, 'ours runs the transition itself');
+});
+
+test('apply: refused before anything is sent if there is no room for a switch set since', async () => {
+    const W = { provisionalBoot: { uptime: 5 }, backup: NONE };
+    const env = { W, canApply: () => true, refusePlanErrors: () => {}, problemTexts: (list) => list.map((p) => p.code),
+        switchProblems: () => [{ code: 'NO_FREE_CHANNEL' }], releasePose: () => assert.fail('goes on') };
+    await assert.rejects(cutLoose(page, 'async function apply() {', env)(), /NO_FREE_CHANNEL/);
+    assert.deepEqual(W.provisionalBoot, { uptime: 5 });
+});
+
+test('apply: until the first write the run continues from the provisional mixer on the FC, then before it', async () => {
+    const boot = { uptime: 5 };
+    const W = { provisionalBoot: boot, backup: NONE, gen: {}, build: {}, vtol: { fc: {} } };
+    const saved = [];
+    const env = { W, canApply: () => true, refusePlanErrors: () => {}, problemTexts: () => [], switchProblems: () => [], releasePose: async () => {}, endSession: async () => {},
+        saveRun: (phase) => saved.push([phase, W.provisionalBoot, W.backup]), vtolTask: (fn) => fn({}), finalProfiles: () => [], runServoConfigs: () => [], fixedWingKind: () => '',
+        writeFailed: async () => {}, writeFinalVtol: async ({ keep }) => {
+            assert.deepEqual([W.provisionalBoot, saved], [boot, []], 'still reading');
+            keep(OWN);
+            throw new Error('cut off');
+        } };
+    await cutLoose(page, 'async function apply() {', env)();
+    assert.deepEqual(saved, [['control', null, OWN]]);
+
+    // written: what was turned off is told
+    const log = [];
+    await cutLoose(page, 'async function apply() {', { ...env, t, GUI: { log: (m) => log.push(m) }, runApplied: () => {}, rebootFc: () => {},
+        writeFinalVtol: async () => ({ tuning: [], airmode: false, autotransition: true }) })();
+    assert.deepEqual(log, ['servoWizardVtolAutotransition']);
+});
+
+test('the room for the switch is only checked when one of ours is written back; its channel may have other modes', () => {
+    const problems = (now, { channelCount = 18, modesAnd = false } = {}) => cut(page, 'function switchProblems() {', {
+        W: { vtol: { fc: { ...now, ranges: [...now.ranges, range(0, 0, 900, 900)], modesAnd, radio: { channelCount, adjustments: [], rssi: 0 } } }, gen: { vtol: { profiles: [] } } },
+        switchAfter: () => latestSwitch(now, null), planLogicConditions: () => ({ conditions: [], clears: [] }), runGen: () => ({ lcBuild: [] }), lastLogic: () => null,
+        helperChannel, vtolSwitchProblems: () => [{ code: 'NO_FREE_LC' }] })().map((p) => p.code);
+    assert.deepEqual(problems(OWN, { channelCount: 5, modesAnd: true }), [], 'nothing is written without our switch: nothing to refuse');
+    const ours = oursOn(9);
+    assert.deepEqual(problems(ours), ['NO_FREE_LC']);
+    assert.deepEqual(problems(ours, { modesAnd: true }), ['MODES_AND', 'NO_FREE_LC']);
+    const with_ = (...auxes) => ({ ...ours, ranges: [...ours.ranges, ...auxes.map((aux) => range(0, aux, 1700, 2100))] });
+    assert.deepEqual(problems(with_(4)), ['NO_FREE_LC'], 'another mode on CH 9');
+    // CH 5..9, the switch on CH 9, CH 5..8 taken: no helper
+    assert.deepEqual(problems(with_(0, 1, 2, 3), { channelCount: 9 }), ['NO_FREE_CHANNEL', 'NO_FREE_LC']);
+    assert.deepEqual(problems(with_(0, 1, 2), { channelCount: 9 }), ['NO_FREE_LC'], 'CH 8 is free');
+});
+
+test('armed: Next writes nothing and leaves the running session alone', async () => {
+    const log = [];
+    const fc = { armed: true };
+    const W = { page: 'review', gen: { servoCount: 4 } };
+    const actions = cutLoose(page, 'const VTOL_ACTIONS = {', { W, t, fcIo: { isArmed: async () => fc.armed }, hasTilt: () => true, hasMotorStep: () => true,
+        toTilt: async () => log.push('tilt'), toMotors: async () => log.push('motors'), toControl: async () => log.push('control'),
+        motorsToApply: () => log.push('apply'), refusePlanErrors: () => {}, writeProvisional: null, apply: null, abort: null }, '\n};');
+    for (const from of ['review', 'tilt', 'motors']) {
+        W.page = from;
+        await assert.rejects(actions['to-control'](), /servoWizardArmed/);
+    }
+    assert.deepEqual(log, []);
+    fc.armed = false;
+    await actions['to-control']();
+    assert.deepEqual(log, ['control']);
+});
+
+test('a save of both profiles the FC would refuse while armed is an error, not done', async () => {
+    const fc = { armed: true, saves: 0 };
+    const vtolSwitchIo = { isArmed: async () => fc.armed, readProfiles: async () => {}, save: async () => { fc.saves++; } };
+    const vtolTask = cutLoose(page, 'function vtolTask(fn) {', { t, vtolSwitchIo, fcIo: {}, manualMode: { without: (fn) => fn() },
+        interval: { pause: () => true, resume: () => {} }, mixerIo: () => ({}), writeMotorRule: null });
+    await assert.rejects(vtolTask((io) => io.save()), /servoWizardArmed/);
+    assert.equal(fc.saves, 0);
+    fc.armed = false;
+    await vtolTask((io) => io.save());
+    assert.equal(fc.saves, 1);
+});
+
+test('the next run plans from the servo rules of the airplane profile: positions of the Throws Wizard are kept', () => {
+    const wizard = read('tabs/servoWizard.js');
+    const seen = [];
+    const run = (backup, vtol) => cutLoose(wizard, 'function planFinal() {', { W: { backup: { servoConfig: [], logicConditions: [], ...backup }, assignment: [], gen: { servoCount: 0 }, lcTouched: [], vtol: {} },
+        savedEntry: () => null, runGen: () => ({}), lastLogic: () => [], logicBeforeRun: () => [], readLogicConditionsPlain: () => [], logicRestoreWrites: () => [],
+        planLogicConditions: () => ({ conditions: [], clears: [], ruleConditions: {} }), isVtol: () => vtol,
+        vtolMixers: (rg, a, opts) => { seen.push(opts.rules); return [{}, {}]; }, buildMixer: (rg, a, opts) => { seen.push(opts.rules); return {}; } })();
+    run({ profiles: [{ servoRules: ['airplane'] }, { servoRules: ['hover'] }] }, true);
+    run({ servoRules: ['plain'] }, false);
+    assert.deepEqual(seen, [['airplane'], ['plain']]);
+});

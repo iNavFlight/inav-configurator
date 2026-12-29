@@ -39,6 +39,8 @@
  * of process_html()) is replaced here with a plain array parameter,
  * `domRebuiltRanges`, supplied directly by each test case.
  *
+ * The padding with placeholders is padded() in tabs/vtolSwitch.js.
+ *
  * If tabs/auxiliary.js's save handler logic changes, this mirror must be
  * updated to match, or this test stops being meaningful.
  */

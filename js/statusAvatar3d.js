@@ -32,6 +32,8 @@ function createStatusAvatar({ preset, servoRules, motorRules, wizard, reversed }
     if (!src) return null;
     const description = previewDescription(src);
     description.parts = description.parts.filter((p) => p.role !== 'free');
+    // the attitude turns it: a tail sitter's airplane profile has the airplane's, so it does not stand
+    delete description.pose;
     const model = createVehicleModel(description, { labels: false });
     model.resetDeflections();
     const sphere = tightSphere(model.object, model.bounds());

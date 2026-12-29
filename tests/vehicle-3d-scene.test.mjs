@@ -35,6 +35,15 @@ function centroid(model, id, meshIndex) {
 describe('vehicle 3D scene', () => {
     const build = { ailerons: 2, flaps: 1, tail: 'conventional', drive: 'mast', gear: true, gimbal: { axes: 3 }, free: ['Light'] };
 
+    test('VTOL: a control surface it does without is not on the model; an X-wing has one elevon per panel instead of the wing\'s', () => {
+        const elevons = (dropped, layout = 'tail4') => describeBuild({ tail: 'none', vtol: { layout, dropped } }).parts
+            .filter((p) => p.role === 'elevon').map((p) => [p.id, p.label]);
+        assert.deepEqual(elevons([]), [['elevon1L', 'S1'], ['elevon1R', 'S2']]);
+        assert.deepEqual(elevons(['elevon1L']), [['elevon1R', 'S1']]);
+        assert.deepEqual(elevons(['elevon1L', 'elevon1R']), []);
+        assert.deepEqual(elevons([], 'xwing'), [['elevon_topL', 'S1'], ['elevon_topR', 'S2'], ['elevon_bottomL', 'S3'], ['elevon_bottomR', 'S4']]);
+    });
+
     test('scene graph: root, content, labels, one group per part, one pivot per joint, meshes tagged with the part id', () => {
         const d = describeBuild(build);
         const model = createVehicleModel(d, { labelTexture: stubTexture });

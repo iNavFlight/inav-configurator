@@ -53,9 +53,9 @@ outputsTab.initialize = function (callback) {
          * motor values are read, and finds out whether the firmware can do it. */
         motorReorderOutputs.probeFirmware,
         mspHelper.loadMotors,
+        mspHelper.loadMixerConfig, // its motor count splits the rules of both mixer profiles
         mspHelper.loadMotorMixRules,
         mspHelper.loadServoMixRules,
-        mspHelper.loadMixerConfig,
         mspHelper.loadServoConfiguration,
         mspHelper.loadOutputMappingExt,
         mspHelper.loadRcData,

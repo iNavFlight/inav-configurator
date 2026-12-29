@@ -11,6 +11,9 @@
  * profiles. Applying a fixed wing preset in the Mixer tab (Load and apply, Save, the servo
  * wizard's Apply) moves a value to the preset's kind only while it still is the other kind's
  * default: a value the user tuned stays. The rule holds per control profile.
+ *
+ * hover: control profile of a VTOL that hovers (docs/VTOL.md). The dialog entry has set the
+ * airplane values there too.
  */
 
 const FIXED_WING_TUNING = {
@@ -42,7 +45,28 @@ const FIXED_WING_TUNING = {
         nav_wp_radius: 1000,
         nav_fw_launch_max_angle: 75,
     },
+    airplane: {
+        tpa_rate: 80,
+        dterm_lpf_hz: 10,
+        d_boost_min: 1,
+        d_boost_max: 1,
+        pitch_rate: 9,
+        yaw_rate: 3,
+        gyro_main_lpf_hz: 25,
+        dynamic_gyro_notch_min_hz: 30,
+    },
+    hover: {
+        tpa_rate: 20,
+        dterm_lpf_hz: 60,
+        d_boost_min: 0.8,
+        d_boost_max: 1.2,
+        pitch_rate: 18,
+        yaw_rate: 9,
+        gyro_main_lpf_hz: 80,
+        dynamic_gyro_notch_min_hz: 50,
+    },
 };
+const OTHER_KIND = { wing: 'tail', tail: 'wing', hover: 'airplane' };
 
 // The twelve settings that live in the control profile (firmware settings.yaml: group
 // PG_PID_PROFILE, value_type PROFILE_VALUE; also in js/fc.js getControlProfileParameters).
@@ -76,7 +100,7 @@ function fixedWingKind(tail) {
 function tuningChanges(kind, current) {
     if (!FIXED_WING_TUNING[kind]) return [];
     const target = FIXED_WING_TUNING[kind];
-    const other = FIXED_WING_TUNING[kind === 'wing' ? 'tail' : 'wing'];
+    const other = FIXED_WING_TUNING[OTHER_KIND[kind]];
     return Object.keys(target)
         .filter((k) => same(current[k], other[k]) && !same(current[k], target[k]))
         .map((k) => ({ key: k, from: settingValue(current[k]), to: target[k] }));
@@ -181,8 +205,8 @@ function formatTuningChanges(changes, profileName = (i) => String(i + 1)) {
 }
 
 /*
- * Log lines for the result of applyFixedWingTuning: the written changes, then the ones that
- * did not land. translate(key, params) gives the texts (fixedWingTuningApplied,
+ * Log lines for the result of applyFixedWingTuning (or written tuningChanges): the written
+ * changes, then the ones that did not land. translate(key, params) gives the texts (fixedWingTuningApplied,
  * fixedWingTuningRejected, fixedWingKind_<kind>, sensorProfile<n>).
  */
 function tuningLog(kind, changes, translate) {
@@ -191,7 +215,7 @@ function tuningLog(kind, changes, translate) {
     if (changes.length) {
         lines.push(translate('fixedWingTuningApplied', [translate('fixedWingKind_' + kind), formatTuningChanges(changes, profileName)]));
     }
-    if (changes.rejected.length) {
+    if (changes.rejected?.length) {
         lines.push(translate('fixedWingTuningRejected', [formatTuningChanges(changes.rejected, profileName)]));
     }
     return lines;

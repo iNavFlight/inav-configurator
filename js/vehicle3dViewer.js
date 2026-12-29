@@ -203,7 +203,7 @@ function createVehicleViewer(container, opts = {}) {
             Object.entries(state.deflections || {}).forEach(([id, f]) => model.setDeflection(id, f));
         }
         model.setMarked(state.marked, { color: state.markColor });
-        model.setMotionArrows(state.arrows ? state.deflections : null);
+        model.setMotionArrows(state.arrows || null);
         pickMode = !!state.pick;
         if (!pickMode) canvas.style.cursor = '';
         canvas.classList.toggle('is-picking', pickMode);
@@ -227,8 +227,8 @@ function createVehicleViewer(container, opts = {}) {
          * state: { labels: { id: text|null }, marked: [ids] (pulsing), markColor,
          *          deflections: { id: -1..1 },
          *          animate (move to the deflections like a servo, then stay; else jump there),
-         *          oscillate ([ids] of them swinging to both sides instead), arrows (motion
-         *          arrows for them), pick }
+         *          oscillate ([ids] of them swinging to both sides instead), arrows ({ id: -1..1 }:
+         *          motion arrows for these directions), pick }
          */
         show(next) {
             if (disposed) return;

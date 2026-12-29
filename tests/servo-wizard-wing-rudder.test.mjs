@@ -75,13 +75,13 @@ describe('presets 35, 36, 37 in js/model.js', () => {
 
     test('the dropdown lists them next to their relatives', () => {
         const order = mixer.getByPlatform(PLATFORM.AIRPLANE).map((p) => p.id);
-        assert.deepEqual(order, [8, 27, 35, 36, 14, 26, 28, 34, 29, 30, 37]);
+        assert.deepEqual(order, [8, 27, 35, 36, 14, 26, 28, 34, 29, 30, 37, 38, 39, 40, 41, 42, 43, 44, 45]);
     });
 
     test('mixer tab 2D image: the first rule of every servo has a number position (all enabled airplane presets)', () => {
         // tabs/mixer.js renderServoOutputImage: one number per servo, placed by the input of its first rule
         const placed = (input) => [ROLL, PITCH, YAW].includes(input);
-        for (const p of mixer.getByPlatform(PLATFORM.AIRPLANE)) {
+        for (const p of mixer.getByPlatform(PLATFORM.AIRPLANE).filter((x) => !x.vtol)) {
             const first = new Map();
             p.servoMixer.forEach((r) => { if (!first.has(r.getTarget())) first.set(r.getTarget(), r.getInput()); });
             const need = {};
@@ -143,7 +143,7 @@ describe('wizard = preset for every enabled fixed-wing preset', () => {
 
     test('the builds cover every enabled fixed-wing preset', () => {
         assert.deepEqual(BUILDS.map(([id]) => id).sort((a, b) => a - b),
-            mixer.getByPlatform(PLATFORM.AIRPLANE).map((p) => p.id).sort((a, b) => a - b));
+            mixer.getByPlatform(PLATFORM.AIRPLANE).filter((p) => !p.vtol).map((p) => p.id).sort((a, b) => a - b)); // VTOL: vtol-write.test.mjs
     });
 });
 

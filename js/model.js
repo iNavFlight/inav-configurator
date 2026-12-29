@@ -654,6 +654,30 @@ const mixerList = [
             /*new ServoMixRule(SERVO.FLAPPERON_2, INPUT.FEATURE_FLAPS,    100, 0),*/
         ]
     }, // 37
+    // VTOL: two mixer profiles, so the servo wizard writes them (js/vtolMixer.js), not "Load and apply"
+    ...[
+        [38, 'tiltY3', 'VTOL tilt rotor, 3 motors (1 rear)'],
+        [39, 'tiltQuad', 'VTOL tilt rotor, 4 motors (2 rear)'],
+        [40, 'tail2', 'VTOL tail sitter, 2 motors'],
+        [41, 'tail3Top', 'VTOL tail sitter, 3 motors (1 top)'],
+        [42, 'tail3Bottom', 'VTOL tail sitter, 3 motors (1 bottom)'],
+        [43, 'tail4', 'VTOL tail sitter, 4 motors'],
+        [44, 'xwing', 'VTOL tail sitter X-wing, 4 motors'],
+        [45, 'quadPusher', 'VTOL quadplane, 4 lift motors and 1 pusher'],
+    ].map(([id, vtol, name]) => ({
+        id,
+        name,
+        vtol,
+        model: /^(tail|xwing)/.test(vtol) ? 'flying_wing' : 'twin_plane', // tail sitters
+        image: /^(tail|xwing)/.test(vtol) ? 'flying_wing' : 'airplane',
+        enabled: true,
+        legacy: false,
+        platform: PLATFORM.AIRPLANE,
+        hasFlaps: false,
+        motorStopOnLow: true,
+        motorMixer: [],
+        servoMixer: [],
+    })), // 38 - 45
     {
         id: 24,
         name: 'Custom Airplane',

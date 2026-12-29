@@ -3040,6 +3040,10 @@ var mspHelper = (function () {
         }
     }
 
+    self.loadModeRanges = function (callback) {
+        MSP.send_message(MSPCodes.MSP_MODE_RANGES, false, false, callback);
+    };
+
     self.sendModeRanges = function (onCompleteCallback) {
         var nextFunction = send_next_mode_range;
 

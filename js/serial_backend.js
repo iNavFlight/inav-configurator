@@ -31,6 +31,7 @@ import store from './store';
 import cliTab from '../tabs/cli';
 import javascriptProgrammingTab from '../tabs/javascript_programming';
 import { servoWizardRunPending, servoHoldRecovery } from '../tabs/servoWizard';
+import { vtolReorderRecovery } from '../tabs/vtolReorder';
 
 var SerialBackend = (function () {
 
@@ -360,7 +361,11 @@ var SerialBackend = (function () {
     privateScope.openFirstTab = function () {
         // A MANUAL slot or held servo the servo wizards left in RAM when the connection
         // was lost is undone before any tab can save it (servoHoldRecovery never rejects)
-        defaultsDialog.init().then(() => servoHoldRecovery()).then( () => {
+        // and a VTOL motor reorder that was cut off goes back to its backup (then the FC reboots)
+        defaultsDialog.init().then(() => servoHoldRecovery()).then(() => vtolReorderRecovery()).then( (rebooting) => {
+            if (rebooting) {
+                return;
+            }
 
             if (servoWizardRunPending()) {
                 // An interrupted servo wizard run may have left the servos without

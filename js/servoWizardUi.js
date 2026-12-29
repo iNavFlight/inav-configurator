@@ -14,10 +14,12 @@
  */
 
 import { closePlan, usedRules } from './servoWizardSession.js';
-import { normalizeBuild, buildSurfaces } from './servoWizardGenerator.js';
+import { normalizeBuild, buildSurfaces, PLATFORM } from './servoWizardGenerator.js';
 
-// The numbered boxes of the page, in order
-const STEPS = ['build', 'safety', 'identify', 'review', 'control', 'apply'];
+// The numbered boxes of the page, in order; tilt: positions of the tilt servos, only with such;
+// motors: order and spin of the motors (tabs/servoWizardMotors.js), only with motors.
+// Without any servo (tail sitter flown by its motors) there is nothing to identify or to check.
+const STEPS = ['build', 'safety', 'identify', 'review', 'tilt', 'motors', 'control', 'apply'];
 
 // Page -> box. The reboot page prepares the servo outputs for the safety step;
 // 'interrupted' belongs to no box (all locked until the user resumes or restores).
@@ -27,6 +29,8 @@ const PAGE_STEP = {
     safety: 'safety',
     identify: 'identify',
     review: 'review',
+    tilt: 'tilt',
+    motors: 'motors',
     control: 'control',
     apply: 'apply',
 };
@@ -35,9 +39,11 @@ const PAGE_STEP = {
  * State of every box for a page: 'done' (before the active box), 'active',
  * 'locked' (after it, or all boxes on an unknown / interrupted page).
  */
-function stepStates(page) {
-    const active = STEPS.indexOf(PAGE_STEP[page]);
-    return STEPS.map((id, i) => {
+function stepStates(page, { tilt = false, servos = true, motors = false } = {}) {
+    const steps = STEPS.filter((id) => (servos ? (tilt || id !== 'tilt') && (motors || id !== 'motors')
+        : ['build', PAGE_STEP[page], ...(motors ? ['motors'] : []), 'apply'].includes(id)));
+    const active = steps.indexOf(PAGE_STEP[page]);
+    return steps.map((id, i) => {
         let state = 'locked';
         if (active >= 0 && i < active) state = 'done';
         if (i === active) state = 'active';
@@ -87,6 +93,7 @@ const DIRECTIONS = {
     tilt: [[1, 'servoWizardDirUp'], [-1, 'servoWizardDirDown']],
     pan: [[1, 'servoWizardDirRight'], [-1, 'servoWizardDirLeft']],
     roll: [[1, 'servoWizardDirRight'], [-1, 'servoWizardDirLeft']],
+    motorTilt: [[1, 'servoWizardDirThrustForward'], [-1, 'servoWizardDirThrustUp']],
     free: [[1, 'servoWizardDirFollows'], [-1, 'servoWizardDirReversed']],
 };
 
@@ -98,6 +105,17 @@ function directionsFor(s) {
 // Mixer config the wizard writes with MSP2_INAV_SET_MIXER (settings.yaml: model_preview_type, has_flaps)
 function mixerSetLines(preset, hasFlaps) {
     return [`set model_preview_type = ${preset}`, `set has_flaps = ${hasFlaps ? 'ON' : 'OFF'}`];
+}
+
+// Both mixer profiles of a VTOL as js/vtolBuild.js vtolProfiles() gives them
+function profileLines(profiles) {
+    const value = (name, v) => {
+        if (name === 'platform_type') return Object.keys(PLATFORM).find((key) => PLATFORM[key] === v);
+        return /^(model_preview|transition_pid)_/.test(name) ? v : (v ? 'ON' : 'OFF');
+    };
+    return profiles.flatMap(({ settings, motorRules, servoRules }, i) => [`mixer_profile ${i + 1}`,
+        ...Object.entries(settings).map(([name, v]) => `set ${name} = ${value(name, v)}`),
+        'mmix reset', ...mmixLines(motorRules), ...smixLines(servoRules)]);
 }
 
 /*
@@ -233,5 +251,5 @@ async function leaveSequence({ connected, hold, begin, waitIdle, undo, end, done
 export {
     stepStates, smixLines, servoLines, logicLines, mixerSetLines, drivingServos,
     surfaceLabels, checkDeflections, problemSurfaces, leavePlan, leaveSequence, wizardPreview,
-    mmixLines, DIRECTIONS, directionsFor,
+    mmixLines, profileLines, DIRECTIONS, directionsFor,
 };

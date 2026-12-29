@@ -106,8 +106,8 @@ const BUILDS = [
 const mapOf = (parts) => Object.fromEntries(parts.map((p) => [p.id, p.servo]));
 
 describe('vehicle 3D model: presets', () => {
-    test('js/model.js has 34 presets and every one gives a model with parts or airframe', () => {
-        assert.equal(allPresets.length, 34);
+    test('js/model.js has 42 presets and every one gives a model with parts or airframe', () => {
+        assert.equal(allPresets.length, 42);
         for (const p of allPresets) {
             const d = describePreset(p);
             assert.ok(d.parts.length + d.airframe.length > 0, p.name);

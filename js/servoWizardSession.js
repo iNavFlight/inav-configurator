@@ -282,7 +282,8 @@ class ServoWizardSession {
  * throws: every moving servo goes the whole distance of the safety page (100 / 175 / 250 us),
  * whatever its mixer share. Servos in `scaled` (functions with an end stop near the middle:
  * spoilers, gear, mast, free channels) keep their share of that distance. Never beyond min / max.
- *   mixer: { rules: [{ target, input, rate }], servos: [{ index, min, max, middle, rate }] }
+ * A servo with tilt (it turns a motor, js/vtolBuild.js) goes to its real position instead.
+ *   mixer: { rules: [{ target, input, rate }], servos: [{ index, min, max, middle, rate, tilt? }] }
  */
 function poseTargets(mixer, inputs, offset = DRIVE_OFFSET_US, scaled = []) {
     return mixer.servos.map((s) => {
@@ -291,8 +292,10 @@ function poseTargets(mixer, inputs, offset = DRIVE_OFFSET_US, scaled = []) {
         const sum = mixer.rules.filter((r) => r.target === s.index && ruleActive(r, inputs))
             .reduce((v, r) => v + inputValue(r.input, inputs) * r.rate / 100, 0);
         const mix = sum * s.rate / 100;
-        const u = scaled.includes(s.index) ? Math.max(-1, Math.min(1, mix)) : Math.sign(mix);
-        const us = Math.round(s.middle + u * offset);
+        const share = Math.max(-1, Math.min(1, mix));
+        const u = s.tilt || scaled.includes(s.index) ? share : Math.sign(mix);
+        const tilt = u > 0 ? s.max - s.middle : s.middle - s.min;
+        const us = Math.round(s.middle + u * (s.tilt ? tilt : offset));
         return { index: s.index, us: Math.max(s.min, Math.min(s.max, us)) };
     });
 }
@@ -331,7 +334,8 @@ class ControlPose {
         this.posed = true;
         this.targets = null;
         const neutral = poseTargets({ rules: [], servos: this.servos }, {});
-        await this.hold(neutral);
+        // a tilt servo goes straight to its position: never swing a motor through the middle
+        await this.hold(neutral.filter((x, k) => !this.servos[k].tilt));
         await this.sleep(POSE_NEUTRAL_MS);
         if (await this.io.isArmed()) {
             await this.release();
@@ -339,7 +343,7 @@ class ControlPose {
         }
         this.targets = targets;
         // servos that stay at neutral already stand there
-        await this.hold(targets.filter((x, k) => x.us !== neutral[k].us));
+        await this.hold(targets.filter((x, k) => this.servos[k].tilt || x.us !== neutral[k].us));
         return targets;
     }
 
@@ -509,18 +513,19 @@ function isProvisionalMixer(rules) {
  *   fcKey:        key of the connected FC
  *   rules:        saved servo mixer rules [{ target, input, rate }]
  *   servoConfig:  current servo config of the FC [{ min, max, middle, rate }]
+ *   provisional:  the FC has the run's provisional mixer (a build without servos has no rule)
  * Returns { page: null | 'safety' | 'interrupted', restoreServoConfig, restoreLogicConditions, motorSlots, warnProvisional }.
  * motorSlots: motor rule slots the run wrote (run.motorSlots); restoring writes the backup's back.
  * restoreLogicConditions: slots the motor lock wrote in RAM (run.lcTouched); written back
  * from the backup in any case, so neither "abort" (which may save) nor "continue" keeps them.
  */
-function resumePlan({ run, fcKey, rules, servoConfig }) {
+function resumePlan({ run, fcKey, rules, servoConfig, provisional = isProvisionalMixer(rules) }) {
     if (!run || run.fc !== fcKey) {
         return { page: null, restoreServoConfig: false, restoreLogicConditions: [], motorSlots: 0, warnProvisional: isProvisionalMixer(rules) };
     }
     const baseline = run.backup && run.backup.servoConfig;
     const restoreServoConfig = !!baseline && !sameConfig(servoConfig, baseline);
-    const page = run.phase === 'safety' && isProvisionalMixer(rules) && !restoreServoConfig ? 'safety' : 'interrupted';
+    const page = run.phase === 'safety' && provisional && !restoreServoConfig ? 'safety' : 'interrupted';
     const restoreLogicConditions = Array.isArray(run.lcTouched) ? run.lcTouched.slice() : [];
     // Runs stored before the wizard wrote motor rules have no motorSlots: nothing to restore there
     const motorSlots = Number.isInteger(run.motorSlots) && run.motorSlots > 0 ? run.motorSlots : 0;
@@ -537,9 +542,10 @@ function sameLogicCondition(a, b) {
     return sameLogicConditionFields(a, b) && (a.flags || 0) === (b.flags || 0);
 }
 
-// Motor rules as the configurator reads them back (MotorMixRule.fromMsp: 3 decimals)
-function sameMotorRule(a, b) {
-    const eq = (x, y) => Math.round((+x || 0) * 1000) === Math.round((+y || 0) * 1000);
+// Motor rules as the configurator reads them back (MotorMixRule.fromMsp: 3 decimals).
+// tolerance in thousandths
+function sameMotorRule(a, b, tolerance = 0) {
+    const eq = (x, y) => Math.abs(Math.round((+x || 0) * 1000) - Math.round((+y || 0) * 1000)) <= tolerance;
     return eq(a.throttle, b.throttle) && eq(a.roll, b.roll) && eq(a.pitch, b.pitch) && eq(a.yaw, b.yaw);
 }
 
@@ -723,6 +729,6 @@ export {
     driveTarget, servoRange, preflight, restoreMismatches, mspResult, closePlan, safetyNote, DRIVE_OFFSET_US, DRIVE_OFFSETS_US,
     oscillateTarget, OSCILLATE_PERIOD_MS, poseTargets, ControlPose,
     bootedSince, continuePage, BOOT_TOLERANCE_S, motorRestoreWrites, provisionalNeeded, motorRulePayload,
-    holdRecoveryPlan, usedRules, readArmed, sameServoConfig,
+    holdRecoveryPlan, usedRules, readArmed, sameServoConfig, sameConfig, sameRule, sameMotorRule, sameLogicCondition,
     logicBeforeRun, logicRestoreWrites, finalServoConfigs, nextOpenPosition, reopenEmpty,
 };

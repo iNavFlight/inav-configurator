@@ -363,13 +363,14 @@ describe('nothing held or half written reaches the EEPROM', () => {
     test('apply: pose released, final configs, mixer saved and the run applied first; then tuning with all profiles, a failure only logged', () => {
         const apply = block(tab, '    apply: async () => {');
         const order = ['await releasePose()', 'await writeRunServoConfigs()', 'await saveMixerConfig()', 'await saveToEeprom()',
-            'W.applied = true', 'clearRun()', 'await applyTuning(kind)', "GUI.log(t('fixedWingTuningFailed'", 'rebootFc()'];
+            'runApplied()', 'await applyTuning(kind)', "GUI.log(t('fixedWingTuningFailed'", 'rebootFc()'];
         let at = -1;
         for (const part of order) {
             const i = apply.indexOf(part);
             assert.ok(i > at, part);
             at = i;
         }
+        assert.match(tab, /function runApplied\([^)]*\) \{[^\n]*\n    W\.applied = true;\n[\s\S]*?    clearRun\(\);\n/);
         assert.match(apply, /try \{\s*await applyTuning\(kind\);\s*\} catch \(e\) \{/);
         const tuning = tab.slice(tab.indexOf('function applyTuning(kind) {'), tab.indexOf('async function writeLogicConditionSlots'));
         assert.match(tuning, /return manualMode\.without\(async \(\) => \{/);
@@ -439,7 +440,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
     test('Throws Wizard source: the run\'s rules by servo and input, the weights may differ (set on the Mixer tab)', () => {
         // one check for the mixer tab preview, the radio plan and the Throws Wizard (wizardPreview)
         const src = block(tab, '    deflectionSource() {');
-        assert.match(src, /entry\.result\.servos \? this\.previewBuild\(\) : null;/);
+        assert.match(src, /Object\.keys\(entry\?\.result\?\.servos \?\? \{\}\)\.length \? this\.previewBuild\(\) : null;/);
         assert.doesNotMatch(src, /result\.deflectionRef|ref:/);
         assert.match(block(tab, '    previewBuild() {'), /return wizardPreview\(\{ entry: savedEntry\(\)/);
         const ui = readFileSync(new URL('../js/servoWizardUi.js', import.meta.url), 'utf8');

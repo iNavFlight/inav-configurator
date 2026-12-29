@@ -1,0 +1,608 @@
+'use strict';
+
+/*
+ * VTOL pages of the servo wizard (tabs/servoWizard.js), for the presets of js/vtolMixer.js:
+ * motors and control surfaces on the build page, positions of the tilt servos, checks of both
+ * mixer profiles and the VTOL switch.
+ *
+ * Flow: build -> provisional mixer in both profiles, save, reboot -> safety -> identify -> review
+ *       -> [tilt] -> control -> apply (both profiles, settings, VTOL switch, save, reboot).
+ * Between those two writes only servo configs change, in RAM: tilt positions and checks are shown
+ * with rate 0 and a moved middle, as while identifying. Both writes have the backup of both
+ * profiles behind them (js/vtolWrite.js), in the run record of this FC.
+ */
+
+import MSPCodes from './../js/msp/MSPCodes';
+import FC from './../js/fc';
+import GUI from './../js/gui';
+import dialog from './../js/dialog';
+import interval from './../js/intervals';
+import { PLATFORM } from './../js/model';
+import { endStopServos, isTailsitter, planLogicConditions, provisionalMixer, TAIL, PRIMARY_ROLES, SW_LIMITS } from './../js/servoWizardGenerator';
+import { ControlPose, preflight, sameConfig } from './../js/servoWizardSession';
+import { profileLines, servoLines, logicLines } from './../js/servoWizardUi';
+import { sliderRange } from './../js/servoDeflections';
+import { fixedWingKind, tuningLog } from './../js/fixedWingTuning.js';
+import { PROP, SPIN, TILT, LAYOUTS, MIN_MOTORS_TO_DROP } from './../js/vtolMixer.js';
+import { isTilt, isTiltOrdered, TILT_POSITIONS, tiltRear, limitTilt, tiltStart, vtolProfiles, vtolChecks } from './../js/vtolBuild.js';
+import { writeProvisionalVtol, writeFinalVtol, restoreVtol, latestSwitch, hadAutotransition, vtolSwitchProblems, mixerIo } from './../js/vtolWrite.js';
+import { differs, helperChannel, readVtolSwitch } from './../js/vtolSwitch.js';
+import { hasHoverProfile, vtolSwitchIo, problemTexts, reasonText } from './vtolSwitch.js';
+import { lockedRow, newHolder } from './servoDeflections';
+import { motorOrderOf } from './../js/servoWizardMotors.js';
+import { hasMotorStep, toMotors } from './servoWizardMotors.js';
+import {
+    W, t, fcIo, manualMode, mspCall, readLogicConditionsPlain, putServoRules, sendServoRules, writeMotorRule, writeServoConfigs, savedEntry,
+    render, box, button, selectRow, toggleRow, options, noteP, warningP, errorHtml, cliBlock, rebootHtml, checksHtml, isPosed, problemText,
+    surfaceName, surfaceById, dirsFor, pickSurface,
+    runGen, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck, releasePose,
+    identifyAgain, runApplied, endRun, hideView, rebootFc,
+} from './servoWizard.js';
+
+// Part of W for a VTOL, new for every run
+const freshVtol = () => ({
+    fc: null,         // loadVtolState()
+    motor: null,      // motor picked on the build page
+    tilt: {},         // { surface id: positions } (js/vtolBuild.js)
+    unlocked: null,   // { id, field }: the one value whose slider moves its servo
+    shown: null,      // position all tilt servos are at
+    confirmed: {},    // positions the user has confirmed
+    configs: [],      // servo configs on the FC while the tilt servos are held
+    hover: null,      // mixer of the hover profile, W.mixer is the airplane's
+    accepted: {},     // confirmations before applying
+    holder: newHolder((e) => tiltError(reasonText(e))),
+});
+
+const isVtol = () => !!W.build?.vtol;
+const hasTilt = () => isVtol() && W.gen.surfaces.some(isTilt);
+const layoutMotors = () => LAYOUTS[W.build.vtol.layout].motors;
+
+/* ---------------- texts ---------------- */
+
+// Numbered by output: as the layout, or as the motor step found the wiring (build.vtol.order)
+const motorName = (id) => t('servoWizardVtolMotorName', [motorOrderOf(W.build).indexOf(id) + 1, t(`servoWizardVtolPos_${id}`)]);
+const profileName = (index) => t(`servoWizardVtolProfile_${index}`);
+
+// Name of a surface only a VTOL has, undefined for any other
+function vtolSurfaceName({ role, motor, avatar }) {
+    if (motor) return t('servoWizardRole_motorTilt', [motorName(motor)]);
+    return avatar?.panel && `${t(`servoWizardRole_${role}`)} ${t(`servoWizardVtolPos_${avatar.panel}`)}`;
+}
+
+// What a problem of planVtol() is about
+function problemSubject({ motor, axis, surface }) {
+    if (motor) return motorName(motor);
+    if (axis) return t(`servoWizardVtolAxis_${axis}`);
+    const control = surface && W.gen.vtol?.controls.find((s) => s.id === surface);
+    return control && surfaceName(control);
+}
+
+/* ---------------- FC ---------------- */
+
+// fn(io) changes profiles and saves: without the wizard's MANUAL slot, no servo held, no status poll
+function vtolTask(fn) {
+    return manualMode.without(async () => {
+        const paused = interval.pause('global_data_refresh');
+        try {
+            return await fn({ ...fcIo, ...vtolSwitchIo, ...mixerIo((code, bytes) => mspCall(code, bytes).then((r) => r.data)), writeMotorRule,
+                writeServoRules: (rules) => {
+                    putServoRules(rules);
+                    return sendServoRules();
+                },
+                save: async () => {
+                    // the FC refuses it while armed: said in plain words
+                    if (await vtolSwitchIo.isArmed()) throw new Error(t('servoWizardArmed'));
+                    await vtolSwitchIo.save();
+                } });
+        } finally {
+            await vtolSwitchIo.readProfiles().catch(() => {});
+            if (paused) interval.resume('global_data_refresh');
+        }
+    });
+}
+
+// What the VTOL switch depends on, for the checks before the run and the notes on it. The logic
+// conditions are loaded (loadState)
+async function loadVtolState() {
+    await mspCall(MSPCodes.MSP_RC);
+    await mspCall(MSPCodes.MSPV2_INAV_MISC);
+    await mspCall(MSPCodes.MSP_ADJUSTMENT_RANGES);
+    const modesAnd = await vtolSwitchIo.getSetting('mode_range_logic_operator');
+    await manualMode.sync();
+    const ranges = await vtolSwitchIo.readRanges();
+    const { slot } = manualMode;
+    if (slot) ranges[slot.index].range.end = ranges[slot.index].range.start; // only while the wizard is open
+    W.vtol.fc = { modesAnd, logicConditions: readLogicConditionsPlain(), ranges, radio: { channelCount: FC.RC.active_channels, adjustments: FC.ADJUSTMENT_RANGES, rssi: FC.MISC.rssi_channel } };
+}
+
+// The profile switch apply leaves on the FC (js/vtolWrite.js writeFinalVtol)
+const switchAfter = () => latestSwitch(W.vtol.fc, W.backup);
+
+/*
+ * What keeps our VTOL switch from being written next to what stays on the FC and what the build
+ * adds: [{ code, ... }]. Without one of ours nothing is written, so there is nothing to check; the
+ * channel of the switch may serve other modes too, only the helper needs one of its own.
+ */
+function switchProblems() {
+    const { modesAnd, ranges: { length: maxRanges }, radio } = W.vtol.fc;
+    const { current, conditions, ranges } = switchAfter();
+    if (!current) return [];
+    const lc = planLogicConditions(runGen().lcBuild, conditions, lastLogic());
+    [...lc.conditions, ...lc.clears].forEach((c) => { conditions[c.index] = c; });
+    const rules = W.gen.vtol.profiles.flatMap((p) => p.surfaces).flatMap((s) => s.rules).map((r) => ({ input: r.input, rate: r.weight, condition: -1 }));
+    return [
+        ...(modesAnd ? [{ code: 'MODES_AND' }] : []),
+        ...(helperChannel(current.channel, { conditions, ranges, rules, current: null, ...radio }) === null ? [{ code: 'NO_FREE_CHANNEL' }] : []),
+        ...vtolSwitchProblems({ conditions, ranges, maxRanges }),
+    ];
+}
+
+// The VTOL switch on the FC as loaded (readVtolSwitch), or null
+const fcVtolSwitch = () => readVtolSwitch(readLogicConditionsPlain(), FC.MODE_RANGES || []);
+const hasVtolSwitch = () => !!fcVtolSwitch();
+
+// An airplane on an FC that was a VTOL: this wizard leaves the switch and the hover profile alone
+const switchStays = () => (hasVtolSwitch() ? warningP(t('servoWizardVtolSwitchStays')) : '');
+
+// The platform is written with both profiles, so any will do before the run
+function vtolPreflight(state) {
+    if (!hasHoverProfile()) return [{ code: 'ONE_MIXER_PROFILE' }];
+    if (!W.vtol.fc) return [{ code: 'NOT_LOADED' }];
+    const texts = problemTexts(switchProblems());
+    return [...preflight({ ...state, platformType: PLATFORM.AIRPLANE }), ...texts.map((text) => ({ code: 'VTOL_SWITCH', text }))];
+}
+
+/* ---------------- build ---------------- */
+
+const PROP_NAMES = [[PROP.TRACTOR, 'servoWizardVtolTractor'], [PROP.PUSHER, 'servoWizardVtolPusher']];
+const SPIN_NAMES = [[SPIN.CW, 'servoWizardVtolCw'], [SPIN.CCW, 'servoWizardVtolCcw']];
+const TILT_NAMES = [[TILT.NONE, 'servoWizardVtolTiltNone'], [TILT.FORWARD, 'servoWizardVtolTiltForward'], [TILT.BACKWARD, 'servoWizardVtolTiltBackward']];
+const TAIL_NAMES = [[TAIL.CONVENTIONAL, 'servoWizardVtolTail_conventional'], [TAIL.VTAIL, 'servoWizardRole_vtail'],
+    [TAIL.NO_RUDDER, 'servoWizardVtolTail_noRudder'], [TAIL.NONE, 'servoWizardVtolTail_none'], [TAIL.WING_RUDDER, 'servoWizardVtolTail_wingRudder']];
+const named = (entries) => entries.map(([value, key]) => [value, t(key)]);
+
+const tailRow = () => selectRow('tail', options(W.build.tail, named(TAIL_NAMES)), t('servoWizardVtolTail'));
+
+// Control surfaces a tail sitter can do without
+function surfaceRows() {
+    if (!isTailsitter(W.build) || layoutMotors().length < MIN_MOTORS_TO_DROP) return '';
+    return noteP(t('servoWizardVtolSurfaces')) + W.gen.vtol.controls.map((s) =>
+        toggleRow('data-keep', s.id, !W.build.vtol.dropped.includes(s.id), surfaceName(s))).join('');
+}
+
+function motorTable() {
+    const tilts = !isTailsitter(W.build);
+    const name = (entries, value) => t(entries.find(([v]) => v === value)[1]);
+    const row = (m) => [motorName(m.id), name(PROP_NAMES, m.prop), name(SPIN_NAMES, m.spin), ...(tilts ? [name(TILT_NAMES, m.tilt)] : [])];
+    const head = ['controlAxisMotor', 'servoWizardVtolProp', 'servoWizardVtolSpin', ...(tilts ? ['servoWizardVtolTilt'] : [])];
+    return `<table class="servo-wizard-table"><tr>${head.map((key) => `<th>${t(key)}</th>`).join('')}</tr>
+      ${motorOrderOf(W.build).map((id) => W.gen.vtol.motors.find((m) => m.id === id)).map((m) => `<tr>${row(m).map((text) => `<td>${text}</td>`).join('')}</tr>`).join('')}</table>`;
+}
+
+function motorRows() {
+    const { motors } = W.gen.vtol;
+    const m = motors.find((x) => x.id === W.vtol.motor) ?? motors[0];
+    const tailsitter = isTailsitter(W.build);
+    return [
+        selectRow('motor', options(m.id, motors.map((x) => [x.id, motorName(x.id)])), t('controlAxisMotor'), t('servoWizardVtolMotorHelp'), 'data-motor-pick'),
+        // the forward motor of a quadplane is a pusher and does not tilt
+        m.forward ? '' : selectRow('prop', options(m.prop, named(PROP_NAMES)), t('servoWizardVtolProp'), t('servoWizardVtolPropHelp'), 'data-motor'),
+        selectRow('spin', options(m.spin, named(SPIN_NAMES)), t('servoWizardVtolSpin'), t('servoWizardVtolSpinHelp'), 'data-motor'),
+        tailsitter || m.forward ? '' : selectRow('tilt', options(m.tilt, named(TILT_NAMES)), t('servoWizardVtolTilt'), t('servoWizardVtolTiltHelp'), 'data-motor'),
+        motorTable(),
+        noteP(t('servoWizardVtolCentre')),
+        tailsitter ? warningP(t('servoWizardVtolExperimental')) : '',
+    ].join('');
+}
+
+/* ---------------- safety, identify ---------------- */
+
+const tiltSafetyRow = () => (hasTilt() ? toggleRow('data-safety', 'tilt', !!W.safety.tilt, t('servoWizardVtolSafetyTilt', [W.driveOffset])) : '');
+
+// The model shows neither the tilting motors nor the wings of an X-wing: buttons instead
+function pickButtons() {
+    const hidden = isVtol() ? W.gen.surfaces.filter((s) => ['motor', 'xwing'].includes(s.avatar?.zone)) : [];
+    if (!hidden.length) return '';
+    return noteP(t('servoWizardVtolPick')) + `<div class="servo-wizard-dirs">${hidden.map((s) =>
+        `<a class="modal__button ${W.selected === s.id ? 'modal__button--main' : ''}" data-pick="${s.id}">${surfaceName(s)}</a>`).join('')}</div>`;
+}
+
+// A VTOL is never written without one of its control surfaces or tilt servos
+const canSkip = (surface) => !isVtol() || !(isTilt(surface) || PRIMARY_ROLES.includes(surface.role));
+
+/* ---------------- provisional mixer ---------------- */
+
+function provisionalProfiles() {
+    const rules = provisionalMixer(W.gen.servoCount);
+    return vtolProfiles(W.gen, [rules, rules]);
+}
+
+// Continuing a run, modes and logic conditions on the FC are replaced (js/vtolWrite.js writeProvisionalVtol)
+const contentReboot = () => (W.backup ? warningP(t('servoWizardVtolContinued')) : '') + rebootHtml(t('servoWizardVtolRebootIntro', [W.gen.servoCount, W.gen.vtol.motors.length]),
+    [...profileLines(provisionalProfiles()), 'save']);
+
+// A write went wrong. Restored: the run is over, the FC boots with its former outputs. Not
+// restored: the run stays and offers to continue or restore, now and on the next connection.
+async function writeFailed(e) {
+    const text = reasonText(e);
+    if (e.restored) {
+        endRun();
+        GUI.log(t('servoWizardVtolNotWritten', [text]));
+        await dialog.alert(t('servoWizardVtolNotWritten', [text]));
+        hideView();
+        rebootFc();
+        return;
+    }
+    if (e.restoreFailed) {
+        W.page = 'interrupted';
+        throw new Error(t('servoWizardVtolRestoreFailed', [text, reasonText(e.restoreFailed)]));
+    }
+    throw new Error(text);
+}
+
+async function writeProvisional() {
+    const keep = (backup) => {
+        W.backup = backup;
+        W.provisionalSaved = true;
+        W.provisionalBoot = null; // until both profiles are complete, "continue" starts here
+        saveRun('safety');
+    };
+    try {
+        await vtolTask((io) => writeProvisionalVtol({ backup: W.backup, profiles: provisionalProfiles(), keep }, io));
+    } catch (e) {
+        await writeFailed(e);
+        return;
+    }
+    W.ramDirty = false;
+    await markBoot();
+    rebootFc();
+}
+
+/* ---------------- tilt servos ---------------- */
+
+const POSITIONS = ['horizontal', 'middle', 'vertical', 'rear'];
+const FIELDS = POSITIONS.slice(0, 3);
+const targetOf = (id, position) => (position === 'rear' ? tiltRear(W.vtol.tilt[id]) : W.vtol.tilt[id][position]);
+
+// [{ id, index, rate, name }] of the identified tilt servos
+function tiltServos() {
+    return W.assignment.map((a, p) => ({ a, index: p + 1 })).filter(({ a }) => a && isTilt(surfaceById(a.surface)))
+        .map(({ a, index }) => ({ id: a.surface, index, rate: a.measured, name: surfaceName(surfaceById(a.surface)) }));
+}
+
+function tiltError(text) {
+    Object.assign(W.vtol, { unlocked: null, shown: null });
+    W.error = text;
+    render();
+}
+
+// The servos go slowly to targets [{ index, us }], every other one back to where it stood
+async function hold(targets) {
+    if (W.leaving || W.working || W.page !== 'tilt') return;
+    const result = await W.vtol.holder.hold(targets, W.vtol.configs);
+    const refused = { armed: 'servoWizardPoseArmed', lost: 'servoWizardPoseLost', noOutput: 'servoDeflectionsNoOutput' }[result];
+    if (!refused) return;
+    tiltError(t(refused));
+    await W.vtol.holder.release();
+}
+const holding = (targets) => hold(targets).catch((e) => tiltError(reasonText(e)));
+
+async function toTilt() {
+    await endSession();
+    W.vtol.configs = await fcIo.readServoConfig();
+    const saved = savedEntry()?.result?.tilt;
+    W.vtol.tilt = Object.fromEntries(tiltServos().map((servo) =>
+        [servo.id, tiltStart(servo, W.vtol.configs[servo.index].middle, W.vtol.tilt[servo.id], saved?.[servo.id])]));
+    Object.assign(W.vtol, { unlocked: null, shown: null, confirmed: {} });
+    W.ramDirty = true;
+    W.page = 'tilt';
+    startWatchdog();
+}
+
+// onLost: runs first if the servos are no longer held
+async function tiltWatchdog(onLost = () => {}) {
+    const state = await W.vtol.holder.watchdog();
+    if (state === 'ok' || state === 'idle') return;
+    onLost();
+    tiltError(t({ released: 'servoWizardPoseArmedReleased', lost: 'servoWizardPoseLost', failed: 'servoWizardWatchdogFailed' }[state]));
+}
+
+const isUnlocked = (id, field) => W.vtol.unlocked?.id === id && W.vtol.unlocked.field === field;
+
+const tiltRow = (id, field) => lockedRow({ name: `servo-wizard-tilt-${id}-${field}`, label: t(`servoWizardVtolPosition_${field}`), open: isUnlocked(id, field),
+    value: `data-tilt="${id}" data-tilt-field="${field}"`, lock: `data-tilt-lock="${id}" data-tilt-lock-field="${field}"` });
+
+function contentTilt(step) {
+    const rows = POSITIONS.map((p) => `<div class="servo-wizard-row"><a class="modal__button ${W.vtol.shown === p ? 'modal__button--main' : ''}" data-tilt-show="${p}">${t(`servoWizardVtolPosition_${p}`)}</a>
+        <label>${t(p === 'rear' ? 'servoWizardVtolClear' : 'servoWizardCorrect')} <input type="checkbox" data-tilt-ok="${p}"></label></div>`);
+    return [
+        box(step, `${errorHtml()}<p>${t('servoWizardVtolTiltIntro')}</p>`),
+        ...tiltServos().map(({ id, index, name }) => box(step, FIELDS.map((field) => tiltRow(id, field)).join('')
+            + `<p class="servo-wizard-note" data-tilt-rear="${id}"></p>`, `${name} S${index}`)),
+        box(step, `<p>${t('servoWizardVtolTiltCheck')}</p>
+          <div class="servo-wizard-checks">${rows.join('')}</div>
+          <div class="servo-wizard-buttons">
+            ${button('redo', t('servoWizardRedo'))}
+            ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
+            ${button('to-control', t(hasMotorStep() ? 'servoWizardNext' : 'servoWizardToControl'), 'modal__button--main')}
+          </div>`, t('servoWizardVtolTiltCheckTitle')),
+    ].join('');
+}
+
+// The values as they are now, in place: a render would end a drag. dragged: range stays until let go
+function updateTilt(dragged) {
+    const $view = $('#servo-wizard-view');
+    Object.entries(W.vtol.tilt).forEach(([id, pos]) => {
+        const $inputs = $view.find(`[data-tilt="${id}"]`);
+        if (!dragged) $inputs.filter('[type="range"]').attr(sliderRange({ min: pos.horizontal, middle: pos.middle, max: pos.vertical }));
+        $inputs.each(function () { this.value = pos[this.dataset.tiltField]; });
+        $view.find(`[data-tilt-rear="${id}"]`).text(t('servoWizardVtolRear', [tiltRear(pos)]));
+    });
+    $view.find('[data-tilt-ok]').each(function () {
+        this.checked = !!W.vtol.confirmed[this.dataset.tiltOk];
+        this.disabled = W.vtol.shown !== this.dataset.tiltOk;
+    });
+    $view.find('[data-tilt-show]').each(function () { this.classList.toggle('modal__button--main', W.vtol.shown === this.dataset.tiltShow); });
+    $view.find('[data-action="to-control"]').toggleClass('is-disabled', !POSITIONS.every((p) => W.vtol.confirmed[p]));
+}
+
+function setTilt(input, dragged) {
+    const { tilt: id, tiltField: field } = input.dataset;
+    if (!isUnlocked(id, field)) return;
+    const { index, rate } = tiltServos().find((s) => s.id === id);
+    const us = input.value === '' ? NaN : +input.value;
+    if (Number.isFinite(us) && us !== W.vtol.tilt[id][field]) {
+        W.vtol.tilt[id] = { ...W.vtol.tilt[id], [field]: limitTilt(W.vtol.tilt[id], field, us, rate) };
+        W.vtol.confirmed = {}; // of other positions
+    }
+    updateTilt(dragged);
+    holding([{ index, us: W.vtol.tilt[id][field] }]);
+}
+
+function unlockTilt(next) {
+    W.vtol.holder.cancel();
+    W.error = null;
+    Object.assign(W.vtol, { unlocked: next, shown: null });
+    render();
+    if (next) holding([{ index: tiltServos().find((s) => s.id === next.id).index, us: targetOf(next.id, next.field) }]);
+    else W.vtol.holder.release().catch((e) => tiltError(t('servoDeflectionsReleaseFailed', [reasonText(e)])));
+}
+
+function showTilt(position) {
+    W.vtol.holder.cancel();
+    W.error = null;
+    Object.assign(W.vtol, { unlocked: null, shown: position });
+    render();
+    holding(tiltServos().map(({ id, index }) => ({ index, us: targetOf(id, position) })));
+}
+
+// What the model shows on this page: the tilt servos where they are held (all of them at a shown
+// position, the one with an open slider at its position), the others at rest
+function tiltModelDeflections() {
+    const { shown, unlocked } = W.vtol;
+    if (shown) return Object.fromEntries(Object.keys(W.vtol.tilt).map((id) => [id, TILT_POSITIONS[shown]]));
+    return unlocked ? { [unlocked.id]: TILT_POSITIONS[unlocked.field] } : {};
+}
+
+// Motor step (tabs/servoWizardMotors.js): every tilt servo holds the airplane position, thrust to
+// the nose, so the spin of a tilting motor is judged from behind. Throws if they cannot be held.
+async function holdAirplane() {
+    if (!hasTilt()) return;
+    W.vtol.holder.cancel();
+    Object.assign(W.vtol, { unlocked: null, shown: 'horizontal' });
+    const result = await W.vtol.holder.hold(tiltServos().map(({ id, index }) => ({ index, us: targetOf(id, 'horizontal') })), W.vtol.configs);
+    if (result === 'held') return;
+    await W.vtol.holder.release().catch(() => {});
+    throw new Error(t({ armed: 'servoWizardPoseArmed', noOutput: 'servoDeflectionsNoOutput' }[result] ?? 'servoWizardPoseLost'));
+}
+
+/* ---------------- checks ---------------- */
+
+async function toControl() {
+    await W.vtol.holder.release();
+    await endSession();
+    takeFinal();
+    if (!W.mixer.servos.every((s) => !s.tilt || isTiltOrdered(s))) throw new Error(reasonText(differs('servoConfig')));
+    W.checks = {};
+    W.ramDirty = true;
+    saveRun('control');
+    W.page = 'control';
+    W.pose = new ControlPose(fcIo, W.mixer.servos, { offset: W.driveOffset, scaled: endStopServos(W.gen.surfaces, W.assignment) });
+    startWatchdog();
+    await showCheck(vtolChecks(runGen())[0].id);
+}
+
+const checkName = ({ id, profile }) => `${profileName(profile)}: ${t(`servoWizardCheck_${id.replace(/^hover(.)/, (_, c) => c.toLowerCase())}`)}`;
+
+function contentControl() {
+    const checks = vtolChecks(runGen());
+    const current = isPosed() && checks.find((c) => c.id === W.ctrl);
+    const moves = current && Object.entries(current.expected).map(([id, dir]) => {
+        const s = surfaceById(id);
+        return `${surfaceName(s)}: ${t(dirsFor(s).find(([v]) => v === dir)[1])}`;
+    });
+    return `
+    <p>${t('servoWizardVtolControlIntro', [W.driveOffset])}${hasTilt() ? ` ${t('servoWizardVtolControlTilt')}` : ''}</p>
+    ${checksHtml(checks, checkName)}
+    ${moves ? `<p class="servo-wizard-hint">${t('servoWizardVtolExpected', [moves.join(', ')])}</p>` : ''}
+    ${warningP(t('servoWizardVtolControlMotors'))}
+    <div class="servo-wizard-buttons">
+      ${button('redo', t('servoWizardRedo'))}
+      ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
+      ${button('to-apply', t('servoWizardNext'), 'modal__button--main', !checks.every((c) => W.checks[c.id]))}
+    </div>
+    ${cliBlock(servoLines(runServoConfigs()), 'servoWizardCliRam')}`;
+}
+
+/* ---------------- apply ---------------- */
+
+// Warnings of planVtol() somebody has to accept before the profiles are written
+const ACCEPT = ['AXIS_NEEDS_THROTTLE', 'SPIN_NO_YAW', 'SPIN_UNBALANCED', 'ROLL_DISTURBS'];
+
+// Channels of mode ranges, as 'CH 7, CH 8'
+const channelsOf = (ranges) => [...new Set(ranges.map((r) => r.auxChannelIndex + SW_LIMITS.RC_CHANNEL_MIN))].map((c) => `CH ${c}`).join(', ');
+const channelsOfSwitch = ({ current, own }) => (current ? `CH ${current.channel}` : channelsOf(own));
+
+// [{ key, text }]: everything to confirm before applying
+function confirmations() {
+    const sw = switchAfter();
+    return [
+        ...(isTailsitter(W.build) ? ['experimental'] : []).map((key) => ({ key, text: t(`servoWizardVtolAccept_${key}`) })),
+        ...(sw.swapped ? [{ key: 'swapped', text: t('servoWizardVtolAccept_swapped', [channelsOfSwitch(sw)]) }] : []),
+        ...W.gen.problems.filter((p) => ACCEPT.includes(p.code)).map((p) => ({ key: `${p.code}-${p.axis ?? ''}`, text: problemText(p) })),
+    ];
+}
+
+// The notes on the switch: what stays, what goes, what means the opposite; without any switch the
+// model cannot reach hover. A new one is set in the Modes tab, never here.
+function switchNotes() {
+    const sw = switchAfter();
+    const { current, own, found, swapped } = sw;
+    if (!found) return warningP(t('servoWizardVtolSwitchHint'));
+    const kept = swapped ? warningP(t('servoWizardVtolSwitchSwapped', [channelsOfSwitch(sw)]))
+        : noteP(current ? t('servoWizardVtolSwitchKept', [current.channel]) : t('servoWizardVtolSwitchOwn', [channelsOf(own)]));
+    // one of ours runs the transition itself
+    const atOnce = !current && isTailsitter(W.build) && hadAutotransition(W.backup);
+    return kept + (current && own.length ? noteP(t('servoWizardVtolSwitchOwnDropped', [channelsOf(own)])) : '')
+        + (atOnce ? warningP(t('servoWizardVtolSwitchAtOnce', [channelsOf(own)])) : '');
+}
+
+const canApply = () => confirmations().every(({ key }) => W.vtol.accepted[key]);
+const finalProfiles = () => vtolProfiles(runGen(), [W.mixer.rules, W.vtol.hover.rules]);
+
+function contentApply() {
+    const lines = [...profileLines(finalProfiles()), ...servoLines(runServoConfigs()), ...logicLines(W.lcWrites), 'save'];
+    return `
+    <p>${t('servoWizardVtolApplySummary', [W.mixer.servos.length, W.mixer.rules.length, W.vtol.hover.rules.length])}</p>
+    ${motorTable()}
+    ${noteP(t('servoWizardVtolCentre'))}
+    ${noteP(t('servoWizardVtolProfileHint'))}
+    ${switchNotes()}
+    <div class="servo-wizard-checks">${confirmations().map(({ key, text }) => `<label class="servo-wizard-row">${text}
+      <input type="checkbox" data-accept="${key}" ${W.vtol.accepted[key] ? 'checked' : ''}></label>`).join('')}</div>
+    ${noteP(`${W.mixer.servos.length ? `${t('servoWizardVtolApplyThrows')} ` : ''}${t('servoWizardVtolApplyNote')}`)}
+    <div class="servo-wizard-buttons">
+      ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
+      ${button('apply', t('servoWizardApply'), 'modal__button--main', !canApply())}
+    </div>
+    ${cliBlock(lines, 'servoWizardCliSaved')}`;
+}
+
+async function apply() {
+    if (!canApply()) return;
+    refusePlanErrors();
+    const problems = problemTexts(switchProblems()); // of a switch set since the first write
+    if (problems.length) throw new Error(problems.join(' '));
+    await releasePose();
+    await endSession();
+    const keep = (backup) => {
+        W.backup = backup;
+        W.provisionalBoot = null; // interrupted from here on: "continue" starts with the provisional mixer
+        saveRun('control');
+    };
+    try {
+        const { tuning, airmode, autotransition } = await vtolTask((io) => writeFinalVtol({ backup: W.backup, profiles: finalProfiles(), servoConfigs: runServoConfigs(), conditions: W.lcWrites,
+            kind: fixedWingKind(W.build.tail), radio: W.vtol.fc.radio, keep }, io));
+        tuning.flatMap(([kind, changes]) => tuningLog(kind, changes, t)).forEach((line) => GUI.log(line));
+        if (airmode) GUI.log(t('servoWizardVtolAirmode'));
+        if (autotransition) GUI.log(t('servoWizardVtolAutotransition'));
+    } catch (e) {
+        await writeFailed(e);
+        return;
+    }
+    runApplied({ tilt: W.vtol.tilt });
+    rebootFc();
+}
+
+/* ---------------- abort ---------------- */
+
+// Leaving or aborting: what the pages hold in RAM goes back, the saved provisional mixer stays
+async function restoreServos() {
+    await W.vtol.holder.release();
+    await writeServoConfigs(W.backup.servoConfig);
+    if (!sameConfig(await fcIo.readServoConfig(), W.backup.servoConfig)) throw new Error(t('servoWizardRestoreMismatch', [t('servoWizardPart_servoConfig')]));
+    Object.assign(W, { ramDirty: false, pose: null, session: null });
+}
+
+// Only offered once the provisional mixer and its backup are saved
+async function abort() {
+    await endSession();
+    await restoreServos();
+    W.provisionalBoot = null; // if this fails, "continue" starts with the provisional mixer
+    saveRun('safety');
+    await vtolTask((io) => restoreVtol(W.backup, io)).catch((e) => {
+        W.page = 'interrupted';
+        throw new Error(t('servoWizardVtolRestoreFailed', [t('servoWizardAbortRestore'), reasonText(e)]));
+    });
+    endRun();
+    hideView();
+    GUI.log(t('servoWizardVtolRestored'));
+    rebootFc();
+}
+
+/* ---------------- for tabs/servoWizard.js ---------------- */
+
+// Instead of the actions and contents of the same name for an airplane
+const VTOL_ACTIONS = {
+    'build-next': async () => {
+        startBuildRun();
+        W.page = 'reboot';
+    },
+    'write-provisional': writeProvisional,
+    'to-control': async () => {
+        // before the watchdog stops: a session still running keeps it
+        if (await fcIo.isArmed()) throw new Error(t('servoWizardArmed'));
+        if (W.page === 'motors') refusePlanErrors();
+        // without servos (a tail sitter flown by its motors) nothing to check
+        if (W.page === 'motors' && !W.gen.servoCount) return motorsToApply();
+        if (W.page === 'review' && hasTilt()) return toTilt();
+        return W.page !== 'motors' && hasMotorStep() ? toMotors() : toControl();
+    },
+    redo: async () => {
+        await restoreServos();
+        await identifyAgain();
+    },
+    apply,
+    abort,
+};
+const VTOL_CONTENT = { reboot: contentReboot, control: contentControl, apply: contentApply };
+
+function bindVtol($view) {
+    $view.on('change.servoWizard', '[data-motor-pick]', function () {
+        W.vtol.motor = this.value;
+        render();
+    });
+    $view.on('change.servoWizard', '[data-motor]', function () {
+        const { motors } = W.build.vtol;
+        const id = W.vtol.motor ?? layoutMotors()[0].id;
+        motors[id] = { ...motors[id], [this.dataset.motor]: this.value };
+        render();
+    });
+    $view.on('change.servoWizard', '[data-keep]', function () {
+        const { vtol } = W.build;
+        const others = vtol.dropped.filter((id) => id !== this.dataset.keep);
+        vtol.dropped = this.checked ? others : [...others, this.dataset.keep];
+        render();
+    });
+    $view.on('click.servoWizard', '[data-pick]', function () { pickSurface(this.dataset.pick); });
+    $view.on('input.servoWizard', '[data-tilt][type="range"]', function () { setTilt(this, true); });
+    $view.on('change.servoWizard', '[data-tilt]', function () { setTilt(this, false); });
+    $view.on('change.servoWizard', '[data-tilt-lock]', function () {
+        unlockTilt(this.checked ? null : { id: this.dataset.tiltLock, field: this.dataset.tiltLockField });
+    });
+    $view.on('click.servoWizard', '[data-tilt-show]', function () { showTilt(this.dataset.tiltShow); });
+    $view.on('change.servoWizard', '[data-tilt-ok]', function () {
+        W.vtol.confirmed[this.dataset.tiltOk] = this.checked;
+        updateTilt();
+    });
+    $view.on('change.servoWizard', '[data-accept]', function () {
+        W.vtol.accepted[this.dataset.accept] = this.checked;
+        $view.find('[data-action="apply"]').toggleClass('is-disabled', !canApply());
+    });
+}
+
+export {
+    freshVtol, isVtol, hasTilt, holdAirplane, motorName, fcVtolSwitch, vtolTask, switchStays, loadVtolState, vtolPreflight, vtolSurfaceName, profileName, problemSubject, canSkip,
+    tailRow, surfaceRows, motorRows, tiltSafetyRow, pickButtons, contentTilt, updateTilt, tiltModelDeflections, tiltWatchdog, restoreServos,
+    bindVtol, VTOL_ACTIONS, VTOL_CONTENT,
+};

@@ -11,8 +11,10 @@
  * to -Z. Origin roughly at the wing root leading edge / frame centre.
  *
  * Description: { type, style? (airplanes), generic (drawn without the mixer's rules),
- *                parts: [part], airframe: [shape], view: [x, y, z], mount? }
+ *                parts: [part], airframe: [shape], view: [x, y, z], mount?, pose? }
  * mount (airplanes): [x, 0, z] where an FC sits, on top of the airframe above that point
+ * pose (tail sitters): { axis, deg } turns the whole model (parts, labels) for display, e.g. nose up;
+ *   everything in the description stays in the model frame, view is a direction after the turn
  * Part: {
  *   id, role, kind, side ('L'|'R'|null), label, servo (number|null),
  *   motor (1-based motor rule index|null), spin ('cw'|'ccw'|null, seen from above),
@@ -33,7 +35,8 @@
  * Shapes: loft, panel, cylinder, box, disc, duct (see the builders below).
  */
 
-import { generate, isFlyingWing } from './servoWizardGenerator.js';
+import { isFlyingWing, isTailsitter, startBuild } from './servoWizardGenerator.js';
+import { generateBuild } from './vtolBuild.js';
 import { AVATAR_COLORS } from './servoWizardAvatar.js';
 
 // As PLATFORM in js/model.js
@@ -73,6 +76,11 @@ const unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / 
 const lerp = (from, to, t) => add(from, mul(sub(to, from), t));
 const mirror = (a) => [-a[0], a[1], a[2]];
 const rad = (deg) => deg * Math.PI / 180;
+// Point p turned by deg about the axis through origin (right-hand rule)
+function rotate(p, origin, axis, deg) {
+    const a = unit(axis), v = sub(p, origin), c = Math.cos(rad(deg)), s = Math.sin(rad(deg));
+    return add(origin, add(add(mul(v, c), mul(cross(a, v), s)), mul(a, dot(a, v) * (1 - c))));
+}
 
 // Joint angle in degrees for a deflection f in -1..+1, piecewise linear
 // through (-1, range[0]), (0, neutral), (+1, range[1]).
@@ -504,12 +512,40 @@ function trainerGeometry(vtail) {
     return g;
 }
 
+// Opening angle (deg) between the two wing pairs of the X-wing, symmetric about the wing plane
+const XWING_OPENING = 18;
+
+/*
+ * X-wing tail sitter: the planform of a Ritewing Mini Drak (1.0 m, forward swept outer panels,
+ * long centre body) without its fins. A second wing pair grows out of the same root: the upper
+ * pair (wing) and the lower pair (wingLow) are XWING_OPENING apart.
+ */
+function xwingGeometry() {
+    const pair = (deg) => liftingSurface({ root: [0.09, 0, 0], halfSpan: 0.41, rootChord: 0.232, tipChord: 0.2,
+        sweep: -3, t: 0.1, camber: 0.01, ...dihedral(deg) });
+    return {
+        wing: pair(XWING_OPENING / 2),
+        wingLow: pair(-XWING_OPENING / 2),
+        // blunt nose 0.13 wide, widening in a concave curve to 0.24 at the wing root
+        body: [loft([
+            { z: -0.285, w: 0.08, h: 0.035, y: 0.004 }, { z: -0.27, w: 0.13, h: 0.06, y: 0.006 },
+            { z: -0.18, w: 0.135, h: 0.075, y: 0.01 }, { z: -0.1, w: 0.15, h: 0.08, y: 0.01 },
+            { z: -0.04, w: 0.185, h: 0.075, y: 0.008 }, { z: 0, w: 0.24, h: 0.065, y: 0.006 },
+            { z: 0.23, w: 0.24, h: 0.04, y: 0.004 }, { z: 0.27, w: 0.2, h: 0.03, y: 0.003 },
+        ]), loft([{ z: -0.22, w: 0, h: 0, y: 0.035 }, { z: -0.18, w: 0.07, h: 0.03, y: 0.04 },
+            { z: -0.06, w: 0.08, h: 0.03, y: 0.04 }, { z: -0.02, w: 0, h: 0, y: 0.037 }], 'canopy')],
+        nose: [0, 0.004, -0.285], tailEnd: [0, 0.003, 0.27], bottomY: -0.035, gimbalAt: [0, -0.035, -0.2],
+        mastAt: [0, 0.03, 0.1], gearAt: { nose: [0, -0.03, -0.2], mains: [[0.08, -0.03, 0.12]] },
+    };
+}
+
 /*
  * Airframe dimensions per style (metres, rough scale models):
- * trainer 1.4 m, flying wing 1.2 m, glider 3.0 m, motor glider 2.5 m, jet 1.0 m.
+ * trainer 1.4 m, flying wing 1.2 m, glider 3.0 m, motor glider 2.5 m, jet 1.0 m, X-wing 1.0 m.
  * A V-tail (vtail) replaces stabiliser and fin; the flying wing has neither.
  */
-const AIRFRAMES = { wing: flyingWingGeometry, jet: jetGeometry, glider: gliderGeometry, motorglider: gliderGeometry };
+const AIRFRAMES = { wing: flyingWingGeometry, jet: jetGeometry, glider: gliderGeometry, motorglider: gliderGeometry,
+    xwing: xwingGeometry };
 const airplaneGeometry = (style, vtail) => (AIRFRAMES[style] || trainerGeometry)(vtail, style);
 
 // Hinged span of the tail surfaces; wing surfaces bring their own
@@ -618,9 +654,12 @@ function wingMotor(g, m, style) {
 
 const MOTOR_PLACES = { nose: noseMotor, pusher: pusherMotor, pusherPod: pusherPodMotor, tailEdf };
 
-// Motor m: { index, place, side? } of a fixed wing; index 0 is a propeller without a motor rule
+// Motor m: { index, place, side?, spin? } of a fixed wing; index 0 is a propeller without a motor rule.
+// With a spin (motor step of the wizard) the arrow reads as seen from the side the thrust points
+// to, the nose, also on a pusher.
 function airplaneMotorPart(g, m, style) {
     const part = (MOTOR_PLACES[m.place] || wingMotor)(g, m, style);
+    if (m.spin && part.rotor) Object.assign(part, { spin: m.spin, color: COLORS[m.spin], rotor: { ...part.rotor, axis: [0, 0, -1] } });
     return m.index ? part : Object.assign(part, { id: 'propeller', motor: null });
 }
 
@@ -705,19 +744,172 @@ function freeParts(surfaces, row) {
     });
 }
 
+// ---------------------------------------------------------------- VTOL
+
+/*
+ * Motor of a VTOL layout (js/vtolMixer.js vtolMotors: { prop, spin, ... }) with its foot at
+ * `foot` and thrust along `thrust`: the propeller in front of the motor (tractor) or behind it
+ * (pusher). rotor.axis is the thrust direction, so the spin reads as seen from the side the
+ * thrust points to (from above in hover, as the layouts give it).
+ */
+function vtolMotorPart(index, m, foot, thrust, r, bell) {
+    const t = unit(thrust);
+    const out = m.prop === 'pusher' ? mul(t, -1) : t;
+    const p = motorPart(index, add(foot, mul(out, bell * 1.4 + 0.004)), out, r, bell, { spin: m.spin || null });
+    p.rotor = { ...p.rotor, axis: t };
+    return p;
+}
+
+const layoutSide = (m) => (m.y > 0 ? 'L' : m.y < 0 ? 'R' : null); // layouts: y left
+
+// Nacelle along z at (x, y) from z0 to z1; open: the end the motor sits on ('front'|'rear')
+function nacelle(x, y, z0, z1, open) {
+    const st = [{ z: z0, w: 0.03, h: 0.03 }, { z: z0 + 0.03, w: 0.045, h: 0.05 }, { z: z1 - 0.05, w: 0.04, h: 0.045 }, { z: z1, w: 0, h: 0 }];
+    if (open === 'rear') st.reverse().forEach((s, i) => { s.z = [z0, z0 + 0.05, z1 - 0.03, z1][i]; });
+    return loft(st.map((s) => ({ ...s, x, y })), 'body');
+}
+
+/*
+ * Tilt servo angle (deg away from vertical) at the servo position: +1 airplane (90, thrust to
+ * the nose), 0 = 45, hover at -0.8 = 0 (js/vtolMixer.js WEIGHTS): 45 - 0.8 * (45 - r0) = 0.
+ */
+const TILT_RANGE = [-11.25, 90];
+const TILT_NEUTRAL = 45;
+
+/*
+ * Tilt rotor / quadplane on the trainer: front motors on nacelles
+ * under the wing, rear motors on a pylon behind the wing (centre) or on booms from the nacelles
+ * (sides), a forward motor pushes at the tail end. Lift motors point up in hover. A tilting motor
+ * rides on the joint of its tilt servo (generator surface tilt_<motor>), shown in the airplane
+ * position; the propeller swings to the side its tilt names.
+ */
+const LIFT = { span: 0.4, ahead: 0.12, r: 0.11, rearR: 0.1, bell: 0.014, pylon: 0.17 };
+// Forward motor at the tail end: a small propeller just behind the fin, so the status tab (camera
+// behind the model, js/statusAvatar3d.js fitSpan) still shows all of it
+const FORWARD = { r: 0.06, bell: 0.01, gap: 0.005 };
+
+// Motor number of a VTOL motor: its output (order: motor id per output, js/vtolMixer.js planVtol)
+const outputNumber = (order, m, i) => (order ? order.indexOf(m.id) + 1 || i + 1 : i + 1);
+
+/*
+ * Click volume of a tilt servo: the propeller disc of its motor (material 'hit', never drawn), on
+ * the joint so it swings with the motor. A thin cylinder through the disc, inside the radius of the
+ * drawn disc: the joints are small and hard to hit with the mouse.
+ */
+const TILT_HIT_HALF = 0.006;
+const tiltHit = (rotor) => cylinder(sub(rotor.origin, mul(rotor.axis, TILT_HIT_HALF)), add(rotor.origin, mul(rotor.axis, TILT_HIT_HALF)),
+    rotor.r * 0.99, 'hit');
+
+function tiltrotorParts(g, motors, tilts, out, order) {
+    const tailZ = (g.stab || g.vtail || { root: g.tailEnd }).root[2];
+    const rearZ = (g.wing.root[2] + g.wing.rootChord + tailZ) / 2;
+    const lift = motors.filter((m) => !m.forward);
+    const stations = {};
+    for (const side of SIDES) {
+        const own = lift.filter((m) => layoutSide(m) === side);
+        if (!own.length) continue;
+        const st = g.wing.at(side, LIFT.span);
+        const n = stations[side] = { x: st.le[0], y: st.le[1] - 0.012, front: st.le[2] - LIFT.ahead };
+        out.airframe.push(nacelle(n.x, n.y, n.front, st.te[2] + 0.03, 'front'));
+        if (own.some((m) => m.x < 0)) out.airframe.push(cylinder([n.x, n.y, st.te[2]], [n.x, n.y, rearZ + 0.03], 0.008, 'carbon'));
+    }
+    if (lift.some((m) => m.x < 0 && !layoutSide(m))) {
+        out.airframe.push(box([0, (0.04 + LIFT.pylon) / 2, rearZ], [0.012, LIFT.pylon - 0.04, 0.04], 'body'));
+    }
+    motors.forEach((m, i) => {
+        const side = layoutSide(m);
+        const up = m.prop === 'pusher' ? -1 : 1;  // the motor stands on top, a pusher hangs below
+        const n = outputNumber(order, m, i);
+        if (m.forward) {
+            out.parts.push(vtolMotorPart(n, m, add(g.tailEnd, [0, 0, FORWARD.gap]), [0, 0, -1], FORWARD.r, FORWARD.bell));
+            return;
+        }
+        let foot;
+        if (m.x > 0) foot = [stations[side].x, stations[side].y + up * 0.02, stations[side].front + 0.015];
+        else foot = side ? [stations[side].x, stations[side].y + up * 0.008, rearZ] : [0, LIFT.pylon, rearZ];
+        const motor = vtolMotorPart(n, m, foot, [0, 1, 0], m.x > 0 ? LIFT.r : LIFT.rearR, LIFT.bell);
+        const s = tilts.find((t) => t.motor === m.id);
+        if (s) {
+            // the propeller swings to the front (forward) or back: about -x or +x, a pusher's the other way
+            const axis = [(m.tilt === 'forward' ? -1 : 1) * up, 0, 0];
+            const joint = { origin: foot, axis, range: TILT_RANGE, neutral: TILT_NEUTRAL, sign: 1,
+                meshes: [box(foot, [0.03, 0.005, 0.03], 'part'), tiltHit(motor.rotor)] };
+            const tilt = surfacePart(s, { color: side ? COLORS['aileron' + side] : COLORS.rudder, rest: 1, joints: [joint],
+                meshes: [cylinder(add(foot, [-0.02, 0, 0]), add(foot, [0.02, 0, 0]), 0.005, 'dark')],
+                labelAt: add(foot, [(side === 'L' ? -1 : 1) * 0.08, -0.04, 0]) });
+            // label where the motor is at rest
+            Object.assign(motor, { attach: s.id, labelAt: rotate(motor.labelAt, foot, axis, jointAngle(joint, tilt.rest)) });
+            out.parts.push(tilt);
+        }
+        out.parts.push(motor);
+    });
+}
+
+/*
+ * Tail sitter motors at the leading edge, tractors (a pusher at the trailing edge): left / right
+ * on the wing, top / bottom above / below it on a strut (airplane attitude, layouts: y left, z up),
+ * a centre motor ahead of the nose. On the X-wing one motor on each panel, top on the upper pair.
+ */
+const SITTER = {
+    wing: { span: 0.3, offset: 0.11, r: 0.09, bell: 0.012 },
+    // upper and lower propeller 2 * (0.7 * 0.41 * sin 9 + 0.04 * cos 9) = 0.169 apart > 2 * 0.075
+    xwing: { span: 0.7, offset: 0.04, r: 0.075, bell: 0.011 },
+};
+
+function tailsitterParts(g, motors, out, order) {
+    const cfg = g.wingLow ? SITTER.xwing : SITTER.wing;
+    motors.forEach((m, i) => {
+        const side = layoutSide(m);
+        const def = g.wingLow && m.z < 0 ? g.wingLow : g.wing;
+        const off = m.z ? Math.sign(m.z) * cfg.offset : -0.012;
+        let c, zLe, zTe;
+        const meshes = [];
+        if (side) {
+            const st = def.at(side, cfg.span);
+            c = add(st.le, mul(def.upFor(side), off));
+            [zLe, zTe] = [st.le[2], st.te[2]];
+            if (m.z) meshes.push(cylinder(add(st.le, [0, 0, 0.04]), add(c, [0, 0, 0.04]), 0.005, 'body'));
+        } else {
+            c = [0, g.nose[1] + Math.sign(m.z) * SITTER.wing.offset * 1.1, 0];
+            [zLe, zTe] = [g.nose[2] + 0.05, g.wing.root[2] + g.wing.rootChord * 0.6];
+            if (m.z) meshes.push(cylinder([0, Math.sign(m.z) * 0.02, zLe + 0.08], [0, c[1], zLe + 0.08], 0.005, 'body'));
+        }
+        const pusher = m.prop === 'pusher';
+        const foot = [c[0], c[1], pusher ? zTe + 0.015 : zLe - 0.07];
+        meshes.push(pusher ? nacelle(c[0], c[1], zLe - 0.02, foot[2], 'rear')
+            : nacelle(c[0], c[1], foot[2], zLe + Math.min(0.16, (zTe - zLe) * 0.8), 'front'));
+        const p = vtolMotorPart(outputNumber(order, m, i), m, foot, [0, 0, -1], cfg.r, cfg.bell);
+        p.meshes.unshift(...meshes);
+        out.parts.push(p);
+    });
+}
+
+// Tail sitters stand on the trailing edge, nose up: +90 deg about +x turns the nose (-z) to +y
+const STAND = { axis: [1, 0, 0], deg: 90 };
+const STAND_VIEW = [0.9, 0.8, 1.3];
+// Hinged span of the X-wing elevons on their panel
+const XWING_ELEVON_SPAN = [0.12, 0.95];
+
 /*
  * Fixed-wing airframe from a surface list.
- * spec: { style, vtail (V-tail instead of stabiliser and fin), surfaces: [s], motors: [{ index, place, side }] }
+ * spec: { style, vtail (V-tail instead of stabiliser and fin), surfaces: [s], motors: [{ index, place, side, spin? }],
+ *         vtol?: { motors (vtolMotors), tilts (motor tilt surfaces), order (motor id per output) } }
  * surface s: { id, role, kind, side, span?, servo, label, both? (one servo for both wings),
  *              mirror? (with both: the side 'L'|'R' that moves the other way) }
  */
-function buildAirplane({ style, vtail, surfaces, motors }) {
+function buildAirplane({ style, vtail, surfaces, motors, vtol }) {
     const g = airplaneGeometry(style, vtail);
     const out = { airframe: [...g.body], parts: [] };
     const byRole = (...roles) => surfaces.filter((s) => roles.includes(s.role));
 
-    // wing with trailing edge surfaces, winglets and spoilers
-    addHinged(out, g.wing, byRole('aileron', 'flap', 'elevon'), 'R');
+    // wing with trailing edge surfaces, winglets and spoilers; the X-wing has an elevon per panel (s.panel)
+    if (g.wingLow) {
+        const onPair = (pair) => byRole('elevon').filter((s) => s.panel?.startsWith(pair)).map((s) => ({ ...s, span: XWING_ELEVON_SPAN }));
+        addHinged(out, g.wing, onPair('top'), 'R');
+        addHinged(out, g.wingLow, onPair('bottom'), 'R', -0.02);
+    } else {
+        addHinged(out, g.wing, byRole('aileron', 'flap', 'elevon'), 'R');
+    }
     if (g.winglet) out.airframe.push(...SIDES.map((side) => g.winglet.panel(side, 0, 1)));
     out.parts.push(...byRole('spoiler').map((s) => spoilerPart(g.wing, s)));
 
@@ -735,6 +927,8 @@ function buildAirplane({ style, vtail, surfaces, motors }) {
 
     // drive and options
     out.parts.push(...motors.map((m) => airplaneMotorPart(g, m, style)));
+    if (vtol?.tailsitter) tailsitterParts(g, vtol.motors, out, vtol.order);
+    else if (vtol) tiltrotorParts(g, vtol.motors, vtol.tilts, out, vtol.order);
     const [gear] = byRole('gear');
     if (gear) out.parts.push(gearPart(g.gearAt, gear));
     const [mast] = byRole('motorMast', 'edfMast');
@@ -825,12 +1019,12 @@ function multirotorBody(R) {
         loft([{ z: -0.08 * s, w: 0, h: 0, y: 0 }, { z: -0.07 * s, w: 0.05 * s, h: 0.02 * s, y: 0 },
             { z: -0.03 * s, w: 0.08 * s, h: 0.026 * s, y: 0 }, { z: 0.04 * s, w: 0.08 * s, h: 0.026 * s, y: 0 },
             { z: 0.075 * s, w: 0.05 * s, h: 0.02 * s, y: 0 }, { z: 0.085 * s, w: 0, h: 0, y: 0 }]),
-        loft([{ z: -0.065 * s, w: 0, h: 0, y: 0.012 * s }, { z: -0.055 * s, w: 0.04 * s, h: 0.03 * s, y: 0.018 * s },
-            { z: 0.0, w: 0.055 * s, h: 0.04 * s, y: 0.022 * s }, { z: 0.05 * s, w: 0.04 * s, h: 0.03 * s, y: 0.02 * s },
-            { z: 0.06 * s, w: 0, h: 0, y: 0.015 * s }], 'canopy'),
         // camera at the front marks the nose
         cylinder([0, 0.004 * s, -0.07 * s], [0, 0.004 * s, -0.09 * s], 0.009 * s, 'dark'),
         disc([0, 0.004 * s, -0.0905 * s], [0, 0, -1], 0.007 * s, 'lens'),
+        // flight direction on top, as the red arrow of the INAV preset images
+        box([0, 0.015 * s, 0.025 * s], [0.018 * s, 0.004 * s, 0.07 * s], 'arrow'),
+        loft([{ z: -0.01 * s, w: 0.06 * s, h: 0.004 * s, y: 0.015 * s }, { z: -0.075 * s, w: 0, h: 0.004 * s, y: 0.015 * s }], 'arrow'),
     ];
 }
 
@@ -1140,8 +1334,16 @@ const PLATFORM_DESCRIBERS = {
  *   MotorMixRule / ServoMixRule objects or plain { throttle, roll, pitch, yaw } /
  *   { target, input, rate }. Default: the preset's own rules.
  * opts.reversed: motor_direction_inverted.
+ * A VTOL preset (field vtol) draws its default servo wizard build: the mixers of its two
+ * profiles do not tell where the motors sit. With the FC's rules no motor numbers, the motor
+ * reorder may have changed them.
  */
 function describePreset(preset, opts = {}) {
+    if (preset.vtol) {
+        const d = describeBuild(startBuild(null, preset.id));
+        if (opts.motorMixer?.length) d.parts.filter((p) => p.role === 'motor').forEach((p) => { p.label = null; });
+        return d;
+    }
     const input = { preset, reversed: opts.reversed, motorMixer: opts.motorMixer || preset.motorMixer || [],
         servoMixer: opts.servoMixer || preset.servoMixer || [] };
     const d = { generic: false, ...(PLATFORM_DESCRIBERS[preset.platform] || describeMultirotorPreset)(input) };
@@ -1154,13 +1356,15 @@ function describePreset(preset, opts = {}) {
     return d;
 }
 
-// Motors of a wizard build, as its motor rules number them (motorRulesFor)
-function buildMotors(drive, style) {
-    if (drive === 'nose') return [{ index: 1, place: 'nose' }];
-    if (drive === 'pusher') return [{ index: 1, place: style === 'wing' ? 'pusher' : 'pusherPod' }];
+// Motors of a wizard build, as its motor rules number them (motorRulesFor); spins and the order of
+// two wing motors as the motor step found them (build.motorSpin, build.motorOrder)
+function buildMotors({ drive, motorOrder, motorSpin = {} }, style) {
+    if (drive === 'nose') return [{ index: 1, place: 'nose', spin: motorSpin.M }];
+    if (drive === 'pusher') return [{ index: 1, place: style === 'wing' ? 'pusher' : 'pusherPod', spin: motorSpin.M }];
     if (drive === 'twin' || drive === 'twinTractor') {
         const place = drive === 'twin' ? 'wingPusher' : 'wingTractor';
-        return [{ index: 1, side: 'L', place }, { index: 2, side: 'R', place }];
+        const order = motorOrder || ['L', 'R'];
+        return ['L', 'R'].map((side) => ({ index: order.indexOf(side) + 1, side, place, spin: motorSpin[side] }));
     }
     if (drive === 'none' && style === 'jet') return [{ index: 1, place: 'tailEdf' }];
     return [];
@@ -1179,24 +1383,34 @@ function buildMotors(drive, style) {
  * positive yaw weight, as airplaneMotors() places it).
  * One servo for both ailerons (singleAileron) is one part with a joint on each wing,
  * the left one mirrored (+1 = right trailing edge up).
+ * VTOL (build.vtol): the surfaces of its airplane profile in the wizard's order (generateBuild:
+ * without those a tail sitter does without, an X-wing's four elevons in place of the wing's,
+ * the motor tilt servos), the motors of its layout numbered in layout order. A tilt rotor is the
+ * trainer, a tail sitter the flying wing or the X-wing, stood on its tail (pose).
  */
 function describeBuild(build, opts = {}) {
-    const gen = generate(build);
+    const gen = generateBuild(build);
     const b = gen.build;
     const wing = isFlyingWing(b.tail);
     const powered = ['nose', 'pusher', 'twin', 'twinTractor'].includes(b.drive);
     let style = opts.style || (powered ? 'motorglider' : 'glider');
+    if (b.vtol) style = 'trainer';
     if (wing) style = 'wing';
+    if (b.vtol?.layout === 'xwing') style = 'xwing';
     const first = opts.firstServo ?? 1;
     const labels = opts.labels || {};
     const surfaces = gen.surfaces.map((s, i) => ({
-        id: s.id, role: s.role, kind: s.kind, side: s.side, span: s.avatar?.span, servo: first + i,
-        label: labels[s.id] === undefined ? servoLabel(first + i) : labels[s.id],
+        id: s.id, role: s.role, kind: s.kind, side: s.side, span: s.avatar?.span, panel: s.avatar?.panel, motor: s.motor,
+        servo: first + i, label: labels[s.id] === undefined ? servoLabel(first + i) : labels[s.id],
         both: !!s.both, mirror: s.both ? 'L' : null,
     }));
-    return { type: wing ? 'flyingWing' : 'airplane', style, generic: false,
+    const vtol = gen.vtol && { tailsitter: isTailsitter(b), motors: gen.vtol.motors, order: gen.vtol.order,
+        tilts: surfaces.filter((s) => s.role === 'motorTilt') };
+    const d = { type: wing ? 'flyingWing' : 'airplane', style, generic: false,
         view: style === 'jet' || wing ? [0.8, 1.2, 1.3] : [0.7, 1.5, 1.2],
-        ...buildAirplane({ style, vtail: b.tail === 'vtail', surfaces, motors: buildMotors(b.drive, style) }) };
+        ...buildAirplane({ style, vtail: b.tail === 'vtail', surfaces, motors: buildMotors(b, style), vtol }) };
+    if (vtol?.tailsitter) Object.assign(d, { pose: { ...STAND }, view: STAND_VIEW });
+    return d;
 }
 
 export {

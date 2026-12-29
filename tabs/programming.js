@@ -23,6 +23,7 @@ programmingTab.initialize = function (callback, scrollPosition) {
 
     loadChainer.setChain([
         mspHelper.loadLogicConditions,
+        mspHelper.loadModeRanges,
         mspHelper.loadGlobalVariablesStatus,
         mspHelper.loadProgrammingPidStatus,
         mspHelper.loadProgrammingPid

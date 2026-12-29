@@ -16,6 +16,7 @@
 
 import { logicRoleMatches, sameLogicCondition } from './servoWizardGenerator.js';
 import { readPerFc } from './fcIdentity.js';
+import { readVtolSwitch } from './vtolSwitch.js';
 
 const STORE_BUILDS = 'servoWizardBuilds';
 const LC_COUNT = 64; // MAX_LOGIC_CONDITIONS, src/main/programming/logic_condition.h:29
@@ -71,7 +72,7 @@ function addButterflyRange(owners, butterfly, lcAt) {
  * operandAType, operandAValue, operandBType, operandBValue } or null.
  * Returns Map index -> { kind: 'role' | 'helper' | 'motorLock' | 'modes', role? } (role for
  * 'role', for a helper the role whose rules it carries, for 'modes' butterflyLow / High /
- * failsafeGate).
+ * failsafeGate / vtolSwitch).
  * The Modes tab's own helpers come from the FC, not the store (as agreed with the radio
  * wizard): addFailsafeGates, addButterflyRange.
  */
@@ -104,10 +105,15 @@ function fcLogicConditionAt(FC) {
 }
 
 // The owners for the connected FC (by its unique ID, js/fcIdentity.js; none without it), from
-// the configurator store and FC.LOGIC_CONDITIONS (both passed in: js/store.js, js/fc.js)
+// the configurator store and FC.LOGIC_CONDITIONS (both passed in: js/store.js, js/fc.js), and
+// those of the VTOL switch, known by what the FC holds (FC.MODE_RANGES)
 function wizardLcOwners(store, FC) {
     const entry = readPerFc(store, STORE_BUILDS, FC);
-    return lcOwners(entry && entry.result, fcLogicConditionAt(FC));
+    const at = fcLogicConditionAt(FC);
+    const owners = lcOwners(entry && entry.result, at);
+    const conditions = Array.from({ length: LC_COUNT }, (_, i) => at(i));
+    if (!conditions.includes(null)) readVtolSwitch(conditions, FC.MODE_RANGES || [])?.slots.forEach((i) => owners.set(i, { kind: 'modes', role: 'vtolSwitch' }));
+    return owners;
 }
 
 /*

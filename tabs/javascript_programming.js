@@ -576,7 +576,8 @@ if (inav.flight.homeDistance > 100) {
         const loadChainer = new MSPChainerClass();
 
         loadChainer.setChain([
-            mspHelper.loadLogicConditions
+            mspHelper.loadLogicConditions,
+            mspHelper.loadModeRanges
         ]);
 
         loadChainer.setExitPoint(function() {

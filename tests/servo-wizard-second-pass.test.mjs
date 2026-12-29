@@ -22,10 +22,10 @@ function cut(start, end) {
     return tab.slice(from, tab.indexOf(end, from) + end.length);
 }
 const SOURCE = [
-    ...['function planFinal() {', 'async function writeLogicConditionSlots(', 'async function writeFinalToRam() {',
+    ...['function lastLogic() {', 'function planFinal() {', 'function requireLogicConditions() {', 'function takeFinal() {', 'function skipServoPages() {', 'function refusePlanErrors() {', 'async function identifyAgain() {', 'function startBuildRun() {', 'async function endSession() {', 'function runApplied(', 'async function writeLogicConditionSlots(', 'async function writeFinalToRam() {',
         'async function writeRunServoConfigs() {', 'async function unskip(', 'async function nextPosition() {',
         'async function open(', 'function rememberThrows(', 'async function restoreDeflectionBackup(', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
-    ...['const runGen = ', 'const runServoConfigs = ', 'const buildIndexes = '].map((s) => cut(s, ';\n')),
+    ...['const runGen = ', 'const runChecks = ', 'const runServoConfigs = ', 'const buildIndexes = '].map((s) => cut(s, ';\n')),
     `async function ${cut('writeDeflections(servos, backup, rules = [], positions = {}, beforeSave = () => {}) {', '\n    }')}`,
 ].join('\n');
 
@@ -44,12 +44,13 @@ function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key =
     const gen = G.generate(build);
     let lcAsLoaded = copy(fc.lc);
     const W = { build: gen.build, gen, skipped: [], assignment: [], checks: {}, pos: 0, page: 'review', lcTouched: [], lcWrites: [], motorSlots: 0,
-        backup: { servoConfig: copy(fc.servo), logicConditions: copy(fc.lc), servoRules: copy(fc.rules) }, session: { restore: async () => true, center: async () => {} } };
+        vtol: {}, backup: { servoConfig: copy(fc.servo), logicConditions: copy(fc.lc), servoRules: copy(fc.rules) }, session: { restore: async () => true, center: async () => {} } };
     const db = { entry: { build: gen.build, result } };
     const noop = async () => {};
     const call = (name) => async () => { fc.calls.push(name); };
-    const env = { ...G, ...S, W, FIRST_SERVO: 1, FC: { SERVO_CONFIG: copy(fc.servo), MIXER_CONFIG: {} }, MSPCodes: {},
-        GUI: { log: (m) => fc.log.push(m) }, t: (k) => k, errorText: String, logError: (e) => { throw e; },
+    // the motor step (tabs/servoWizardMotors.js) is not part of these runs
+    const env = { ...G, ...S, W, isVtol: () => false, hasMotorStep: () => false, FIRST_SERVO: 1, FC: { SERVO_CONFIG: copy(fc.servo), MIXER_CONFIG: {} }, MSPCodes: {},
+        mspHelper: { logicConditionsComplete: () => true }, GUI: { log: (m) => fc.log.push(m) }, t: (k) => k, errorText: String, logError: (e) => { throw e; },
         savedEntry: () => db.entry, saveBuild: (b, r) => { db.entry = copy({ build: b, result: r || db.entry.result }); },
         // the page's copy of the logic conditions: as loaded before the run, until reload()
         readLogicConditionsPlain: () => copy(lcAsLoaded),
@@ -67,12 +68,15 @@ function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key =
             if (fc.refuses) throw new Error('refused');
             fc.eeprom = copy({ servo: fc.servo, lc: fc.lc });
         },
-        fcKey: () => key, showView: call('showView'), guarded: call('guarded'), ensureSession: call('session'),
+        fcKey: () => key, showView: call('showView'), guarded: call('guarded'), ensureSession: async () => {
+            if (fc.armed) throw new Error('servoWizardArmed');
+            fc.calls.push('session');
+        },
         gotoPosition: async (p) => { W.pos = p; }, fixedWingKind: () => null, problemText: (p) => p.code,
         render: () => {}, manualMode: { offTicks: 0 },
     };
     for (const name of ['setMixerConfigForBuild', 'saveMixerConfig', 'sendServoRules', 'stopWatchdog', 'startWatchdog', 'saveRun', 'showCheck',
-        'releasePose', 'clearRun', 'applyTuning', 'rebootFc', 'requireLogicConditions']) env[name] = noop;
+        'releasePose', 'clearRun', 'applyTuning', 'rebootFc']) env[name] = noop;
     const page = new Function(...Object.keys(env), `${SOURCE}\nreturn { ACTIONS, unskip, nextPosition, open, writeDeflections };`)(...Object.values(env));
     const pass = async (assignment, skipped = []) => {
         W.assignment = assignment;
@@ -147,6 +151,24 @@ describe('identify again: nothing of the pass before stays on the FC', () => {
         w.fc.servo[5] = servoOf({ rate: 0 });
         await w.apply();
         assert.deepEqual(w.fc.eeprom.servo[5], before);
+    });
+});
+
+describe('identify again: refused, or nothing identified', () => {
+    test('armed: the page and what was identified stay', async () => {
+        const w = wizard({ ailerons: 1 });
+        await w.pass(four);
+        w.W.checks = { rollRight: true };
+        w.fc.armed = true;
+        await assert.rejects(w.page.ACTIONS.redo(), /servoWizardArmed/);
+        assert.deepEqual([w.W.page, w.W.assignment, w.W.checks], ['control', four, { rollRight: true }]);
+    });
+
+    test('a surface without a servo: no mixer is written', async () => {
+        const w = wizard({ ailerons: 1 }, { rules: [{ target: 1, input: 0, rate: 100, speed: 0, condition: -1 }] });
+        const before = structuredClone(w.fc.rules);
+        await assert.rejects(w.pass([]), /SURFACE_MISSING/);
+        assert.deepEqual([w.fc.rules, w.W.page], [before, 'review']);
     });
 });
 
@@ -484,7 +506,7 @@ describe('armed flight controller', () => {
         assert.deepEqual(w.fc.rules, rules);
         assert.equal(w.W.page, 'review');
         const action = cut("'to-control': async () => {", '\n    },');
-        assert.ok(action.indexOf('isArmed()') < action.indexOf('stopWatchdog()'));
+        assert.ok(action.indexOf('isArmed()') < action.indexOf('endSession()'));
     });
 
     test('a save the FC would refuse is an error, not done', async () => {
@@ -579,9 +601,9 @@ describe('armed flight controller', () => {
 
     test('MANUAL off is shown after three ticks without it, counted anew when a page asks for it', () => {
         const fc = { manual: false };
-        const manual = new Function('GUI', 'fcIo', 'FC', 'recoveryRun', 'MANUAL_OFF_TICKS',
+        const manual = new Function('GUI', 'fcIo', 'FC', 'recoveryRun', 'MANUAL_OFF_TICKS', 'PLATFORM',
             `${cut('const manualMode = {', '\n};')}\nreturn manualMode;`)(
-            { connected_to: null }, {}, { isModeEnabled: (m) => m === 'MANUAL' && fc.manual }, null, 3);
+            { connected_to: null }, {}, { isModeEnabled: (m) => m === 'MANUAL' && fc.manual, MIXER_CONFIG: { platformType: 1 } }, null, 3, { AIRPLANE: 1 });
         manual.sync = () => {};
         assert.deepEqual([manual.tick(), manual.tick(), manual.tick()], [false, false, true]);
         manual.want('servoWizard', true);

@@ -18,6 +18,7 @@ import {
     motorSpinDirection,
 } from './motorReorder';
 import motorReorderDialog from './motorReorderDialog';
+import { vtolReorderAvailability, vtolReorderSource } from './../tabs/vtolReorder';
 
 let hooks = null;      // callbacks from the Outputs tab
 
@@ -29,7 +30,13 @@ function currentPreset() {
     return mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset);
 }
 
+// Motors in both mixer profiles: a VTOL, whose order must change in both together
+const hasTwoProfiles = () => FC.MOTOR_RULES.getInactive().length > 0;
+
 function availability() {
+    if (hasTwoProfiles()) {
+        return vtolReorderAvailability({ firmwareSupport: motorReorderDialog.firmwareSupport(), armed: hooks ? hooks.isArmed() : true });
+    }
     const preset = currentPreset();
     return getReorderAvailability({
         firmwareSupport: motorReorderDialog.firmwareSupport(),
@@ -126,6 +133,11 @@ function openDialog() {
     const result = availability();
     if (!result.available) {
         refreshButton();
+        return;
+    }
+    if (hasTwoProfiles()) {
+        motorReorderDialog.open({ ...vtolReorderSource(), rerunNoteKey: 'motorReorderRerunNote', afterSave: reboot,
+            onOpen: hooks.onOpen, onClose: hooks.onClose });
         return;
     }
     const preset = currentPreset();

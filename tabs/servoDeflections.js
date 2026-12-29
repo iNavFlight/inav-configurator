@@ -30,7 +30,8 @@ import FC from './../js/fc';
 import GUI from './../js/gui';
 import i18n from './../js/localization';
 import { PLATFORM } from './../js/model';
-import { generate, isPositionRule } from './../js/servoWizardGenerator';
+import { generateBuild, isTilt } from './../js/vtolBuild.js';
+import { isPositionRule } from './../js/servoWizardGenerator';
 import { servoBoxes, limitValue, sliderRange, changedServos, beyondAutotrim, surfaceDeflection, ServoHolder,
     isPosition, positionRules, loadedPositions, positionAt, setPosition, changedRules, positionMemory } from './../js/servoDeflections';
 import { createServoWizardViewer } from './../js/servoWizardViewer';
@@ -77,15 +78,18 @@ const valueOf = (index, field) => (isPosition(field)
 const changedPositions = () => changedRules(D.positions, D.edited, D.outputs);
 
 function valueRow({ index }, { id, field }) {
-    const open = isUnlocked(index, field);
-    const name = `servo-deflections-${index}-${field}`;
-    const label = t('servoDeflectionsFn_' + id);
-    const value = `data-servo="${index}" data-field="${field}" ${open && !D.working ? '' : 'disabled'}`;
+    return lockedRow({ name: `servo-deflections-${index}-${field}`, label: t('servoDeflectionsFn_' + id), open: isUnlocked(index, field), disabled: D.working,
+        value: `data-servo="${index}" data-field="${field}"`, lock: `data-lock-servo="${index}" data-lock-field="${field}"` });
+}
+
+// Slider, value and lock of one position in us; value, lock: data attributes of the inputs
+function lockedRow({ name, label, open, disabled, value, lock }) {
+    const input = `${value} ${open && !disabled ? '' : 'disabled'}`;
     return `<div class="servo-deflections-fn ${open ? 'is-selected' : ''}">
       <label for="${name}">${label}</label>
-      <input type="range" class="servo-deflections-slider" step="1" aria-label="${label}" ${value}>
-      <input type="number" class="servo-deflections-value" id="${name}" min="500" max="2500" step="1" ${value}>
-      <label class="servo-deflections-lock"><input type="checkbox" data-lock-servo="${index}" data-lock-field="${field}" ${open ? '' : 'checked'} ${D.working ? 'disabled' : ''}> ${t('servoDeflectionsLock')}</label>
+      <input type="range" class="servo-deflections-slider" step="1" aria-label="${label}" ${input}>
+      <input type="number" class="servo-deflections-value" id="${name}" min="500" max="2500" step="1" ${input}>
+      <label class="servo-deflections-lock"><input type="checkbox" ${lock} ${open ? '' : 'checked'} ${disabled ? 'disabled' : ''}> ${t('servoDeflectionsLock')}</label>
     </div>`;
 }
 
@@ -166,23 +170,14 @@ function updateModel() {
 /* ---------------- servos ---------------- */
 
 // Held servos through the servo wizard's MSP calls, recorded for a lost connection
+const newHolder = (onError) => new ServoHolder({ ...servoWizard.fc, readOutputs: servoWizard.fc.readServoOutputs }, { onError });
+
 function holder() {
-    if (!D.holder) {
-        D.holder = new ServoHolder({
-            isArmed: () => servoWizard.fc.isArmed(),
-            readOutputs: () => servoWizard.fc.readServoOutputs(),
-            writeServoConfig: (index, cfg) => servoWizard.fc.writeServoConfig(index, cfg),
-            noteHold: (index, orig) => servoWizard.fc.noteHold(index, orig),
-            noteUnsaved: (index, cfg) => servoWizard.fc.noteUnsaved(index, cfg),
-            clearHold: (index) => servoWizard.fc.clearHold(index),
-        }, {
-            onError: (e) => {
-                D.error = errorText(e);
-                D.unlocked = null;
-                render();
-            },
-        });
-    }
+    D.holder ??= newHolder((e) => {
+        D.error = errorText(e);
+        D.unlocked = null;
+        render();
+    });
     return D.holder;
 }
 // Held servos, or configs left in RAM unsaved after a lock (ServoHolder.dirty)
@@ -257,7 +252,8 @@ async function load() {
         const cfg = await servoWizard.fc.readServoConfig();
         D.loaded = Object.fromEntries(Object.values(D.src.servos).map((i) => [i, { ...cfg[i] }]));
         D.edited = structuredClone(D.loaded);
-        const { surfaces } = generate(D.src.build);
+        // tilt servos have their positions in the servo wizard
+        const surfaces = generateBuild(D.src.build).surfaces.filter((s) => !isTilt(s));
         // the FC's servo rules only for a build with camber or butterfly positions (the read
         // replaces the Mixer tab's copy of the rules)
         const withPositions = surfaces.some((s) => s.rules.some((r) => isPositionRule(s, r)));
@@ -501,4 +497,5 @@ const servoDeflections = {
     },
 };
 
+export { lockedRow, newHolder };
 export default servoDeflections;
