@@ -111,7 +111,7 @@ function mixerSetLines(preset, hasFlaps) {
 function profileLines(profiles) {
     const value = (name, v) => {
         if (name === 'platform_type') return Object.keys(PLATFORM).find((key) => PLATFORM[key] === v);
-        return /^(model_preview|transition_pid)_/.test(name) ? v : (v ? 'ON' : 'OFF');
+        return /^(model_preview|transition_pid)_|_(ms|timer)$/.test(name) ? v : (v ? 'ON' : 'OFF');
     };
     return profiles.flatMap(({ settings, motorRules, servoRules }, i) => [`mixer_profile ${i + 1}`,
         ...Object.entries(settings).map(([name, v]) => `set ${name} = ${value(name, v)}`),

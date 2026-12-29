@@ -9205,6 +9205,15 @@
     "servoWizardVtolAutotransition": {
         "message": "vtol_autotransition_always and mixer_vtol_manualswitch_autotransition_controller turned off: without an airspeed sensor the transition controller of the firmware does not bring a tail sitter back to hover."
     },
+    "servoWizardVtolFullPower": {
+        "message": "vtol_transition_lift_min_percent, vtol_transition_mc_authority_min_percent and vtol_transition_fw_authority_min_percent set to 100: with the smooth transition of a tilt rotor lower values would take away lift and control before the wing carries."
+    },
+    "servoWizardVtolTimerLater": {
+        "message": "The way to hover takes the time of mixer_switch_trans_timer in the airplane profile (mixer profile 1), here $4 ($5 s), and the tilt servos are there after $3 s. Keep the timer at $1 ($2 s) or more. If you set it lower later, run this wizard again: otherwise the profile can change before the servos are there, and they jump the rest of the way."
+    },
+    "servoWizardVtolAirspeedTimeout": {
+        "message": "This flight controller ends the transition by airspeed (vtol_transition_to_mc_max_airspeed_cm_s, vtol_transition_to_fw_min_airspeed_cm_s) and mixer_vtol_transition_airspeed_timeout_ms is 0. With a usable airspeed, from a sensor or from the virtual pitot (pitot_hardware = VIRTUAL, airspeed from GPS), the transition then hangs for as long as that speed is not reached, mixer_switch_trans_timer does not end it. The wizard leaves these settings as they are."
+    },
     "servoWizardVtolPos_left": {
         "message": "left"
     },
@@ -9411,6 +9420,12 @@
     },
     "servoWizardVtolAccept_swapped": {
         "message": "The positions of my mixer profile switch on $1 select the opposite profile after Apply"
+    },
+    "servoWizardVtolAccept_noController": {
+        "message": "This flight controller has no transition controller (USE_AUTO_TRANSITION, boards with 512 KB flash). On the way to hover $1 goes to full lift at the current throttle at once, while the tilt servos are still swinging up from the airplane position; with the VTOL switch of the Modes tab they then stay at 45 degrees for a few seconds. The model can pitch suddenly, nose down with a motor at the rear. That switch cannot stop it: after switching back the model stays like this for about $2 more seconds, $1 still at full lift at the current throttle. Slow down and gain height before switching, or use a flight controller with more than 512 KB flash."
+    },
+    "servoWizardVtolAccept_noControllerMotors": {
+        "message": "This flight controller has no transition controller (USE_AUTO_TRANSITION, boards with 512 KB flash). On the way to hover $1 go to full lift at the current throttle at once, while the tilt servos are still swinging up from the airplane position; with the VTOL switch of the Modes tab they then stay at 45 degrees for a few seconds. The model can pitch suddenly, nose down with motors at the rear. That switch cannot stop it: after switching back the model stays like this for about $2 more seconds, $1 still at full lift at the current throttle. Slow down and gain height before switching, or use a flight controller with more than 512 KB flash."
     },
     "servoWizardVtolApplyThrows": {
         "message": "Throws of the control surfaces afterwards in the Throws Wizard."

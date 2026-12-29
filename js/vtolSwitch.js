@@ -44,7 +44,27 @@ const BOX = { ANGLE: 1, NAV_ALTHOLD: 3, NAV_POSHOLD: 11, MIXER_PROFILE_2: 62, MI
 const RANGE_MAX = 2100;
 const HOVER_PROFILE = 2;    // operand ACTIVE_MIXER_PROFILE counts from 1
 const isHoverPlatform = (platform) => [PLATFORM.MULTIROTOR, PLATFORM.TRICOPTER].includes(platform);
-const TRANSITION_TIMER = 50;    // mixer_switch_trans_timer in 0.1 s; at its default 0 the profile changes at once
+/*
+ * mixer_switch_trans_timer in 0.1 s for a profile (from 0) where it is at its default 0: the profile
+ * would change at once. The firmware reads the one of the profile the transition starts in
+ * (mixer_profile.c mixerATReadyForHotSwitch): that of the airplane profile is the time to hover.
+ * ramp: of the profile, in ms, 0 where the transition runs without it or without the dynamic mixer.
+ * With the one the servo wizard gives a tilt rotor (js/vtolBuild.js TILT_RAMP) the way to hover is
+ * shorter: once the motors are up, the airplane profile only half controls it. A longer ramp of the
+ * user's own keeps the longer time, or more where it needs it, up to the highest the FC takes. Any
+ * other VTOL has the longer time both ways.
+ */
+const TRANSITION_TIMER = 50;
+const TILT_TIMER_TO_HOVER = 30;
+const TIMER_MAX = 200;      // settings.yaml mixer_switch_trans_timer
+const RAMP_PER_TIMER = 80;  // ms of the ramp per 0.1 s of the timer: it ends after 80 % (js/vtolWrite.js fitTransition)
+// The smallest timer for this ramp
+const shortestTimer = (ramp) => Math.ceil(ramp / RAMP_PER_TIMER);
+function transitionTimer(index, ramp) {
+    if (index !== 0 || !ramp) return TRANSITION_TIMER;
+    const shortest = shortestTimer(ramp);
+    return shortest <= TILT_TIMER_TO_HOVER ? TILT_TIMER_TO_HOVER : Math.min(Math.max(TRANSITION_TIMER, shortest), TIMER_MAX);
+}
 
 // Helper channel: value of each state and the edges of its mode ranges (25 us grid)
 const REST_US = 1500;
@@ -350,6 +370,9 @@ async function restore(written, { conditions, ranges, others, profile }, io) {
     if (written.ranges || written.settings.length) await io.save();
 }
 
+// The board has the transition controller of the firmware (USE_AUTO_TRANSITION, more than 512 KB flash)
+const hasAutotransition = async (io) => await io.getSetting('vtol_autotransition_always') !== undefined;
+
 // Checks both mixer profiles and sets what the transition needs in them. Returns the variant.
 async function prepareProfiles(profile, io, setSetting) {
     const profiles = [];
@@ -359,21 +382,27 @@ async function prepareProfiles(profile, io, setSetting) {
             platform: await io.getSetting('platform_type'),
             tailsitter: await io.getSetting('tailsitter_orientation_offset'),
             timer: await io.getSetting('mixer_switch_trans_timer'),
+            // both undefined on a board without them
+            ramp: await io.getSetting('mixer_vtol_transition_dynamic_mixer') && await io.getSetting('mixer_vtol_transition_scale_ramp_time_ms'),
         };
     }
     if (profiles[0].platform !== PLATFORM.AIRPLANE || !isHoverPlatform(profiles[1].platform)) throw refuse([{ code: 'PROFILES' }]);
-    const supported = await io.getSetting('vtol_autotransition_always') !== undefined; // boards with the controller
-    const controller = supported && !profiles[1].tailsitter;
+    const autotransition = await hasAutotransition(io);
+    const controller = autotransition && !profiles[1].tailsitter;
     for (const index of [0, 1]) {
         await selectProfile(index, io);
-        if (controller && !profiles[index].timer) await setSetting('mixer_switch_trans_timer', TRANSITION_TIMER, index);
+        if (controller && !profiles[index].timer) await setSetting('mixer_switch_trans_timer', transitionTimer(index, profiles[index].ramp), index);
         // would start the controller from MIXER TRANSITION
         if (!controller) await setSetting('mixer_vtol_manualswitch_autotransition_controller', 0, index);
     }
     await selectProfile(profile, io);
-    // the timer of the profile the transition starts in, as with the controller
-    return { controller, toFixedWing: profiles[1].timer * 100 || DEFAULTS.toFixedWing, toHover: profiles[0].timer * 100 || DEFAULTS.toHover };
+    // Timed: the timer of the profile the transition starts in, as with the controller. Not to hover on
+    // a board with the controller: that timer may be left from a tilt rotor, and counts up to the change
+    // of the profile, toHover from it on; the firmware does not use it for a tail sitter either
+    // (docs/VTOL.md, manual tailsitter auto-transition).
+    const toHover = autotransition ? 0 : profiles[0].timer * 100;
+    return { controller, toFixedWing: profiles[1].timer * 100 || DEFAULTS.toFixedWing, toHover: toHover || DEFAULTS.toHover };
 }
 
-export { BOX as VTOL_BOX, DEFAULTS as VTOL_SWITCH_DEFAULTS, modeRanges as vtolModeRanges, isHoverPlatform, isUsedRange, changesProfile, sameRange,
+export { BOX as VTOL_BOX, DEFAULTS as VTOL_SWITCH_DEFAULTS, transitionTimer, shortestTimer, RAMP_PER_TIMER, hasAutotransition, modeRanges as vtolModeRanges, isHoverPlatform, isUsedRange, changesProfile, sameRange,
     readVtolSwitch, planVtolSwitch, freeChannels, helperChannel, sameSwitch, vtolMixerView, applyVtolSwitch, selectProfile, writeConditions, differs, refuse };

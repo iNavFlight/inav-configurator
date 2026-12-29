@@ -97,14 +97,30 @@ function vtolMixers(generated, assignment, opts, tilt) {
 }
 
 /*
+ * Time in ms for the way of the tilt servos and the power of the lift motors in the transition that
+ * starts in the airplane and in the hover profile. Only with it and the dynamic mixer does the
+ * firmware turn the motors up before it changes to hover (servos.c servoNeedsTargetTransitionPreview)
+ * and let the rear motor follow them; without, the rear lifts at full power while the front still
+ * pulls forward.
+ * It is also the time the tilt servos take back if a failsafe or the airspeed timeout aborts the
+ * transition (mixer_profile.c abortTransition). On the way to hover the rear motor stops at once
+ * then, and with a return to home the front motors go on, tilted up: so no longer than needed. To
+ * airplane shorter still, as the lift motors run on for the same time after the change, when the
+ * front no longer lifts.
+ */
+const TILT_RAMP = [2000, 600];
+
+/*
  * What both mixer profiles get: [{ settings, motorRules, servoRules }], airplane first.
  * servoRules: rules of each profile. The motor rules contain the real spin, so
  * motor_direction_inverted is off. Nothing but the pilot's switch changes the profile:
  * mixer_automated_switch is off. Both profiles carry the VTOL preset, so that the Mixer tab shows
  * the airplane in either (js/vtolSwitch.js vtolMixerView); the firmware only stores it
- * (fc_msp.c, mixer_profile.c).
+ * (fc_msp.c, mixer_profile.c). The transition of motors that tilt: js/vtolWrite.js fitTransition
+ * adapts it to the FC.
  */
 function vtolProfiles(generated, servoRules) {
+    const tilts = hoverSurfaces(generated).some(isTilt);
     return generated.vtol.profiles.map(({ platform, tailsitter, motorRules }, i) => ({
         settings: {
             platform_type: platform,
@@ -114,7 +130,9 @@ function vtolProfiles(generated, servoRules) {
             mixer_control_profile_linking: 1,
             tailsitter_orientation_offset: tailsitter ? 1 : 0,
             mixer_automated_switch: 0,
-            mixer_vtol_transition_dynamic_mixer: 0,
+            // off and 0 also replace what an earlier setup has left; tail sitters need them off (docs/VTOL.md)
+            mixer_vtol_transition_dynamic_mixer: tilts ? 1 : 0,
+            mixer_vtol_transition_scale_ramp_time_ms: tilts ? TILT_RAMP[i] : 0,
             // why: js/vtolWrite.js writeFinalVtol; a tilt rotor keeps its setting
             ...(isTailsitter(generated.build) ? { mixer_vtol_manualswitch_autotransition_controller: 0 } : {}),
             motorstop_on_low: i ? 0 : 1, // in hover as every multirotor preset (js/model.js)

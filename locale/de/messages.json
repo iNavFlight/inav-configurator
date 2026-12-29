@@ -8165,6 +8165,15 @@
     "servoWizardVtolAutotransition": {
         "message": "vtol_autotransition_always und mixer_vtol_manualswitch_autotransition_controller ausgeschaltet: Ohne Airspeed-Sensor bringt der Transition-Controller der Firmware einen Tail-Sitter nicht zurück in den Schwebeflug."
     },
+    "servoWizardVtolFullPower": {
+        "message": "vtol_transition_lift_min_percent, vtol_transition_mc_authority_min_percent und vtol_transition_fw_authority_min_percent auf 100 gestellt: Mit der weichen Transition eines Tilt-Rotors würden kleinere Werte Auftrieb und Steuerung wegnehmen, bevor die Fläche trägt."
+    },
+    "servoWizardVtolTimerLater": {
+        "message": "Der Weg in den Schwebeflug dauert so lange wie mixer_switch_trans_timer im Flugzeugprofil (Mixer-Profil 1), hier $4 ($5 s), die Tilt-Servos sind nach $3 s da. Lass den Timer auf mindestens $1 ($2 s). Wenn du ihn später kürzer stellst, lass den Wizard noch einmal laufen: Sonst kann das Profil wechseln, bevor die Servos da sind, und sie springen den Rest des Wegs."
+    },
+    "servoWizardVtolAirspeedTimeout": {
+        "message": "Dieser Flight Controller beendet die Transition nach Airspeed (vtol_transition_to_mc_max_airspeed_cm_s, vtol_transition_to_fw_min_airspeed_cm_s), und mixer_vtol_transition_airspeed_timeout_ms steht auf 0. Mit nutzbarer Airspeed, von einem Sensor oder vom virtuellen Pitot (pitot_hardware = VIRTUAL, Airspeed aus GPS), hängt die Transition dann, solange diese Geschwindigkeit nicht erreicht ist, mixer_switch_trans_timer beendet sie nicht. Der Wizard lässt diese Einstellungen, wie sie sind."
+    },
     "servoWizardVtolPos_left": {
         "message": "links"
     },
@@ -8371,6 +8380,12 @@
     },
     "servoWizardVtolAccept_swapped": {
         "message": "Die Stellungen meines Schalters für das Mixer-Profil auf $1 wählen nach dem Übernehmen das jeweils andere Profil"
+    },
+    "servoWizardVtolAccept_noController": {
+        "message": "Dieser Flight Controller hat keinen Transition-Controller (USE_AUTO_TRANSITION, Boards mit 512 KB Flash). Auf dem Weg in den Schwebeflug läuft $1 sofort mit vollem Hub beim aktuellen Gas, während die Tilt-Servos erst aus der Flugzeugstellung hochschwenken; mit dem VTOL-Schalter aus dem Tab Modi stehen sie danach einige Sekunden auf 45 Grad. Das Modell kann plötzlich nicken, mit einem Motor am Heck die Nase nach unten. Dieser Schalter kann das nicht abbrechen: Nach dem Zurückschalten bleibt das Modell noch rund $2 Sekunden so, $1 weiter mit vollem Hub beim aktuellen Gas. Vor dem Umschalten langsam werden und Höhe gewinnen, oder einen Flight Controller mit mehr als 512 KB Flash verwenden."
+    },
+    "servoWizardVtolAccept_noControllerMotors": {
+        "message": "Dieser Flight Controller hat keinen Transition-Controller (USE_AUTO_TRANSITION, Boards mit 512 KB Flash). Auf dem Weg in den Schwebeflug laufen $1 sofort mit vollem Hub beim aktuellen Gas, während die Tilt-Servos erst aus der Flugzeugstellung hochschwenken; mit dem VTOL-Schalter aus dem Tab Modi stehen sie danach einige Sekunden auf 45 Grad. Das Modell kann plötzlich nicken, mit Motoren am Heck die Nase nach unten. Dieser Schalter kann das nicht abbrechen: Nach dem Zurückschalten bleibt das Modell noch rund $2 Sekunden so, $1 weiter mit vollem Hub beim aktuellen Gas. Vor dem Umschalten langsam werden und Höhe gewinnen, oder einen Flight Controller mit mehr als 512 KB Flash verwenden."
     },
     "servoWizardVtolApplyThrows": {
         "message": "Ausschläge der Ruder danach im Throws-Wizard."

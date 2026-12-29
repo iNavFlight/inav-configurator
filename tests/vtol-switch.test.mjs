@@ -190,11 +190,12 @@ test('refuses what would collide', () => {
 });
 
 // FC for applyVtolSwitch: profiles with their settings, a global setting only with the controller
-function fakeFc({ platforms = [1, 3], tailsitter = 0, controller = true, before = null, manual = [], failAt = null } = {}) {
+function fakeFc({ platforms = [1, 3], timers = [0, 30], ramps = [0, 0], dynamic = Number(ramps[0] > 0), tailsitter = 0, controller = true, before = null, manual = [], failAt = null } = {}) {
     const empty = emptyFc();
     const fc = before ? write(empty, planVtolSwitch(before, empty)) : { ...empty, ranges: manual };
-    const profile = (i) => ({ platform_type: platforms[i], tailsitter_orientation_offset: i ? tailsitter : 0, mixer_switch_trans_timer: i ? 30 : 0,
-        ...(controller ? { mixer_vtol_manualswitch_autotransition_controller: 1 } : {}) });
+    const profile = (i) => ({ platform_type: platforms[i], tailsitter_orientation_offset: i ? tailsitter : 0, mixer_switch_trans_timer: timers[i],
+        ...(controller ? { mixer_vtol_manualswitch_autotransition_controller: 1, mixer_vtol_transition_dynamic_mixer: dynamic,
+            mixer_vtol_transition_scale_ramp_time_ms: ramps[i] } : {}) });
     const now = { conditions: fc.conditions, ranges: fc.ranges, armed: false, profiles: [profile(0), profile(1)], global: { mode_range_logic_operator: 0, ...(controller ? { vtol_autotransition_always: Number(!!before?.controller) } : {}) },
         active: 0, selected: 0, saved: null };
     let calls = 0;
@@ -227,9 +228,11 @@ function fakeFc({ platforms = [1, 3], tailsitter = 0, controller = true, before 
 }
 
 const WANTED = { channel: 8, low: 1300, high: 1700 };
+const TILTS = { ramps: [2000, 600] }; // a tilt rotor as the servo wizard writes it (js/vtolBuild.js)
 
 for (const [title, options, controller, settings] of [
-    ['tilt rotor', {}, true, [[50, 1], [30, 1]]],
+    ['tilt rotor', TILTS, true, [[30, 1], [30, 1]]],
+    ['quadplane, nothing tilts', {}, true, [[50, 1], [30, 1]]],
     ['tail sitter', { tailsitter: 1 }, false, [[0, 0], [30, 0]]],
     ['board without the controller', { controller: false }, false, [[0, undefined], [30, undefined]]],
 ]) {
@@ -241,6 +244,39 @@ for (const [title, options, controller, settings] of [
         assert.deepEqual([found.toFixedWing, found.toHover], controller ? [5000, 2000] : [3000, 2000]);
         assert.deepEqual(now.profiles.map((p) => [p.mixer_switch_trans_timer, p.mixer_vtol_manualswitch_autotransition_controller]), settings);
         assert.equal(now.global.vtol_autotransition_always, options.controller === false ? undefined : Number(controller));
+    });
+}
+
+// The timers of a new switch, 0.1 s, and the times of a timed one, ms
+for (const [title, options, before, after, times] of [
+    ['tilt rotor, no timer yet: 3 s to hover, 5 s to airplane', TILTS, [0, 0], [30, 50], null],
+    ['tilt rotor, 5 s of an earlier setup stay', TILTS, [50, 50], [50, 50], null],
+    ['tilt rotor, only the empty one is set', TILTS, [0, 70], [30, 70], null],
+    ['tilt rotor, only the empty one is set, hover', TILTS, [20, 0], [20, 50], null],
+    ['quadplane, no timer yet: 5 s both ways', {}, [0, 0], [50, 50], null],
+    ['quadplane, only the empty one is set', {}, [0, 70], [50, 70], null],
+    ['ramp without the dynamic mixer: the firmware does not use it, 5 s', { ...TILTS, dynamic: 0 }, [0, 0], [50, 50], null],
+    // a timer has to be ramp / 80 or more: 2400 / 80 = 30, 4000 / 80 = 50, 4001 / 80 = 50.01, 6000 / 80 = 75
+    ['the longest ramp 3 s have room for', { ramps: [2400, 600] }, [0, 0], [30, 50], null],
+    ['a ramp of the user\'s own, just too long for 3 s: 5 s', { ramps: [2401, 600] }, [0, 0], [50, 50], null],
+    ['a ramp of the user\'s own, 5 s are just enough', { ramps: [4000, 600] }, [0, 0], [50, 50], null],
+    ['a ramp of the user\'s own, too long for 5 s as well', { ramps: [4001, 600] }, [0, 0], [51, 50], null],
+    ['a ramp of the user\'s own, 6 s', { ramps: [6000, 600] }, [0, 0], [75, 50], null],
+    ['a ramp longer than any timer: the highest one, else the FC refuses it', { ramps: [60000, 600] }, [0, 0], [200, 50], null],
+    ['a ramp of the user\'s own, but a timer too', { ramps: [6000, 600] }, [30, 0], [30, 50], null],
+    ['dynamic mixer without a ramp: 5 s', { dynamic: 1 }, [0, 0], [50, 50], null],
+    ['tail sitter, no timer: none is set', { tailsitter: 1 }, [0, 0], [0, 0], [5000, 2000]],
+    ['tail sitter: the timer a tilt rotor has left is not its time to hover', { tailsitter: 1 }, [30, 50], [30, 50], [5000, 2000]],
+    ['tail sitter: nor is that of an earlier setup, but its own to airplane counts', { tailsitter: 1 }, [50, 80], [50, 80], [8000, 2000]],
+    ['board without the controller: both are the user\'s', { controller: false }, [40, 80], [40, 80], [8000, 4000]],
+    ['board without the controller, no timer', { controller: false }, [0, 0], [0, 0], [5000, 2000]],
+]) {
+    test(`apply, timers, ${title}`, async () => {
+        const { now, io, state } = fakeFc({ ...options, timers: before });
+        await applyVtolSwitch(WANTED, state, io);
+        const found = readVtolSwitch(now.saved.conditions, now.saved.ranges);
+        assert.deepEqual(now.profiles.map((p) => p.mixer_switch_trans_timer), after);
+        assert.deepEqual(found.controller ? null : [found.toFixedWing, found.toHover], times);
     });
 }
 

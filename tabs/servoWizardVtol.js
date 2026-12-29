@@ -25,8 +25,8 @@ import { sliderRange } from './../js/servoDeflections';
 import { fixedWingKind, tuningLog } from './../js/fixedWingTuning.js';
 import { PROP, SPIN, TILT, LAYOUTS, MIN_MOTORS_TO_DROP } from './../js/vtolMixer.js';
 import { isTilt, isTiltOrdered, TILT_POSITIONS, tiltRear, limitTilt, tiltStart, vtolProfiles, vtolChecks } from './../js/vtolBuild.js';
-import { writeProvisionalVtol, writeFinalVtol, restoreVtol, latestSwitch, hadAutotransition, vtolSwitchProblems, mixerIo } from './../js/vtolWrite.js';
-import { differs, helperChannel, readVtolSwitch } from './../js/vtolSwitch.js';
+import { writeProvisionalVtol, writeFinalVtol, restoreVtol, latestSwitch, hadAutotransition, vtolSwitchProblems, mixerIo, fitTransition, FULL_POWER, TRANSITION_RAMP, TRANSITION_TIMER_SETTING } from './../js/vtolWrite.js';
+import { differs, helperChannel, readVtolSwitch, hasAutotransition, transitionTimer, shortestTimer, VTOL_SWITCH_DEFAULTS } from './../js/vtolSwitch.js';
 import { hasHoverProfile, vtolSwitchIo, problemTexts, reasonText } from './vtolSwitch.js';
 import { newHolder } from './servoDeflections';
 import { motorOrderOf } from './../js/servoWizardMotors.js';
@@ -112,7 +112,11 @@ async function loadVtolState() {
     const ranges = await vtolSwitchIo.readRanges();
     const { slot } = manualMode;
     if (slot) ranges[slot.index].range.end = ranges[slot.index].range.start; // only while the wizard is open
-    W.vtol.fc = { modesAnd, logicConditions: readLogicConditionsPlain(), ranges, radio: { channelCount: FC.RC.active_channels, adjustments: FC.ADJUSTMENT_RANGES, rssi: FC.MISC.rssi_channel } };
+    // by the profile the transition starts in; not there on a board without the controller
+    const airspeeds = [await vtolSwitchIo.getSetting('vtol_transition_to_mc_max_airspeed_cm_s'), await vtolSwitchIo.getSetting('vtol_transition_to_fw_min_airspeed_cm_s')];
+    // of the active profile only, the other one would need a profile change
+    const timers = { [(await vtolSwitchIo.readProfiles()).mixer]: await vtolSwitchIo.getSetting(TRANSITION_TIMER_SETTING) };
+    W.vtol.fc = { modesAnd, autotransition: await hasAutotransition(vtolSwitchIo), airspeeds, timers, logicConditions: readLogicConditionsPlain(), ranges, radio: { channelCount: FC.RC.active_channels, adjustments: FC.ADJUSTMENT_RANGES, rssi: FC.MISC.rssi_channel } };
 }
 
 // The profile switch apply leaves on the FC (js/vtolWrite.js writeFinalVtol)
@@ -228,9 +232,24 @@ function provisionalProfiles() {
     return vtolProfiles(W.gen, [rules, rules]);
 }
 
+// Setting of a profile (0 airplane, 1 hover) from before the run, once the backup has it
+const settingBefore = (i, name) => W.backup?.profiles?.[i].settings[name];
+
+// The timer of a profile the writes go by: as the FC has it now, which the user or an older version of
+// this wizard may have changed since the run began. Not known of the other profile: from before the run.
+const timerOf = (i) => W.vtol.fc.timers[i] ?? settingBefore(i, TRANSITION_TIMER_SETTING);
+
+// For the CLI lines on the page: as the writes fit them to this FC. Before the backup the timers are
+// not known, reading them would need a profile change: without them.
+const forThisFc = (profiles) => profiles.map((p, i) => {
+    const settings = fitTransition(p.settings, { supported: W.vtol.fc.autotransition, timer: timerOf(i), index: i });
+    if (settings[TRANSITION_RAMP] && !W.backup?.profiles) [TRANSITION_RAMP, TRANSITION_TIMER_SETTING].forEach((name) => delete settings[name]);
+    return { ...p, settings };
+});
+
 // Continuing a run, modes and logic conditions on the FC are replaced (js/vtolWrite.js writeProvisionalVtol)
 const contentReboot = () => (W.backup ? warningP(t('servoWizardVtolContinued')) : '') + rebootHtml(t('servoWizardVtolRebootIntro', [W.gen.servoCount, W.gen.vtol.motors.length]),
-    [...profileLines(provisionalProfiles()), 'save']);
+    [...profileLines(forThisFc(provisionalProfiles())), 'save']);
 
 // A write went wrong. Restored: the run is over, the FC boots with its former outputs. Not
 // restored: the run stays and offers to continue or restore, now and on the next connection.
@@ -472,12 +491,26 @@ const ACCEPT = ['AXIS_NEEDS_THROTTLE', 'SPIN_NO_YAW', 'SPIN_UNBALANCED', 'ROLL_D
 const channelsOf = (ranges) => [...new Set(ranges.map((r) => r.auxChannelIndex + SW_LIMITS.RC_CHANNEL_MIN))].map((c) => `CH ${c}`).join(', ');
 const channelsOfSwitch = ({ current, own }) => (current ? `CH ${current.channel}` : channelsOf(own));
 
+/*
+ * A board without the transition controller cannot move the tilt servos and the lift motors that
+ * do not tilt together. Switching back to airplane takes effect once the time of the VTOL switch
+ * is over (js/vtolSwitch.js timedConditions): its own if it is kept, else what the Modes tab gives it.
+ */
+function noController({ current }) {
+    const motors = hasTilt() && !W.vtol.fc.autotransition ? W.gen.vtol.motors.filter((m) => m.tilt === TILT.NONE && !m.forward) : [];
+    if (!motors.length) return [];
+    const back = current?.toFixedWing || settingBefore(1, TRANSITION_TIMER_SETTING) * 100 || VTOL_SWITCH_DEFAULTS.toFixedWing;
+    const args = [motors.map((m) => motorName(m.id)).join(', '), back / 1000];
+    return [{ key: 'noController', text: motors.length > 1 ? t('servoWizardVtolAccept_noControllerMotors', args) : t('servoWizardVtolAccept_noController', args) }];
+}
+
 // [{ key, text }]: everything to confirm before applying
 function confirmations() {
     const sw = switchAfter();
     return [
         ...(isTailsitter(W.build) ? ['experimental'] : []).map((key) => ({ key, text: t(`servoWizardVtolAccept_${key}`) })),
         ...(sw.swapped ? [{ key: 'swapped', text: t('servoWizardVtolAccept_swapped', [channelsOfSwitch(sw)]) }] : []),
+        ...noController(sw),
         ...W.gen.problems.filter((p) => ACCEPT.includes(p.code)).map((p) => ({ key: `${p.code}-${p.axis ?? ''}`, text: problemText(p) })),
     ];
 }
@@ -496,17 +529,39 @@ function switchNotes() {
         + (atOnce ? warningP(t('servoWizardVtolSwitchAtOnce', [channelsOf(own)])) : '');
 }
 
+// Boards with the transition controller: what can still go wrong with settings the wizard leaves alone
+function transitionNotes() {
+    if (isTailsitter(W.build) || !W.vtol.fc.autotransition) return '';
+    const waits = W.vtol.fc.airspeeds.some((v, i) => v > 0 && settingBefore(i, 'mixer_vtol_transition_airspeed_timeout_ms') === 0);
+    // of the airplane profile: its timer and ramp run the way to hover
+    const { [TRANSITION_RAMP]: ramp, [TRANSITION_TIMER_SETTING]: timer } = forThisFc(finalProfiles())[0].settings;
+    const shortest = shortestTimer(ramp);
+    return (ramp ? noteP(t('servoWizardVtolTimerLater', [shortest, shortest / 10, ramp / 1000, timer, timer / 10])) : '') + (waits ? warningP(t('servoWizardVtolAirspeedTimeout')) : '');
+}
+
+// Nothing tilts: the timers stay as they are, and the VTOL switch that is written back sets one that
+// is 0 (js/vtolSwitch.js prepareProfiles)
+const withTimers = (profiles) => profiles.map((p, i) => {
+    if (hasTilt() || isTailsitter(W.build) || !W.vtol.fc.autotransition) return p;
+    const timer = timerOf(i) || (switchAfter().current ? transitionTimer(i, 0) : 0);
+    return timer ? { ...p, settings: { ...p.settings, [TRANSITION_TIMER_SETTING]: timer } } : p;
+});
+
+// Not per profile, see js/vtolWrite.js writeFinalVtol
+const sharedLines = () => (hasTilt() && W.vtol.fc.autotransition ? Object.entries(FULL_POWER).map(([name, value]) => `set ${name} = ${value}`) : []);
+
 const canApply = () => confirmations().every(({ key }) => W.vtol.accepted[key]);
 const finalProfiles = () => vtolProfiles(runGen(), [W.mixer.rules, W.vtol.hover.rules]);
 
 function contentApply() {
-    const lines = [...profileLines(finalProfiles()), ...servoLines(runServoConfigs()), ...logicLines(W.lcWrites), 'save'];
+    const lines = [...profileLines(withTimers(forThisFc(finalProfiles()))), ...sharedLines(), ...servoLines(runServoConfigs()), ...logicLines(W.lcWrites), 'save'];
     return `
     <p>${t('servoWizardVtolApplySummary', [W.mixer.servos.length, W.mixer.rules.length, W.vtol.hover.rules.length])}</p>
     ${motorTable()}
     ${noteP(t('servoWizardVtolCentre'))}
     ${noteP(t('servoWizardVtolProfileHint'))}
     ${switchNotes()}
+    ${transitionNotes()}
     ${confirmations().map(({ key, text }) => toggleRow('data-accept', key, !!W.vtol.accepted[key], text)).join('')}
     ${noteP(`${W.mixer.servos.length ? `${t('servoWizardVtolApplyThrows')} ` : ''}${t('servoWizardVtolApplyNote')}`)}
     <div class="servo-wizard-buttons">
@@ -529,11 +584,12 @@ async function apply() {
         saveRun('control');
     };
     try {
-        const { tuning, airmode, autotransition } = await vtolTask((io) => writeFinalVtol({ backup: W.backup, profiles: finalProfiles(), servoConfigs: runServoConfigs(), conditions: W.lcWrites,
+        const { tuning, airmode, autotransition, fullPower } = await vtolTask((io) => writeFinalVtol({ backup: W.backup, profiles: finalProfiles(), servoConfigs: runServoConfigs(), conditions: W.lcWrites,
             kind: fixedWingKind(W.build.tail), radio: W.vtol.fc.radio, keep }, io));
         tuning.flatMap(([kind, changes]) => tuningLog(kind, changes, t)).forEach((line) => GUI.log(line));
         if (airmode) GUI.log(t('servoWizardVtolAirmode'));
         if (autotransition) GUI.log(t('servoWizardVtolAutotransition'));
+        if (fullPower) GUI.log(t('servoWizardVtolFullPower'));
     } catch (e) {
         await writeFailed(e);
         return;

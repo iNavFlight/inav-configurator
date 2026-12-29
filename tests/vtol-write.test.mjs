@@ -31,11 +31,14 @@ class Fc {
         const settings = () => ({ platform_type: 0, model_preview_type: 3, has_flaps: 1, motor_direction_inverted: 1, motorstop_on_low: 0,
             mixer_control_profile_linking: 0, tailsitter_orientation_offset: 0, mixer_automated_switch: 1, mixer_switch_trans_timer: 0,
             transition_pid_mmix_multiplier_roll: 700, transition_pid_mmix_multiplier_pitch: 800, transition_pid_mmix_multiplier_yaw: 900,
-            ...(controller ? { mixer_vtol_transition_dynamic_mixer: 1, mixer_vtol_manualswitch_autotransition_controller: 1 } : {}) });
+            // 7000: left by an earlier setup, longer than any timer here
+            ...(controller ? { mixer_vtol_transition_dynamic_mixer: 1, mixer_vtol_transition_scale_ramp_time_ms: 7000,
+                mixer_vtol_manualswitch_autotransition_controller: 1 } : {}) });
         const mixer = () => ({ settings: settings(), motors: Array.from({ length: 12 }, () => motor()), servos: [] });
         this.ram = {
             mixer: 0, control: 2, mixers: [mixer(), mixer()], controls: [0, 1, 2].map(dialogControl),
-            shared: { mode_range_logic_operator: 0, gyro_main_lpf_hz: 25, dynamic_gyro_notch_min_hz: 30, nav_wp_radius: 800, ...(controller ? { vtol_autotransition_always: 0 } : {}) },
+            shared: { mode_range_logic_operator: 0, gyro_main_lpf_hz: 25, dynamic_gyro_notch_min_hz: 30, nav_wp_radius: 800, ...(controller ? { vtol_autotransition_always: 0,
+                vtol_transition_lift_min_percent: 30, vtol_transition_mc_authority_min_percent: 20, vtol_transition_fw_authority_min_percent: 40 } : {}) },
             servoConfig: Array.from({ length: 18 }, () => ({ min: 1000, max: 2000, middle: 1500, rate: 100 })),
             conditions: Array.from({ length: 64 }, () => ({ ...EMPTY_LOGIC_CONDITION })),
             ranges: Array.from({ length: RANGES }, emptyRange),
@@ -150,10 +153,11 @@ test('tilt rotor: both profiles, settings and switch as docs/VTOL.md and the con
     const { mixer, control, mixers: [airplane, hover], controls, shared, conditions, ranges, servoConfig } = fc.rom;
     assert.deepEqual([mixer, control], [0, 0]);
     assert.deepEqual(airplane.settings, { platform_type: 1, model_preview_type: 38, has_flaps: 0, motor_direction_inverted: 0, motorstop_on_low: 1,
-        mixer_control_profile_linking: 1, tailsitter_orientation_offset: 0, mixer_automated_switch: 0, mixer_switch_trans_timer: 50,
-        mixer_vtol_transition_dynamic_mixer: 0, mixer_vtol_manualswitch_autotransition_controller: 1,
+        mixer_control_profile_linking: 1, tailsitter_orientation_offset: 0, mixer_automated_switch: 0, mixer_switch_trans_timer: 30,
+        mixer_vtol_transition_dynamic_mixer: 1, mixer_vtol_transition_scale_ramp_time_ms: 2000, mixer_vtol_manualswitch_autotransition_controller: 1,
         transition_pid_mmix_multiplier_roll: 1000, transition_pid_mmix_multiplier_pitch: 1000, transition_pid_mmix_multiplier_yaw: 1000 });
-    assert.deepEqual(hover.settings, { ...airplane.settings, platform_type: 3, model_preview_type: 38, motorstop_on_low: 0 });
+    assert.deepEqual(hover.settings, { ...airplane.settings, platform_type: 3, model_preview_type: 38, motorstop_on_low: 0,
+        mixer_switch_trans_timer: 50, mixer_vtol_transition_scale_ramp_time_ms: 600 });
     const rows = (p) => p.motors.map((m) => [m.throttle, m.roll, m.pitch, m.yaw]).filter((m) => m.some(Boolean));
     assert.deepEqual(rows(airplane), [[1, 0, 0, 0], [1, 0, 0, 0], [-1, 0, 0, 0]]);
     assert.deepEqual(rows(hover), [[1, 1, -0.667, 0], [1, -1, -0.667, 0], [1, 0, 1.333, 0]]);
@@ -506,6 +510,184 @@ test('tail sitter: the transition controller of the firmware ends off whatever s
     const tilt = new Fc(on(handMade));
     assert.equal((await wizard(tilt, runOf(plane))).autotransition, false);
     assert.deepEqual(values(tilt.rom), [1, 1, 1], 'a tilt rotor keeps its values');
+});
+
+/* ---------------- transition ---------------- */
+
+const DYNAMIC = 'mixer_vtol_transition_dynamic_mixer';
+const RAMP = 'mixer_vtol_transition_scale_ramp_time_ms';
+const TIMER = 'mixer_switch_trans_timer';
+const MINIMUM = ['vtol_transition_lift_min_percent', 'vtol_transition_mc_authority_min_percent', 'vtol_transition_fw_authority_min_percent'];
+const transition = (rom) => rom.mixers.map(({ settings: s }) => [s[DYNAMIC], s[RAMP], s[TIMER]]);
+const timers = (used, airplane, hover) => (ram) => {
+    used(ram);
+    ram.mixers[0].settings[TIMER] = airplane;
+    ram.mixers[1].settings[TIMER] = hover;
+};
+
+test('transition of a tilt rotor: the ramp ends before the timer of its profile, which stays the user\'s', async () => {
+    // [timers in 0.1 s] -> [ramps in ms]: 80 % of the timer, 2000 and 600 at most; 0 becomes 30 and 50
+    for (const [[airplane, hover], [toHover, toAirplane], kept] of [[[50, 50], [2000, 600]], [[100, 200], [2000, 600]], [[20, 10], [1600, 600]],
+        [[24, 7], [1920, 560]], [[1, 1], [80, 80]], [[0, 0], [2000, 600], [30, 50]], [[0, 30], [2000, 600], [30, 30]], [[50, 0], [2000, 600], [50, 50]]]) {
+        for (const [name, used] of [['ours', usedFc], ['own switch', handMade], ['no switch', () => {}]]) {
+            const fc = new Fc(timers(used, airplane, hover));
+            const { fullPower } = await wizard(fc, runOf(plane));
+            const [a, h] = kept ?? [airplane, hover];
+            assert.deepEqual(transition(fc.rom), [[1, toHover, a], [1, toAirplane, h]], `${name} ${airplane} ${hover}`);
+            assert.deepEqual([MINIMUM.map((k) => fc.rom.shared[k]), fullPower], [[100, 100, 100], true], name);
+        }
+    }
+    // the timer counts as it is at the last write
+    const fc = new Fc(timers(handMade, 50, 50));
+    await wizard(fc, runOf(plane), {}, (f) => { f.ram.mixers[0].settings[TIMER] = 15; f.rom.mixers[0].settings[TIMER] = 15; });
+    assert.deepEqual(transition(fc.rom), [[1, 1200, 15], [1, 600, 50]]);
+    assert.equal((await wizard(fc, runOf(plane))).fullPower, false, 'nothing to tell the second time');
+});
+
+test('transition: a setup of the previous version keeps 5 s in both profiles, one of this version its 3 s to hover', async () => {
+    for (const [name, before, want] of [['previous', [50, 50], [50, 50]], ['this one', [30, 50], [30, 50]], ['none', [0, 0], [30, 50]]]) {
+        const fc = new Fc(timers(usedFc, ...before));
+        for (const run of [1, 2]) {
+            await wizard(fc, runOf(plane));
+            assert.deepEqual(transition(fc.rom), [[1, 2000, want[0]], [1, 600, want[1]]], `${name}, run ${run}`);
+        }
+    }
+});
+
+test('timers of a VTOL without tilting motors: 5 s both ways with a switch of ours, else as they were', async () => {
+    const written = async (build, used, ...before) => {
+        const fc = new Fc(timers(used, ...before));
+        await wizard(fc, runOf(build));
+        return fc.rom.mixers.map((m) => m.settings[TIMER]);
+    };
+    const quadplane = startBuild(null, 45);
+    assert.deepEqual(await written(quadplane, usedFc, 0, 0), [50, 50], 'the 7 s ramp and the dynamic mixer of before the run are gone by then');
+    assert.deepEqual(await written(quadplane, usedFc, 0, 70), [50, 70]);
+    assert.deepEqual(await written(quadplane, usedFc, 40, 40), [40, 40]);
+    assert.deepEqual(await written(quadplane, handMade, 0, 0), [0, 0]);
+    // the front motors tilt: a tilt rotor
+    const hybrid = startBuild(null, 45);
+    hybrid.vtol.motors = { ...hybrid.vtol.motors, frontL: { tilt: 'forward' }, frontR: { tilt: 'forward' } };
+    assert.deepEqual(await written(hybrid, usedFc, 0, 0), [30, 50]);
+    for (const preset of [40, 41, 44]) assert.deepEqual(await written(startBuild(null, preset), usedFc, 0, 0), [0, 0], `tail sitter ${preset}: timed`);
+});
+
+test('a switch set later in the Modes tab: the timers the wizard gives this VTOL', async () => {
+    for (const [preset, want] of [[38, [30, 50]], [39, [30, 50]], [45, [50, 50]], [40, [0, 0]], [44, [0, 0]]]) {
+        const fc = new Fc();
+        await wizard(fc, runOf(startBuild(null, preset)));
+        // a tilt rotor has its timers from the wizard; back to the default they are set the same
+        fc.ram.mixers.forEach((m) => { m.settings[TIMER] = 0; });
+        fc.rom = clone(fc.ram);
+        await applyVtolSwitch({ channel: 8, low: 1300, high: 1700 }, { conditions: clone(fc.ram.conditions), current: null, others: [], ranges: [], maxRanges: RANGES, profile: 0, rules: [], ...RADIO }, fc.io);
+        assert.deepEqual(fc.rom.mixers.map((m) => m.settings[TIMER]), want, `preset ${preset}`);
+    }
+});
+
+test('a tail sitter set up after a tilt rotor: the timed switch does not take over its time to hover', async () => {
+    const fc = new Fc(timers(usedFc, 0, 0)); // with a switch of ours
+    await wizard(fc, runOf(plane));
+    assert.deepEqual(fc.rom.mixers.map((m) => m.settings[TIMER]), [30, 50]);
+    await wizard(fc, runOf(wing));
+    const own = readVtolSwitch(fc.rom.conditions, fc.rom.ranges);
+    assert.deepEqual([own.controller, own.toFixedWing, own.toHover], [false, 5000, 2000]);
+    assert.deepEqual(fc.rom.mixers.map((m) => m.settings[TIMER]), [30, 50], 'left as they are');
+});
+
+test('transition: every layout with a tilting motor has the ramp, the others neither it nor the dynamic mixer', async () => {
+    const hybrid = startBuild(null, 45);
+    hybrid.vtol.motors = { ...hybrid.vtol.motors, frontL: { tilt: 'forward' }, frontR: { tilt: 'forward' } };
+    for (const [name, build, tilts] of [['tilt tricopter', plane, true], ['tilt quad', startBuild(null, 39), true], ['quadplane, front motors tilt', hybrid, true],
+        ['quadplane', startBuild(null, 45), false], ['tail sitter', wing, false], ['X-wing', startBuild(null, 44), false]]) {
+        const fc = new Fc(timers(handMade, 50, 50));
+        const { fullPower } = await wizard(fc, runOf(build));
+        assert.deepEqual(transition(fc.rom), tilts ? [[1, 2000, 50], [1, 600, 50]] : [[0, 0, 50], [0, 0, 50]], name);
+        assert.deepEqual([MINIMUM.map((k) => fc.rom.shared[k]), fullPower], [tilts ? [100, 100, 100] : [30, 20, 40], tilts], name);
+    }
+});
+
+test('transition: a restore after the whole run brings the values of the earlier setup back', async () => {
+    const used = timers(usedFc, 20, 0);
+    const fc = new Fc(used);
+    const kept = {};
+    await wizard(fc, runOf(plane), kept);
+    assert.deepEqual(transition(fc.rom), [[1, 1600, 20], [1, 600, 50]]);
+    await restoreVtol(kept.backup, fc.io);
+    assert.deepEqual(transition(fc.rom), [[1, 7000, 20], [1, 7000, 0]], 'as it was, not fitted to the timer');
+    assert.deepEqual(MINIMUM.map((k) => fc.rom.shared[k]), [30, 20, 40]);
+    assert.deepEqual(fc.rom, new Fc(used).rom);
+});
+
+/*
+ * A run begun before the wizard wrote the ramp and the minimums: its backup does not have them, and
+ * its first write left them alone. The timeout is only read.
+ */
+const TIMEOUT = 'mixer_vtol_transition_airspeed_timeout_ms';
+const NEW_SETTINGS = [RAMP, TIMEOUT, ...MINIMUM];
+function oldBackup(backup) {
+    const b = clone(backup);
+    [b.settings, ...b.profiles.map((p) => p.settings)].forEach((s) => NEW_SETTINGS.forEach((name) => { delete s[name]; }));
+    return b;
+}
+const differentRamps = (ram) => {
+    usedFc(ram);
+    ram.mixers.forEach((m, i) => Object.assign(m.settings, { [RAMP]: [7000, 3000][i], [TIMEOUT]: [0, 9000][i] }));
+};
+const oldProvisional = (run) => run.provisional.map((p) => {
+    const { [RAMP]: ramp, ...settings } = p.settings;
+    return { ...p, settings: { ...settings, [DYNAMIC]: 0 } };
+});
+
+for (const [name, again] of [['written again', true], ['going on with the checks', false]]) {
+    test(`a run of an older version, ${name}: cut off at any call, a restore brings the settings back its backup did not have`, async () => {
+        const run = runOf(plane);
+        const before = new Fc(differentRamps).rom;
+        // the FC and the backup as the older version left them; fail from call n on, counted from here
+        const goOn = async (n) => {
+            const fc = new Fc(differentRamps);
+            const kept = {};
+            const keep = (b) => { kept.backup = clone(b); };
+            await writeProvisionalVtol({ backup: null, profiles: oldProvisional(run), keep }, fc.io);
+            assert.deepEqual(transition(fc.rom).map((v) => v[1]), [7000, 3000]);
+            kept.backup = oldBackup(kept.backup);
+            const start = fc.calls;
+            fc.fail = (i) => i >= start + n && 'before';
+            const end = again ? wizard(fc, run, kept) : writeFinalVtol({ backup: clone(kept.backup), profiles: run.profiles, servoConfigs: run.mixers[0].servos,
+                conditions: [], kind: fixedWingKind(run.gen.build.tail), radio: RADIO, keep }, fc.io);
+            const error = await end.then(() => null, (e) => e);
+            fc.fail = () => false;
+            return { fc, kept, error, calls: fc.calls - start };
+        };
+        const whole = await goOn(Infinity);
+        assert.equal(whole.error, null);
+        assert.deepEqual(transition(whole.fc.rom), [[1, 2000, 30], [1, 600, 50]]);
+        assert.deepEqual(whole.fc.rom.mixers.map((m) => m.settings[TIMEOUT]), [0, 9000]);
+        assert.deepEqual(whole.kept.backup.profiles.map((p) => p.settings[TIMEOUT]), [0, 9000], 'for the note on the apply page');
+        await restoreVtol(whole.kept.backup, whole.fc.io);
+        assert.deepEqual(whole.fc.rom, before, 'after the whole run');
+        for (let n = 1; n <= whole.calls; n++) {
+            const { fc, kept, error } = await goOn(n);
+            assert.ok(error, `call ${n}`);
+            await restoreVtol(kept.backup, fc.io);
+            assert.deepEqual(fc.rom, before, `call ${n}`);
+        }
+    });
+}
+
+test('transition: a tilt rotor on a board without the controller is written without its settings', async () => {
+    const fc = new Fc(timers(usedFc, 0, 0), { controller: false });
+    const kept = {};
+    const before = clone(fc.rom);
+    const { fullPower } = await wizard(fc, runOf(plane), kept);
+    assert.equal(fullPower, false);
+    assert.deepEqual(fc.rom.mixers.map((m) => m.settings.platform_type), [1, 3]);
+    const names = Object.keys({ ...fc.rom.shared, ...fc.rom.mixers[0].settings, ...fc.rom.mixers[1].settings });
+    assert.deepEqual(names.filter((n) => /^(mixer_)?vtol_/.test(n)), []);
+    assert.deepEqual(fc.rom.mixers.map((m) => m.settings[TIMER]), [0, 0], 'the timer would only make the switch slower there');
+    const own = readVtolSwitch(fc.rom.conditions, fc.rom.ranges);
+    assert.deepEqual([own.controller, own.toHover], [false, 2000]);
+    await restoreVtol(kept.backup, fc.io);
+    assert.deepEqual(fc.rom, before);
 });
 
 /* ---------------- motor reorder of a finished VTOL ---------------- */

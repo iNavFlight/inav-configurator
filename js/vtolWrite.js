@@ -32,17 +32,23 @@ import { sameConfig, sameLogicCondition, sameMotorRule, sameRule, usedRules } fr
 import { isTiltOrdered } from './vtolBuild.js';
 import { reorderMotorRulesByIndex } from './motorReorder.js';
 import { VTOL_BOX, applyVtolSwitch, changesProfile, differs, isHoverPlatform, isUsedRange, planVtolSwitch, readVtolSwitch, refuse, sameSwitch, selectProfile,
-    writeConditions } from './vtolSwitch.js';
+    writeConditions, transitionTimer, RAMP_PER_TIMER, hasAutotransition } from './vtolSwitch.js';
 
 const AIRPLANE = 0;
 const HOVER = 1;
 
-// Settings per mixer profile this module, the profiles of js/vtolBuild.js or the VTOL switch write
+// Settings per mixer profile this module, the profiles of js/vtolBuild.js or the VTOL switch write,
+// and the airspeed timeout, only read for the apply page
 const PROFILE_SETTINGS = ['platform_type', 'model_preview_type', 'has_flaps', 'motor_direction_inverted', 'motorstop_on_low',
     'mixer_control_profile_linking', 'tailsitter_orientation_offset', 'mixer_automated_switch', 'mixer_switch_trans_timer',
-    'mixer_vtol_transition_dynamic_mixer', 'mixer_vtol_manualswitch_autotransition_controller',
+    'mixer_vtol_transition_dynamic_mixer', 'mixer_vtol_transition_scale_ramp_time_ms', 'mixer_vtol_manualswitch_autotransition_controller',
+    'mixer_vtol_transition_airspeed_timeout_ms',
     'transition_pid_mmix_multiplier_roll', 'transition_pid_mmix_multiplier_pitch', 'transition_pid_mmix_multiplier_yaw'];
-const SHARED_SETTINGS = ['vtol_autotransition_always', 'airmode_type'];
+// Lift and control the dynamic mixer keeps at the least in the transition, both directions: all of it,
+// as without the dynamic mixer. A lower value of an earlier setup would come to life with it: less
+// lift on the way to the airplane, before the wing carries.
+const FULL_POWER = { vtol_transition_lift_min_percent: 100, vtol_transition_mc_authority_min_percent: 100, vtol_transition_fw_authority_min_percent: 100 };
+const SHARED_SETTINGS = ['vtol_autotransition_always', 'airmode_type', ...Object.keys(FULL_POWER)];
 // A forward motor that runs only in the transition (throttle -1.05 to -2) wants airmode_type
 // STICK_CENTER, never THROTTLE_THRESHOLD (docs/VTOL.md, motor transition mixing)
 const AIRMODE = { STICK_CENTER: 0, THROTTLE_THRESHOLD: 1 };
@@ -93,11 +99,36 @@ async function checkProfile({ settings, motorRules, servoRules }, io) {
     if (servos.length !== servoRules.length || !servos.every((r, i) => sameRule(r, servoRules[i]))) throw differs('servoRules');
 }
 
-// Writes and saves both profiles and ends in the profile `active`
-async function writeProfiles(profiles, active, io) {
+/*
+ * Settings of js/vtolBuild.js vtolProfiles() for this FC.
+ * supported: the board has the transition controller (USE_AUTO_TRANSITION, more than 512 KB flash);
+ * without it none of its settings exist.
+ * timer: mixer_switch_trans_timer of the profile. It ends the transition and stays the user's: the
+ * ramp ends after 80 % of it at the latest, so the tilt servos stand before the profile changes. The
+ * lift motors follow the same ramp, a shorter one keeps them together. At 0 there would be no
+ * transition: it gets the time of a tilt rotor for this profile (index). Without a ramp nothing
+ * tilts, and the timer is left to the VTOL switch (js/vtolSwitch.js prepareProfiles).
+ */
+const RAMP = 'mixer_vtol_transition_scale_ramp_time_ms';
+const TIMER = 'mixer_switch_trans_timer';
+function fitTransition(settings, { supported, timer, index }) {
+    if (!supported) return Object.fromEntries(Object.entries(settings).filter(([name]) => !name.startsWith('mixer_vtol_')));
+    if (!settings[RAMP]) return settings;
+    const time = timer || transitionTimer(index, settings[RAMP]);
+    return { ...settings, [TIMER]: time, [RAMP]: Math.min(settings[RAMP], time * RAMP_PER_TIMER) };
+}
+
+// index: of the active profile
+const fitToFc = async (settings, io, index) => fitTransition(settings, { supported: await hasAutotransition(io), timer: await io.getSetting(TIMER), index });
+
+// Writes and saves both profiles and ends in the profile `active`. fit(settings, io, index): what to
+// write into the active profile (index) instead
+async function writeProfiles(wanted, active, io, fit = (settings) => settings) {
+    const profiles = [];
     for (const index of [AIRPLANE, HOVER]) {
-        const { settings, motorRules, servoRules } = profiles[index];
         await selectProfile(index, io);
+        profiles[index] = { ...wanted[index], settings: await fit(wanted[index].settings, io, index) };
+        const { settings, motorRules, servoRules } = profiles[index];
         await writeSettings(settings, io);
         const slots = (await io.readMotorRules()).length;
         for (let i = 0; i < slots; i++) await io.writeMotorRule({ index: i, ...(motorRules[i] ?? NO_MOTOR) });
@@ -190,6 +221,24 @@ async function readProfiles(io) {
     return { profiles, controls };
 }
 
+/*
+ * A run begun with an older version of this module: its backup lacks the settings only this one
+ * writes. The older one never wrote them, so the FC still has the user's values. Needs the ranges
+ * that change the profile gone, as every profile change here.
+ */
+async function completeBackup(b, keep, io) {
+    const missing = (names, saved) => readSettings(names.filter((name) => !(name in saved)), io);
+    const shared = await missing(SHARED_SETTINGS, b.settings);
+    const perProfile = Object.keys(await missing(PROFILE_SETTINGS, b.profiles[AIRPLANE].settings)); // none on a board without them
+    if (!perProfile.length && !Object.keys(shared).length) return;
+    Object.assign(b.settings, shared);
+    for (const index of perProfile.length ? [AIRPLANE, HOVER] : []) {
+        await selectProfile(index, io);
+        Object.assign(b.profiles[index].settings, await readSettings(perProfile, io));
+    }
+    keep(b);
+}
+
 // Everything as in the backup, read back, saved. The caller reboots.
 async function restoreVtol(backup, io) {
     if (await io.isArmed()) throw refuse([{ code: 'ARMED' }]);
@@ -244,10 +293,11 @@ async function writeProvisionalVtol({ backup, profiles, keep }, io) {
             Object.assign(b, await readProfiles(io));
             keep(b);
         }
+        if (backup) await completeBackup(b, keep, io);
         await writeAllConditions(start.conditions, io);
         // those of a last write that was cut off
         if (backup) await writeServoConfigs(b.servoConfig.map((c, index) => ({ ...c, index })), io);
-        await writeProfiles(profiles, AIRPLANE, io);
+        await writeProfiles(profiles, AIRPLANE, io, fitToFc);
         await selectControlProfile(AIRPLANE, io);
         await io.save();
     });
@@ -267,7 +317,7 @@ async function writeProvisionalVtol({ backup, profiles, keep }, io) {
  * and the logic conditions as they are now, with what the user has changed since the first write.
  * Ends saved in the airplane profile. Returns { tuning: the changed flight values [[kind, changes]],
  * airmode: true if airmode_type was changed to STICK_CENTER, autotransition: true if the controller
- * of a tail sitter was on }.
+ * of a tail sitter was on, fullPower: true if one of FULL_POWER was changed }.
  */
 async function writeFinalVtol({ backup, profiles, servoConfigs, conditions, kind, radio, keep }, io) {
     if (await io.isArmed()) throw refuse([{ code: 'ARMED' }]);
@@ -279,12 +329,14 @@ async function writeFinalVtol({ backup, profiles, servoConfigs, conditions, kind
     const tuning = [];
     let airmode = false;
     let autotransition = false;
+    let fullPower = false;
     await orRestore(backup, io, async () => {
         await io.writeRanges(others);
+        await completeBackup(backup, keep, io);
         await writeServoConfigs(servoConfigs, io);
         conditions.forEach(({ index, ...c }) => { all[index] = c; });
         await writeAllConditions(all, io);
-        await writeProfiles(profiles, AIRPLANE, io);
+        await writeProfiles(profiles, AIRPLANE, io, fitToFc);
         for (const [index, name, always] of [[HOVER, 'hover', HOVER_CONTROL], [AIRPLANE, kind, {}]]) {
             await selectControlProfile(index, io);
             const changes = tuningChanges(name, await readSettings(CONTROL_SETTINGS[index], io));
@@ -294,6 +346,11 @@ async function writeFinalVtol({ backup, profiles, servoConfigs, conditions, kind
         if (hasTransitionMotor(profiles) && await io.getSetting('airmode_type') === AIRMODE.THROTTLE_THRESHOLD) {
             await writeSettings({ airmode_type: AIRMODE.STICK_CENTER }, io);
             airmode = true;
+        }
+        if (profiles[HOVER].settings[RAMP] && await hasAutotransition(io)) {
+            const now = await readSettings(Object.keys(FULL_POWER), io);
+            fullPower = Object.entries(FULL_POWER).some(([name, value]) => now[name] !== value);
+            await writeSettings(FULL_POWER, io);
         }
         if (profiles[HOVER].settings.tailsitter_orientation_offset) {
             const always = !!await io.getSetting('vtol_autotransition_always');
@@ -311,7 +368,7 @@ async function writeFinalVtol({ backup, profiles, servoConfigs, conditions, kind
         // saved is the airplane, what is active does not matter
         if ((await io.readProfiles()).mixer !== AIRPLANE) await io.selectProfile(AIRPLANE);
     });
-    return { tuning, airmode, autotransition };
+    return { tuning, airmode, autotransition, fullPower };
 }
 
 /*
@@ -382,4 +439,4 @@ const mixerIo = (call) => ({
     },
 });
 
-export { writeProvisionalVtol, writeFinalVtol, restoreVtol, reorderVtolMotors, latestSwitch, hadAutotransition, vtolSwitchProblems, mixerIo };
+export { writeProvisionalVtol, writeFinalVtol, restoreVtol, reorderVtolMotors, latestSwitch, hadAutotransition, vtolSwitchProblems, mixerIo, fitTransition, FULL_POWER, RAMP as TRANSITION_RAMP, TIMER as TRANSITION_TIMER_SETTING };
