@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Mixer presets 35 "Flying Wing with rudder", 36 "Flying Wing with differential thrust
- * and rudder", 37 "Airplane with differential thrust without rudder", the servo
+ * Mixer presets 35 "Flying Wing with rudder, single engine", 36 "Flying Wing with rudder, two engines
+ * or more", 37 "Airplane without rudder, two engines or more", the servo
  * wizard's tail option "flying wing with rudder" and its rudder in a fin on the rear
  * centre body (3D model and 2D avatar); the winglets stay static wing tips.
  *
@@ -42,11 +42,11 @@ const movableIds = (d) => d.parts.filter((p) => p.movable).map((p) => p.id).sort
 describe('presets 35, 36, 37 in js/model.js', () => {
     const ELEVONS_AND_RUDDER = [[1, ROLL, 50], [1, PITCH, 50], [2, ROLL, -50], [2, PITCH, 50], [3, YAW, 100]];
     const EXPECTED = {
-        35: { name: 'Flying Wing with rudder', model: 'flying_wing', image: 'flying_wing',
+        35: { name: 'Flying Wing with rudder, single engine', model: 'flying_wing', image: 'flying_wing',
             motors: [[1, 0, 0, 0]], servos: ELEVONS_AND_RUDDER, hasFlaps: undefined },
-        36: { name: 'Flying Wing with differential thrust and rudder', model: 'flying_wing', image: 'flying_wing',
+        36: { name: 'Flying Wing with rudder, two engines or more', model: 'flying_wing', image: 'flying_wing',
             motors: [[1, 0, 0, 0.1], [1, 0, 0, -0.1]], servos: ELEVONS_AND_RUDDER, hasFlaps: undefined },
-        37: { name: 'Airplane with differential thrust without rudder', model: 'rudderless_plane', image: 'airplane_norudder',
+        37: { name: 'Airplane without rudder, two engines or more', model: 'rudderless_plane', image: 'airplane_norudder',
             motors: [[1, 0, 0, 0.3], [1, 0, 0, -0.3]], servos: [[1, PITCH, 100], [2, ROLL, 100], [3, ROLL, 100]], hasFlaps: true },
     };
 

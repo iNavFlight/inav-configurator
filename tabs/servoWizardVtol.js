@@ -127,7 +127,7 @@ function switchProblems() {
     const { modesAnd, ranges: { length: maxRanges }, radio } = W.vtol.fc;
     const { current, conditions, ranges } = switchAfter();
     if (!current) return [];
-    const lc = planLogicConditions(runGen().lcBuild, conditions, lastLogic());
+    const lc = planLogicConditions(runGen().lcBuild, conditions, lastLogic(), W.otherRules);
     [...lc.conditions, ...lc.clears].forEach((c) => { conditions[c.index] = c; });
     const rules = W.gen.vtol.profiles.flatMap((p) => p.surfaces).flatMap((s) => s.rules).map((r) => ({ input: r.input, rate: r.weight, condition: -1 }));
     return [

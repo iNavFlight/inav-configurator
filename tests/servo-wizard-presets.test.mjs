@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 /**
  * Servo wizard for every enabled fixed-wing preset of js/model.js (W5, W6):
- *   8 Flying Wing, 27 Flying Wing with differential thrust, 35 Flying Wing with rudder,
- *   36 Flying Wing with differential thrust and rudder, 14 Airplane,
- *   26 Airplane with differential thrust, 28 Airplane V-tail, 34 Airplane V-tail
- *   with differential thrust, 29 Airplane V-tail (single aileron servo),
- *   30 Airplane without rudder, 37 Airplane with differential thrust without rudder.
+ *   one motor: 8 Flying Wing, 35 Flying Wing with rudder, 14 Airplane with tail, 28 Airplane with V-tail,
+ *   29 the same with a single aileron servo, 30 Airplane without rudder;
+ *   two motors: 27, 36, 26, 34 and 37 in the same order (29 has none).
  * Expected values are written by hand:
  *   - servo functions (which inputs each servo follows) and motor rules copied from
  *     js/model.js (presets 8, 27, 35, 36, 14, 26, 28, 34, 29, 30, 37);
@@ -219,11 +217,12 @@ describe('motor rules', () => {
         assert.deepEqual(planMotorRules({ tail: 'none', drive: 'twin' }, []), { rules: [m(1, 0, 0, 0.1), m(1, 0, 0, -0.1)], write: true, slots: 2 });
     });
 
-    test('tuned twin rules (yaw +/-, motor 1 positive) are kept; reversed ones are replaced', () => {
+    test('tuned twin rules that steer both ways are kept in any order; one-way ones are replaced', () => {
         const tuned = [m(1, 0, 0, 0.2), m(1, 0, 0, -0.2)];
         assert.deepEqual(planMotorRules({ drive: 'twin' }, tuned), { rules: tuned, write: false, slots: 0 });
         const reversed = [m(1, 0, 0, -0.3), m(1, 0, 0, 0.3)];
-        assert.deepEqual(planMotorRules({ drive: 'twin' }, reversed).rules, [m(1, 0, 0, 0.3), m(1, 0, 0, -0.3)]);
+        assert.deepEqual(planMotorRules({ drive: 'twin' }, reversed), { rules: reversed, write: false, slots: 0 });
+        assert.deepEqual(planMotorRules({ drive: 'twin' }, [m(1, 0, 0, 0.3), m(1, 0, 0, 0.3)]).rules, [m(1, 0, 0, 0.3), m(1, 0, 0, -0.3)]);
     });
 
     test('back to one motor: slot 2 is written unused; no drive leaves the motor rules alone', () => {

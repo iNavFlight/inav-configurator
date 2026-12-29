@@ -19,7 +19,7 @@
  *   io.isArmed()                  -> Promise<boolean>
  */
 
-import { SW_INPUT, ruleActive, inputValue, sameLogicCondition as sameLogicConditionFields } from './servoWizardGenerator.js';
+import { SW_INPUT, ruleActive, inputValue, sameLogicCondition as sameLogicConditionFields, sameMotorRule } from './servoWizardGenerator.js';
 
 // Distance from middle a servo is driven to while identifying, chosen on the safety page.
 // Small by default: a servo that is not centred, or a function whose end stop is near 1500 us
@@ -540,13 +540,6 @@ function sameRule(a, b) {
 // Field by field, flags included
 function sameLogicCondition(a, b) {
     return sameLogicConditionFields(a, b) && (a.flags || 0) === (b.flags || 0);
-}
-
-// Motor rules as the configurator reads them back (MotorMixRule.fromMsp: 3 decimals).
-// tolerance in thousandths
-function sameMotorRule(a, b, tolerance = 0) {
-    const eq = (x, y) => Math.abs(Math.round((+x || 0) * 1000) - Math.round((+y || 0) * 1000)) <= tolerance;
-    return eq(a.throttle, b.throttle) && eq(a.roll, b.roll) && eq(a.pitch, b.pitch) && eq(a.yaw, b.yaw);
 }
 
 /*

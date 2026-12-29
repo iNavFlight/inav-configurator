@@ -8153,7 +8153,7 @@
         "message": "The surface of the unlocked slider is marked. Click a surface to go to its box."
     },
     "servoDeflectionsIntro": {
-        "message": "Unlock slider to move the control surface in required position. Beyond 1000..2000 us, enter the value as a number (500..2500 us)."
+        "message": "Click a value: the servo goes there slowly and its slider is free. Another click locks it again, and the servo goes back slowly. Beyond 1000..2000 us, enter the value as a number (500..2500 us)."
     },
     "servoDeflectionsSaveTitle": {
         "message": "Save"
@@ -8172,9 +8172,6 @@
     },
     "servoDeflectionsNoBuild": {
         "message": "Run the servo wizard first: the Throws Wizard works on the servos of the mixer it wrote."
-    },
-    "servoDeflectionsLock": {
-        "message": "Lock"
     },
     "servoDeflectionsAutotrim": {
         "message": "Outside 1300..1700 us: with \"Continuously trim servos on Fixed Wing\" switched on, the flight controller moves this neutral point back into that range in flight."
@@ -8369,16 +8366,16 @@
         "message": "twin tractor"
     },
     "servoWizardTwinNote": {
-        "message": "The wizard writes two motor rules with differential thrust on yaw, as the INAV preset. Motor 1 is the left motor."
+        "message": "The motor rules carry the differential thrust on yaw. In new rules motor 1 is the left motor."
     },
     "servoWizardMotorRulesChange": {
         "message": "The motor mixer changes from $1 to $2 motors. The servo outputs move with it, so the wizard saves the new motor rules with the provisional mixer and reboots before it moves any servo."
     },
     "servoWizardMotorRulesRewrite": {
-        "message": "The wizard writes the motor rules of the matching INAV preset (motor 1 with positive yaw)."
+        "message": "The wizard rewrites the motor rules: one per motor, the yaw weight from the differential thrust."
     },
     "servoWizardControlTwin": {
-        "message": "Differential thrust cannot be checked here: the motors only run under power when armed. Check it on the bench with the propellers removed: armed, yaw right must speed up the left motor (motor $1, with motor_direction_inverted OFF)."
+        "message": "Differential thrust cannot be checked here: the motors only run under power when armed. Check it on the bench with the propellers removed: armed, yaw right must speed up the left motor (motor $1)."
     },
     "servoWizardApplyMotors": {
         "message": "The motor mixer is saved with $1 motor(s)."
@@ -8418,6 +8415,15 @@
     },
     "servoWizardMotorLockNote": {
         "message": "Uses 4 logic conditions: throttle is held at idle until the mast channel has been above 1700 us for 2 s. Limitation: this holds throttle at idle, it cannot stop the motor. Set throttle_idle = 0, then idle means motor off; otherwise the motor turns at idle while the mast is in (with the stick low it stops, except in failsafe and autonomous modes)."
+    },
+    "servoWizardDiffThrust": {
+        "message": "Differential thrust"
+    },
+    "servoWizardDiffThrustHelp": {
+        "message": "Yaw weight of the motor rules (30 % = 0.3), 0 = off. Without propellers, armed, in MANUAL: right rudder must speed up the left motor. With three or more motors, 0 % loses the motors' sides and the slider stays locked."
+    },
+    "servoWizardDiffThrustLocked": {
+        "message": "Three or more motors without yaw weights: the yaw values in the Mixer tab must give the sides of the motors first."
     },
     "servoWizardResult": {
         "message": "Result"
@@ -8828,7 +8834,7 @@
         "message": "No status from the flight controller: the servos were released and follow the mixer."
     },
     "servoWizardControlIntro": {
-        "message": "The new mixer is active in RAM. Click a function: from neutral, every surface it moves goes the full $1 µs of the safety page in its direction, never beyond the endpoints (spoilers, gear, mast and free channels their share of it), and the model shows where each surface must go. This checks directions and assignment only: these are not the real throws, the Throws Wizard sets those afterwards. Compare and confirm each function. No radio needed; with a radio already set up, release the servos and check the sticks and switches as well."
+        "message": "The new mixer is active in RAM. Click a function: from neutral, every surface it moves goes the full $1 µs of the safety page in its direction, never beyond the endpoints (spoilers, gear, mast and free channels their share of it), and the model shows where each surface must go. This checks directions and assignment only: these are not the real throws, the Throws Wizard sets those afterwards. Compare and confirm each function with the switch next to it; the servos then go on to the next open one. No radio needed; with a radio already set up, release the servos and check the sticks and switches as well."
     },
     "servoWizardCheck_rollRight": {
         "message": "Roll stick right"
@@ -9009,6 +9015,9 @@
     },
     "servoWizardLeaveRestoring": {
         "message": "Servo wizard: restoring the state from before the run first, please wait."
+    },
+    "servoWizardSaving": {
+        "message": "Device - <span style=\"color: red\">Saving settings</span><br>The flight controller reboots afterwards."
     },
     "servoWizardRebootPending": {
         "message": "Servo wizard: saved, but the flight controller was not rebooted. Outputs and FLAPERON only change after a reboot."

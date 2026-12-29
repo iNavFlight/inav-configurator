@@ -7113,7 +7113,7 @@
         "message": "Die Fläche des entsperrten Schiebers ist markiert. Ein Klick auf eine Fläche springt zu ihrem Kästchen."
     },
     "servoDeflectionsIntro": {
-        "message": "Schieber entsperren, um die Steuerfläche in die gewünschte Position zu fahren. Werte außerhalb 1000..2000 µs als Zahl eingeben (500..2500 µs)."
+        "message": "Klicke auf einen Wert: Der Servo fährt langsam dorthin, und sein Schieber ist frei. Ein weiterer Klick sperrt ihn wieder, und der Servo fährt langsam zurück. Werte außerhalb 1000..2000 µs als Zahl eingeben (500..2500 µs)."
     },
     "servoDeflectionsSaveTitle": {
         "message": "Speichern"
@@ -7132,9 +7132,6 @@
     },
     "servoDeflectionsNoBuild": {
         "message": "Erst den Servo Wizard durchlaufen: Der Throws Wizard arbeitet auf den Servos des Mixers, den er geschrieben hat."
-    },
-    "servoDeflectionsLock": {
-        "message": "Sperre"
     },
     "servoDeflectionsAutotrim": {
         "message": "Außerhalb 1300..1700 µs: Ist „Servos bei Flächenmodellen kontinuierlich trimmen“ eingeschaltet, holt der Flight Controller diesen Neutralpunkt im Flug in diesen Bereich zurück."
@@ -7329,16 +7326,16 @@
         "message": "zwei Motoren, ziehend"
     },
     "servoWizardTwinNote": {
-        "message": "Der Wizard schreibt zwei Motorregeln mit Differenzialschub über Gieren, wie das INAV-Preset. Motor 1 ist der linke Motor."
+        "message": "Die Motorregeln tragen den Differenzschub über Gieren. In neuen Regeln ist Motor 1 der linke Motor."
     },
     "servoWizardMotorRulesChange": {
         "message": "Der Motormischer ändert sich von $1 auf $2 Motoren. Damit verschieben sich die Servo-Ausgänge, deshalb speichert der Wizard die neuen Motorregeln mit dem vorläufigen Mischer und startet den FC neu, bevor er ein Servo bewegt."
     },
     "servoWizardMotorRulesRewrite": {
-        "message": "Der Wizard schreibt die Motorregeln des passenden INAV-Presets (Motor 1 mit positivem Gieren)."
+        "message": "Der Wizard schreibt die Motorregeln neu: eine je Motor, das Yaw-Gewicht aus dem Differenzschub."
     },
     "servoWizardControlTwin": {
-        "message": "Den Differenzialschub kann der Wizard hier nicht prüfen: Die Motoren laufen nur scharfgeschaltet unter Last. Prüfe ihn am Bench ohne Propeller: scharfgeschaltet muss Gieren rechts den linken Motor (Motor $1, bei motor_direction_inverted OFF) schneller machen."
+        "message": "Den Differenzschub kann der Wizard hier nicht prüfen: Die Motoren laufen nur scharfgeschaltet unter Last. Prüfe ihn am Bench ohne Propeller: scharfgeschaltet muss Gieren rechts den linken Motor (Motor $1) schneller machen."
     },
     "servoWizardApplyMotors": {
         "message": "Der Motormischer wird mit $1 Motor(en) gespeichert."
@@ -7378,6 +7375,15 @@
     },
     "servoWizardMotorLockNote": {
         "message": "Nutzt 4 Logic Conditions: Das Gas bleibt auf Leerlauf, bis der Mast-Kanal 2 s über 1700 µs war. Grenze: Das hält das Gas auf Leerlauf, es stoppt den Motor nicht. throttle_idle = 0 setzen, dann heißt Leerlauf Motor aus; sonst dreht der Motor bei eingefahrenem Mast im Leerlauf (Gas unten stoppt ihn, außer im Failsafe und in Auto-Modi)."
+    },
+    "servoWizardDiffThrust": {
+        "message": "Differenzschub"
+    },
+    "servoWizardDiffThrustHelp": {
+        "message": "Yaw-Gewicht der Motorregeln (30 % = 0,3), 0 = aus. Ohne Propeller, scharf, in MANUAL: Seitenruder rechts muss den linken Motor schneller machen. Bei drei und mehr Motoren gehen mit 0 % die Seiten der Motoren verloren, der Regler bleibt dann gesperrt."
+    },
+    "servoWizardDiffThrustLocked": {
+        "message": "Drei oder mehr Motoren ohne Yaw-Gewichte: Erst müssen die Yaw-Werte im Mixer-Tab die Seiten der Motoren festlegen."
     },
     "servoWizardResult": {
         "message": "Ergebnis"
@@ -7788,7 +7794,7 @@
         "message": "Kein Status vom Flugcontroller: Die Servos wurden freigegeben und folgen dem Mischer."
     },
     "servoWizardControlIntro": {
-        "message": "Der neue Mischer ist im RAM aktiv. Klicke eine Funktion an: Aus der Neutralstellung fährt jede Fläche, die sie bewegt, die vollen $1 µs der Safety-Seite in ihre Richtung, nie über die Endpunkte hinaus (Störklappen, Fahrwerk, Mast und freie Kanäle ihren Anteil davon), und das Modell zeigt, wohin jede Fläche muss. Geprüft werden nur Richtung und Zuordnung: Das sind nicht die echten Ausschläge, die stellt danach der Throws Wizard ein. Vergleiche und bestätige jede Funktion. Eine Funke ist nicht nötig; ist sie schon eingerichtet, gib die Servos frei und prüfe zusätzlich Knüppel und Schalter."
+        "message": "Der neue Mischer ist im RAM aktiv. Klicke eine Funktion an: Aus der Neutralstellung fährt jede Fläche, die sie bewegt, die vollen $1 µs der Safety-Seite in ihre Richtung, nie über die Endpunkte hinaus (Störklappen, Fahrwerk, Mast und freie Kanäle ihren Anteil davon), und das Modell zeigt, wohin jede Fläche muss. Geprüft werden nur Richtung und Zuordnung: Das sind nicht die echten Ausschläge, die stellt danach der Throws Wizard ein. Vergleiche und bestätige jede Funktion mit dem Schalter daneben; danach fahren die Servos zur nächsten offenen Funktion. Eine Funke ist nicht nötig; ist sie schon eingerichtet, gib die Servos frei und prüfe zusätzlich Knüppel und Schalter."
     },
     "servoWizardCheck_rollRight": {
         "message": "Querruderknüppel rechts"
@@ -7969,6 +7975,9 @@
     },
     "servoWizardLeaveRestoring": {
         "message": "Servo-Wizard: Stelle zuerst den Stand von vor dem Lauf wieder her, bitte warten."
+    },
+    "servoWizardSaving": {
+        "message": "Gerät - <span style=\"color: red\">Speichere Einstellungen</span><br>Danach startet der FC neu."
     },
     "servoWizardRebootPending": {
         "message": "Servo-Wizard: gespeichert, aber der FC wurde nicht neu gestartet. Ausgänge und FLAPERON ändern sich erst nach einem Neustart."

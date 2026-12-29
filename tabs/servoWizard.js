@@ -44,7 +44,7 @@ import {
     buildMixer, checkAssignment, controlChecks, endStopServos, isEndStop, provisionalMixer, planLogicConditions, endpointMemory,
     radioChannelPlan, rcChannelsInRules, skipElements, skipChoices, gimbalAxisChoices, throwsMemory, differentialOf,
     normalizeBuild, DIFFERENTIAL, TAIL, isFlyingWing, SPOILER, DRIVE, GIMBAL_SOURCE, SW_LIMITS,
-    presetFor, presetAirframe, startBuild, planMotorRules, usedMotorRules, motorOutputCount, drivesFor, isTwin, isMast, isTailsitter,
+    presetFor, presetAirframe, startBuild, planMotorRules, diffThrustFor, usedMotorRules, motorOutputCount, drivesFor, isTwin, isMast, isTailsitter,
 } from './../js/servoWizardGenerator';
 import { renderAvatar } from './../js/servoWizardAvatar';
 import {
@@ -128,6 +128,8 @@ const W = {
     watchdog: null,
     checks: {},
     ctrl: null,
+    reached: null,       // the check the servos were driven to (showCheck); null while driving and after a failed drive
+    notice: null,        // the "Saving settings" dialog (saving)
     pose: null,          // ControlPose of the check page
     pwmOutput: undefined, // feature PWM_OUTPUT_ENABLE, undefined = not known (preflight)
     enableOutput: false, // switched on on the build page, written with the provisional mixer
@@ -813,11 +815,20 @@ async function writePwmOutput(on) {
 // SITL: no servo pins and no airplane to look at; the model plays the airplane while identifying
 const isSitl = () => FC.CONFIG && FC.CONFIG.boardIdentifier === 'SITL';
 
+// The motor rules before the run (backup), else as on the FC: sides and ratio of twin motors
+const motorRulesBefore = () => (W.backup && W.backup.motorRules) || readMotorRulesPlain();
+
+// -1 with motor_direction_inverted, which turns the yaw mix round (mixer.c motorYawMultiplier;
+// MSP2_INAV_MIXER, read with the FC's state)
+function motorSign() {
+    return FC.MIXER_CONFIG.yawMotorDirection ? -1 : 1;
+}
+
 // Motor plan of a build against the FC's current motor rules, and the motor outputs at boot after it
 function motorPlanFor(build) {
     // a VTOL has its motors in both profiles, written by js/vtolWrite.js
     if (build.vtol) return { rules: [], slots: 0, write: false, outputs: LAYOUTS[build.vtol.layout].motors.length };
-    const plan = planMotorRules(build, readMotorRulesPlain());
+    const plan = planMotorRules(build, readMotorRulesPlain(), motorSign(), motorRulesBefore());
     return { ...plan, outputs: motorOutputCount(plan.rules, W.otherMotorRules) };
 }
 
@@ -883,15 +894,27 @@ const DRIVE_NAMES = {
     [DRIVE.EDF]: 'servoWizardDriveEdf',
 };
 
+// Differential thrust of two wing motors, 0..100 %; the label shows the value while dragging.
+// state: diffThrustFor(); locked: three or more motors whose sides the mixer does not give.
+function diffThrustRow({ percent, locked }) {
+    const id = 'servo-wizard-diffThrust';
+    const slider = inputRow(`<input type="range" id="${id}" data-field="diffThrust" value="${percent}" min="0" max="100" step="1" ${locked ? 'disabled' : ''}>`,
+        // as wide as the text field of the free channels; the value and % stay on one line
+        id, `${t('servoWizardDiffThrust')}: <span class="servo-wizard-diffThrust">${percent}</span>&nbsp;%`, t('servoWizardDiffThrustHelp'), 'number servo-wizard-text');
+    return slider + (locked ? noteP(t('servoWizardDiffThrustLocked')) : '');
+}
+
 // plan: motorPlanFor(b)
 function driveRows(b, plan) {
     const motorsNow = readMotorRulesPlain().length;
+    const thrust = isTwin(b.drive) ? diffThrustFor(b, motorRulesBefore()) : null;
     const sameCount = plan.rules.length === motorsNow;
     return [
         // only the drives that keep the mixer tab's preset (one motor or two)
         selectRow('drive', options(b.drive, drivesFor(b).map((d) => [d, t(DRIVE_NAMES[d])])),
             t('servoWizardDrive'), isTwin(b.drive) ? t('servoWizardTwinNote') : ''),
         isMast(b.drive) ? toggleRow('data-field', 'motorLock', b.motorLock, t('servoWizardMotorLock'), t('servoWizardMotorLockNote')) : '',
+        thrust ? diffThrustRow(thrust) : '',
         plan.write && !sameCount ? warningP(t('servoWizardMotorRulesChange', [motorsNow, plan.rules.length])) : '',
         plan.write && sameCount ? noteP(t('servoWizardMotorRulesRewrite')) : '',
     ].join('');
@@ -1168,7 +1191,7 @@ function planFinal() {
     const rg = runGen();
     const lcBackup = W.backup.logicConditions;
     const lc = planLogicConditions(rg.lcBuild, logicBeforeRun(readLogicConditionsPlain(), W.lcTouched, lcBackup),
-        lastLogic());
+        lastLogic(), W.otherRules);
     const planned = [...lc.conditions, ...lc.clears];
     const opts = { servoConfig: { ...W.backup.servoConfig }, previous: result?.endpoints, throws: result?.throws,
         rules: W.backup.servoRules ?? W.backup.profiles?.[0].servoRules, conditions: lc.ruleConditions };
@@ -1253,9 +1276,17 @@ function checksHtml(checks, name) {
     </div>`;
 }
 
+// rows: [{ move, moving, label, ok, confirmed, text, locked }], move and ok: data attributes. The
+// button moves the servos, the switch next to it confirms what they did: only once they show it
+const checkTable = (rows) => `<table class="servo-wizard-table">${rows.map(({ move, moving, label, ok, confirmed, text, locked }, i) => `<tr>
+      <td><a class="modal__button ${moving ? 'modal__button--main' : ''}" ${move}>${label}</a></td>
+      <td class="${locked ? 'is-disabled' : ''}"><input type="checkbox" class="toggle" id="servo-wizard-ok-${i}" ${ok} ${confirmed ? 'checked' : ''} ${locked ? 'disabled' : ''}>
+        <label for="servo-wizard-ok-${i}">${text}</label></td></tr>`).join('')}</table>`;
+
 function contentControl() {
     const checks = controlChecks(runGen());
     const allOk = checks.every((c) => W.checks[c.id]);
+    const posed = isPosed();
     const motors = W.motorPlan && W.motorPlan.write ? mmixLines(motorPlanWrites(W.motorPlan)) : [];
     const lines = W.mixer ? [...mixerSetLines(presetFor(W.build), WIZARD_HAS_FLAPS), ...motors, ...smixLines(W.mixer.rules),
         ...servoLines(runServoConfigs()), ...logicLines(W.lcWrites)] : [];
@@ -1264,11 +1295,15 @@ function contentControl() {
     <div class="servo-wizard-manual" ${manualMode.isOff() ? '' : 'style="display: none"'}>${warningP(t('servoWizardManualOff'))}</div>
     <p class="servo-wizard-hint">${t('servoWizardModelHintControl')}</p>
     ${twinWarning()}
-    ${checksHtml(checks, (c) => t('servoWizardCheck_' + c.id))}
+    ${checkTable(checks.map((c) => {
+        const moving = W.reached === c.id && posed;
+        return { move: `data-check="${c.id}"`, moving, label: t('servoWizardCheck_' + c.id), ok: `data-ok="${c.id}"`, confirmed: W.checks[c.id],
+            text: t('servoWizardCorrect'), locked: W.working || !(moving || W.checks[c.id]) };
+    }))}
     ${W.lc && W.lc.conditions.length && runGen().lcBuild.motorLock ? noteP(t('servoWizardControlMotorLock')) : ''}
-    ${noteP(t(isPosed() ? 'servoWizardPoseHeld' : 'servoWizardPoseReleased'))}
+    ${noteP(t(posed ? 'servoWizardPoseHeld' : 'servoWizardPoseReleased'))}
     <div class="servo-wizard-buttons">
-      ${button('release', t('servoWizardPoseRelease'), '', !isPosed())}
+      ${button('release', t('servoWizardPoseRelease'), '', !posed)}
       ${button('redo', t('servoWizardRedo'))}
       ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
       ${button('to-apply', t('servoWizardNext'), 'modal__button--main', !allOk)}
@@ -1368,7 +1403,8 @@ function render() {
     let html = '';
     if (W.leaving) {
         html += `<p class="servo-wizard-status note note_spacer">${t('servoWizardLeaving')}</p>`;
-    } else if (leavePlan(leaveState()).hold && !W.working) {
+    } else if (leavePlan({ ...leaveState(), busy: false }).hold) {
+        // what the FC holds, not whether it is talking: the note stays during an action (no jump)
         html += `<p class="servo-wizard-status note note_spacer">${t('servoWizardLockNote')}</p>`;
     }
     if (W.page === 'interrupted') {
@@ -1592,6 +1628,9 @@ function bindView() {
         W.build = normalizeBuild(b);
         render();
     });
+    $view.on('input.servoWizard', '#servo-wizard-diffThrust', function () {
+        $view.find('.servo-wizard-diffThrust').text(this.value);
+    });
     $view.on('change.servoWizard', '[data-factor]', function () {
         W.build.aileronFactors[+$(this).data('factor')] = +$(this).val();
         W.build = normalizeBuild(W.build);
@@ -1686,11 +1725,15 @@ function bindView() {
         const action = MOTOR_ACTIONS[name] || (isVtol() && VTOL_ACTIONS[name]) || ACTIONS[name];
         // every other action leaves the motor step: the motors stop at once, not after it
         if (W.page === 'motors' && !MOTOR_ACTIONS[name]) stopMotorStep();
-        if (action) userAction(action);
+        if (action) userAction(savesAndReboots(name) ? () => saving(action) : action);
     });
     bindVtol($view);
     bindMotors($view);
 }
+
+// These actions save and reboot (an abort only with a provisional mixer saved, abortAndRestore):
+// the note from the click on (saving)
+const savesAndReboots = (name) => ['write-provisional', 'apply'].includes(name) || (name === 'abort' && W.provisionalSaved);
 
 function setBusy(busy) {
     W.busy = busy;
@@ -1856,6 +1899,7 @@ function setMixerConfigForBuild() {
 // after the reconnect.
 function rebootFc() {
     if (W.leaving) {
+        closeNotice();
         GUI.log(t('servoWizardRebootPending'));
         return;
     }
@@ -1903,6 +1947,28 @@ function startBuildRun() {
     W.build = withFcWiring(W.build, fcWiring());
     W.gen = generateForFc(W.build);
     saveBuild(W.build);
+}
+
+/*
+ * An action that saves and reboots: on screen from the click to the reboot, it takes seconds.
+ * The dialog of GUI.handleReconnect shows its own from the reboot on. With a reboot due this one
+ * stays until the tab's cleanup right before the reboot (cleanup), else it goes at once.
+ */
+async function saving(action) {
+    W.notice = new jBox('Modal', { width: 400, height: 120, animation: false, closeOnClick: false, closeOnEsc: false, closeButton: false,
+        content: `<div id="modal-reconnect"><div>${t('servoWizardSaving')}</div></div>` });
+    W.notice.open();
+    try {
+        await action();
+    } finally {
+        if (!W.rebootDue) closeNotice();
+    }
+}
+
+// Closed by hand: the mixer tab's cleanup leaves an open dialog with #modal-reconnect (tabs/mixer.js)
+function closeNotice() {
+    W.notice?.destroy();
+    W.notice = null;
 }
 
 const ACTIONS = {
@@ -2123,7 +2189,7 @@ function applyTuning(kind) {
         try {
             tuning = await applyFixedWingTuning({
                 getSetting: (n) => servoWizard.fc.getSetting(n).then((value) => ({ value })),
-                setSetting: (n, v) => mspHelper.setSetting(n, v),
+                setSetting: (n, v) => withTimeout(mspHelper.setSetting(n, v), MSP_TIMEOUT_MS, n),
                 selectProfile: (i) => mspCall(MSPCodes.MSP_SELECT_SETTING, [i]).then(() => true),
                 currentProfile,
             }, kind);
@@ -2144,10 +2210,12 @@ async function writeLogicConditionSlots(conditions) {
 // Check page: the servos stand where the final mixer moves them for check `id` (ControlPose)
 async function showCheck(id) {
     W.ctrl = id;
+    W.reached = null;
     const check = runChecks().find((c) => c.id === id);
     if (!W.pose || !check) return;
     try {
         await W.pose.show(check.profile ? W.vtol.hover : W.mixer, check.inputs);
+        W.reached = id;
     } catch (e) {
         if (e.message === 'ARMED') throw new Error(t('servoWizardPoseArmed'));
         throw e;
@@ -2156,6 +2224,7 @@ async function showCheck(id) {
 
 // Final servo config back: a radio moves the surfaces again
 async function releasePose() {
+    W.reached = null;
     if (W.pose) await W.pose.release();
 }
 
@@ -2231,6 +2300,13 @@ function endRun() {
 // On any error nothing is saved and the run stays, the user sees the error and can try again
 async function abortAndRestore() {
     stopWatchdog();
+    // First of all: cut off anywhere from here, the next connection offers to restore (resumePlan;
+    // as 'safety' it would open the run as if it went on), and "continue" reboots first. A store
+    // that cannot write must not hold up the stop: the run record of the earlier phase stays then.
+    W.provisionalBoot = null;
+    try { saveRun('restore'); } catch (e) { logError(e); }
+    // a step below that fails leaves only "abort" and "continue", never the old page with its "apply"
+    W.page = 'interrupted';
     if (W.session && W.session.pending) await W.session.restore();
     await restoreBackupToFc();
     const reboot = W.provisionalSaved;
@@ -2378,6 +2454,18 @@ function resetRun() {
     });
 }
 
+/*
+ * The build the build page starts with: the last one of this FC, else the stored one, for the
+ * preset picked in the mixer tab. The slider always starts with the FC's motor rules: a value
+ * stored with a build or left from an aborted run never overrides them (resume keeps the run's).
+ */
+function buildPageBuild(preset) {
+    let b = W.build;
+    if (!b || W.buildFc !== fcKey()) b = startBuild(loadSavedBuild(), preset, storedBuild(preset));
+    else if (W.buildPreset !== preset) b = startBuild(b, preset, storedBuild(preset));
+    return normalizeBuild({ ...b, diffThrust: null });
+}
+
 async function open(page) {
     // Everything the wizard keeps (run, backup, build, recovery record) is bound to this
     // physical FC: without its unique ID nothing is written, not even the MANUAL slot (showView)
@@ -2392,12 +2480,9 @@ async function open(page) {
     // build starts with; a build that already gives this preset, or one edited since the
     // preset was last picked, stays (startBuild, js/servoWizardGenerator.js)
     const preset = Number(FC.MIXER_CONFIG.appliedMixerPreset);
-    if (!W.build || W.buildFc !== fcKey()) {
-        W.build = W.page === 'build' ? startBuild(loadSavedBuild(), preset, storedBuild(preset)) : normalizeBuild(loadSavedBuild() || {});
-        W.buildFc = fcKey();
-    } else if (W.page === 'build' && W.buildPreset !== preset) {
-        W.build = startBuild(W.build, preset, storedBuild(preset));
-    }
+    if (W.page === 'build') W.build = buildPageBuild(preset);
+    else if (!W.build || W.buildFc !== fcKey()) W.build = normalizeBuild(loadSavedBuild() || {});
+    W.buildFc = fcKey();
     W.buildPreset = preset;
     W.applied = false;
     W.gen = null;
@@ -2669,6 +2754,7 @@ const servoWizard = {
      * the connect button away meanwhile (configurator_main.js, serial_backend.js).
      */
     cleanup(callback) {
+        closeNotice(); // before the reboot is sent, or the tab is left
         cleanupMotorStep();
         const $connect = $('div.connect_controls a.connect');
         let lockBefore = false;

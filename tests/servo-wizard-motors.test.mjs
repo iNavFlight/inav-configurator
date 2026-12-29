@@ -375,7 +375,7 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
             W, $: (el) => (el === '#servo-wizard-view' ? $view : { hasClass: () => false, data: () => el.action }), isVtol: () => false, stopMotorStep: () => log.push('stop'),
             MOTOR_ACTIONS: { 'motors-start': () => log.push('start') },
             ACTIONS: { abort: () => log.push('abort'), 'to-control': () => log.push('to-control') }, VTOL_ACTIONS: {},
-            userAction: (fn) => fn(), bindVtol: () => {}, bindMotors: () => {},
+            userAction: (fn) => fn(), bindVtol: () => {}, bindMotors: () => {}, savesAndReboots: () => false,
         });
         bindView();
         const click = (action) => handlers['[data-action]'].call({ action }, { preventDefault() {} });
@@ -398,7 +398,7 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         const mixerTab = new Function('servoWizard', 'servoDeflections', 'mixerPreview3d', '$',
             `const mixerTab = {}; ${read('tabs/mixer.js').match(/mixerTab\.cleanup = function[\s\S]*?\n\};/)[0]} return mixerTab;`)(
             { stopMotors: () => log.push('motors'), cleanup: (cb) => { log.push('wizard'); cb(); } },
-            { cleanup: (cb) => { log.push('deflections'); setTimeout(cb, 0); } }, { dispose: () => log.push('preview') }, () => ({ remove() {} }));
+            { cleanup: (cb) => { log.push('deflections'); setTimeout(cb, 0); } }, { dispose: () => log.push('preview') }, () => ({ not: () => ({ remove() {} }), remove() {} }));
         await new Promise((resolve) => mixerTab.cleanup(resolve));
         assert.deepEqual(log, ['motors', 'preview', 'deflections', 'wizard']);
     });

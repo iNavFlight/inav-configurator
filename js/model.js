@@ -373,7 +373,7 @@ const mixerList = [
     // ** Fixed Wing ** 
     {
         id: 8,
-        name: 'Flying Wing',
+        name: 'Flying Wing, single engine',
         model: 'flying_wing',
         image: 'flying_wing',
         imageOutputsNumbers: [
@@ -397,7 +397,7 @@ const mixerList = [
     }, // 8
     {
         id: 27,
-        name: 'Flying Wing with differential thrust',
+        name: 'Flying Wing, two engines or more',
         model: 'flying_wing',
         image: 'flying_wing',
         imageOutputsNumbers: [
@@ -422,7 +422,7 @@ const mixerList = [
     }, // 27
     {
         id: 35,
-        name: 'Flying Wing with rudder',
+        name: 'Flying Wing with rudder, single engine',
         model: 'flying_wing',
         image: 'flying_wing',
         imageOutputsNumbers: flyingWingRudderOutputs(),
@@ -437,7 +437,7 @@ const mixerList = [
     }, // 35
     {
         id: 36,
-        name: 'Flying Wing with differential thrust and rudder',
+        name: 'Flying Wing with rudder, two engines or more',
         model: 'flying_wing',
         image: 'flying_wing',
         imageOutputsNumbers: flyingWingRudderOutputs(),
@@ -453,7 +453,7 @@ const mixerList = [
     }, // 36
     {
         id: 14,
-        name: 'Airplane',
+        name: 'Airplane with tail, single engine',
         model: 'twin_plane',
         image: 'airplane',
         imageOutputsNumbers: [
@@ -482,7 +482,7 @@ const mixerList = [
     }, // 14
     {
         id: 26,
-        name: 'Airplane with differential thrust',
+        name: 'Airplane with tail, two engines or more',
         model: 'twin_plane',
         image: 'airplane',
         imageOutputsNumbers: [
@@ -512,7 +512,7 @@ const mixerList = [
     }, // 26
     {
         id: 28,
-        name: 'Airplane V-tail',
+        name: 'Airplane with V-tail, single engine',
         model: 'vtail_plane',
         image: 'airplane_vtail',
         imageOutputsNumbers: [
@@ -543,7 +543,7 @@ const mixerList = [
     }, // 28
     {
         id: 34,
-        name: 'Airplane V-tail with differential thrust',
+        name: 'Airplane with V-tail, two engines or more',
         model: 'vtail_plane',
         image: 'airplane_vtail',
         imageOutputsNumbers: [
@@ -575,7 +575,7 @@ const mixerList = [
     }, // 34
     {
         id: 29,
-        name: 'Airplane V-tail (single aileron servo)',
+        name: 'V-tail, single engine (single aileron servo)',
         model: 'vtail_single_servo_plane',
         image: 'airplane_vtail_single',
         imageOutputsNumbers: [
@@ -601,7 +601,7 @@ const mixerList = [
     }, //29
     {
         id: 30,
-        name: 'Airplane without rudder',
+        name: 'Airplane without rudder, single engine',
         model: 'rudderless_plane',
         image: 'airplane_norudder',
         imageOutputsNumbers: [
@@ -628,7 +628,7 @@ const mixerList = [
     }, // 30
     {
         id: 37,
-        name: 'Airplane with differential thrust without rudder',
+        name: 'Airplane without rudder, two engines or more',
         model: 'rudderless_plane',
         image: 'airplane_norudder',
         imageOutputsNumbers: [
