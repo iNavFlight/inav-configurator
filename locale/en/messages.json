@@ -3220,6 +3220,9 @@
     "auxiliaryRadioWizardSdModuleNote": {
         "message": "The model has no RF module settings yet: set up the internal or external module on the radio before you fly."
     },
+    "auxiliaryRadioWizardSdResetFlight": {
+        "message": "Do not use \"Reset session\" (before EdgeTX 2.10 \"Reset flight\") in the radio's menu while you fly: it clears the arm lock and disarms the model at once. To arm again, turn ARM off, throttle down, then ARM on."
+    },
     "auxiliaryRadioWizardSdEjectManual": {
         "message": "This folder is not recognised as a removable drive; eject the card with your system before you unplug the radio."
     },

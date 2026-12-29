@@ -422,12 +422,11 @@ export function generateEdgetxModel({
         position, pair: pair ? pair.map((sw) => position(sw, 1)) : null, step,
     });
     findings.push(...extra.findings);
-    // the extra CH5 line: behind the switch line the disarm value while not armed; with a pair or a step ARM while armed
-    const armLine = extra.arm && (extra.arm.mix
-        || (extra.armed ? [['destCh', extra.arm.channel - 1], ['srcRaw', '"MAX"'], ['mltpx', 'REPL'], ['weight', MIX_WEIGHT], ['swtch', `"${extra.armed}"`]] : null));
-    if (armLine) {
+    // the extra CH5 lines: those of the lock behind the switch line; with a pair or a step ARM while armed
+    if (extra.arm) {
         const at = mixes.map((m) => m[0][1]).lastIndexOf(extra.arm.channel - 1);
-        mixes.splice(at + 1, 0, armLine);
+        mixes.splice(at + 1, 0, ...(extra.arm.mix
+            || [[['destCh', extra.arm.channel - 1], ['srcRaw', '"MAX"'], ['mltpx', 'REPL'], ['weight', MIX_WEIGHT], ['swtch', `"${extra.armed}"`]]]));
     }
     if (logical.length > MAX_LOGICAL_SWITCHES) findings.push({ level: 'error', code: 'TOO_MANY_LOGICAL_SWITCHES', text: `${logical.length} logical switches, EdgeTX holds ${MAX_LOGICAL_SWITCHES}` });
 

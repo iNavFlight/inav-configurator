@@ -150,12 +150,35 @@ describe('the basic functions of the wizard models', () => {
             assert.equal(HORUS.yaml.split(from).length, 2, from);
             return HORUS.yaml.replace(from, to);
         };
-        // latch reset by SF Up instead of "SF not Down"; primed set without the switch off; throttle on a channel;
-        // the re-arm window without the switch off (L13 = AND(!SF2, L12 fell))
-        for (const modelText of [lock('def: "L5,!SF2"', 'def: "L5,!SF0"'), lock('def: "!SF2,L1"', 'def: "SA0,L1"'),
-            lock('def: "Thr,-98"', 'def: "ch(2),-98"'), lock('def: "!SF2,L12"', 'def: "SA0,L12"')]) {
-            assert.equal(cells(5, { modelText }), 'MEMORY');
+        // L2 flown, L3 seen, L4 primed, L5 may, L6 hold, L7 armed, L8 throttle up, L9 airborne, L10 ended
+        for (const [from, to] of [['"!SF2,L4"', '"SA0,L4"'], ['"Thr,-98"', '"ch(2),-98"'], ['"L3,L1"', '"L3,L8"'], ['"Thr,-80"', '"Thr,-99"'],
+            ['"L9,L10"', '"L8,L10"'], ['"L9,L10"', '"L9,L8"'], ['"L7,L8"', '"L8,L8"'], ['"!L7,L4"', '"!L8,L4"'], ['"!L7,L4"', '"!L7,L1"'],
+            ['delay: 50', 'delay: 60'], ['delay: 2', 'delay: 5']]) {
+            assert.equal(typeof cells(5, { modelText: lock(from, to) }), 'string', `${from} ${to}`);
         }
+    });
+
+    // Written by the generator of commit cc5c4531 (Horus, stage mission); ad4ae3a7 and the beta 1.3 write the same bytes
+    const BETA13 = readFileSync(new URL('./helpers/armLockBeta13.yml', import.meta.url), 'utf8').replace(/\r?\n/g, '\r\n');
+    test('a model with the arm lock of the beta 1.3 still loads, the same as one of today', () => {
+        assert.match(BETA13, /func: FUNC_STICKY\r\n {6}def: "L5,!SF2"/);
+        AUX.forEach((ch) => assert.deepEqual(cells(ch, { modelText: BETA13 }), cells(ch), `CH${ch}`));
+        assert.deepEqual(load({ modelText: BETA13 }), load());
+        // ... and is told from anything else: latch reset by SF Up; primed without the switch off; throttle on a channel;
+        // the re-arm window without the switch off (L13 = AND(!SF2, L12 fell))
+        for (const [from, to] of [['"L5,!SF2"', '"L5,!SF0"'], ['"!SF2,L1"', '"SA0,L1"'], ['"Thr,-98"', '"ch(2),-98"'], ['"!SF2,L12"', '"SA0,L12"']]) {
+            assert.equal(BETA13.split(from).length, 2, from);
+            assert.equal(cells(5, { modelText: BETA13.replace(from, to) }), 'MEMORY');
+        }
+    });
+
+    test('AUTO TUNE beside ARM on a 2-position switch comes back from the file, with the warning for the next write', () => {
+        const overrides = { SF: { 0: BOX.AUTO_TUNE } };
+        const { view, edgetx } = assignmentModel({ ...COMMON, transmitter: 'horus', stage: 'none', knobs: {}, overrides });
+        const back = load({ modelText: edgetx.yaml, fc: { ranges: view.fcRanges } });
+        assert.deepEqual([back.state, back.overrides, back.skipped], ['done', overrides, []]);
+        const again = assignmentModel({ ...COMMON, transmitter: 'horus', knobs: back.knobs, overrides: back.overrides }).edgetx;
+        assert.ok(again.findings.some((f) => f.level === 'warn' && f.code === 'ARM_LOCK_DISARM_MODE' && /AUTO TUNE is on then/.test(f.text)));
     });
 });
 

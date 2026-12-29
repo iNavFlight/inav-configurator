@@ -1,0 +1,160 @@
+header:
+   name: "INAV"
+timers:
+   0:
+      swtch: "L11"
+      mode: ON
+      name: "Flight"
+mixData:
+ -
+   destCh: 0
+   srcRaw: "Ail"
+   weight: 100
+ -
+   destCh: 1
+   srcRaw: "Ele"
+   weight: 100
+ -
+   destCh: 2
+   srcRaw: "Thr"
+   weight: 100
+ -
+   destCh: 3
+   srcRaw: "Rud"
+   weight: 100
+ -
+   destCh: 4
+   srcRaw: "SF"
+   weight: 100
+ -
+   destCh: 4
+   srcRaw: "MAX"
+   mltpx: REPL
+   weight: -100
+   swtch: "L8"
+ -
+   destCh: 5
+   srcRaw: "SA"
+   weight: 100
+ -
+   destCh: 6
+   srcRaw: "SD"
+   weight: 100
+ -
+   destCh: 7
+   srcRaw: "SB"
+   weight: 100
+ -
+   destCh: 8
+   srcRaw: "SC"
+   weight: 100
+ -
+   destCh: 9
+   srcRaw: "SE"
+   weight: 100
+ -
+   destCh: 10
+   srcRaw: "SH"
+   weight: 100
+limitData:
+   0:
+      name: "Ail"
+   1:
+      name: "Ele"
+   2:
+      name: "Thr"
+   3:
+      name: "Rud"
+   4:
+      name: "ARM"
+   5:
+      name: "STAB"
+   6:
+      name: "RTH"
+   7:
+      name: "SB"
+   8:
+      name: "SC"
+   9:
+      name: "SE"
+   10:
+      name: "SH"
+logicalSw:
+   0:
+      func: FUNC_VNEG
+      def: "Thr,-98"
+   1:
+      func: FUNC_AND
+      def: "!SF2,L1"
+   2:
+      func: FUNC_STICKY
+      def: "L2,!L1"
+   3:
+      func: FUNC_OR
+      def: "L3,L14"
+   4:
+      func: FUNC_AND
+      def: "SF2,L4"
+   5:
+      func: FUNC_STICKY
+      def: "L5,!SF2"
+   6:
+      func: FUNC_AND
+      def: "L6,SF2"
+   7:
+      func: FUNC_AND
+      def: "SF2,!L7"
+   8:
+      func: FUNC_VPOS
+      def: "Thr,-80"
+   9:
+      func: FUNC_AND
+      def: "L7,L9"
+   10:
+      func: FUNC_STICKY
+      def: "L10,!L7"
+   11:
+      func: FUNC_AND
+      def: "L11,!L7"
+      duration: 50
+   12:
+      func: FUNC_AND
+      def: "!SF2,L12"
+   13:
+      func: FUNC_STICKY
+      def: "L13,!L12"
+   14:
+      func: FUNC_VPOS
+      def: "ch(5),49"
+   15:
+      func: FUNC_VPOS
+      def: "ch(6),49"
+   16:
+      func: FUNC_AND
+      def: "L15,!L16"
+flightModeData:
+   0:
+      name: "Manual"
+   1:
+      trim:
+         0:
+            mode: 31
+         1:
+            mode: 31
+         2:
+            mode: 31
+         3:
+            mode: 31
+      name: "Stabilized"
+      swtch: "!L17"
+switchWarning:
+   SB:
+      pos: mid
+   SC:
+      pos: mid
+   SD:
+      pos: mid
+   SE:
+      pos: mid
+   SF:
+      pos: up

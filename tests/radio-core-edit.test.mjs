@@ -2,7 +2,7 @@
  * The core of the Modes & Radio Wizard is only filled in, never locked, the channel of a switch is the
  * pilot's to choose in a Custom model, "Reverse Switch Direction", and the wizard on a multirotor. Expected values by hand
  * from js/radioSetup/profiles.js (Horus: SF Down ARM, SA ANGLE / ACRO / MANUAL, SD Down RTH; GX12: SA + SG pressed ARM),
- * js/radioSetup/edgetxBasics.js (arm lock: L1 throttle down, L2 "!<ARM position>,L1") and inav fc_msp_box.c.
+ * js/radioSetup/edgetxBasics.js (arm lock: L1 throttle down, L4 primed, L3 "!<ARM position>,L4") and inav fc_msp_box.c.
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -100,7 +100,7 @@ describe('every safety rule is an error, not a lock', () => {
 describe('the arm lock follows ARM', () => {
     test('Custom: ARM on SB Down, the lock reads SB2 and leaves SF alone', () => {
         const { edgetx } = custom(ARM_ON_SB);
-        assert.match(edgetx.yaml, /def: "!SB2,L1"/);
+        assert.match(edgetx.yaml, /def: "!SB2,L4"/);
         assert.doesNotMatch(edgetx.yaml, /"!?SF[0-2]/);
     });
 
@@ -319,7 +319,7 @@ describe('Reverse Switch Direction', () => {
         assert.deepEqual([next.status, next.state.setup.overrides.horus.SF], ['changed', { 0: BOX.ARM, 1: null }]);
         const { view, edgetx } = custom(next.state.setup.overrides.horus);
         assert.deepEqual([errors(view.findings), range(view, BOX.ARM)], [[], [[5, 900, 1500]]]);
-        assert.match(edgetx.yaml, /def: "!SF0,L1"/);
+        assert.match(edgetx.yaml, /def: "!SF0,L4"/);
     });
 
     test('Preset: SC of Maiden & Tuning reversed (AUTO TUNE Up, AUTO LEVEL TRIM Down) is taken as a preset change', () => {

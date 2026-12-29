@@ -2,8 +2,8 @@
  * Helpers for the basic functions of the wizard's models (js/radioSetup/edgetxBasics.js):
  *   withoutBasics(yaml)  the same model text without them
  *   simulate(yaml, ...)  a small replica of the EdgeTX logical switch semantics, written from
- *                        EdgeTX v2.12.6 radio/src/switches.cpp, NOT from
- *                        the generator: 10 ms passes, logical switches in number order, STICKY memory changed only
+ *                        EdgeTX v2.12.6 radio/src/switches.cpp and mixer.cpp, NOT from
+ *                        the generator: memories per flight mode, 10 ms passes, logical switches in number order, STICKY memory changed only
  *                        in the 100 ms tick from the results of the last pass, power on with every memory 0.
  */
 import { parseEdgetxYaml } from '../../js/radioSetup/edgetxRead.js';
@@ -12,7 +12,7 @@ const BASIC_BLOCKS = ['timers', 'flightModeData', 'switchWarning'];
 
 // Removes the blocks above, the basic logical switches (they come last: from the first "Thr,-98", which no other
 // logical switch of the generators uses), the arm announcements (the last special functions, "armed" / "disarm"),
-// and the "MAX REPL" line of the arm lock behind the ARM switch line. Empty logicalSw / customFn blocks go as well.
+// and the two "REPL" lines of the arm lock behind the ARM switch line. Empty logicalSw / customFn blocks go as well.
 export function withoutBasics(yaml) {
     const eol = yaml.includes('\r\n') ? '\r\n' : '\n';
     const lines = yaml.split(eol).slice(0, -1);       // the text ends with eol
@@ -45,15 +45,19 @@ export function withoutBasics(yaml) {
         out.push(...body);
     }
     const text = out.join(eol) + eol;
-    // the lock line: destCh 4, srcRaw MAX, mltpx REPL, weight, swtch "L.."
-    return text.replace(new RegExp(` -${eol} {3}destCh: 4${eol} {3}srcRaw: "MAX"${eol} {3}mltpx: REPL${eol} {3}weight: -?\\d+${eol} {3}swtch: "L\\d+"${eol}`), '');
+    // the lock lines on destCh 4: srcRaw MAX, weight, swtch the ARM position; srcRaw the ARM switch, weight 100, swtch "L.."
+    return text.replace(new RegExp(` -${eol} {3}destCh: 4${eol} {3}srcRaw: "MAX"${eol} {3}mltpx: REPL${eol} {3}weight: -?\\d+${eol} {3}swtch: "S\\w\\d"${eol}`
+        + ` -${eol} {3}destCh: 4${eol} {3}srcRaw: "S\\w"${eol} {3}mltpx: REPL${eol} {3}weight: 100${eol} {3}swtch: "L\\d+"${eol}`), '');
 }
 
 const RESX = 1024;
 const pct = (p) => Math.round((p * RESX) / 100);           // calc100toRESX for the numbers used here
 
-// simulate(yaml, { restore: [L numbers] restored as set after an unexpected shutdown })
-// Returns a runner: step(env) runs one 10 ms pass (and the 100 ms tick every tenth pass) and returns
+// simulate(yaml, { restore: [L numbers] restored as set after an unexpected shutdown, period: ms between two mixer runs })
+// A run reads the inputs and sends the channels; the logical switches and special functions only follow in a run in which
+// the 10 ms clock has moved on (mixer_task.cpp:228-251, mixer.cpp:774-775, 1229), 4 ms without an RF module and as fast as the
+// module asks (mixer_scheduler.h:28-32). Default 10: every run is a pass.
+// Returns a runner: step(env) runs one mixer run (and the 100 ms tick behind it when due) and returns
 // { ls: [bool per L1..], ch: [mixer value per channel], out: [value sent per channel, overrides applied], ch5,
 //   fm: active flight mode, timer: seconds, gv: [global variables], sounds: [PLAY_SOUND / PLAY_TRACK names started
 //   in this pass], overrides: { channel index: % } }.
@@ -78,7 +82,7 @@ const pct = (p) => Math.round((p * RESX) / 100);           // calc100toRESX for 
 // switch is off is skipped, the first active line sets, REPL replaces, else adds; source value x weight / 100;
 // sources: a switch (-1024 / 0 / 1024, 2-pos Up / Down = -1024 / 1024), MAX 1024, Thr the stick, other sticks 0.
 const POS = { up: 0, mid: 1, down: 2 };
-export function simulate(yaml, { restore = [] } = {}) {
+export function simulate(yaml, { restore = [], period = 10 } = {}) {
     const model = parseEdgetxYaml(yaml);
     const lsMap = model.get('logicalSw') || new Map();
     const count = Math.max(0, ...[...lsMap.keys()].map(Number).map((i) => i + 1));
@@ -89,12 +93,17 @@ export function simulate(yaml, { restore = [] } = {}) {
         return { func: e.get('func'), a, b, andsw: e.get('andsw') || null, delay: Number(e.get('delay') || 0), duration: Number(e.get('duration') || 0) };
     });
     // delay / duration context (switches.cpp:624-659): timerState START / DELAY / ENABLE, timer in 0.1 s ticks
-    const ctx = defs.map(() => ({ timerState: 'START', timer: 0 }));
-    const state = new Array(count).fill(false);          // lsw[].state, results of the last pass
-    // STICKY lastValue: { state, last }; power on 0/0 (logicalSwitchesReset), restored: state = lsState, last 0
-    const sticky = defs.map((d, i) => (d.func === 'FUNC_STICKY' ? { state: restore.includes(i + 1) ? 1 : 0, last: 0 } : null));
-    // EDGE memory: { state, duration } (ls_stay_struct), power on 0
-    const edge = defs.map((d) => (d.func === 'FUNC_EDGE' ? { state: false, duration: 0 } : null));
+    //   state:  lsw[].state, results of the last pass
+    //   sticky: STICKY lastValue { state, last }; power on 0/0 (logicalSwitchesReset), restored: state = lsState, last 0
+    //   edge:   EDGE memory { state, duration } (ls_stay_struct), power on 0
+    // one set per flight mode (lswFm); restored only in that of flight mode 0 (switches.cpp:475-483, mixerCurrentFlightMode
+    // is 0 then)
+    const memory = (restored) => ({
+        ctx: defs.map(() => ({ timerState: 'START', timer: 0 })),
+        state: new Array(count).fill(false),
+        sticky: defs.map((d, i) => (d.func === 'FUNC_STICKY' ? { state: restored.includes(i + 1) ? 1 : 0, last: 0 } : null)),
+        edge: defs.map((d) => (d.func === 'FUNC_EDGE' ? { state: false, duration: 0 } : null)),
+    });
     defs.forEach((d, i) => {
         if (d.func !== 'FUNC_EDGE') return;
         const parts = String(lsMap.get(String(i)).get('def')).split(',');
@@ -119,9 +128,15 @@ export function simulate(yaml, { restore = [] } = {}) {
         repl: m.get('mltpx') === 'REPL', swtch: m.get('swtch') || null,
     }));
     const fms = model.get('flightModeData') || new Map();
+    const modes = [1, 2, 3, 4, 5, 6, 7, 8].filter((i) => fms.has(String(i)) && fms.get(String(i)).has('swtch'));
+    const lswFm = Object.fromEntries([0, ...modes].map((i) => [i, memory(i === 0 ? restore : [])]));
+    let { ctx, state, sticky, edge } = lswFm[0];          // of the active flight mode
+    let lastFm = null;                                    // lastFlightMode, 255 at power on
     const timer = (model.get('timers') || new Map()).get('0');
-    let pass = 0;
+    let clock = 10 - period;                              // ms; the first run computes everything
+    let tenths = 0;                                       // 10 ms steps since the last tick (s_cnt_100ms)
     let seconds = 0;
+    let last = { overrides: {}, sounds: [] };
     let exChans = [];                                     // ex_chans: the mixer values of the last run
 
     const position = (env, name) => POS[(env.switches || {})[name] || 'up'];
@@ -218,11 +233,26 @@ export function simulate(yaml, { restore = [] } = {}) {
         return ch;
     }
 
-    // switches.cpp:1059-1106
+    // mixer.cpp:1170-1193: the flight mode comes first in a run, from the switches as they are now and the logical switches of
+    // the last pass; a change (no fade) copies them all to the new one, the first run after power on copies nothing
+    function flightMode(env) {
+        const fm = modes.find((i) => sw(fms.get(String(i)).get('swtch'), env)) || 0;
+        if (fm !== lastFm) {
+            if (lastFm !== null) lswFm[fm] = structuredClone(lswFm[lastFm]);
+            ({ ctx, state, sticky, edge } = lswFm[fm]);
+            lastFm = fm;
+        }
+        return fm;
+    }
+
+    // switches.cpp:1059-1112, the memories of every flight mode, from the results in the active one
     function tick(env) {
+        Object.values(lswFm).forEach((memories) => tickOf(memories, env));
+    }
+    function tickOf(memories, env) {
         defs.forEach((d, i) => {
             if (d.func === 'FUNC_EDGE') {
-                const m = edge[i];
+                const m = memories.edge[i];
                 m.state = false;
                 if (sw(d.a, env)) {
                     if (d.t2 === '<' && m.duration === d.t1) m.state = true;
@@ -235,7 +265,7 @@ export function simulate(yaml, { restore = [] } = {}) {
                 return;
             }
             if (d.func !== 'FUNC_STICKY') return;
-            const m = sticky[i];
+            const m = memories.sticky[i];
             const before = m.last;
             const now = sw(m.state ? d.b : d.a, env) ? 1 : 0;
             if (now !== before) {
@@ -243,7 +273,7 @@ export function simulate(yaml, { restore = [] } = {}) {
                 if (!before) m.state = m.state ? 0 : 1;
             }
         });
-        ctx.forEach((c) => { if (c.timer) c.timer--; });     // switches.cpp:1107-1112
+        memories.ctx.forEach((c) => { if (c.timer) c.timer--; });
     }
 
     // the special functions in their order; returns { overrides, sounds }
@@ -271,14 +301,21 @@ export function simulate(yaml, { restore = [] } = {}) {
 
     return {
         step(env) {
-            evalPass(env);
-            const fm = [1, 2, 3, 4, 5, 6, 7, 8].find((i) => fms.has(String(i)) && fms.get(String(i)).has('swtch') && sw(fms.get(String(i)).get('swtch'), env)) || 0;
+            const before = clock;
+            clock += period;
+            const steps = Math.floor(clock / 10) - Math.floor(before / 10);     // tick10ms
+            const fm = flightMode(env);
+            if (steps) evalPass(env);
             const ch = mix(env);
-            const { overrides, sounds } = evalFunctions(env);
+            last = steps ? evalFunctions(env) : { ...last, sounds: [] };
+            const { overrides, sounds } = last;
             const out = ch.map((v, i) => (i in overrides ? pct(overrides[i]) : v));
-            pass++;
-            if (pass % 10 === 0) tick(env);
-            if (pass % 100 === 0 && timer && sw(timer.get('swtch'), env)) seconds++;
+            tenths += steps;
+            if (tenths >= 10) {
+                tenths -= 10;
+                tick(env);
+            }
+            if (Math.floor(clock / 1000) > Math.floor(before / 1000) && timer && sw(timer.get('swtch'), env)) seconds++;
             exChans = ch;            // the next pass sees the values of this run (before the limits and overrides)
             return { ls: state.slice(), ch, out, ch5: ch[4], fm, timer: seconds, gv: gvars.slice(), sounds, overrides };
         },
@@ -295,33 +332,30 @@ export function simulate(yaml, { restore = [] } = {}) {
 // Written from the lock design in the header of edgetxBasics.js, not produced with the generator. For a model
 // without tuning modes: base = index of the first basic logical switch (behind those the model had before),
 // on = the ARM switch position (e.g. 'SF2'), manual / rth = the def of the window test on the MANUAL / RTH channel.
-const lsEntry = (i, func, def, duration) => [`   ${i}:`, `      func: ${func}`, `      def: "${def}"`, ...(duration ? [`      duration: ${duration}`] : [])];
+const lsEntry = (i, func, def, duration, delay) => [`   ${i}:`, `      func: ${func}`, `      def: "${def}"`, ...(delay ? [`      delay: ${delay}`] : []), ...(duration ? [`      duration: ${duration}`] : [])];
 export function goldenLogical({ base = 0, on, manual, rth }) {
     const L = (k) => `L${base + k}`;              // L1 = the first basic one
     const lines = [
         ['FUNC_VNEG', 'Thr,-98'],                 // 1  throttle down
-        ['FUNC_AND', `!${on},${L(1)}`],           // 2  ready: switch off, throttle down
-        ['FUNC_STICKY', `${L(2)},!${L(1)}`],      // 3  primed, reset by throttle up
-        ['FUNC_OR', `${L(3)},${L(14)}`],          // 4  primed or the re-arm window (rescue, 14)
-        ['FUNC_AND', `${on},${L(4)}`],            // 5  go
-        ['FUNC_STICKY', `${L(5)},!${on}`],        // 6  latch, reset when the switch leaves ARM
+        ['FUNC_STICKY', `${L(9)},${L(10)}`],      // 2  flown
+        ['FUNC_OR', `!${on},${L(4)}`],            // 3  switch off, or primed already
+        ['FUNC_AND', `${L(3)},${L(1)}`],          // 4  primed: goes with the throttle
+        ['FUNC_OR', `${L(4)},${L(2)}`],           // 5  primed or the re-arm window
+        ['FUNC_OR', `${L(5)},${L(7)}`],           // 6  ... or armed already
         ['FUNC_AND', `${L(6)},${on}`],            // 7  armed
-        ['FUNC_AND', `${on},!${L(7)}`],           // 8  block -> CH5 disarm line
-        ['FUNC_VPOS', 'Thr,-80'],                 // 9  throttle above 10 %
-        ['FUNC_AND', `${L(7)},${L(9)}`],          // 10
-        ['FUNC_STICKY', `${L(10)},!${L(7)}`],     // 11 flying -> timer
-        ['FUNC_AND', `${L(11)},!${L(7)}`, 50],    // 12 fell: disarmed while flying, held 5 s
-        ['FUNC_AND', `!${on},${L(12)}`],          // 13 quick: switch off inside the window
-        ['FUNC_STICKY', `${L(13)},!${L(12)}`],    // 14 rescue
-        manual,                                   // 15 MANUAL window
-        rth,                                      // 16 RTH window
-        ['FUNC_AND', `${L(15)},!${L(16)}`],       // 17 MANUAL flies (RTH beats MANUAL)
+        ['FUNC_VPOS', 'Thr,-80'],                 // 8  throttle above 10 %
+        ['FUNC_AND', `${L(7)},${L(8)}`, 0, 2],    // 9  airborne, 0.2 s
+        ['FUNC_OR', `!${L(7)},${L(4)}`, 0, 50],   // 10 not armed in flight for 5 s
+        ['FUNC_AND', `${L(2)},${L(7)}`],          // 11 flying -> timer
+        manual,                                   // 12 MANUAL window
+        rth,                                      // 13 RTH window
+        ['FUNC_OR', `!${L(12)},${L(13)}`],        // 14 MANUAL does not fly (RTH beats MANUAL)
     ];
-    return lines.flatMap(([func, def, duration], k) => lsEntry(base + k, func, def, duration));
+    return lines.flatMap(([func, def, duration, delay], k) => lsEntry(base + k, func, def, duration, delay));
 }
 // The same for ARM on a button pair (the GX12 core; edgetxBasics.js "ARM on a pair of push buttons"):
 // pressed = the two pressed positions ('SA2', 'SG2'). 16 logical switches; the timer on L10, the stabilised flight mode
-// on !L16, CH5 MAX -100 and one line MAX REPL +100 on L7 (goldenPairLines).
+// on L16, CH5 MAX -100 and one line MAX REPL +100 on L7 (goldenPairLines).
 export function goldenPairLogical({ base = 0, pressed: [a, b], manual, rth }) {
     const L = (k) => `L${base + k}`;
     const lines = [
@@ -340,7 +374,7 @@ export function goldenPairLogical({ base = 0, pressed: [a, b], manual, rth }) {
         ['FUNC_STICKY', `${L(12)},!${L(11)}`],    // 13 rescue
         manual,                                   // 14 MANUAL window
         rth,                                      // 15 RTH window
-        ['FUNC_AND', `${L(14)},!${L(15)}`],       // 16 MANUAL flies
+        ['FUNC_OR', `!${L(14)},${L(15)}`],        // 16 MANUAL does not fly
     ];
     return lines.flatMap(([func, def, duration], k) => lsEntry(base + k, func, def, duration));
 }
@@ -348,9 +382,11 @@ export const goldenPairLines = (base = 0) => [' -', '   destCh: 4', '   srcRaw: 
     ' -', '   destCh: 4', '   srcRaw: "MAX"', '   mltpx: REPL', '   weight: 100', `   swtch: "L${base + 7}"`];
 export const goldenPairTimer = (name, base = 0) => ['timers:', '   0:', `      swtch: "L${base + 10}"`, '      mode: ON', `      name: "${name}"`];
 export const goldenPairFlightModes = (name, base = 0) => ['flightModeData:', '   0:', '      name: "Manual"', '   1:', '      trim:',
-    ...[0, 1, 2, 3].flatMap((t) => [`         ${t}:`, '            mode: 31']), `      name: "${name}"`, `      swtch: "!L${base + 16}"`];
-export const goldenLockLine = (weight, base = 0) => [' -', '   destCh: 4', '   srcRaw: "MAX"', '   mltpx: REPL', `   weight: ${weight}`, `   swtch: "L${base + 8}"`];
+    ...[0, 1, 2, 3].flatMap((t) => [`         ${t}:`, '            mode: 31']), `      name: "${name}"`, `      swtch: "L${base + 16}"`];
+// on = the ARM switch position ('SF2'): the disarm value in it, the switch itself while armed
+export const goldenLockLines = (on, weight, base = 0) => [' -', '   destCh: 4', '   srcRaw: "MAX"', '   mltpx: REPL', `   weight: ${weight}`, `   swtch: "${on}"`,
+    ' -', '   destCh: 4', `   srcRaw: "${on.slice(0, 2)}"`, '   mltpx: REPL', '   weight: 100', `   swtch: "L${base + 7}"`];
 export const goldenTimer = (name, base = 0) => ['timers:', '   0:', `      swtch: "L${base + 11}"`, '      mode: ON', `      name: "${name}"`];
 export const goldenFlightModes = (name, base = 0) => ['flightModeData:', '   0:', '      name: "Manual"', '   1:', '      trim:',
-    ...[0, 1, 2, 3].flatMap((t) => [`         ${t}:`, '            mode: 31']), `      name: "${name}"`, `      swtch: "!L${base + 17}"`];
+    ...[0, 1, 2, 3].flatMap((t) => [`         ${t}:`, '            mode: 31']), `      name: "${name}"`, `      swtch: "L${base + 14}"`];
 export const goldenWarnings = (list) => ['switchWarning:', ...list.flatMap(([sw, pos]) => [`   ${sw}:`, `      pos: ${pos}`])];

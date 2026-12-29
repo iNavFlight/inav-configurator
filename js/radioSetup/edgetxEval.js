@@ -608,8 +608,8 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return { get: inverted ? () => -get() : get, trimmed, depth };
     }
 
-    // Switch position "SF2" when logical switch <number> is the "armed" output of the wizard's arm lock
-    // (edgetxBasics.js), else null:
+    // Switch position "SF2" when logical switch <number> is the "armed" output of the arm lock earlier versions of the wizard
+    // wrote for a switch (armLockSwitch reads today's), else null:
     //   armed  AND latch, ARM;  latch STICKY go, !ARM;  go AND ARM, primed  or  AND ARM, (OR primed, rescue);
     //   primed STICKY ready, !ok;  ready AND !ARM, ok;  ok VNEG <stick>, n  or  AND <that>, !L<n>;
     //   rescue STICKY (AND !ARM, <window>), <any>   the re-arm window after a disarm in flight: it also needs the
@@ -662,6 +662,38 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return func === 'FUNC_VPOS' && upper && upper.src === own.src && upper.lo === null ? { ...own, hi: upper.hi } : null;
     }
 
+    // { set, while } of a logical switch that holds itself: AND (OR set, itself), while; null for anything else
+    function holdOf(name) {
+        const kept = lockParts(name, 'FUNC_AND');
+        const either = kept && lockParts(kept[0], 'FUNC_OR');
+        return either && either[1] === name ? { set: either[0], while: kept[1] } : null;
+    }
+
+    // Whether <name> is "armed <self> and throttle given" beside ok <okName>, its stick and above its value
+    function lockAirborne(name, self, okName) {
+        const airborne = lockParts(name, 'FUNC_AND', [0, 2]);
+        const [low, run] = [lockThrottleLow(okName), airborne && lockParts(airborne[1], 'FUNC_VPOS')];
+        return Boolean(low && run) && airborne[0] === self && run[0] === low[0] && /^-?\d{1,3}$/.test(run[1]) && Number(run[1]) > Number(low[1]);
+    }
+
+    // Switch position "SF2" when logical switch <number> is the "armed" output of the wizard's arm lock on a switch
+    // (edgetxBasics.js), else null:
+    //   armed  AND (OR may, armed), ARM;  may OR primed, flown;  primed AND (OR !ARM, primed), ok;  ok as for
+    //   armLockPosition;  flown STICKY (AND armed, <throttle above n>), (OR !armed, primed)
+    //   (delay, at most REARM_WINDOW)
+    // "armed" counts as the switch position, the pilot is taken to arm the way the lock wants it.
+    function armLockSwitch(number) {
+        const self = `L${number}`;
+        const armed = holdOf(self);
+        if (!armed || !/^S([A-Z]|W\d)[0-2]$/.test(armed.while)) return null;
+        const may = lockParts(armed.set, 'FUNC_OR');
+        const primed = may && holdOf(may[0]);
+        const flown = may && lockParts(may[1], 'FUNC_STICKY');
+        if (!primed || !flown || primed.set !== `!${armed.while}` || !lockThrottleOk(primed.while)) return null;
+        const ended = lockParts(flown[1], 'FUNC_OR', [1, REARM_WINDOW]);
+        return lockAirborne(flown[0], self, primed.while) && ended && ended[0] === `!${self}` && ended[1] === may[0] ? armed.while : null;
+    }
+
     // Name of the switch "the element is in its ARM step" when logical switch <number> is the "armed" output of the wizard's
     // arm lock on a step (edgetxBasics.js, "ARM on a step"), else null:
     //   armed  AND (OR go, armed), outer;  go OR stands, again;  stands AND inner, (OR primed, <window>) (delay);
@@ -671,11 +703,6 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
     // "armed" counts as the step, the pilot is taken to arm the way the lock wants it.
     function armLockStep(number) {
         const self = `L${number}`;
-        const holdOf = (name) => {
-            const kept = lockParts(name, 'FUNC_AND');
-            const either = kept && lockParts(kept[0], 'FUNC_OR');
-            return either && either[1] === name ? { set: either[0], while: kept[1] } : null;
-        };
         const armed = holdOf(self);
         if (!armed) return null;
         const outer = armed.while;
@@ -689,12 +716,9 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         const away = lockParts(primed.set, 'FUNC_AND', [1, Infinity]);
         if (!away || away[0] !== `!${outer}` || away[1] !== primed.while) return null;
         const flying = lockParts(again[1], 'FUNC_STICKY');
-        const airborne = flying && lockParts(flying[0], 'FUNC_AND', [0, 1]);
         const landed = flying && lockParts(flying[1], 'FUNC_AND', [0, 1]);
         const fell = lockParts(window[1], 'FUNC_AND', [0, 0], [1, REARM_WINDOW]);
-        const [low, run] = [lockThrottleLow(primed.while), airborne && lockParts(airborne[1], 'FUNC_VPOS')];
-        if (!run || airborne[0] !== self || run[0] !== low[0] || !/^-?\d{1,3}$/.test(run[1]) || Number(run[1]) <= Number(low[1])
-            || !landed || landed.some((name) => name !== `!${self}`) || !fell || fell[0] !== again[1] || fell[1] !== `!${self}`) return null;
+        if (!flying || !lockAirborne(flying[0], self, primed.while) || !landed || landed.some((name) => name !== `!${self}`) || !fell || fell[0] !== again[1] || fell[1] !== `!${self}`) return null;
         const step = stands[0];
         if (step === outer) return /^SW\d2$/.test(outer) ? outer : null;
         const [wide, narrow] = [stepBorders(outer), stepBorders(step)];
@@ -810,7 +834,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
             if (!m) no(/lua\(/.test(def || '') ? 'LUA' : 'UNKNOWN', name);
             // The wizard's arm lock (edgetxBasics.js): "armed" counts as its switch position, the pilot is taken to
             // arm the way the lock wants it (switch off, throttle down, no tuning mode, then on).
-            const lockOn = func === 'FUNC_AND' ? armLockPosition(number) || armLockStep(number) : null;
+            const lockOn = func === 'FUNC_AND' ? armLockSwitch(number) || armLockPosition(number) || armLockStep(number) : null;
             if (lockOn) return { compute: condition(lockOn) };
             const combine = { FUNC_AND: (a, b) => a && b, FUNC_OR: (a, b) => a || b, FUNC_XOR: (a, b) => a !== b }[func];
             if (combine) {

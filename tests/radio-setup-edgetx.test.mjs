@@ -17,7 +17,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATES, generateEdgetxModel, nextModelPath } from '../js/radioSetup/index.js';
 import {
-    goldenLogical, goldenLockLine, goldenTimer, goldenFlightModes, goldenWarnings, goldenPairLogical, goldenPairLines, goldenPairTimer, goldenPairFlightModes,
+    goldenLogical, goldenLockLines, goldenTimer, goldenFlightModes, goldenWarnings, goldenPairLogical, goldenPairLines, goldenPairTimer, goldenPairFlightModes,
 } from './helpers/basics.mjs';
 
 const crlf = (lines) => lines.join('\r\n') + '\r\n';
@@ -32,7 +32,7 @@ const codes = (findings) => findings.map((f) => f.code).sort();
 // tuning modes, MANUAL on CH6 Down and RTH on CH7 Down (both 1750-2100 us: (1750 - 1500) / 5.12 = 48.8 -> 49 %).
 // on: the ARM position; disarm: weight of the switch position the lock sends instead (-100 Up, 0 Mid).
 const LOCK = (on) => ['logicalSw:', ...goldenLogical({ on, manual: ['FUNC_VPOS', 'ch(5),49'], rth: ['FUNC_VPOS', 'ch(6),49'] })];
-const lockLine = (weight) => goldenLockLine(weight);
+const lockLines = goldenLockLines;
 const timer = (name) => goldenTimer(name);
 const FLIGHT_MODES = (name) => goldenFlightModes(name);
 const warn = goldenWarnings;
@@ -45,7 +45,7 @@ const GOLDEN_HORUS_MISSION = crlf([
     ...timer('Flight'),
     'mixData:',
     ...mix(0, 'Ail'), ...mix(1, 'Ele'), ...mix(2, 'Thr'), ...mix(3, 'Rud'),
-    ...mix(4, 'SF'), ...lockLine(-100), ...mix(5, 'SA'), ...mix(6, 'SD'), ...mix(7, 'SB'),
+    ...mix(4, 'SF'), ...lockLines('SF2', -100), ...mix(5, 'SA'), ...mix(6, 'SD'), ...mix(7, 'SB'),
     ...mix(8, 'SC'), ...mix(9, 'SE'), ...mix(10, 'SG'), ...mix(11, 'SH'),
     'limitData:',
     ...lim(0, 'Ail'), ...lim(1, 'Ele'), ...lim(2, 'Thr'), ...lim(3, 'Rud'),
@@ -93,7 +93,7 @@ const GOLDEN_POCKET = (warnings) => crlf([
     ...timer('Flt'),
     'mixData:',
     ...mix(0, 'Ail'), ...mix(1, 'Ele'), ...mix(2, 'Thr'), ...mix(3, 'Rud'),
-    ...mix(4, 'SA'), ...lockLine(-100), ...mix(5, 'SB'), ...mix(6, 'SC'), ...mix(7, 'SD'), ...mix(8, 'SE'),
+    ...mix(4, 'SA'), ...lockLines('SA2', -100), ...mix(5, 'SB'), ...mix(6, 'SC'), ...mix(7, 'SD'), ...mix(8, 'SE'),
     'limitData:',
     ...lim(0, 'Ail'), ...lim(1, 'Ele'), ...lim(2, 'Thr'), ...lim(3, 'Rud'),
     ...lim(4, 'ARM'), ...lim(5, 'STAB'), ...lim(6, 'RTH'), ...lim(7, 'SD'), ...lim(8, 'SE'),
@@ -310,15 +310,15 @@ describe('EdgeTX model generator: structure', () => {
                 Object.values(doc.limitData).forEach((l) => Object.keys(l).forEach((k) => assert.ok(allowed.limitData.includes(k), `limitData.${k}`)));
 
                 // Only the keys that must differ from the zeroed default.
-                // the arm lock line behind the ARM switch line (CH5) is the only one with more. GX12 (ARM on the pair
-                // SA + SG): CH5 has no switch line, MAX -100 and the lock line MAX REPL +100
-                const lock = doc.mixData.filter((m) => m.srcRaw === 'MAX' && m.mltpx === 'REPL');
-                assert.equal(lock.length, 1);
-                assert.deepEqual(Object.keys(lock[0]), ['destCh', 'srcRaw', 'mltpx', 'weight', 'swtch']);
-                assert.equal(lock[0].destCh, 4);
-                const base = doc.mixData.filter((m) => m.srcRaw === 'MAX' && m !== lock[0]);
+                // the arm lock lines behind the ARM switch line (CH5) are the only ones with more: the disarm value in the
+                // ARM position, the switch while armed. GX12 (ARM on the pair SA + SG): CH5 has no switch line, MAX -100
+                // and one lock line MAX REPL +100
+                const lock = doc.mixData.filter((m) => m.mltpx === 'REPL');
+                assert.deepEqual(lock.map((m) => [m.destCh, m.srcRaw]), { horus: [[4, 'MAX'], [4, 'SF']], pocket: [[4, 'MAX'], [4, 'SA']], gx12: [[4, 'MAX']] }[tpl]);
+                lock.forEach((m) => assert.deepEqual(Object.keys(m), ['destCh', 'srcRaw', 'mltpx', 'weight', 'swtch']));
+                const base = doc.mixData.filter((m) => m.srcRaw === 'MAX' && !lock.includes(m));
                 assert.deepEqual(base, tpl === 'gx12' ? [{ destCh: 4, srcRaw: 'MAX', weight: -100 }] : []);
-                const plain = doc.mixData.filter((m) => m !== lock[0] && !base.includes(m));
+                const plain = doc.mixData.filter((m) => !lock.includes(m) && !base.includes(m));
                 plain.forEach((m) => assert.deepEqual(Object.keys(m), ['destCh', 'srcRaw', 'weight']));
                 Object.values(doc.limitData).forEach((l) => assert.deepEqual(Object.keys(l), ['name']));
                 const text = gen(tpl, stage).yaml;

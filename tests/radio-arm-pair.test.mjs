@@ -187,7 +187,7 @@ describe('GX12 preset files: the lock by hand', () => {
             // MANUAL window CH6 900-1150 us: (1150 - 1500) / 5.12 = -68.4 -> -68; RTH 1875: 73.2 -> 73
             ...ls(20, 'FUNC_VNEG', 'ch(5),-68'),
             ...ls(21, 'FUNC_VPOS', 'ch(5),73'),
-            ...ls(22, 'FUNC_AND', 'L21,!L22'),
+            ...ls(22, 'FUNC_OR', '!L21,L22'),
         ]);
         // CH5: disarm value, ARM only on "armed"; no switch source, no block line
         const ch5 = block(yaml, 'mixData').split(/\r\n(?= -)/).filter((m) => / {3}destCh: 4$/m.test(m));
@@ -226,7 +226,7 @@ describe('GX12 preset files: the lock by hand', () => {
             ...ls(27, 'FUNC_STICKY', 'L27,!L26'),      // L28 rescue
             ...ls(28, 'FUNC_VNEG', 'ch(5),-68'),       // L29 MANUAL window
             ...ls(29, 'FUNC_VPOS', 'ch(5),73'),        // L30 RTH window
-            ...ls(30, 'FUNC_AND', 'L29,!L30'),         // L31
+            ...ls(30, 'FUNC_OR', '!L29,L30'),          // L31
         ]);
         const ch5 = block(yaml, 'mixData').split(/\r\n(?= -)/).filter((m) => / {3}destCh: 4$/m.test(m));
         assert.deepEqual(ch5, [

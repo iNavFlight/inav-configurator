@@ -5,6 +5,7 @@
 import { test, describe, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { cardFits, cardChoice, watchCards, runCardWrite, CARD_POLL_MS } from '../js/radioWizardCard.js';
+import { tabSource, evaluate } from './helpers/tabSource.mjs';
 
 const A = { root: '/media/a', board: 'tx16s' };
 const B = { root: '/media/b', board: 'GX12' };
@@ -164,5 +165,17 @@ describe('writing', () => {
         assert.deepEqual([backup.status, backup.steps.length, backup.result.backup.code], ['backupFailed', 4, 'CARD_GONE']);
         const write = await run({ write: { ok: false, code: 'CARD_CHANGED' } });
         assert.deepEqual([write.status, write.result.write.code, write.result.backup.dir], ['writeFailed', 'CARD_CHANGED', '/b']);
+    });
+});
+
+describe('after writing', () => {
+    test('the dialog says what "Reset session" on the radio does to the arm lock, in the note box', async () => {
+        const seen = [];
+        const finish = evaluate([tabSource('finishRadioWizardCardWrite')], {
+            GUI: { log() {} }, radioWizardPlainMessage: (key) => key, radioWizardNotice: async (title, options) => { seen.push(options); },
+        }, 'finishRadioWizardCardWrite');
+        const plan = { placement: { storage: 'slots', position: 1, file: 'model00.yml' }, computed: { edgetx: { modelName: 'INAV' } } };
+        await finish('Save', { status: 'written', plan, info: { ejectable: false }, backup: { dir: '/b' }, write: { path: '/r/MODELS/model00.yml' } });
+        assert.deepEqual(seen.map((o) => [o.error, o.warning]), [[undefined, 'auxiliaryRadioWizardSdResetFlight']]);
     });
 });

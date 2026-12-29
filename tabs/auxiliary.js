@@ -3462,6 +3462,7 @@ async function finishRadioWizardCardWrite(title, { status, plan, info, backup, w
                 : radioWizardPlainMessage('auxiliaryRadioWizardSdSelectList', [placement.file, computed.edgetx.modelName]),
             radioWizardPlainMessage('auxiliaryRadioWizardSdModuleNote'),
         ].concat(info.ejectable ? [] : [radioWizardPlainMessage('auxiliaryRadioWizardSdEjectManual')]),
+        warning: radioWizardPlainMessage('auxiliaryRadioWizardSdResetFlight'),
         buttons: buttons,
     });
     if (answer === 'eject') {

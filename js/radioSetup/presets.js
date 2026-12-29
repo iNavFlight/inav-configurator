@@ -1225,7 +1225,7 @@ export function generatePresetModel({
     if (extra.arm) {
         if (extra.arm.mix) {
             const at = mixes.map((m) => m[0][1]).lastIndexOf(extra.arm.channel - 1);
-            mixes.splice(at + 1, 0, extra.arm.mix);
+            mixes.splice(at + 1, 0, ...extra.arm.mix);
         }
         tokens.set('armed', extra.armed);
     }

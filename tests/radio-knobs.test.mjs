@@ -499,7 +499,7 @@ describe('one source per channel', () => {
         const { view, edgetx } = own({ stage: 'mission', knobs: { LS: { channel: 8 } }, servoChannels: [6, 8, 9], conditionChannels: [10] });
         assert.deepEqual(switchChannels(view), { SF: 5, SA: 6, SD: 7, SB: 11, SC: 12, SE: 13, SH: 14 });
         const dest = readModel(edgetx.yaml).mixes.map((m) => Number(m.destCh) + 1);
-        assert.deepEqual(dest, [1, 2, 3, 4, 5, 5, 6, 7, 8, 11, 12, 13, 14]);   // CH5: the switch and the arm lock line
+        assert.deepEqual(dest, [1, 2, 3, 4, 5, 5, 5, 6, 7, 8, 11, 12, 13, 14]);   // CH5: the switch and the two arm lock lines
     });
 
     test('failure 3: a channel that has another source all the same locks Apply, the file and the SD card', () => {

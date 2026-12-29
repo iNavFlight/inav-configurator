@@ -30,7 +30,7 @@ import { SOUND_FILES, ACRO_SOUND } from '../js/radioSetup/presets.js';
 import { presetExport, planApply, decodeCell } from '../js/radioWizardPanel.js';
 import { presetShownOverrides } from '../js/radioWizardPreset.js';
 import { presetModel } from '../js/radioWizardKnobs.js';
-import { goldenLogical, goldenLockLine, goldenTimer, goldenFlightModes, goldenWarnings } from './helpers/basics.mjs';
+import { goldenLogical, goldenLockLines, goldenTimer, goldenFlightModes, goldenWarnings } from './helpers/basics.mjs';
 import { crlf, mix, repl, lim, lsLine, POCKET_CHAIN_LS, POCKET_CHAIN_FN } from './helpers/presetFiles.mjs';
 
 // --- hand tables (weight % -> value) --------------------------------------------------------------
@@ -528,18 +528,18 @@ describe('preset models: switch simulation', () => {
 // rising priority SB Mid ACRO, SC Up POSHOLD, SD Down LAUNCH, SB Down MANUAL, SC Down RTH last; CH7 MULTI FUNCTION while
 // armed (2 levels -100/100, L1 = SE pressed AND armed), CH8 the OSD layouts on S1 (source P1, 5 levels -100/-44/0/44/100
 // from > -60/-20/20/60 %, L2-L5).
-// Basic functions (L6-L22): arm lock on SA Down (disarm = SA Up = -100); MANUAL is the CH6 level -100 (1000 us, range up
+// Basic functions (L6-L19): arm lock on SA Down (disarm = SA Up = -100); MANUAL is the CH6 level -100 (1000 us, range up
 // to 1150 us: (1150 - 1500) / 5.12 = -68.4 -> below -68 %), RTH the CH6 level 100 (range from 1875 us: 375 / 5.12 = 73.2
 // -> above 73 %); warnings SA Up (ARM off), SC Mid (RTH off, Mid free), SD Up (LAUNCH is Down); SB has three modes, SE
 // is a push button. Timer name of 3, flight mode name of 6 characters (128x64 schema).
-// Button chain (IFWG stage 2, L23-L35): safe = L24 = (SA not Down AND throttle down (L6), AND switch not armed (L12))
-// AND no re-arm window (L17); release after <= 1.5 s reset timer 1, a tone at 1.5 / 3.0 / 4.5 / 6.0 s, release
+// Button chain (IFWG stage 2, L20-L32): safe = L21 = (SA not Down AND throttle down (L6), AND switch not armed (L12))
+// AND no re-arm window (L7); release after <= 1.5 s reset timer 1, a tone at 1.5 / 3.0 / 4.5 / 6.0 s, release
 // within 1.5-3.0 s OSD menu (0.5 s), 3.0-4.5 s save (1 s), 4.5-6.0 s mission (1 s), the override on AND(window, safe).
 // Override values per channel of AETR: menu A 0 E 100 T 0 R -100, save 100 -100 -100 -100, mission 100 100 -100 0.
 const goldenPocketNav = (button) => crlf([
     'header:', '   name: "MYPLANE"', ...goldenTimer('Flt', 5), 'mixData:',
     ...mix(0, 'Ail', 100), ...mix(1, 'Ele', 100), ...mix(2, 'Thr', 100), ...mix(3, 'Rud', 100),
-    ...mix(4, 'SA', 100), ...goldenLockLine(-100, 5),
+    ...mix(4, 'SA', 100), ...goldenLockLines('SA2', -100, 5),
     ...mix(5, 'MAX', -15), ...repl(5, -44, 'SB1'), ...repl(5, 15, 'SC0'), ...repl(5, 44, 'SD2'), ...repl(5, -100, 'SB2'), ...repl(5, 100, 'SC2'),
     ...mix(6, 'MAX', -100), ...repl(6, 100, 'L1'),
     ...mix(7, 'MAX', -100), ...repl(7, -44, 'L2'), ...repl(7, 0, 'L3'), ...repl(7, 44, 'L4'), ...repl(7, 100, 'L5'),
@@ -909,19 +909,20 @@ describe('preset models: beta transmitters', () => {
 
     test('the core switches of the files are those of profiles.js; Mark III and Horus write the same mixes', () => {
         const mixes = (tpl, preset) => parseModel(gen(tpl, preset).yaml).mixData.filter((m) => m.destCh === 4);
-        // behind the switch line the arm lock: the disarm position (2-pos Up -100, 3-pos Mid 0) while L<block> is on;
-        // block = the 8th lock switch behind the model's own logical switches and the tuning windows (thrLow, [windows],
-        // [ok], ready, primed, primed-or-rescue, go, latch, armed, block):
+        // behind the switch line the arm lock: the disarm position (2-pos Up -100, 3-pos Mid 0) in the ARM position, the
+        // switch again while armed; armed = the 7th lock switch behind the model's own logical switches, with tuning
+        // windows and ok behind the first one (thrLow, [windows], [ok], flown, seen, primed, may, hold, armed):
         // own ones since IFWG stage 2: the S1 steps 4, Adj P 5 (gv > 0..4), Adj V 2 (tuning AND trim), button AND armed 1
-        // tx16smk3: SH+armed, that+SB Up, that+SB Down 3 (FUNC), S1 4 = 7 own -> L15;
-        // tx15: SF+armed, that+SE, that+SC Up 3 (FUNC), S1 4 = 7 own -> L15;
-        // t15 maidenTuning: S1 4, Adj P 5, Adj V 2 = 11 own, 3 tuning (Up, Down, OR) + ok -> L23;
-        // boxer maidenTuning: SF+armed, that+SD, that+chosen 3, S1 4, Adj P 5, Adj V 2 = 14 own, 2 tuning + ok -> L25
-        const lock = (weight, n) => ({ destCh: 4, srcRaw: 'MAX', mltpx: 'REPL', weight, swtch: `L${n}` });
-        assert.deepEqual(mixes('tx16smk3', 'flightNav'), [{ destCh: 4, srcRaw: 'SF', weight: 100 }, lock(-100, 15)]);
-        assert.deepEqual(mixes('tx15', 'flightNav'), [{ destCh: 4, srcRaw: 'SB', weight: 100 }, lock(0, 15)]);
-        assert.deepEqual(mixes('t15', 'maidenTuning'), [{ destCh: 4, srcRaw: 'SC', weight: 100 }, lock(0, 23)]);
-        assert.deepEqual(mixes('boxer', 'maidenTuning'), [{ destCh: 4, srcRaw: 'SA', weight: 100 }, lock(-100, 25)]);
+        // tx16smk3: SH+armed, that+SB Up, that+SB Down 3 (FUNC), S1 4 = 7 own -> L14;
+        // tx15: SF+armed, that+SE, that+SC Up 3 (FUNC), S1 4 = 7 own -> L14;
+        // t15 maidenTuning: S1 4, Adj P 5, Adj V 2 = 11 own, 3 tuning (Up, Down, OR) + ok -> L22;
+        // boxer maidenTuning: SF+armed, that+SD, that+chosen 3, S1 4, Adj P 5, Adj V 2 = 14 own, 2 tuning + ok -> L24
+        const lines = (sw, weight, n) => [{ destCh: 4, srcRaw: sw, weight: 100 }, { destCh: 4, srcRaw: 'MAX', mltpx: 'REPL', weight, swtch: `${sw}2` },
+            { destCh: 4, srcRaw: sw, mltpx: 'REPL', weight: 100, swtch: `L${n}` }];
+        assert.deepEqual(mixes('tx16smk3', 'flightNav'), lines('SF', -100, 14));
+        assert.deepEqual(mixes('tx15', 'flightNav'), lines('SB', 0, 14));
+        assert.deepEqual(mixes('t15', 'maidenTuning'), lines('SC', 0, 22));
+        assert.deepEqual(mixes('boxer', 'maidenTuning'), lines('SA', -100, 24));
         ['maidenTuning', 'flightNav'].forEach((preset) => {
             assert.deepEqual(parseModel(gen('tx16smk3', preset).yaml).mixData, parseModel(gen('horus', preset).yaml).mixData, preset);
         });
@@ -1412,5 +1413,24 @@ describe('NAV LAUNCH and SERVO AUTOTRIM left out when the FC does not offer them
         const [own, full] = [[SERVO_AUTOTRIM], []].map((missing) => model('horus', 'flightNav', missing, more).edgetx);
         assert.deepEqual(errors(own), []);
         assert.deepEqual(own.fcRanges, full.fcRanges.filter((r) => r.id !== SERVO_AUTOTRIM));
+    });
+});
+
+describe('logical switches: EdgeTX holds 64', () => {
+    // With the stick commands of the button chain, the largest files.
+    // [Tuning, Tuning with voice, Flight & Navigation, the same with voice]
+    const COUNT = {
+        horus: [45, 60, 34, 49], tx16smk3: [45, 60, 34, 49], gx12: [47, 59, 36, 51], tx15: [45, 57, 34, 49], t15: [45, 57, 34, 49],
+        pocket: [47, 59, 32, 44], boxer: [47, 59, 32, 44],
+    };
+    const count = (yaml) => yaml.split('\r\nlogicalSw:')[1].split(/\r\n(?=\S)/)[0].match(/^ {3}\d+:/gm).length;
+    test('every preset on every radio fits', () => {
+        for (const [tx, want] of Object.entries(COUNT)) {
+            const made = ['maidenTuning', 'flightNav'].flatMap((preset) => [null, 'en'].map((voice) => generatePresetModel({
+                template: TEMPLATES[tx], preset, voice, arming: { airplane: true, motorStop: true, autoArm: false },
+            })));
+            assert.deepEqual(made.map((r) => count(r.yaml)), want, tx);
+            assert.ok(made.every((r) => !r.findings.some((f) => f.level === 'error')), tx);
+        }
     });
 });
