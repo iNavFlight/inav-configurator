@@ -478,3 +478,11 @@
 .tab-motors .mixer-preview-image-numbers {
     width: fit-content;
 }
+
+/* Motor reorder dialog (js/motorReorderDialog.js): its look is the Mixer Wizard's
+ * (.wizard-* in mixer.css). Only behaviour is added here: on the finished picture a
+ * motor can be clicked to check it once more. */
+.wizard-position-btn.assigned.testable {
+    cursor: pointer;
+    pointer-events: auto;
+}
