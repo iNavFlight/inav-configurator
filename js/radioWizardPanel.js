@@ -400,7 +400,7 @@ function finishExport(result, rcmap, extra = []) {
 // mode ranges that belong to it. The result has the view fields planApply() reads (fcRanges,
 // hasErrors), so both models take the same way to the FC. ok = the file may be written.
 //   reservedChannels: RC channels of the Servo Wizard (radioPlan().rcChannels), never used.
-//   voice:            announce the flight modes (EdgeTX standard sound pack, English).
+//   voice:            id of the voice that announces the flight modes (js/radioSetup/voices.js), false = none.
 //   rcMap, existingFiles, modelName: as for edgetxExport().
 //   knobs, knobArm:   assigned knobs and sliders and their ARM steps, as for generatePresetModel().
 //   board:            as for edgetxExport().

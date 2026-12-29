@@ -304,7 +304,7 @@ describe('basic functions per board', () => {
             const [timerMax, trims, fmMax] = LIMITS[board];
             const models = [
                 ...['none', 'proving', 'mission'].map((stage) => [stage, custom(tpl, stage, { board })]),
-                ...['maidenTuning', 'flightNav'].flatMap((name) => [false, true].map((voice) => [`${name}${voice ? ' voice' : ''}`, preset(tpl, name, { board, voice })])),
+                ...['maidenTuning', 'flightNav'].flatMap((name) => [false, 'en'].map((voice) => [`${name}${voice ? ' voice' : ''}`, preset(tpl, name, { board, voice })])),
             ];
             for (const [what, r] of models) {
                 const where = `${tpl}/${board}/${what}`;

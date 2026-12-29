@@ -2,11 +2,12 @@
 
 // Main-process side of the radio SD card (Modes & Radio Wizard): inspect, read a model, back up, write
 // one model file, eject. Deliberately narrow (instead of the general writeFile/readFile channels):
-//   - reads only RADIO/radio.yml and the listings of RADIO/ and MODELS/ of a folder with the
+//   - reads only RADIO/radio.yml and the listings of RADIO/, MODELS/ and SOUNDS/ of a folder with the
 //     EdgeTX layout, MODELS/model<digits>.yml (no symlink, limited size) for the comparison, plus the
 //     files of those two folders for the backup
 //   - writes on the card only MODELS/model<digits>.yml, never over an existing file, only after
-//     a verified backup of the same card made by this module, and only once per backup
+//     a verified backup of the same card made by this module, and only once per backup; before it the
+//     announcements it plays, from the bundled voices to SOUNDS/<language>, also never over an existing file
 //   - writes elsewhere only below the backup folder (userData/inav-backups)
 //   - runs only the fixed eject commands of radioSdPlatform.js, via execFile with an argument list
 // One operation at a time (a second call while one runs gets BUSY: double clicks write once).
@@ -21,6 +22,7 @@ import {
 } from './radioSdPlatform.js';
 import { sha256, fail, createExclusive, freshBackupDir, writeNewFile, writeFailCode } from './radioFiles.js';
 import { parseRadioYaml } from '../radioSetup/radioSd.js';
+import { VOICES, modelSounds, soundLanguage } from '../radioSetup/voices.js';
 import { EDGETX_FILE_MAX, modelNameFromHead } from '../radioSetup/edgetxRead.js';
 
 const RADIO_YML_MAX = 1024 * 1024;
@@ -36,6 +38,7 @@ const READ_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants
 //                  unlink, mkdir, realpath, access)
 //   platform:      process.platform
 //   getBackupRoot: () => absolute folder for backups
+//   voicesDir:     folder of the bundled voices (js/radioSetup/voices.js)
 //   run:           (file, args, options) => Promise<{ error, stdout, stderr }> (execFile)
 //   env:           { SystemDrive, SYSTEMROOT } (win32)
 //   now:           () => Date;  nonce: () => string;  sleep: (ms) => Promise
@@ -314,6 +317,35 @@ export function createRadioSd(deps) {
         }
     }
 
+    // Folder dir/name, created when missing
+    async function folderIn(dir, name) {
+        const found = await entryOf(dir, name);
+        if (found && !found.isDirectory()) throw new Error(`${name} is not a folder`);
+        if (found) return P.join(dir, found.name);
+        const made = P.join(dir, name);
+        await fs.mkdir(made);
+        return made;
+    }
+
+    // Ids of the bundled voices
+    async function voices() {
+        const folders = await fs.readdir(deps.voicesDir).catch(() => []);
+        return VOICES.map(({ id }) => id).filter((id) => folders.includes(id));
+    }
+
+    // The announcements the model plays that the card does not have yet
+    async function writeSounds(root, sounds, language) {
+        if (!sounds.length) return;
+        // Read first, and without the error's code: a problem with the bundled files is none of the card
+        const files = await Promise.all(sounds.map(async ({ voice, file }) => ({ file, data: await fs.readFile(P.join(deps.voicesDir, voice, file)) })))
+            .catch((err) => { throw new Error(err.message); });
+        const dir = await folderIn(await folderIn(root, 'SOUNDS'), language);
+        const there = new Set((await fs.readdir(dir)).map((name) => name.toLowerCase()));
+        for (const { file, data } of files.filter((f) => !there.has(f.file))) {
+            await writeNewFile(fs, P, { dir, name: file, nonce, data });
+        }
+    }
+
     // Writes one model: temp file in MODELS/ (exclusive create, flushed), read back, rename to the
     // free target name, read back. backupDir must be a verified backup of this card from backup().
     async function writeModel(rawRoot, { rel, text, expectedRadioHash, backupDir } = {}) {
@@ -331,6 +363,7 @@ export function createRadioSd(deps) {
                 if (radio.hash !== expectedRadioHash) return fail('CARD_CHANGED', { root: loc.root, backupDir });
                 const lower = name.toLowerCase();
                 if ((await modelFiles(loc)).some((f) => f.toLowerCase() === lower)) return fail('TARGET_EXISTS', { root: loc.root, backupDir, rel });
+                await writeSounds(loc.root, modelSounds(text), soundLanguage(radio.text));
                 const final = await writeNewFile(fs, P, {
                     dir: loc.modelsDir, name, nonce, data: Buffer.from(text, 'utf8'), same: (buffer) => buffer.toString('utf8') === text,
                 });
@@ -397,5 +430,5 @@ export function createRadioSd(deps) {
         });
     }
 
-    return { inspect, candidates, models, readModel, backup, writeModel, eject };
+    return { inspect, candidates, voices, models, readModel, backup, writeModel, eject };
 }

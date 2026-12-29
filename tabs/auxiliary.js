@@ -60,6 +60,7 @@ import {
 import {
     modelFileData, serializeModelFile, parseModelFile, resolveModelFile, applyModelFile, writeModelFile, readModelFile, filePositionsDiffer,
 } from './../js/radioWizardFile';
+import { VOICES, DEFAULT_VOICE } from './../js/radioSetup/voices.js';
 import { cardChoice, watchCards, runCardWrite, ANY_BOARD } from './../js/radioWizardCard';
 import { NEW_RADIO_VALUE, normalizeEdit, draftOf, draftUnsaved, applyLoadedCustom } from './../js/radioWizardRadio';
 import { createRadioEditor } from './../js/radioWizardRadioEditor';
@@ -1431,10 +1432,22 @@ function initRadioWizard(tab) {
         });
     });
 
-    $('#radio-wizard-voice').prop('checked', radioWizardState.voice).on('change', function () {
-        radioWizardState.voice = $(this).prop('checked');
+    const $voice = $('#radio-wizard-voice').append($('<option>').val('').text(i18n.getMessage('auxiliaryRadioWizardVoice_none')));
+    if (sdAvailable) {
+        window.electronAPI.radioSdVoices().then(function (ids) {
+            if (radioWizardState.voice && !ids.includes(radioWizardState.voice)) {
+                radioWizardState.voice = DEFAULT_VOICE;
+            }
+            VOICES.filter(function ({ id }) { return ids.includes(id); }).forEach(function ({ id, name }) {
+                $voice.append($('<option>').val(id).text(name));
+            });
+            $voice.val(radioWizardState.voice || '');
+        });
+    }
+    $voice.on('change', function () {
+        radioWizardState.voice = $(this).val() || false;
         saveRadioWizardState();
-        renderRadioWizard(); // the preset models announce the flight modes when it is on
+        renderRadioWizard(); // the preset models announce the flight modes
     });
 
     $('#radio-wizard-video-system').on('change', function () {
@@ -1810,7 +1823,7 @@ function radioWizardEthosModel(view, edgetx, modelName, target) {
 
 // Findings of a preset that only concern its file. No model has RF module settings; that is said once the
 // model is saved or written, not asked every time before.
-const RADIO_WIZARD_FILE_FINDINGS = ['MODULE_NOT_SET', 'VOICE_NO_FILE', 'VOICE_EN_PACK'];
+const RADIO_WIZARD_FILE_FINDINGS = ['MODULE_NOT_SET', 'VOICE_NO_FILE'];
 
 // What every model of a transmitter needs from the FC and the options
 function radioWizardModelInput(templateId) {

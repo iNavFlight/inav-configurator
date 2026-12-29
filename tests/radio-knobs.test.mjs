@@ -168,7 +168,7 @@ describe('without an assigned knob the models are those of commit 8f4121b9, byte
                     assert.equal(edgetx.ok, true);
                     checked++;
                 }));
-                ['maidenTuning', 'flightNav'].forEach((name) => [[], [8, 10]].forEach((reservedChannels) => [false, true].forEach((voice) => {
+                ['maidenTuning', 'flightNav'].forEach((name) => [[], [8, 10]].forEach((reservedChannels) => [false, 'en'].forEach((voice) => {
                     const { edgetx } = presetModel({ transmitter, preset: name, reservedChannels, voice, ...common, ...fc });
                     const key = `${transmitter} ${name} ${reservedChannels.join('/') || '-'}${voice ? ' voice' : ''}`;
                     const got = [sha(edgetx.fcRanges), sha(edgetx.yaml)];
@@ -544,7 +544,7 @@ describe('one source per channel', () => {
 describe('preset models keep the knobs of the pilot', () => {
     test('the preset itself is unchanged, the knobs sit on channels it leaves free', () => {
         // Flight & Navigation: CH5-6, FUNC on CH7 and the OSD knob S1 on CH9 (CH8 reserved); the pilot's S2 then CH10
-        const options = { preset: 'flightNav', reservedChannels: [8], servoChannels: [8], voice: true };
+        const options = { preset: 'flightNav', reservedChannels: [8], servoChannels: [8], voice: 'en' };
         const bare = preset(options).edgetx;
         const KNOB3 = { steps: [BEEPER, null, BLACKBOX] };
         const { view, edgetx } = preset({ ...options, knobs: { LS: { channel: 8 }, S2: KNOB3 } });
@@ -586,7 +586,7 @@ describe('preset models keep the knobs of the pilot', () => {
     test('every board and preset takes knobs (S2; the Pocket has only S1, which carries the OSD layouts)', () => {
         Object.keys(TEMPLATES).forEach((transmitter) => ['maidenTuning', 'flightNav'].forEach((name) => {
             const knobs = { S2: { steps: [BEEPER, null, BLACKBOX, null, BEEPER, null] } };
-            const { view, edgetx } = presetModel({ transmitter, preset: name, knobs, servoChannels: [], conditionChannels: [], voice: true });
+            const { view, edgetx } = presetModel({ transmitter, preset: name, knobs, servoChannels: [], conditionChannels: [], voice: 'en' });
             assert.equal(edgetx.ok, true, `${transmitter} ${name}`);
             const source = { horus: 'P3', gx12: 'SL2', pocket: null, tx16smk3: 'P2', tx15: 'P2', t15: 'P2', boxer: 'P2' }[transmitter];
             if (!source) {

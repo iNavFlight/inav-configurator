@@ -26,6 +26,7 @@ import {
     PROFILES, PRESET_DEFS, PRESET_STAGE, cellModes, ACRO, toFcModeRanges,
     edgetxOutput, edgetxToCrsf, elrsReceivedCrsf, crsfToInavMicros, levelMicros,
 } from '../js/radioSetup/index.js';
+import { SOUND_FILES, ACRO_SOUND } from '../js/radioSetup/presets.js';
 import { presetExport, planApply, decodeCell } from '../js/radioWizardPanel.js';
 import { presetShownOverrides } from '../js/radioWizardPreset.js';
 import { presetModel } from '../js/radioWizardKnobs.js';
@@ -562,7 +563,7 @@ describe('preset models: YAML', () => {
     });
 
     test('every emitted key exists in the board schema, mixes sorted by channel', () => {
-        Object.keys(PRESET_DEFS).forEach((tpl) => ['maidenTuning', 'flightNav'].forEach((preset) => [false, true].forEach((voice) => {
+        Object.keys(PRESET_DEFS).forEach((tpl) => ['maidenTuning', 'flightNav'].forEach((preset) => [false, 'en'].forEach((voice) => {
             const result = gen(tpl, preset, { voice });
             const model = parseModel(result.yaml);
             const schema = SCHEMA[BOARD[tpl]];
@@ -684,47 +685,52 @@ describe('preset models: reserved channels and invalid input', () => {
 });
 
 // --- voice --------------------------------------------------------------------------------------------------
-// Files of the EdgeTX standard sound pack (edgetx-sdcard-sounds v2.12.3 voices/en-US.csv lines
-// 303 manmod, 304 acrmod, 305 angmod, 307 lncmod, 310 navcrs, 313 navpos, 314 navrth, 315 navwp, 338-340 osd1-3).
-const PACK_EN = ['manmod', 'acrmod', 'angmod', 'lncmod', 'navcrs', 'navpos', 'navrth', 'navwp', 'osd1', 'osd2', 'osd3'];
+const SOUNDS = [...Object.values(SOUND_FILES), ACRO_SOUND];
 
 describe('preset models: voice', () => {
-    test('one announcement per flight mode, only files of the standard pack', () => {
-        const result = gen('horus', 'flightNav', { voice: true });
+    test('one announcement per flight mode, only files the voices have', () => {
+        const result = gen('horus', 'flightNav', { voice: 'en' });
         const model = parseModel(result.yaml);
         // the announcements; the other special functions are those of the button chain (radio-ifwg.test.mjs)
         const tracks = Object.values(model.customFn).filter((f) => f.func === 'PLAY_TRACK');
         const files = tracks.map((f) => f.def);
         assert.deepEqual(files.map((d) => d.split(',')[0]).sort(),
-            ['acrmod', 'angmod', 'lncmod', 'manmod', 'navcrs', 'navpos', 'navrth', 'navwp', 'osd1', 'osd2', 'osd3']);
+            ['enacrmod', 'enangmod', 'enlncmod', 'enmanmod', 'ennavcrs', 'ennavpos', 'ennavrth', 'ennavwp', 'enosd1', 'enosd2', 'enosd3', 'enosdoff']);
         // no announcement of arming, also not of the arm lock: the radio cannot know whether INAV accepted it
         assert.ok(!files.some((d) => /^(armed|disarm|arm)/.test(d)));
         files.forEach((d) => {
-            assert.ok(PACK_EN.includes(d.split(',')[0]));
+            assert.ok(SOUNDS.includes(d.split(',')[0].slice(2)));
             assert.match(d, /^[a-z0-9]{1,8},1,!1x$/, 'enabled, once, not at power-up');
         });
         Object.values(model.customFn).forEach((f) => assert.ok(['PLAY_TRACK', 'RESET', 'PLAY_SOUND', 'OVERRIDE_CHANNEL'].includes(f.func), f.func));
-        assert.ok(codes(result.findings).includes('VOICE_EN_PACK'));
         assert.match(result.findings.find((f) => f.code === 'VOICE_NO_FILE').text, /MULTI FUNCTION/);
     });
 
     test('the announcement follows the channel value; RTH and LAUNCH are announced by CH6', () => {
-        const result = gen('horus', 'flightNav', { voice: true });
+        const result = gen('horus', 'flightNav', { voice: 'en' });
         const model = parseModel(result.yaml);
         const play = (state) => playing(model, simulate(model, { SB: 1, SC: 1, SD: 1, SE: 1, ...state }, TEMPLATES.horus));
-        assert.deepEqual(play({ SA: 2 }), ['manmod']);
-        assert.deepEqual(play({ SA: 1 }), ['acrmod']);
-        assert.deepEqual(play({ SA: 0 }), ['angmod']);
+        assert.deepEqual(play({ SA: 2 }), ['enmanmod']);
+        assert.deepEqual(play({ SA: 1 }), ['enacrmod']);
+        assert.deepEqual(play({ SA: 0 }), ['enangmod']);
         // CRUISE / WP on FUNC, CH6 on ANGLE for them
-        assert.deepEqual(play({ SA: 0, SB: 0 }), ['angmod', 'navcrs']);
-        assert.deepEqual(play({ SA: 1, SD: 0, SB: 0 }), ['navcrs', 'navpos']);
-        assert.deepEqual(play({ SA: 1, SB: 2 }), ['angmod', 'navwp']);
-        assert.deepEqual(play({ SA: 2, SD: 2 }), ['navrth']);
-        assert.deepEqual(play({ SA: 1, SE: 0, P1: 0 }), ['lncmod', 'osd1']);
-        assert.deepEqual(play({ SA: 2, SE: 0 }), ['manmod'], 'MANUAL beats LAUNCH');
-        assert.deepEqual(play({ SA: 1, SC: 2, SH: 2, P1: 40 }), ['acrmod', 'osd2']);
-        assert.deepEqual(play({ SA: 1, P1: 100 }), ['acrmod', 'osd3']);
-        assert.deepEqual(play({ SA: 1, P1: -100 }), ['acrmod'], 'OSD OFF has no file');
+        assert.deepEqual(play({ SA: 0, SB: 0 }), ['enangmod', 'ennavcrs']);
+        assert.deepEqual(play({ SA: 1, SD: 0, SB: 0 }), ['ennavcrs', 'ennavpos']);
+        assert.deepEqual(play({ SA: 1, SB: 2 }), ['enangmod', 'ennavwp']);
+        assert.deepEqual(play({ SA: 2, SD: 2 }), ['ennavrth']);
+        assert.deepEqual(play({ SA: 1, SE: 0, P1: 0 }), ['enlncmod', 'enosd1']);
+        assert.deepEqual(play({ SA: 2, SE: 0 }), ['enmanmod'], 'MANUAL beats LAUNCH');
+        assert.deepEqual(play({ SA: 1, SC: 2, SH: 2, P1: 40 }), ['enacrmod', 'enosd2']);
+        assert.deepEqual(play({ SA: 1, P1: 100 }), ['enacrmod', 'enosd3']);
+        assert.deepEqual(play({ SA: 1, P1: -100 }), ['enacrmod', 'enosdoff']);
+    });
+
+    test('Maiden & Tuning announces the trims and AUTO TUNE as well', () => {
+        const result = gen('horus', 'maidenTuning', { voice: 'en' });
+        const files = Object.values(parseModel(result.yaml).customFn).filter((f) => f.func === 'PLAY_TRACK').map((f) => f.def.split(',')[0]);
+        ['enaltrim', 'enautotn', 'ensatrim'].forEach((f) => assert.ok(files.includes(f), `${f} in ${files}`));
+        const silent = result.findings.find((f) => f.code === 'VOICE_NO_FILE');
+        assert.ok(!silent || !/AUTO LEVEL TRIM|AUTO TUNE|SERVO AUTOTRIM|OSD OFF/.test(silent.text), silent && silent.text);
     });
 
     test('without voice: no announcement; GX12 reports the modes without a sound file', () => {
@@ -734,10 +740,10 @@ describe('preset models: voice', () => {
         // the pair lock of SA + SG: thrLow, both, ready, primed, primeAny, go, armed, run, armed AND run,
         // flying, fell, quick, rescue = 13; the flight mode on CH6: 3); the button chain: 13
         assert.equal(Object.keys(plain.logicalSw).length, 3 + 4 + 16 + 13);
-        const voiced = gen('gx12', 'flightNav', { voice: true });
-        assert.match(voiced.findings.find((f) => f.code === 'VOICE_NO_FILE').text, /^No announcement for MISSION CHANGE, MULTI FUNCTION, OSD OFF:/);   // in channel order: FUNC CH7, OSD CH8
+        const voiced = gen('gx12', 'flightNav', { voice: 'en' });
+        assert.match(voiced.findings.find((f) => f.code === 'VOICE_NO_FILE').text, /^No announcement for MISSION CHANGE, MULTI FUNCTION: the voices have no file for it$/);
         const model = parseModel(voiced.yaml);
-        assert.deepEqual(playing(model, simulate(model, { SB: 1, SC: 1, SE: 2, SL1: 100 }, TEMPLATES.gx12)), ['navrth', 'osd3']);
+        assert.deepEqual(playing(model, simulate(model, { SB: 1, SC: 1, SE: 2, SL1: 100 }, TEMPLATES.gx12)), ['ennavrth', 'enosd3']);
     });
 });
 
@@ -887,7 +893,7 @@ describe('preset models: beta transmitters', () => {
             assert.deepEqual(sorted([...ids]), sorted([...new Set([...stageModeIds(TEMPLATES[tpl], PRESET_STAGE[preset]), ...PRESET_OSD_IDS])]));
         });
         test(`${key}: every switch state, every ELRS mode, against the hand rule`, () => {
-            const result = gen(tpl, preset, { voice: true });
+            const result = gen(tpl, preset, { voice: 'en' });
             const model = parseModel(result.yaml);
             let n = 0;
             for (const state of allStates(STATES[tpl])) {
@@ -1328,7 +1334,7 @@ describe('preset view = preset file, every radio and preset', () => {
 // value, so a radio written before the setting was changed still fits the new ranges and the other way round.
 describe('NAV LAUNCH and SERVO AUTOTRIM left out when the FC does not offer them', () => {
     const { NAV_LAUNCH, SERVO_AUTOTRIM, NAV_COURSE_HOLD, ANGLE } = BOX;
-    const INPUT = { servoChannels: [], conditionChannels: [], triggerChannels: [], linkChannels: 16, voice: true };
+    const INPUT = { servoChannels: [], conditionChannels: [], triggerChannels: [], linkChannels: 16, voice: 'en' };
     const ALL = Object.values(BOX);
     const model = (transmitter, preset, missing, more = {}) => presetModel({
         ...INPUT, transmitter, preset, knownIds: ALL.filter((id) => !missing.includes(id)), ...more,

@@ -9,7 +9,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as realFs from 'node:fs/promises';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readdirSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readdirSync, readFileSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRadioSd } from '../js/main/radioSd.js';
@@ -177,6 +177,56 @@ describe('writeModel', () => {
         assert.equal(w.path, path.join(card, 'MODELS', 'model2.yml'));
         assert.equal(readFileSync(w.path, 'utf8'), MODEL);
         assert.deepEqual(readdirSync(path.join(card, 'MODELS')).sort(), ['UNUSED', 'labels.yml', 'model1.yml', 'model2.yml']);
+    });
+
+    test('the announcements of the model go to the language of the radio, never over a file of the card', async () => {
+        const voicesDir = path.join(base, 'voices');
+        mkdirSync(path.join(voicesDir, 'es'), { recursive: true });
+        ['esmanmod', 'esangmod'].forEach((name) => writeFileSync(path.join(voicesDir, 'es', `${name}.wav`), name));
+        const text = `${MODEL}customFn: \r\n${['esmanmod', 'esangmod', 'esmanmod', 'hello'].map((name, i) => `   ${i}: \r\n      def: "${name},1,!1x"\r\n`).join('')}`;
+        writeFileSync(path.join(card, 'RADIO', 'radio.yml'), `${RADIO_YML}ttsLanguage: "de"\r\n`);
+        mkdirSync(path.join(card, 'SOUNDS', 'de'));
+        writeFileSync(path.join(card, 'SOUNDS', 'de', 'ESANGMOD.WAV'), 'of the pilot');
+        const api = sd({ deps: { voicesDir } });
+        const { info, b } = await backedUp(api);
+        const w = await api.writeModel(card, { rel: 'MODELS/model2.yml', text, expectedRadioHash: info.radioHash, backupDir: b.dir });
+        assert.equal(w.ok, true, JSON.stringify(w));
+        assert.deepEqual(readdirSync(path.join(card, 'SOUNDS', 'de')).sort(), ['ESANGMOD.WAV', 'esmanmod.wav']);
+        assert.equal(readFileSync(path.join(card, 'SOUNDS', 'de', 'ESANGMOD.WAV'), 'utf8'), 'of the pilot');
+    });
+
+    test('an announcement that cannot be written: no model on the card', async () => {
+        const api = sd({ deps: { voicesDir: path.join(base, 'none') } });
+        const { info, b } = await backedUp(api);
+        const w = await api.writeModel(card, {
+            rel: 'MODELS/model2.yml', text: `${MODEL}customFn: \r\n   0: \r\n      def: "enmanmod,1,!1x"\r\n`, expectedRadioHash: info.radioHash, backupDir: b.dir,
+        });
+        assert.equal(w.code, 'FAILED', 'not a problem of the card');
+        assert.equal(existsSync(path.join(card, 'MODELS', 'model2.yml')), false);
+    });
+
+    test('SOUNDS that is no folder, or a link out of the card: nothing written; missing folders are created', async () => {
+        const voicesDir = path.join(base, 'voices');
+        mkdirSync(path.join(voicesDir, 'en'), { recursive: true });
+        writeFileSync(path.join(voicesDir, 'en', 'enmanmod.wav'), 'wav');
+        const api = sd({ deps: { voicesDir } });
+        const { info, b } = await backedUp(api);
+        const write = () => api.writeModel(card, {
+            rel: 'MODELS/model2.yml', text: `${MODEL}customFn: \r\n   0: \r\n      def: "enmanmod,1,!1x"\r\n`, expectedRadioHash: info.radioHash, backupDir: b.dir,
+        });
+        assert.deepEqual(await api.voices(), ['en']);
+        const sounds = path.join(card, 'SOUNDS');
+        rmSync(sounds, { recursive: true });
+        writeFileSync(sounds, 'x');
+        assert.equal((await write()).code, 'FAILED');
+        rmSync(sounds);
+        mkdirSync(path.join(base, 'elsewhere'));
+        symlinkSync(path.join(base, 'elsewhere'), sounds);
+        assert.equal((await write()).code, 'FAILED');
+        assert.deepEqual(readdirSync(path.join(base, 'elsewhere')), []);
+        rmSync(sounds);
+        assert.equal((await write()).ok, true, 'the same backup, second attempt');
+        assert.deepEqual(readdirSync(path.join(sounds, 'en')), ['enmanmod.wav']);
     });
 
     test('never without a backup of this card', async () => {

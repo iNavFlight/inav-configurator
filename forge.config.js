@@ -107,6 +107,7 @@ export default {
     osxNotarize,
     extraResource: [
       'resources/public/sitl',
+      'resources/radio_voices',
       'assets/linux/45-inav.rules'
     ],
     afterCopyExtraResources: [pruneSitlBinaries],

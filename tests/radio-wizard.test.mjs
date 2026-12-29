@@ -9,10 +9,10 @@ import assert from 'node:assert/strict';
 import { normalizeWizardState } from '../js/radioWizard.js';
 import { hasMspDisplayPort, hasLegacyDjiPort } from '../js/osdVideoSystems.js';
 
-test('nothing stored: wizard off, Horus style transmitter, voice on', () => {
-    assert.deepEqual(normalizeWizardState(undefined), { enabled: false, transmitter: 'horus', voice: true });
-    assert.deepEqual(normalizeWizardState(null), { enabled: false, transmitter: 'horus', voice: true });
-    assert.deepEqual(normalizeWizardState('garbage'), { enabled: false, transmitter: 'horus', voice: true });
+test('nothing stored: wizard off, Horus style transmitter, English voice', () => {
+    assert.deepEqual(normalizeWizardState(undefined), { enabled: false, transmitter: 'horus', voice: 'en' });
+    assert.deepEqual(normalizeWizardState(null), { enabled: false, transmitter: 'horus', voice: 'en' });
+    assert.deepEqual(normalizeWizardState('garbage'), { enabled: false, transmitter: 'horus', voice: 'en' });
 });
 
 test('stored state is kept, unknown transmitter and bad types fall back, the video system of earlier versions is dropped', () => {
@@ -21,7 +21,7 @@ test('stored state is kept, unknown transmitter and bad types fall back, the vid
         { enabled: true, transmitter: 'gx12', voice: false });
     assert.deepEqual(
         normalizeWizardState({ enabled: 'yes', transmitter: 'taranis', videoSystem: 3, voice: 0 }),
-        { enabled: false, transmitter: 'horus', voice: true });
+        { enabled: false, transmitter: 'horus', voice: 'en' });
 });
 
 test('MSP DisplayPort is detected from any serial port function list', () => {

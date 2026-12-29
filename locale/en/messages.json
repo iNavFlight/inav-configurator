@@ -2572,6 +2572,9 @@
     "auxiliaryRadioWizardVoice": {
         "message": "Voice output"
     },
+    "auxiliaryRadioWizardVoice_none": {
+        "message": "none"
+    },
     "auxiliaryRadioWizardChannel": {
         "message": "CH"
     },
@@ -3158,7 +3161,7 @@
         "message": "The radio's switch types could not be read, so they were not compared with the template."
     },
     "auxiliaryRadioWizardSdConfirm": {
-        "message": "First RADIO and MODELS are copied from the card and checked, then the model is written as a new file."
+        "message": "First RADIO and MODELS are copied from the card and checked, then the model is written as a new file, with the announcements it needs that are not on the card yet."
     },
     "auxiliaryRadioWizardSdRowRadio": {
         "message": "Radio"

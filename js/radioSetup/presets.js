@@ -104,11 +104,7 @@ export const MODE_LEVELS_7 = Object.freeze({
 export const MODE_MAX_LEVELS = 7;
 export const MODE_MIN_MARGIN_US = 25;
 
-// Files of the EdgeTX standard sound pack, English (edgetx-sdcard-sounds v2.12.3 voices/en-US.csv:
-// manmod 303, acrmod 304, angmod 305, lncmod 307, navcrs 310, navpos 313, navrth 314, navwp 315,
-// osd1-osd3 338-340). Played from SOUNDS/<language>/<name>.wav (functions.cpp:131-138), name max
-// 8 characters (LEN_FUNCTION_NAME, dataconstants.h:115). The German pack (de-DE.csv, same tag)
-// has none of them.
+// Announcements, spoken by the voices of voices.js: their files are named <voice id><sound>.wav, so 6 characters at most.
 export const SOUND_FILES = Object.freeze({
     [BOX.MANUAL]: 'manmod',
     [BOX.ANGLE]: 'angmod',
@@ -120,6 +116,10 @@ export const SOUND_FILES = Object.freeze({
     [BOX.OSD_ALT_1]: 'osd1',
     [BOX.OSD_ALT_2]: 'osd2',
     [BOX.OSD_ALT_3]: 'osd3',
+    [BOX.OSD_OFF]: 'osdoff',
+    [BOX.AUTO_LEVEL_TRIM]: 'altrim',
+    [BOX.SERVO_AUTOTRIM]: 'satrim',
+    [BOX.AUTO_TUNE]: 'autotn',
 });
 export const ACRO_SOUND = 'acrmod';
 
@@ -833,7 +833,7 @@ function withoutModes({ defs, cells }, ids) {
 //   reservedChannels: RC channel numbers (1-based) of the Servo Wizard; never used. CH1-4 are ignored
 //                     (sticks); CH5-6 reserved = error (fixed core); the others from CH7 on.
 //   modelName:        header name (craft name), default 'INAV'
-//   voice:            true = announce the flight modes with files of the EdgeTX standard sound pack
+//   voice:            id of the voice (voices.js) that announces the flight modes, false = no announcements
 //   rcmap:            INAV stick order (default 'AETR')
 //   existingFiles:    file names already in MODELS/ (for the path)
 //   knobs:            assigned knobs and sliders (knobs.js planKnobs().mixes), on channels the preset
@@ -1187,7 +1187,7 @@ export function generatePresetModel({
                     trigger = ls('FUNC_VPOS', lo, ls('FUNC_VNEG', hi));
                 }
                 if (trigger) {
-                    functions.push([['swtch', `"${trigger}"`], ['func', 'PLAY_TRACK'], ['def', `"${says[p]},1,!1x"`]]);
+                    functions.push([['swtch', `"${trigger}"`], ['func', 'PLAY_TRACK'], ['def', `"${voice}${says[p]},1,!1x"`]]);
                 }
                 p = q + 1;
             }
@@ -1202,9 +1202,8 @@ export function generatePresetModel({
         }));
         [...silent].forEach((m) => { if (said.has(SOUND_FILES[m])) silent.delete(m); });
         if (silent.size) {
-            findings.push({ level: 'info', code: 'VOICE_NO_FILE', text: `No announcement for ${[...silent].map(modeName).join(', ')}: the EdgeTX standard sound pack has no file for it` });
+            findings.push({ level: 'info', code: 'VOICE_NO_FILE', text: `No announcement for ${[...silent].map(modeName).join(', ')}: the voices have no file for it` });
         }
-        findings.push({ level: 'info', code: 'VOICE_EN_PACK', text: 'Announcements use files of the English EdgeTX sound pack (SOUNDS/en); the German pack does not contain them' });
     }
 
     // Basic functions (edgetxBasics.js): arm lock, timer, trims only in MANUAL, switch warning. Their logical switches

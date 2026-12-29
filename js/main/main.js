@@ -508,6 +508,7 @@ app.whenReady().then(() => {
     fs: fsPromises,
     platform: process.platform,
     getBackupRoot: () => path.join(app.getPath('userData'), 'inav-backups'),
+    voicesDir: app.isPackaged ? path.join(process.resourcesPath, 'radio_voices') : path.join(app.getAppPath(), 'resources', 'radio_voices'),
     env: process.env,
     run: (file, args, options) => new Promise(resolve => {
       const env = options.env ? { ...process.env, ...options.env } : process.env;
@@ -517,6 +518,7 @@ app.whenReady().then(() => {
     }),
   });
   ipcMain.handle('radioSdCandidates', () => radioSd.candidates());
+  ipcMain.handle('radioSdVoices', () => radioSd.voices());
   ipcMain.handle('radioSdInspect', (_event, root) => radioSd.inspect(root));
   ipcMain.handle('radioSdModels', (_event, root, options) => radioSd.models(root, options || {}));
   ipcMain.handle('radioSdReadModel', (_event, root, options) => radioSd.readModel(root, options || {}));
