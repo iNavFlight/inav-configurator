@@ -23,6 +23,7 @@ import {
     wizardMotors, motorOrderOf, withFcWiring, motorPartId, motorOfPart, spinFromSeen, motorViewDirection, withMotorResult, spinReversals, twinSameSpin,
 } from '../js/servoWizardMotors.js';
 import { stepStates } from '../js/servoWizardUi.js';
+import { resumePlan } from '../js/servoWizardSession.js';
 import { createMotorTwitch, probeMotorWizard, RESTART_MS } from '../js/motorTwitch.js';
 
 const PRESET_OF = { tiltY3: 38, tiltQuad: 39, tail2: 40, tail3Top: 41, xwing: 44, quadPusher: 45 };
@@ -460,7 +461,14 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
     // quadPusher with every lift motor clockwise: SPIN_NO_YAW, an error (see above)
     const allCw = (b) => ({ ...b, vtol: { ...b.vtol, motors: Object.fromEntries(['frontL', 'frontR', 'rearL', 'rearR'].map((id) => [id, { spin: 'cw' }])) } });
 
-    test('start over: the build as before the step, the props confirmed again, nothing found any more', async () => {
+    // The actions of the step with its own cancel functions, W and S given
+    function motorActions(env) {
+        env.resetMotorStep = cut(page, 'function resetMotorStep() {', env);
+        env.cancelMotorStep = cut(page, 'function cancelMotorStep() {', env);
+        return cutLoose(page, 'const MOTOR_ACTIONS = {', env, '\n};');
+    }
+
+    test('cancel after the result: the build as before the step, the props confirmed again, nothing found any more', async () => {
         const before = vtolBuild('quadPusher');
         const measured = allCw(before);
         const W = { build: measured, gen: generateBuild(measured) };
@@ -468,13 +476,18 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         const S = { phase: 'done', propsOff: true, found: [{ id: 'a' }], picked: null, result: 'measured', buildBefore: before };
         let stopped = 0;
         let saved = null;
-        const actions = cutLoose(page, 'const MOTOR_ACTIONS = {', { S, W, stopTwitch: () => { stopped++; }, wizardMotors, generateForFc: generateBuild,
-            saveBuild: (b) => { saved = b; } }, '\n};');
-        await actions['motors-start-over']();
+        const runs = [];
+        const actions = motorActions({ S, W, stopTwitch: () => { stopped++; }, wizardMotors, generateForFc: generateBuild,
+            saveBuild: (b) => { saved = b; }, saveRun: (phase) => { runs.push([phase, W.build]); } });
+        await actions['motors-cancel']();
         assert.deepEqual([S.phase, S.propsOff, S.found, S.result, stopped], ['warning', false, [], null, 1]);
         // "keep" now keeps what was there before the step
         assert.equal(W.build, before);
         assert.equal(saved, before);
+        // nor does "continue" after an interruption bring the result back
+        assert.equal(runs.length, 1);
+        assert.equal(runs[0][0], 'identify');
+        assert.equal(runs[0][1], before);
         assert.deepEqual(W.gen.problems.filter((p) => p.severity === 'error'), []);
         const summary = cut(page, 'function summaryMotors() {', { S, t: (k, a) => (a ? `${k} ${a}` : k) });
         assert.equal(summary(), 'servoWizardSummaryMotorsKept');
@@ -591,7 +604,7 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
     test('motors are clicked on the 3D model, buttons only without it', () => {
         const S = { phase: 'locating', found: [], picked: null, list: [{ id: 'topL' }, { id: 'topR' }] };
         const html = (viewer) => cutLoose(page, 'function locatingHtml() {', { S, W: { viewer }, motors: () => S.list, t: (key, args) => (args ? `${key} ${args.join(' ')}` : key), nameOf: (id) => id,
-            foundTable: () => '', button: (a) => `[${a}]` })();
+            foundTable: () => '', cancelButton: () => '', button: (a) => `[${a}]` })();
         assert.doesNotMatch(html({}), /data-motor-id/);
         assert.match(html({}), /motorReorderClickSpinning 1/);
         assert.deepEqual([...html(null).matchAll(/data-motor-id="(\w+)"/g)].map((m) => m[1]), ['topL', 'topR'], 'no WebGL: the buttons');
@@ -610,15 +623,85 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         emergencyStop(); // STOP and any key
         assert.deepEqual(state(), asBefore);
 
-        // start over after every motor was found: the build of before the step
-        Object.assign(S, { phase: 'done', found: [{ id: 'topL' }], list: [] });
-        W.build = { vtol: { layout: 'xwing', motors: { topL: { spin: 'ccw' } } } };
-        const actions = cutLoose(page, 'const MOTOR_ACTIONS = {', { ...env, wizardMotors: () => [], generateForFc: (b) => ({ for: b }), saveBuild: () => {} }, '\n};');
-        await actions['motors-start-over']();
-        assert.deepEqual(state(), { ...asBefore, propsOff: false });
-        assert.equal(W.gen.for, before);
+        // the button that cancels, in every phase that has something to cancel
+        const actions = motorActions({ ...env, wizardMotors: () => [], generateForFc: (b) => ({ for: b }), saveBuild: () => {}, saveRun: () => {} });
+        const measured = { vtol: { layout: 'xwing', motors: { topL: { spin: 'ccw' } } } };
+        for (const [phase, build] of [['locating', before], ['error', before], ['done', measured]]) {
+            Object.assign(S, { phase, propsOff: true, found: [{ id: 'topL' }], picked: 'topR', list: [] });
+            W.build = build;
+            await actions['motors-cancel']();
+            assert.deepEqual(state(), asBefore, phase);
+            assert.equal(W.build, before, phase);
+            assert.equal(W.gen.for, before, phase);
+        }
         // the box of the motor step stays the active one (X-wing: no tilt step, box 5)
         assert.deepEqual(stepStates(W.page, { servos: true, motors: true }).find((s) => s.state === 'active'), { id: 'motors', number: 5, state: 'active' });
+    });
+
+    test('a result the plan cannot take: the error in the motor box, the build as before the step', () => {
+        const before = { id: 'before' };
+        const W = { page: 'motors', build: before, error: null };
+        const S = { phase: 'locating', propsOff: true, found: [], picked: 'topL', buildBefore: before };
+        let rendered = 0;
+        const env = { S, W, viewOf: () => 'behind', spinFromSeen, motors: () => [{ id: 'topL' }], stopTwitch: () => {}, wizardMotors: () => [],
+            generateForFc: (b) => ({ for: b }), render: () => { rendered++; }, t: (k, a) => `${k} ${a}`,
+            finish: () => { W.build = { id: 'measured' }; throw new Error('no plan'); } };
+        env.resetMotorStep = cut(page, 'function resetMotorStep() {', env);
+        cut(page, 'function answer(seen) {', env)('cw');
+        assert.deepEqual([W.page, W.build, W.gen, W.error, rendered], ['motors', before, { for: before }, 'servoWizardErrorGeneric no plan', 1]);
+        assert.deepEqual([S.phase, S.propsOff, S.found, S.picked], ['warning', false, [], null]);
+    });
+
+    test('the step has its own cancel button, apart from the abort of the whole run', () => {
+        const button = (action, label) => `[${action}: ${label}]`;
+        const t = (k) => k;
+        const html = (phase) => {
+            const S = { phase, propsOff: false, found: [], picked: null };
+            const env = { S, W: { viewer: {}, gen: { servoCount: 4 } }, t, button, hasTilt: () => false, motors: () => [], planError: () => false,
+                noteP: (x) => x, warningP: (x) => x, errorP: (x) => x, toggleRow: () => '', foundTable: () => '', resultProblems: () => '' };
+            env.cancelButton = cut(page, 'const cancelButton = ', env, ';\n');
+            env.nextButtons = cut(page, 'const nextButtons = ', env, ';\n');
+            env.locatingHtml = cut(page, 'function locatingHtml() {', env);
+            return cut(page, 'function contentMotors() {', env)();
+        };
+        const cancel = '[motors-cancel: servoWizardMotorsCancel]';
+        const abort = '[abort: servoWizardMotorsAbortRun]';
+        const shown = (phase) => [html(phase).includes(cancel), html(phase).includes(abort)];
+        // phase: [cancel the step, abort the run]
+        assert.deepEqual(Object.fromEntries(['none', 'warning', 'locating', 'error', 'done'].map((p) => [p, shown(p)])), {
+            none: [false, true], warning: [false, true], locating: [true, false], error: [true, true], done: [true, true] });
+        // the two never share a row
+        assert.doesNotMatch(html('done'), /motors-cancel[^<]*\[/);
+    });
+
+    test('aborting the run from the motor step: closed and rebooted, or the error page, never an earlier box', async () => {
+        const source = read('tabs/servoWizardVtol.js');
+        const backup = { servoConfig: [{ min: 1000, max: 2000, middle: 1500, rate: 100 }] };
+        // restore: what the FC does with the backup; returns the run record while the servos are written back, the first thing sent
+        async function abortWith(restore) {
+            const W = { page: 'motors', backup, provisionalSaved: true, provisionalBoot: { uptime: 5, at: 0 } };
+            const log = [];
+            let run = { fc: 'A', phase: 'safety', backup, provisionalSaved: true };
+            let during = null;
+            const abort = cutLoose(source, 'async function abort() {', { W, endSession: async () => {}, restoreServos: async () => { during = run; },
+                saveRun: (phase) => { run = { ...run, phase, provisionalBoot: W.provisionalBoot }; }, vtolTask: (fn) => fn({}),
+                restoreVtol: restore, t: (k) => k, reasonText: (e) => e.message, GUI: { log: () => {} },
+                endRun: () => { run = null; log.push('ended'); }, hideView: () => log.push('closed'), rebootFc: () => log.push('reboot') });
+            const error = await abort().then(() => null, (e) => e.message);
+            return { page: W.page, log, run, during, error };
+        }
+        // cut off, the FC may still have the provisional mixer and the servos of the backup
+        const reopened = (run) => resumePlan({ run, fcKey: 'A', rules: [], servoConfig: backup.servoConfig, provisional: true }).page;
+
+        const done = await abortWith(async () => {});
+        assert.deepEqual([done.log, done.run, done.error], [['ended', 'closed', 'reboot'], null, null]);
+        assert.equal(reopened(done.during), 'interrupted', 'tab or connection lost meanwhile');
+        assert.equal(done.during.provisionalBoot, null, '"continue" writes the provisional mixer again');
+
+        const failed = await abortWith(async () => { throw new Error('no answer'); });
+        assert.deepEqual([failed.page, failed.log, failed.error], ['interrupted', [], 'servoWizardVtolRestoreFailed']);
+        assert.ok(stepStates(failed.page, { servos: true, motors: true }).every((s) => s.state === 'locked'));
+        assert.equal(reopened(failed.run), 'interrupted');
     });
 });
 

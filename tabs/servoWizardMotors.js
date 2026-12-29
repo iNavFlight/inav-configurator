@@ -39,7 +39,7 @@ const S = {
     cancelProbe: null,
     list: [],          // wizardMotors() of the build, taken when the step begins
     before: [],        // problems of the plan before the step (problemKey)
-    buildBefore: null, // the build as the step found it: "start over" goes back to it
+    buildBefore: null, // the build as the step found it: cancelling goes back to it
 };
 
 const motors = () => S.list;
@@ -182,10 +182,26 @@ function answer(seen) {
     try {
         finish();
     } catch (e) {
-        Object.assign(S, { phase: 'warning', propsOff: false, found: [] });
+        resetMotorStep();
         W.error = t('servoWizardErrorGeneric', [e.message]);
     }
     render();
+}
+
+// The step as it was entered: nothing twitches, the build from before it, the props to be confirmed again
+function resetMotorStep() {
+    stopTwitch();
+    Object.assign(S, { phase: 'warning', propsOff: false, found: [], picked: null, result: null, list: wizardMotors(S.buildBefore) });
+    W.build = S.buildBefore;
+    W.gen = generateForFc(W.build);
+}
+
+// Cancels the step, not the run: the page stays. What the step had found leaves the run record too,
+// or "continue" after an interruption would bring it back.
+function cancelMotorStep() {
+    resetMotorStep();
+    saveBuild(W.build);
+    saveRun('identify');
 }
 
 // The build takes the wiring and the spins; the plan follows them (VTOL: motor rules and problems)
@@ -233,17 +249,20 @@ function locatingHtml() {
       <div class="servo-wizard-dirs">${SPINS.map(([v, key]) => `<a class="modal__button modal__button--main" data-motor-spin="${v}">${t(key)}</a>`).join('')}</div>` : '';
     return `${pick}${dir}${S.found.length ? foundTable() : ''}
       <div class="servo-wizard-buttons">
-        ${button('motors-start-over', t('motorReorderStartOver'))}
+        ${cancelButton()}
         ${button('motors-stop', t('servoWizardEmergencyStop'), 'modal__button--warning')}
       </div>`;
 }
 
+const cancelButton = () => button('motors-cancel', t('servoWizardMotorsCancel'));
+
 const planError = () => W.gen.problems.some((p) => p.severity === 'error');
 
-// Never on while the plan has an error, in any phase (the action refuses it too: refusePlanErrors)
+// Next: never on while the plan has an error, in any phase (the action refuses it too: refusePlanErrors).
+// The abort of the whole run says so here, next to the button that only cancels the step.
 const nextButtons = (next) => `<div class="servo-wizard-buttons">
       ${W.gen.servoCount ? button('redo', t('servoWizardRedo')) : ''}
-      ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
+      ${button('abort', t('servoWizardMotorsAbortRun'), 'modal__button--warning')}
       ${button('to-control', next, 'modal__button--main', planError())}
     </div>`;
 
@@ -259,13 +278,14 @@ function contentMotors() {
             return `${S.phase === 'error' ? errorP(t('motorReorderRefused')) : ''}${intro}
               ${warningP(t('motorReorderRiskNotice'))}
               ${toggleRow('data-motors-props', 'off', S.propsOff, t('motorReorderPropsOff'))}
-              <div class="servo-wizard-buttons">${button('motors-start', t('servoWizardStart'), 'modal__button--main', !S.propsOff)}</div>
+              <div class="servo-wizard-buttons">${button('motors-start', t('servoWizardStart'), 'modal__button--main', !S.propsOff)}
+                ${S.phase === 'error' ? cancelButton() : ''}</div>
               ${nextButtons(t('servoWizardMotorsKeep'))}`;
         case 'locating':
             return intro + locatingHtml();
         case 'done':
             return `<p>${t('servoWizardMotorsDone')}</p>${foundTable()}${resultProblems()}
-              <div class="servo-wizard-buttons">${button('motors-start-over', t('motorReorderStartOver'))}</div>
+              <div class="servo-wizard-buttons">${cancelButton()}</div>
               ${nextButtons(t('servoWizardNext'))}`;
         default:
             return '';
@@ -310,15 +330,7 @@ function bindMotors($view) {
 
 const MOTOR_ACTIONS = {
     'motors-start': start,
-    // back to the safety question, the props confirmed again; nothing found any more
-    // the build as before the step: "keep" then means what it says
-    'motors-start-over': async () => {
-        stopTwitch();
-        Object.assign(S, { phase: 'warning', propsOff: false, found: [], picked: null, result: null, list: wizardMotors(S.buildBefore) });
-        W.build = S.buildBefore;
-        W.gen = generateForFc(W.build);
-        saveBuild(W.build);
-    },
+    'motors-cancel': async () => cancelMotorStep(),
     'motors-stop': async () => emergencyStop(),
 };
 

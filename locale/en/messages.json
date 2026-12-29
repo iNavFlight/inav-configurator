@@ -9137,13 +9137,19 @@
         "message": "Every motor found. The mixer now uses this order and rotation."
     },
     "servoWizardMotorsReverse": {
-        "message": "Reverse $1 (on each: swap two motor wires or set the ESC direction), then start over."
+        "message": "Reverse $1 (on each: swap two motor wires or set the ESC direction), then choose \"Cancel motor step\" and start it again."
     },
     "servoWizardMotorsSameSpin": {
         "message": "Both motors turn the same way: their torque does not cancel, the airplane yaws with throttle."
     },
     "servoWizardMotorsKeep": {
         "message": "Keep order and rotation"
+    },
+    "servoWizardMotorsCancel": {
+        "message": "Cancel motor step"
+    },
+    "servoWizardMotorsAbortRun": {
+        "message": "Abort the whole run and restore"
     },
     "servoWizardMotorsChecking": {
         "message": "Checking whether the firmware can twitch motors..."

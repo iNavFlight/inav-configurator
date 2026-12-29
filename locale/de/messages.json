@@ -8097,13 +8097,19 @@
         "message": "Alle Motoren gefunden. Der Mischer nimmt jetzt diese Reihenfolge und Drehrichtung."
     },
     "servoWizardMotorsReverse": {
-        "message": "$1 umdrehen (je zwei Motorkabel tauschen oder die Drehrichtung im ESC einstellen), dann neu beginnen."
+        "message": "$1 umdrehen (je zwei Motorkabel tauschen oder die Drehrichtung im ESC einstellen), dann „Motorschritt abbrechen“ wählen und ihn neu starten."
     },
     "servoWizardMotorsSameSpin": {
         "message": "Beide Motoren drehen gleich herum: Ihr Drehmoment hebt sich nicht auf, das Flugzeug giert mit dem Gas."
     },
     "servoWizardMotorsKeep": {
         "message": "Reihenfolge und Drehrichtung behalten"
+    },
+    "servoWizardMotorsCancel": {
+        "message": "Motorschritt abbrechen"
+    },
+    "servoWizardMotorsAbortRun": {
+        "message": "Ganzen Lauf abbrechen und wiederherstellen"
     },
     "servoWizardMotorsChecking": {
         "message": "Prüfe, ob die Firmware Motoren zucken lassen kann ..."

@@ -526,10 +526,12 @@ async function restoreServos() {
 
 // Only offered once the provisional mixer and its backup are saved
 async function abort() {
+    // First of all: cut off anywhere from here, the next connection asks (resumePlan; as 'safety' it
+    // would open that box as if the run went on) and "continue" starts with the provisional mixer.
+    W.provisionalBoot = null;
+    saveRun('restore');
     await endSession();
     await restoreServos();
-    W.provisionalBoot = null; // if this fails, "continue" starts with the provisional mixer
-    saveRun('safety');
     await vtolTask((io) => restoreVtol(W.backup, io)).catch((e) => {
         W.page = 'interrupted';
         throw new Error(t('servoWizardVtolRestoreFailed', [t('servoWizardAbortRestore'), reasonText(e)]));
