@@ -49,10 +49,11 @@ function motorOrderOf(build) {
  * The build with the wiring of the FC as it is before a run, never one stored with an earlier run:
  * the motors may have been rewired or reordered (Outputs tab) since.
  * fc: { vtolLayout: layout of the FC's VTOL preset (null: none), hover: used motor rules of its
- *       hover profile, rules: used motor rules of the active profile }
+ *       hover profile, rules: used motor rules of the active profile, sign: -1 with
+ *       motor_direction_inverted, which turns the yaw mix round }
  * VTOL: the order wiredMotors() reads from the hover rules if the FC carries this layout, else the
- * layout order. Two wing motors: by the yaw sign of rule 1 (left yaws positive), else left, right.
- * Spins stay: their sign on the FC depends on motor_direction_inverted, which is not read here.
+ * layout order. Two wing motors: by the yaw sign of rule 1 (left yaws positive, times sign), else
+ * left, right. Spins stay: their sign on the FC depends on motor_direction_inverted too.
  */
 function withFcWiring(build, fc) {
     const b = normalizeBuild(build);
@@ -66,7 +67,7 @@ function withFcWiring(build, fc) {
     const { motorOrder, ...rest } = b;
     const [first, second] = fc.rules;
     const twin = isTwin(b.drive) && fc.rules.length === 2 && first.yaw * second.yaw < 0;
-    return normalizeBuild(twin ? { ...rest, motorOrder: first.yaw > 0 ? ['L', 'R'] : ['R', 'L'] } : rest);
+    return normalizeBuild(twin ? { ...rest, motorOrder: first.yaw * (fc.sign ?? 1) > 0 ? ['L', 'R'] : ['R', 'L'] } : rest);
 }
 
 // Part id of a motor on the 3D model of the build (js/vehicle3dModel.js: motor<output number>)

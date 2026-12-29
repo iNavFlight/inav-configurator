@@ -1916,7 +1916,7 @@ async function identifyAgain() {
 // hover profile is the second one (js/vtolWrite.js, js/vtolSwitch.js prepareProfiles), active or not.
 function fcWiring() {
     const hover = FC.CONFIG.mixer_profile === 1 ? readMotorRulesPlain() : W.otherMotorRules;
-    return { vtolLayout: mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset)?.vtol ?? null, hover, rules: readMotorRulesPlain() };
+    return { vtolLayout: mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset)?.vtol ?? null, hover, rules: readMotorRulesPlain(), sign: motorSign() };
 }
 
 // Nothing goes on with an error in the plan: the motor step can bring one (measured spins)

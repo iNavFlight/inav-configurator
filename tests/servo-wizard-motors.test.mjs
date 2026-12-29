@@ -178,8 +178,11 @@ describe('a new run starts from the wiring on the FC, not from an earlier run', 
 
     test('two wing motors: by the yaw sign of rule 1; one motor or no two opposite yaws: no order', () => {
         const b = airplane({ drive: 'twin', motorOrder: ['R', 'L'], motorSpin: { L: 'cw', R: 'ccw' } });
-        const fc = (rules) => ({ vtolLayout: null, hover: [], rules });
+        const fc = (rules, sign) => ({ vtolLayout: null, hover: [], rules, sign });
         assert.deepEqual(withFcWiring(b, fc([rule(1, 0, 0, 0.25), rule(1, 0, 0, -0.25)])).motorOrder, ['L', 'R']);
+        // motor_direction_inverted turns the yaw mix round: the left motor yaws negative
+        assert.deepEqual(withFcWiring(b, fc([rule(1, 0, 0, -0.25), rule(1, 0, 0, 0.25)], -1)).motorOrder, ['L', 'R']);
+        assert.deepEqual(withFcWiring(b, fc([rule(1, 0, 0, 0.25), rule(1, 0, 0, -0.25)], -1)).motorOrder, ['R', 'L']);
         assert.deepEqual(withFcWiring(airplane({ drive: 'twin' }), fc([rule(1, 0, 0, -0.3), rule(1, 0, 0, 0.3)])).motorOrder, ['R', 'L']);
         assert.equal(withFcWiring(b, fc([rule(1, 0, 0, 0)])).motorOrder, undefined);
         assert.equal(withFcWiring(b, fc([rule(1, 0, 0, 0), rule(1, 0, 0, 0)])).motorOrder, undefined);
@@ -201,8 +204,8 @@ describe('a new run starts from the wiring on the FC, not from an earlier run', 
         // what the FC reports: the VTOL preset of the active profile, the hover rules of the other one
         const FC = { MIXER_CONFIG: { appliedMixerPreset: 39 }, CONFIG: { mixer_profile: 0 } };
         const fcWiring = cutLoose(wizard, 'function fcWiring() {', { W: { otherMotorRules: rewired }, FC, mixer: { getById: (id) => (id === 39 ? { vtol: 'tiltQuad' } : { }) },
-            readMotorRulesPlain: () => [rule(1, 0, 0, 0)] });
-        assert.deepEqual(fcWiring(), { vtolLayout: 'tiltQuad', hover: rewired, rules: [rule(1, 0, 0, 0)] });
+            readMotorRulesPlain: () => [rule(1, 0, 0, 0)], motorSign: () => 1 });
+        assert.deepEqual(fcWiring(), { vtolLayout: 'tiltQuad', hover: rewired, rules: [rule(1, 0, 0, 0)], sign: 1 });
         // the hover profile active (mixer profile 2) reports the VTOL preset too: its own rules are hover's
         FC.CONFIG.mixer_profile = 1;
         assert.deepEqual(fcWiring().hover, [rule(1, 0, 0, 0)]);
