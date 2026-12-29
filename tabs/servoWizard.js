@@ -2803,7 +2803,7 @@ export function servoWizardRunPending() {
 
 // For tabs/servoWizardVtol.js and tabs/vtolSwitch.js
 export {
-    W, t, fcIo, manualMode, mspCall, loadLogicConditions, readLogicConditionsPlain, writeLogicConditionSlots, putServoRules, sendServoRules,
+    W, t, logError, fcIo, manualMode, mspCall, loadLogicConditions, readLogicConditionsPlain, writeLogicConditionSlots, putServoRules, sendServoRules,
     writeMotorRule, writeServoConfigs, savedEntry, saveBuild, generateForFc,
     render, box, button, selectRow, toggleRow, options, noteP, warningP, errorP, errorHtml, cliBlock, rebootHtml, isPosed, problemText, checkTable,
     surfaceName, surfaceById, dirsFor, pickSurface,

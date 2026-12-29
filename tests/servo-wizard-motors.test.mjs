@@ -678,13 +678,18 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         const source = read('tabs/servoWizardVtol.js');
         const backup = { servoConfig: [{ min: 1000, max: 2000, middle: 1500, rate: 100 }] };
         // restore: what the FC does with the backup; returns the run record while the servos are written back, the first thing sent
-        async function abortWith(restore) {
+        // store: false for a store that cannot write
+        async function abortWith(restore, store = true) {
             const W = { page: 'motors', backup, provisionalSaved: true, provisionalBoot: { uptime: 5, at: 0 } };
             const log = [];
             let run = { fc: 'A', phase: 'safety', backup, provisionalSaved: true };
             let during = null;
-            const abort = cutLoose(source, 'async function abort() {', { W, endSession: async () => {}, restoreServos: async () => { during = run; },
-                saveRun: (phase) => { run = { ...run, phase, provisionalBoot: W.provisionalBoot }; }, vtolTask: (fn) => fn({}),
+            const saveRun = (phase) => {
+                if (!store) throw new Error('quota');
+                run = { ...run, phase, provisionalBoot: W.provisionalBoot };
+            };
+            const abort = cutLoose(source, 'async function abort() {', { W, endSession: async () => {}, restoreServos: async () => { during = run; log.push('servos'); },
+                saveRun, logError: () => log.push('logged'), vtolTask: (fn) => fn({}),
                 restoreVtol: restore, t: (k) => k, reasonText: (e) => e.message, GUI: { log: () => {} },
                 endRun: () => { run = null; log.push('ended'); }, hideView: () => log.push('closed'), rebootFc: () => log.push('reboot') });
             const error = await abort().then(() => null, (e) => e.message);
@@ -694,14 +699,18 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         const reopened = (run) => resumePlan({ run, fcKey: 'A', rules: [], servoConfig: backup.servoConfig, provisional: true }).page;
 
         const done = await abortWith(async () => {});
-        assert.deepEqual([done.log, done.run, done.error], [['ended', 'closed', 'reboot'], null, null]);
+        assert.deepEqual([done.log, done.run, done.error], [['servos', 'ended', 'closed', 'reboot'], null, null]);
         assert.equal(reopened(done.during), 'interrupted', 'tab or connection lost meanwhile');
         assert.equal(done.during.provisionalBoot, null, '"continue" writes the provisional mixer again');
 
         const failed = await abortWith(async () => { throw new Error('no answer'); });
-        assert.deepEqual([failed.page, failed.log, failed.error], ['interrupted', [], 'servoWizardVtolRestoreFailed']);
+        assert.deepEqual([failed.page, failed.log, failed.error], ['interrupted', ['servos'], 'servoWizardVtolRestoreFailed']);
         assert.ok(stepStates(failed.page, { servos: true, motors: true }).every((s) => s.state === 'locked'));
         assert.equal(reopened(failed.run), 'interrupted');
+
+        // a store that cannot write does not hold up the stop: held servos are released all the same
+        const unsaved = await abortWith(async () => {}, false);
+        assert.deepEqual([unsaved.log, unsaved.error], [['logged', 'servos', 'ended', 'closed', 'reboot'], null]);
     });
 });
 

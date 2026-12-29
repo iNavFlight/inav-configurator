@@ -32,7 +32,7 @@ import { newHolder } from './servoDeflections';
 import { motorOrderOf } from './../js/servoWizardMotors.js';
 import { hasMotorStep, toMotors } from './servoWizardMotors.js';
 import {
-    W, t, fcIo, manualMode, mspCall, readLogicConditionsPlain, putServoRules, sendServoRules, writeMotorRule, writeServoConfigs, savedEntry,
+    W, t, logError, fcIo, manualMode, mspCall, readLogicConditionsPlain, putServoRules, sendServoRules, writeMotorRule, writeServoConfigs, savedEntry,
     render, box, button, selectRow, toggleRow, options, noteP, warningP, errorHtml, cliBlock, rebootHtml, isPosed, problemText, checkTable,
     surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck, releasePose,
@@ -556,8 +556,9 @@ async function restoreServos() {
 async function abort() {
     // First of all: cut off anywhere from here, the next connection asks (resumePlan; as 'safety' it
     // would open that box as if the run went on) and "continue" starts with the provisional mixer.
+    // A store that cannot write must not hold up the stop: the run record of the earlier phase stays then.
     W.provisionalBoot = null;
-    saveRun('restore');
+    try { saveRun('restore'); } catch (e) { logError(e); }
     await endSession();
     await restoreServos();
     await vtolTask((io) => restoreVtol(W.backup, io)).catch((e) => {
