@@ -14,7 +14,7 @@
  * (remapLogicLines).
  */
 
-import { logicRoleMatches, sameLogicCondition } from './servoWizardGenerator.js';
+import { logicRoleMatches, sameLogicCondition, lcLinks } from './servoWizardGenerator.js';
 import { readPerFc } from './fcIdentity.js';
 
 const STORE_BUILDS = 'servoWizardBuilds';
@@ -121,15 +121,13 @@ function wizardLcOwners(store, FC) {
  * script puts into the moved slot. Returns the sorted slots outside owned.
  */
 function wizardLinkedSlots(lcAt, owned, total = LC_COUNT) {
-    const links = (c) => [c.activatorId, ...[[c.operandAType, c.operandAValue], [c.operandBType, c.operandBValue]]
-        .filter(([type]) => type === 4).map(([, value]) => value)].filter((i) => Number.isInteger(i) && i >= 0);
     const out = new Set();
     for (let i = 0; i < total; i++) {
         const c = lcAt(i);
         if (!c || !c.enabled) continue;
         if (owned.has(i)) {
-            links(c).forEach((j) => { if (!owned.has(j) && j < total) out.add(j); });
-        } else if (links(c).some((j) => owned.has(j))) {
+            lcLinks(c).forEach((j) => { if (!owned.has(j) && j < total) out.add(j); });
+        } else if (lcLinks(c).some((j) => owned.has(j))) {
             out.add(i);
         }
     }

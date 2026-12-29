@@ -7134,16 +7134,16 @@
         "message": "zwei Motoren, ziehend"
     },
     "servoWizardTwinNote": {
-        "message": "Der Wizard schreibt zwei Motorregeln mit Differenzialschub über Gieren, wie das INAV-Preset. Motor 1 ist der linke Motor."
+        "message": "Die Motorregeln tragen den Differenzschub über Gieren. In neuen Regeln ist Motor 1 der linke Motor."
     },
     "servoWizardMotorRulesChange": {
         "message": "Der Motormischer ändert sich von $1 auf $2 Motoren. Damit verschieben sich die Servo-Ausgänge, deshalb speichert der Wizard die neuen Motorregeln mit dem vorläufigen Mischer und startet den FC neu, bevor er ein Servo bewegt."
     },
     "servoWizardMotorRulesRewrite": {
-        "message": "Der Wizard schreibt die Motorregeln des passenden INAV-Presets (Motor 1 mit positivem Gieren)."
+        "message": "Der Wizard schreibt die Motorregeln neu: eine je Motor, das Yaw-Gewicht aus dem Differenzschub."
     },
     "servoWizardControlTwin": {
-        "message": "Den Differenzialschub kann der Wizard hier nicht prüfen: Die Motoren laufen nur scharfgeschaltet, und der Wizard treibt nie einen Motor an. Prüfe ihn am Bench ohne Propeller: scharfgeschaltet muss Gieren rechts den linken Motor (Motor 1, bei motor_direction_inverted OFF) schneller machen."
+        "message": "Den Differenzschub kann der Wizard hier nicht prüfen: Die Motoren laufen nur scharfgeschaltet, und der Wizard treibt nie einen Motor an. Prüfe ihn am Bench ohne Propeller: scharfgeschaltet muss Gieren rechts den linken Motor schneller machen."
     },
     "servoWizardApplyMotors": {
         "message": "Der Motormischer wird mit $1 Motor(en) gespeichert."
@@ -7183,6 +7183,15 @@
     },
     "servoWizardMotorLockNote": {
         "message": "Nutzt 4 Logic Conditions: Das Gas bleibt auf Leerlauf, bis der Mast-Kanal 2 s über 1700 µs war. Grenze: Das hält das Gas auf Leerlauf, es stoppt den Motor nicht. throttle_idle = 0 setzen, dann heißt Leerlauf Motor aus; sonst dreht der Motor bei eingefahrenem Mast im Leerlauf (Gas unten stoppt ihn, außer im Failsafe und in Auto-Modi)."
+    },
+    "servoWizardDiffThrust": {
+        "message": "Differenzschub"
+    },
+    "servoWizardDiffThrustHelp": {
+        "message": "Yaw-Gewicht der Motorregeln (30 % = 0,3), 0 = aus. Ohne Propeller, scharf, in MANUAL: Seitenruder rechts muss den linken Motor schneller machen. Bei drei und mehr Motoren gehen mit 0 % die Seiten der Motoren verloren, der Regler bleibt dann gesperrt."
+    },
+    "servoWizardDiffThrustLocked": {
+        "message": "Drei oder mehr Motoren ohne Yaw-Gewichte: Erst müssen die Yaw-Werte im Mixer-Tab die Seiten der Motoren festlegen."
     },
     "servoWizardResult": {
         "message": "Ergebnis"

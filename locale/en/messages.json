@@ -8174,16 +8174,16 @@
         "message": "twin tractor"
     },
     "servoWizardTwinNote": {
-        "message": "The wizard writes two motor rules with differential thrust on yaw, as the INAV preset. Motor 1 is the left motor."
+        "message": "The motor rules carry the differential thrust on yaw. In new rules motor 1 is the left motor."
     },
     "servoWizardMotorRulesChange": {
         "message": "The motor mixer changes from $1 to $2 motors. The servo outputs move with it, so the wizard saves the new motor rules with the provisional mixer and reboots before it moves any servo."
     },
     "servoWizardMotorRulesRewrite": {
-        "message": "The wizard writes the motor rules of the matching INAV preset (motor 1 with positive yaw)."
+        "message": "The wizard rewrites the motor rules: one per motor, the yaw weight from the differential thrust."
     },
     "servoWizardControlTwin": {
-        "message": "Differential thrust cannot be checked here: the motors only run when armed, and the wizard never drives a motor. Check it on the bench with the propellers removed: armed, yaw right must speed up the left motor (motor 1, with motor_direction_inverted OFF)."
+        "message": "Differential thrust cannot be checked here: the motors only run when armed, and the wizard never drives a motor. Check it on the bench with the propellers removed: armed, yaw right must speed up the left motor."
     },
     "servoWizardApplyMotors": {
         "message": "The motor mixer is saved with $1 motor(s)."
@@ -8223,6 +8223,15 @@
     },
     "servoWizardMotorLockNote": {
         "message": "Uses 4 logic conditions: throttle is held at idle until the mast channel has been above 1700 us for 2 s. Limitation: this holds throttle at idle, it cannot stop the motor. Set throttle_idle = 0, then idle means motor off; otherwise the motor turns at idle while the mast is in (with the stick low it stops, except in failsafe and autonomous modes)."
+    },
+    "servoWizardDiffThrust": {
+        "message": "Differential thrust"
+    },
+    "servoWizardDiffThrustHelp": {
+        "message": "Yaw weight of the motor rules (30 % = 0.3), 0 = off. Without propellers, armed, in MANUAL: right rudder must speed up the left motor. With three or more motors, 0 % loses the motors' sides and the slider stays locked."
+    },
+    "servoWizardDiffThrustLocked": {
+        "message": "Three or more motors without yaw weights: the yaw values in the Mixer tab must give the sides of the motors first."
     },
     "servoWizardResult": {
         "message": "Result"

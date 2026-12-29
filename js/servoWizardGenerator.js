@@ -127,6 +127,9 @@ function defaultBuild() {
         drive: DRIVE.NOSE,
         gear: false,
         motorLock: true,                // only effective with a motor mast or retractable EDF
+        // Differential thrust of two wing motors, % (yaw weight of the motor rules x 100);
+        // null until the pilot sets it: then the FC's motor rules stay, or the preset's value
+        diffThrust: null,
         gimbal: { axes: 0, source: GIMBAL_SOURCE.HEADTRACKER },
         free: [],                       // [{ name, channel? }]
         channels: {},                   // spoiler, gear, mast, camber, butterfly, gimbalTilt, gimbalPan, gimbalRoll
@@ -260,6 +263,8 @@ function normalizeBuild(input) {
     if (isFlyingWing(b.tail) && isMast(b.drive)) b.drive = DRIVE.PUSHER;
     b.gear = !!b.gear;
     b.motorLock = !!b.motorLock && isMast(b.drive);
+    const thrust = b.diffThrust === null || b.diffThrust === '' ? NaN : Number(b.diffThrust);
+    b.diffThrust = isTwin(b.drive) && Number.isFinite(thrust) ? clampInt(thrust, 0, 100, 0) : null;
     b.gimbal = normalizeGimbal(b.gimbal, d.gimbal);
     b.free = (Array.isArray(b.free) ? b.free : [])
         .map((f) => (typeof f === 'string' ? { name: f } : { ...f }))
@@ -712,18 +717,71 @@ function drivesFor(build) {
  *                                                                           26, 34, 37 (y 0.3)
  *   no drive:                             null, the wizard leaves the motor rules alone
  * Motor 1 has the positive yaw weight (as the presets; the 3D model puts it on the left wing).
+ * The twins' yaw weight is the build's differential thrust (diffThrust / 100) once set.
+ * sign: -1 with motor_direction_inverted, which turns the yaw mix round (mixer.c motorYawMultiplier).
  */
 const TWIN_YAW = { WING: 0.1, PLANE: 0.3 };
 
-function motorRulesFor(build) {
+// Differential thrust of the preset, %
+const defaultDiffThrust = (b) => Math.round(100 * (isFlyingWing(b.tail) ? TWIN_YAW.WING : TWIN_YAW.PLANE));
+
+function motorRulesFor(build, sign = 1) {
     const b = normalizeBuild(build);
     if (b.drive === DRIVE.NONE) return null;
     if (isTwin(b.drive)) {
-        const y = isFlyingWing(b.tail) ? TWIN_YAW.WING : TWIN_YAW.PLANE;
-        return [{ throttle: 1, roll: 0, pitch: 0, yaw: y }, { throttle: 1, roll: 0, pitch: 0, yaw: -y }];
+        const y = sign * (b.diffThrust ?? defaultDiffThrust(b)) / 100;
+        return [{ throttle: 1, roll: 0, pitch: 0, yaw: y || 0 }, { throttle: 1, roll: 0, pitch: 0, yaw: -y || 0 }];
     }
     return [{ throttle: 1, roll: 0, pitch: 0, yaw: 0 }];
 }
+
+// Motor rules of two or more motors that steer like twins: yaw both ways in any order (the
+// wizard never turns round what the pilot did not touch), or no yaw at all (0 stays 0)
+function twinRulesFit(rules) {
+    const yaws = rules.map((r) => r.yaw);
+    return rules.length >= 2 && (yaws.every((y) => y === 0) || (yaws.some((y) => y > 0) && yaws.some((y) => y < 0)));
+}
+
+// Differential thrust of such rules, %: the outer motors' yaw weight
+const diffThrustOf = (rules) => Math.round(100 * Math.max(...rules.map((r) => Math.abs(r.yaw))));
+
+// Three or more motors without any yaw: which side each one is on is not known, so no
+// differential thrust can be set (the yaw weights in the mixer must give the sides)
+const twinSidesUnknown = (rules) => rules.length > 2 && rules.every((r) => r.yaw === 0);
+
+/*
+ * Such rules set to a differential thrust of `percent`: the outer motors get it, the others the
+ * same share of it as before (a middle motor stays at 0). Two motors without yaw get it as the
+ * presets, motor 1 with `sign`; more motors without yaw stay as they are (twinSidesUnknown).
+ * 3 decimals, as the configurator reads them (MotorMixRule.fromMsp).
+ */
+function withDiffThrust(rules, percent, sign = 1) {
+    const outer = Math.max(...rules.map((r) => Math.abs(r.yaw)));
+    if (outer === 0 && rules.length > 2) return rules;
+    const yaw = (r, i) => (outer > 0 ? r.yaw * percent / 100 / outer : [sign, -sign][i] * percent / 100);
+    return rules.map((r, i) => ({ ...r, yaw: Math.round(yaw(r, i) * 1000) / 1000 || 0 }));
+}
+
+/*
+ * The Drive box's slider: { percent, locked }. percent: the build's value, else the twin rules',
+ * else the preset's. before: the motor rules before the run (backup), which give sides and ratio,
+ * also once the run wrote others (a slider pulled to 0 and up again gets the old ratio back).
+ */
+function diffThrustFor(build, before) {
+    const b = normalizeBuild(build);
+    const base = usedMotorRules(before);
+    const fit = twinRulesFit(base);
+    if (fit && twinSidesUnknown(base)) return { percent: 0, locked: true };
+    if (b.diffThrust !== null) return { percent: b.diffThrust, locked: false };
+    return { percent: fit ? diffThrustOf(base) : defaultDiffThrust(b), locked: false };
+}
+
+// Motor rules as the configurator reads them back: 3 decimals (MotorMixRule.fromMsp)
+function sameMotorRule(a, b) {
+    const eq = (x, y) => Math.round((+x || 0) * 1000) === Math.round((+y || 0) * 1000);
+    return eq(a.throttle, b.throttle) && eq(a.roll, b.roll) && eq(a.pitch, b.pitch) && eq(a.yaw, b.yaw);
+}
+const sameMotorRules = (a, b) => a.length === b.length && a.every((r, i) => sameMotorRule(r, b[i]));
 
 const usedMotorRules = (rules) => {
     const out = [];
@@ -738,18 +796,24 @@ const usedMotorRules = (rules) => {
  * What the wizard does with the motor rules of the current mixer profile.
  * current: the FC's motor rules of this profile [{ throttle, roll, pitch, yaw }] (used ones first).
  * Rules that already fit the build are kept, so a tuned mix survives a second run:
- * one motor for a one-motor build, two motors with yaw +/- (motor 1 positive) for TWIN.
+ * one motor for a one-motor build; for TWIN two or more motors that steer like twins
+ * (twinRulesFit), set to the build's differential thrust once the pilot set one.
+ * Nothing already on the FC is written again.
+ * sign: -1 with motor_direction_inverted, for fresh rules only (motorRulesFor). before: the
+ * motor rules before the run (backup); twins keep their sides and ratio from them (diffThrustFor).
  * Returns { rules: motor rules after the run, write: the wizard writes them,
  *           slots: motor rule slots it writes (0..slots-1; unused ones get throttle 0) }.
  */
-function planMotorRules(build, current) {
+function planMotorRules(build, current, sign = 1, before = current) {
     const now = usedMotorRules(current);
-    const want = motorRulesFor(build);
-    const keep = (rules) => ({ rules, write: false, slots: 0 });
-    if (!want) return keep(now);
-    if (want.length === 1 && now.length === 1) return keep(now);
-    if (want.length === 2 && now.length === 2 && now[0].yaw > 0 && now[1].yaw < 0) return keep(now);
-    return { rules: want, write: true, slots: Math.max(now.length, want.length) };
+    const base = usedMotorRules(before);
+    let rules = motorRulesFor(build, sign);
+    if (!rules || (rules.length === 1 && now.length === 1)) rules = now;
+    else if (rules.length === 2 && twinRulesFit(base)) {
+        const thrust = normalizeBuild(build).diffThrust;
+        rules = thrust === null ? base : withDiffThrust(base, thrust, sign);
+    }
+    return sameMotorRules(rules, now) ? { rules: now, write: false, slots: 0 } : { rules, write: true, slots: Math.max(now.length, rules.length) };
 }
 
 /*
@@ -1097,9 +1161,21 @@ function isFreeLogicCondition(c) {
     return !c.enabled && !c.operation && !c.operandAValue && !c.operandBValue;
 }
 
+// The slots condition c refers to: its activator and its LC operands
+const lcLinks = (c) => [c.activatorId, ...[[c.operandAType, c.operandAValue], [c.operandBType, c.operandBValue]]
+    .filter(([type]) => type === LC.OPERAND_LC).map(([, value]) => value)].filter((i) => Number.isInteger(i) && i >= 0);
+
+// Slots something refers to: an enabled condition or a servo rule (its condition). Not free even
+// when empty: whatever refers to it would act on what is written there.
+function linkedLogicConditions(conditions, rules = []) {
+    return new Set([...conditions.filter((c) => c && c.enabled).flatMap(lcLinks),
+        ...rules.filter((r) => r && r.rate && r.condition >= 0).map((r) => r.condition)]);
+}
+
 /*
  * Logic conditions of the wizard, in free slots (existing: array of { enabled, activatorId,
- * operation, operandAType, operandAValue, operandBType, operandBValue, flags } by LC index).
+ * operation, operandAType, operandAValue, operandBType, operandBValue, flags } by LC index),
+ * none of linked (slots something refers to, linkedLogicConditions).
  *
  * Motor lock for a motor mast or retractable EDF: throttle is held at idle
  * until the mast channel has been above 1700 us for 2 s.
@@ -1174,7 +1250,7 @@ const ROLE_CONDITION = {
     butterfly: (b) => [LC.OP_GREATER_THAN, operand.channel(b.channels.butterfly), operand.value(BUTTERFLY_ON_US)],
 };
 
-function wizardLogicConditions(build, existing, fixed = {}) {
+function wizardLogicConditions(build, existing, fixed = {}, linked = linkedLogicConditions(existing)) {
     const b = normalizeBuild(build);
     const camber = hasCamberSwitch(b);
     // full span / snap rules carry when 'camberMid' whenever there is a camber switch
@@ -1186,7 +1262,7 @@ function wizardLogicConditions(build, existing, fixed = {}) {
     const keepRoles = wantRoles.filter((r) => fixed[r] !== undefined && r !== 'camberMid');
     const needed = (b.motorLock ? MOTOR_LOCK.COUNT : 0) + wantRoles.filter((r) => fixed[r] === undefined).length
         + (helperRoles.length ? helperRoles.length + 1 : 0);
-    const reserved = new Set(Object.values(fixed));
+    const reserved = new Set([...Object.values(fixed), ...linked]);
     const free = [];
     existing.forEach((c, i) => { if (free.length < needed && !reserved.has(i) && isFreeLogicCondition(c)) free.push(i); });
     if (free.length < needed) {
@@ -1262,8 +1338,11 @@ function logicRoleMatches(role, c, roles) {
  * foreign: new slots, nothing cleared, so slots the user changed since are never touched.
  * Returns { conditions (to write), all (every condition of the wizard now, for the store),
  * roles, ruleConditions, clears, problems }; clears are EMPTY conditions with an index.
+ * otherRules: servo rules of the other mixer profile, which stay. Empty slots they or a condition
+ * refer to are not taken, except the wizard's own previous slots: what refers to those finds its
+ * condition there again.
  */
-function planLogicConditions(build, existing, previous) {
+function planLogicConditions(build, existing, previous, otherRules = []) {
     const prev = Array.isArray(previous) ? { lc: previous, roles: {} } : (previous || { lc: [], roles: {} });
     const prevLc = prev.lc || [];
     const prevRoles = prev.roles || {};
@@ -1281,11 +1360,13 @@ function planLogicConditions(build, existing, previous) {
         prevLc.forEach((p) => { if (!keptSlots.has(p.index)) ex[p.index] = { ...EMPTY_LOGIC_CONDITION }; });
         roleAt.forEach((role, i) => { if (!keptSlots.has(i)) ex[i] = { ...EMPTY_LOGIC_CONDITION }; });
     }
-    const r = wizardLogicConditions(build, ex, prevValid ? fixed : {});
+    const prevSlots = new Set([...prevLc.map((p) => p.index), ...roleAt.keys()]);
+    const linked = linkedLogicConditions(ex, otherRules);
+    if (prevValid) prevSlots.forEach((i) => linked.delete(i));
+    const r = wizardLogicConditions(build, ex, prevValid ? fixed : {}, linked);
     if (r.problems.length) return { conditions: [], all: [], roles: {}, ruleConditions: {}, clears: [], problems: r.problems };
     const used = new Set(r.conditions.map((c) => c.index));
     // a previous slot is cleared only when no condition of this run takes it
-    const prevSlots = new Set([...prevLc.map((p) => p.index), ...roleAt.keys()]);
     const clears = prevValid
         ? [...prevSlots].filter((i) => !used.has(i)).sort((a, b) => a - b).map((i) => ({ index: i, ...EMPTY_LOGIC_CONDITION }))
         : [];
@@ -1451,6 +1532,7 @@ export {
     AUTO_CHANNEL_START,
     wizardLogicConditions,
     planLogicConditions,
+    lcLinks,
     logicRoleMatches,
     sameLogicCondition,
     EMPTY_LOGIC_CONDITION,
@@ -1463,5 +1545,7 @@ export {
     motorRulesFor,
     usedMotorRules,
     planMotorRules,
+    diffThrustFor,
+    sameMotorRule,
     motorOutputCount,
 };

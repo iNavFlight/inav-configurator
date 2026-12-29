@@ -43,7 +43,7 @@ import {
     generate, buildMixer, checkAssignment, controlChecks, endStopServos, isEndStop, provisionalMixer, planLogicConditions, endpointMemory,
     radioChannelPlan, rcChannelsInRules, skipElements, skipChoices, gimbalAxisChoices, throwsMemory, differentialOf,
     normalizeBuild, DIFFERENTIAL, TAIL, isFlyingWing, SPOILER, DRIVE, GIMBAL_SOURCE, SW_LIMITS,
-    presetFor, presetAirframe, startBuild, planMotorRules, usedMotorRules, motorOutputCount, drivesFor, isTwin, isMast,
+    presetFor, presetAirframe, startBuild, planMotorRules, diffThrustFor, usedMotorRules, motorOutputCount, drivesFor, isTwin, isMast,
 } from './../js/servoWizardGenerator';
 import { renderAvatar } from './../js/servoWizardAvatar';
 import {
@@ -765,9 +765,18 @@ async function writePwmOutput(on) {
 // SITL: no servo pins and no airplane to look at; the model plays the airplane while identifying
 const isSitl = () => FC.CONFIG && FC.CONFIG.boardIdentifier === 'SITL';
 
+// The motor rules before the run (backup), else as on the FC: sides and ratio of twin motors
+const motorRulesBefore = () => (W.backup && W.backup.motorRules) || readMotorRulesPlain();
+
+// -1 with motor_direction_inverted, which turns the yaw mix round (mixer.c motorYawMultiplier;
+// MSP2_INAV_MIXER, read with the FC's state)
+function motorSign() {
+    return FC.MIXER_CONFIG.yawMotorDirection ? -1 : 1;
+}
+
 // Motor plan of a build against the FC's current motor rules, and the motor outputs at boot after it
 function motorPlanFor(build) {
-    const plan = planMotorRules(build, readMotorRulesPlain());
+    const plan = planMotorRules(build, readMotorRulesPlain(), motorSign(), motorRulesBefore());
     return { ...plan, outputs: motorOutputCount(plan.rules, W.otherMotorRules) };
 }
 
@@ -830,15 +839,27 @@ const DRIVE_NAMES = {
     [DRIVE.EDF]: 'servoWizardDriveEdf',
 };
 
+// Differential thrust of two wing motors, 0..100 %; the label shows the value while dragging.
+// state: diffThrustFor(); locked: three or more motors whose sides the mixer does not give.
+function diffThrustRow({ percent, locked }) {
+    const id = 'servo-wizard-diffThrust';
+    const slider = inputRow(`<input type="range" id="${id}" data-field="diffThrust" value="${percent}" min="0" max="100" step="1" ${locked ? 'disabled' : ''}>`,
+        // as wide as the text field of the free channels; the value and % stay on one line
+        id, `${t('servoWizardDiffThrust')}: <span class="servo-wizard-diffThrust">${percent}</span>&nbsp;%`, t('servoWizardDiffThrustHelp'), 'number servo-wizard-text');
+    return slider + (locked ? noteP(t('servoWizardDiffThrustLocked')) : '');
+}
+
 // plan: motorPlanFor(b)
 function driveRows(b, plan) {
     const motorsNow = readMotorRulesPlain().length;
+    const thrust = isTwin(b.drive) ? diffThrustFor(b, motorRulesBefore()) : null;
     const sameCount = plan.rules.length === motorsNow;
     return [
         // only the drives that keep the mixer tab's preset (one motor or two)
         selectRow('drive', options(b.drive, drivesFor(b).map((d) => [d, t(DRIVE_NAMES[d])])),
             t('servoWizardDrive'), isTwin(b.drive) ? t('servoWizardTwinNote') : ''),
         isMast(b.drive) ? toggleRow('data-field', 'motorLock', b.motorLock, t('servoWizardMotorLock'), t('servoWizardMotorLockNote')) : '',
+        thrust ? diffThrustRow(thrust) : '',
         plan.write && !sameCount ? warningP(t('servoWizardMotorRulesChange', [motorsNow, plan.rules.length])) : '',
         plan.write && sameCount ? noteP(t('servoWizardMotorRulesRewrite')) : '',
     ].join('');
@@ -1100,7 +1121,7 @@ function planFinal() {
     const rg = runGen();
     const lcBackup = W.backup.logicConditions;
     const lc = planLogicConditions(rg.lcBuild, logicBeforeRun(readLogicConditionsPlain(), W.lcTouched, lcBackup),
-        result ? { lc: result.lc, roles: result.lcRoles } : null);
+        result ? { lc: result.lc, roles: result.lcRoles } : null, W.otherRules);
     const planned = [...lc.conditions, ...lc.clears];
     const mixer = buildMixer(rg, W.assignment.slice(0, W.gen.servoCount), { servoConfig: { ...W.backup.servoConfig },
         previous: result?.endpoints, throws: result?.throws, rules: W.backup.servoRules, conditions: lc.ruleConditions });
@@ -1481,6 +1502,9 @@ function bindView() {
         else b[f] = this.type === 'checkbox' ? this.checked : $(this).val();
         W.build = normalizeBuild(b);
         render();
+    });
+    $view.on('input.servoWizard', '#servo-wizard-diffThrust', function () {
+        $view.find('.servo-wizard-diffThrust').text(this.value);
     });
     $view.on('change.servoWizard', '[data-factor]', function () {
         W.build.aileronFactors[+$(this).data('factor')] = +$(this).val();
@@ -2058,6 +2082,13 @@ async function restoreBackupToFc() {
 // On any error nothing is saved and the run stays, the user sees the error and can try again
 async function abortAndRestore() {
     stopWatchdog();
+    // First of all: cut off anywhere from here, the next connection offers to restore (resumePlan;
+    // as 'safety' it would open the run as if it went on), and "continue" reboots first. A store
+    // that cannot write must not hold up the stop: the run record of the earlier phase stays then.
+    W.provisionalBoot = null;
+    try { saveRun('restore'); } catch (e) { logError(e); }
+    // a step below that fails leaves only "abort" and "continue", never the old page with its "apply"
+    W.page = 'interrupted';
     if (W.session && W.session.pending) await W.session.restore();
     await restoreBackupToFc();
     const reboot = W.provisionalSaved;
@@ -2203,6 +2234,18 @@ function resetRun() {
     });
 }
 
+/*
+ * The build the build page starts with: the last one of this FC, else the stored one, for the
+ * preset picked in the mixer tab. The slider always starts with the FC's motor rules: a value
+ * stored with a build or left from an aborted run never overrides them (resume keeps the run's).
+ */
+function buildPageBuild(preset) {
+    let b = W.build;
+    if (!b || W.buildFc !== fcKey()) b = startBuild(loadSavedBuild(), preset, storedBuild(preset));
+    else if (W.buildPreset !== preset) b = startBuild(b, preset, storedBuild(preset));
+    return normalizeBuild({ ...b, diffThrust: null });
+}
+
 async function open(page) {
     // Everything the wizard keeps (run, backup, build, recovery record) is bound to this
     // physical FC: without its unique ID nothing is written, not even the MANUAL slot (showView)
@@ -2217,12 +2260,9 @@ async function open(page) {
     // build starts with; a build that already gives this preset, or one edited since the
     // preset was last picked, stays (startBuild, js/servoWizardGenerator.js)
     const preset = Number(FC.MIXER_CONFIG.appliedMixerPreset);
-    if (!W.build || W.buildFc !== fcKey()) {
-        W.build = W.page === 'build' ? startBuild(loadSavedBuild(), preset, storedBuild(preset)) : normalizeBuild(loadSavedBuild() || {});
-        W.buildFc = fcKey();
-    } else if (W.page === 'build' && W.buildPreset !== preset) {
-        W.build = startBuild(W.build, preset, storedBuild(preset));
-    }
+    if (W.page === 'build') W.build = buildPageBuild(preset);
+    else if (!W.build || W.buildFc !== fcKey()) W.build = normalizeBuild(loadSavedBuild() || {});
+    W.buildFc = fcKey();
     W.buildPreset = preset;
     W.applied = false;
     W.gen = null;

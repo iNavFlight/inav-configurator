@@ -1,0 +1,153 @@
+#!/usr/bin/env node
+/**
+ * Servo wizard: differential thrust of two (or more) wing motors in the Drive box.
+ * The value is the yaw weight of the motor rules x 100. INAV's presets: 30 % with a tail,
+ * 10 % on a flying wing (js/model.js presets 26/27). The FC's rules stay until the pilot moves
+ * the slider; then the outer motors get the value and the others the same share of it.
+ * motor_direction_inverted turns the yaw mix round (inav mixer.c motorYawMultiplier): sign -1.
+ */
+
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { normalizeBuild, planMotorRules, diffThrustFor, motorRulesFor } from '../js/servoWizardGenerator.js';
+
+const m = (yaw, throttle = 1) => ({ throttle, roll: 0, pitch: 0, yaw });
+const yaws = (plan) => plan.rules.map((r) => r.yaw);
+const TWIN = { tail: 'conventional', drive: 'twin' };
+const WING = { tail: 'none', drive: 'twin' };
+
+describe('build field', () => {
+    test('only for two wing motors; a number 0..100, empty means not set', () => {
+        assert.equal(normalizeBuild({ ...TWIN }).diffThrust, null);
+        assert.equal(normalizeBuild({ ...TWIN, diffThrust: '35' }).diffThrust, 35);
+        assert.equal(normalizeBuild({ ...TWIN, diffThrust: 150 }).diffThrust, 100);
+        assert.equal(normalizeBuild({ ...TWIN, diffThrust: -5 }).diffThrust, 0);
+        assert.equal(normalizeBuild({ ...TWIN, diffThrust: 0 }).diffThrust, 0);
+        assert.equal(normalizeBuild({ ...TWIN, diffThrust: '' }).diffThrust, null);
+        assert.equal(normalizeBuild({ ...TWIN, diffThrust: 'x' }).diffThrust, null);
+        assert.equal(normalizeBuild({ drive: 'nose', diffThrust: 40 }).diffThrust, null);
+    });
+});
+
+describe('the value the slider shows', () => {
+    test('the preset value without twin rules on the FC: 30 % with a tail, 10 % on a flying wing', () => {
+        assert.equal(diffThrustFor(TWIN, [m(0)]).percent, 30);
+        assert.equal(diffThrustFor(WING, []).percent, 10);
+    });
+
+    test('the FC\'s twin rules: their outer yaw weight, also 0', () => {
+        assert.equal(diffThrustFor(TWIN, [m(0.22), m(-0.22)]).percent, 22);
+        assert.equal(diffThrustFor(TWIN, [m(0.3), m(0.1), m(-0.1), m(-0.3)]).percent, 30);
+        assert.equal(diffThrustFor(TWIN, [m(0), m(0)]).percent, 0);
+    });
+
+    test('the pilot\'s value once set', () => {
+        assert.equal(diffThrustFor({ ...TWIN, diffThrust: 55 }, [m(0.22), m(-0.22)]).percent, 55);
+    });
+
+    test('three or more motors without yaw: locked, the mixer must give the sides first; two are not', () => {
+        assert.deepEqual(diffThrustFor(TWIN, [m(0), m(0), m(0), m(0)]), { percent: 0, locked: true });
+        assert.deepEqual(diffThrustFor({ ...TWIN, diffThrust: 40 }, [m(0), m(0), m(0)]), { percent: 0, locked: true });
+        assert.deepEqual(diffThrustFor(TWIN, [m(0), m(0)]), { percent: 0, locked: false });
+    });
+
+    test('rules that steer both ways give their value in any order, also with motor_direction_inverted', () => {
+        assert.equal(diffThrustFor(TWIN, [m(-0.25), m(0.25)]).percent, 25);
+        assert.equal(diffThrustFor(TWIN, [m(-0.3), m(0), m(0.3)]).percent, 30);
+    });
+});
+
+describe('motor rules', () => {
+    test('fresh twin: the preset rules with the slider\'s value, motor 1 with the sign', () => {
+        assert.deepEqual(yaws(planMotorRules(TWIN, [])), [0.3, -0.3]);
+        assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 45 }, [m(0)])), [0.45, -0.45]);
+        assert.deepEqual(yaws(planMotorRules(WING, [], -1)), [-0.1, 0.1]);
+        assert.deepEqual(motorRulesFor({ ...TWIN, diffThrust: 0 }).map((r) => r.yaw), [0, 0]);
+    });
+
+    test('the FC\'s rules stay while the slider is not moved, or moved to their own value', () => {
+        const tuned = [m(0.22), m(-0.22)];
+        assert.deepEqual(planMotorRules(TWIN, tuned), { rules: tuned, write: false, slots: 0 });
+        assert.deepEqual(planMotorRules({ ...TWIN, diffThrust: 22 }, tuned), { rules: tuned, write: false, slots: 0 });
+    });
+
+    test('moved: both twin rules get the new value', () => {
+        assert.deepEqual(planMotorRules({ ...TWIN, diffThrust: 40 }, [m(0.22), m(-0.22)]), { rules: [m(0.4), m(-0.4)], write: true, slots: 2 });
+    });
+
+    test('0 stays 0; two motors from 0 get the value on motor 1 and 2', () => {
+        const off = [m(0), m(0)];
+        assert.deepEqual(planMotorRules(TWIN, off), { rules: off, write: false, slots: 0 });
+        assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 30 }, off)), [0.3, -0.3]);
+        assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 30 }, off, -1)), [-0.3, 0.3]);
+        assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 0 }, [m(0.3), m(-0.3)])), [0, 0]);
+    });
+
+    test('three or more motors without yaw stay as they are, whatever the build says', () => {
+        const four = [m(0), m(0), m(0), m(0)];
+        assert.deepEqual(planMotorRules({ ...TWIN, diffThrust: 30 }, four), { rules: four, write: false, slots: 0 });
+    });
+
+    test('pulled to 0 and up again in the same run: the ratio of the rules before the run comes back', () => {
+        const before = [m(0.3), m(0.15), m(-0.15), m(-0.3)];
+        // the provisional mixer already wrote the build's rules at 0 %
+        const written = [m(0), m(0), m(0), m(0)];
+        assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 40 }, written, 1, before)), [0.4, 0.2, -0.2, -0.4]);
+        assert.deepEqual(planMotorRules({ ...TWIN, diffThrust: 0 }, written, 1, before), { rules: written, write: false, slots: 0 });
+        // not moved: the rules before the run go back
+        assert.deepEqual(planMotorRules(TWIN, written, 1, before), { rules: before, write: true, slots: 4 });
+        assert.deepEqual(diffThrustFor(TWIN, before).percent, 30);
+    });
+
+    test('more than two motors stay: the outer ones get the value, the others their share, a middle one 0', () => {
+        const four = [m(0.3), m(0.15), m(-0.15), m(-0.3)];
+        assert.deepEqual(planMotorRules(TWIN, four), { rules: four, write: false, slots: 0 });
+        assert.deepEqual(planMotorRules({ ...TWIN, diffThrust: 60 }, four), { rules: [m(0.6), m(0.3), m(-0.3), m(-0.6)], write: true, slots: 4 });
+        assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 50 }, [m(0.3), m(0), m(-0.3)])), [0.5, 0, -0.5]);
+        assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 25 }, [m(0.1), m(0.2), m(-0.2), m(-0.1)])), [0.125, 0.25, -0.25, -0.125]);
+    });
+
+    test('rules that steer both ways stay in any order: the wizard never turns round what the pilot did not touch', () => {
+        // motor 1 on the right wing, put right with motor_direction_inverted
+        const corrected = [m(0.3), m(-0.3)];
+        assert.deepEqual(planMotorRules(TWIN, corrected, -1), { rules: corrected, write: false, slots: 0 });
+        assert.deepEqual(planMotorRules(TWIN, [m(-0.3), m(0.3)]), { rules: [m(-0.3), m(0.3)], write: false, slots: 0 });
+        const three = [m(-0.3), m(0), m(0.3)];
+        assert.deepEqual(planMotorRules(TWIN, three), { rules: three, write: false, slots: 0 });
+        // moved: the sides stay as they were
+        assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 40 }, three)), [-0.4, 0, 0.4]);
+        assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 40 }, corrected, -1)), [0.4, -0.4]);
+    });
+
+    test('rules that steer one way only are replaced by the preset rules', () => {
+        assert.deepEqual(planMotorRules(TWIN, [m(0.3), m(0.3)]), { rules: [m(0.3), m(-0.3)], write: true, slots: 2 });
+        assert.deepEqual(planMotorRules(TWIN, [m(0.3), m(0.3)], -1).rules, [m(-0.3), m(0.3)]);
+    });
+
+    test('after the boot with the provisional mixer the build\'s rules already on the FC are not written again', () => {
+        assert.deepEqual(planMotorRules(TWIN, [m(0.3), m(-0.3)], 1, [m(0)]), { rules: [m(0.3), m(-0.3)], write: false, slots: 0 });
+    });
+});
+
+// Functions of the tab, cut out of its source (the module needs the browser)
+const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
+const cut = (start) => { const from = tab.indexOf(start); assert.ok(from >= 0, start); return tab.slice(from, tab.indexOf('\n}', from) + 2); };
+
+describe('the tab', () => {
+    test('motor_direction_inverted from the mixer config the tab reads anyway (MSP2_INAV_MIXER)', () => {
+        const motorSign = new Function('FC', `${cut('function motorSign() {')}\nreturn motorSign;`);
+        assert.equal(motorSign({ MIXER_CONFIG: { yawMotorDirection: 1 } })(), -1);
+        assert.equal(motorSign({ MIXER_CONFIG: { yawMotorDirection: 0 } })(), 1);
+    });
+
+    test('the build page starts with the FC\'s value: a stored or earlier slider value never overrides it', () => {
+        const stored = { ...TWIN, ailerons: 1, diffThrust: 40 };
+        const env = { W: {}, fcKey: () => 'FC-1', startBuild: (b) => normalizeBuild(b), loadSavedBuild: () => stored, storedBuild: () => stored, normalizeBuild };
+        const pageBuild = new Function(...Object.keys(env), `${cut('function buildPageBuild(preset) {')}\nreturn buildPageBuild;`)(...Object.values(env));
+        assert.equal(pageBuild(26).diffThrust, null, 'from the store');
+        Object.assign(env.W, { build: { ...stored }, buildFc: 'FC-1', buildPreset: 26 });
+        assert.equal(pageBuild(26).diffThrust, null, 'earlier in this session (an aborted run)');
+        assert.equal(pageBuild(26).ailerons, 1);
+    });
+});
