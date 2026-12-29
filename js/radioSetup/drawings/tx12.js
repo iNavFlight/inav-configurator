@@ -1,0 +1,72 @@
+'use strict';
+
+// RadioMaster TX12 / TX12 Mark II. Format: index.js.
+export default {
+    source: 'Front read by eye from the maker\'s straight product photo of the Mark II (radiomasterrc.com); names as printed on the radio and in the labelled figure of the quick start guide A2.0. Shoulder from a photo from above (oscarliang.com) and the maker\'s side photo. The first TX12 has all controls in the same places (photos rc-soar.blogspot.com, its own quick start guide). Trims are not numbered on the radio. Antenna shortened, shoulder depth enlarged for the symbols.',
+    front: {
+        height: 103.3,
+        behind: [
+            { role: 'part', d: 'M21,9 L23,-1.4 Q23.8,-5.2 27.8,-5.2 H72.2 Q76.2,-5.2 77,-1.4 L79,9 H75 L72.8,0.6 Q72.3,-1.2 70.4,-1.2 H29.6 Q27.7,-1.2 27.2,0.6 L25,9 Z' },
+            { role: 'part', rect: [47.6, -25, 4.8, 20, 2.2] },
+            { role: 'part', rect: [47, -8.4, 6, 9.4, 0.8] },
+            { role: 'part', d: 'M14.2,7.8 L11.2,-1.6 L13.8,-2.4 L17,6.8 Z', mirror: true },
+            { role: 'part', d: 'M13.4,10.6 L13.8,6.8 L17.6,4.8 L20,7.6 Z', mirror: true },
+        ],
+        body: 'M50,0 Q66,0.4 76,4.9 L80,7.2 L90,10.8 Q98,13.4 99.3,25 L100,51.6 L99,69.6 L97.8,82.6 Q96.8,87.4 92.3,90.9 L88,94.5 L86.2,100.6 Q85.3,103.3 82.5,103.3 H17.5 Q14.7,103.3 13.8,100.6 L12,94.5 L7.7,90.9 Q3.2,87.4 2.2,82.6 L1,69.6 L0,51.6 L0.7,25 Q2,13.4 10,10.8 L20,7.2 L24,4.9 Q34,0.4 50,0 Z',
+        details: [
+            { role: 'edge', d: 'M12,94.5 Q30,97.6 50,97.8', mirror: true },
+            { role: 'panel', d: 'M40,15 H60 L62.7,20.6 L58.6,27.4 H41.4 L37.3,20.6 Z' },
+            { role: 'edge', line: [42.4, 18.4, 57.6, 18.4] },
+            { role: 'edge', line: [42.4, 21.2, 57.6, 21.2] },
+            { role: 'edge', line: [42.4, 24, 57.6, 24] },
+            { role: 'key', rect: [7.3, 13.5, 11.6, 4.6, 2.3], rot: -20, mirror: true },
+            { role: 'key', d: 'M44.8,37.6 H55.2 Q57,37.8 56.4,39.6 L54.6,44.8 Q54,46.4 52.4,46.4 H47.6 Q46,46.4 45.4,44.8 L43.6,39.6 Q43,37.8 44.8,37.6 Z' },
+            { role: 'key', circle: [50, 53.1, 3] },
+            { role: 'key', rect: [49.2, 50.7, 1.6, 4.8, 0.8] },
+            { role: 'key', rect: [6.3, 54.9, 13, 5.6, 2.8], rot: 20, mirror: true },
+            { role: 'key', rect: [11.2, 66.1, 9.7, 4.7, 2.3] },
+            { role: 'key', rect: [12.1, 72.6, 9.7, 4.7, 2.3] },
+            { role: 'key', rect: [13, 79.1, 9.7, 4.7, 2.3] },
+            { role: 'key', rect: [13.9, 85.6, 9.7, 4.7, 2.3] },
+            { role: 'panel', d: 'M29.6,66.4 H70.4 Q73.8,66.4 73.4,69.6 L71.4,86.6 Q70.8,90.4 67,90.4 H33 Q29.2,90.4 28.6,86.6 L26.6,69.6 Q26.2,66.4 29.6,66.4 Z' },
+            { role: 'screen', rect: [31.3, 68, 37.4, 20.7, 0.6] },
+            { role: 'panel', rect: [79.9, 65, 6.6, 24, 3.3], rot: 7 },
+            { role: 'key', rect: [79.7, 68.4, 7, 17.2, 0.8], rot: 7 },
+            { role: 'edge', line: [80.3, 72.3, 87.1, 73.2] },
+            { role: 'edge', line: [79.7, 76.6, 86.7, 77.4] },
+            { role: 'edge', line: [79.2, 80.8, 86.1, 81.7] },
+        ],
+        sticks: [{ x: 23.6, y: 36.6, r: 12.8 }, { x: 76.4, y: 36.6, r: 12.8 }],
+        trims: [
+            { x: 41.9, y: 53.1, orient: 'v', len: 8 },
+            { x: 58.1, y: 53.1, orient: 'v', len: 8 },
+            { x: 29.1, y: 58.7, orient: 'h', len: 8 },
+            { x: 70.9, y: 58.7, orient: 'h', len: 8 },
+        ],
+    },
+    top: {
+        depth: 33,
+        behind: [
+            { role: 'part', rect: [22, 25, 5.4, 8, 0.8], mirror: true },
+        ],
+        body: 'M0,-8 V15 Q0.8,23.4 8,25.4 Q18,27.8 31,28.4 L33.6,33 H66.4 L69,28.4 Q82,27.8 92,25.4 Q99.2,23.4 100,15 V-8 Z',
+        details: [
+            { role: 'edge', d: 'M33,27.6 Q42,28.4 50,28.4', mirror: true },
+            { role: 'panel', d: 'M7,25 V8 Q7,3.4 11.6,3.4 H17.4 Q22,3.4 22,8 V27.4', mirror: true },
+            { role: 'part', circle: [32.5, 15, 1.9] },
+            { role: 'part', rect: [64.2, 13.6, 6.6, 2.8, 1.4] },
+            { role: 'part', circle: [50, 15, 3.4] },
+            { role: 'part', circle: [50, 15, 1.9] },
+        ],
+    },
+    controls: {
+        SA: { face: 'front', x: 13.1, y: 15.8, basis: 'photo' },
+        SB: { face: 'front', x: 24.1, y: 11.4, basis: 'photo' },
+        SC: { face: 'front', x: 75.9, y: 11.4, basis: 'photo' },
+        SD: { face: 'front', x: 86.9, y: 15.8, basis: 'photo' },
+        SE: { face: 'top', x: 15.5, y: 15.1, basis: 'photo' },
+        SF: { face: 'top', x: 84.5, y: 15.1, basis: 'photo' },
+        P1: { label: 'S1', face: 'front', on: 'side', x: -1.2, y: 21.7, form: 'wheel', size: [2.8, 8], basis: 'photo' },
+        P2: { label: 'S2', face: 'front', on: 'side', x: 101.2, y: 21.7, form: 'wheel', size: [2.8, 8], basis: 'photo' },
+    },
+};

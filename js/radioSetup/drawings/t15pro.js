@@ -1,0 +1,68 @@
+'use strict';
+
+// Jumper T15 Pro. Format: index.js.
+export default {
+    source: 'Front and shoulder read by eye from the straight renders in the manual (jumper-rc.com); names as printed on the radio. SE left (latching) and SF right (momentary) after the review on oscarliang.com and the types in EdgeTX; the manual names the two the other way round.',
+    front: {
+        height: 87,
+        behind: [
+            { role: 'part', rect: [22.4, -0.5, 6, 3, 1], mirror: true },
+            { role: 'part', d: 'M50,-17.6 Q35,-17.6 25,-16.6 Q22,-16.2 20.4,-14.8 L15,-11.8 L15,-10.4 H85 L85,-11.8 L79.6,-14.8 Q78,-16.2 75,-16.6 Q65,-17.6 50,-17.6 Z' },
+            { role: 'part', rect: [43.6, -10.4, 12.8, 6.2, 1] },
+            { role: 'part', d: 'M50,-16.8 Q45.2,-16.8 45.2,-12.6 L45.2,-9.4 Q45.2,-6.8 50,-6.8 Q54.8,-6.8 54.8,-9.4 L54.8,-12.6 Q54.8,-16.8 50,-16.8 Z' },
+            { role: 'part', rect: [39.3, -7.2, 4.3, 8.5, 0.8], mirror: true },
+            { role: 'part', d: 'M4.6,10.4 L5.6,6.4 Q6.4,4.4 8.4,3.4 L15.4,1 Q17.4,0.6 18,2.4 L12,8 Z', mirror: true },
+        ],
+        body: 'M40,0 L30,0 Q18,1 9.4,5 Q3.6,8.6 1.8,16 Q0.6,24 0.4,36 L0,52 L0.9,67 Q1.6,75.6 5.6,80 Q9.6,83.6 18,85.2 L28,87 H72 L82,85.2 Q90.4,83.6 94.4,80 Q98.4,75.6 99.1,67 L100,52 L99.6,36 Q99.4,24 98.2,16 Q96.4,8.6 90.6,5 Q82,1 70,0 L60,0 Z',
+        details: [
+            { role: 'panel', d: 'M40,12.8 L10,12.8 Q4.4,13.4 4,19 L3.2,40 Q3.4,47.6 8,50.4 Q12,52.8 22,53.6 H78 Q88,52.8 92,50.4 Q96.6,47.6 96.8,40 L96,19 Q95.6,13.4 90,12.8 L60,12.8 Z' },
+            { role: 'panel', d: 'M40,3.4 L37,3.4 Q35.2,3.4 35,5.2 L33.4,10.4 Q33.4,12.6 35.6,12.8 L38.4,12.8 Q40.6,13.4 42.2,16.6 H57.8 Q59.4,13.4 61.6,12.8 L64.4,12.8 Q66.6,12.6 66.6,10.4 L65,5.2 Q64.8,3.4 63,3.4 L60,3.4 Z' },
+            { role: 'edge', line: [44, 14.8, 56, 14.8] },
+            { role: 'key', rect: [45.5, 24.6, 9, 9, 1.8] },
+            { role: 'key', circle: [50, 45.5, 3] },
+            { role: 'key', rect: [49.16, 43.64, 1.68, 3.72, 0.84] },
+            { role: 'panel', rect: [23.5, 50.6, 53, 34.4, 1.8] },
+            { role: 'screen', rect: [25, 52, 50, 29.8, 0.6] },
+            { role: 'key', circle: [15.2, 64.8, 6.9], mirror: true },
+            { role: 'edge', circle: [15.2, 64.8, 3.6], mirror: true },
+            { role: 'edge', circle: [84.8, 64.8, 5.4] },
+        ],
+        sticks: [{ x: 21.5, y: 32.2, r: 14.8 }, { x: 78.5, y: 32.2, r: 14.8 }],
+        trims: [
+            { x: 43.1, y: 39.3, orient: 'pad' },
+            { x: 56.9, y: 39.3, orient: 'pad' },
+        ],
+    },
+    top: {
+        depth: 33,
+        behind: [],
+        body: 'M50,0 L30,0 L12,-2.4 L1.4,-5 L0.4,10 Q0,20 3,26 Q6.4,32.6 14,33 Q22,33 27,29.4 H73 Q78,33 86,33 Q93.6,32.6 97,26 Q100,20 99.6,10 L98.6,-5 L88,-2.4 L70,0 L50,0 Z',
+        details: [
+            { role: 'panel', rect: [0.9, 8.4, 17.4, 16, 3.2], mirror: true },
+            { role: 'key', rect: [1.9, 9.4, 15.4, 14, 2.6], mirror: true },
+            { role: 'part', circle: [22.6, 16.4, 2.3], mirror: true },
+            { role: 'edge', d: 'M50,2.4 H36 Q34.6,2.4 34.6,4 V14', mirror: true },
+            { role: 'part', circle: [38.8, 6.9, 1.5] },
+            { role: 'panel', rect: [49, 6.2, 2, 1.4, 0.4] },
+            { role: 'panel', rect: [57.2, 5.8, 5.6, 2.4, 1.1] },
+            { role: 'part', rect: [38, 11.4, 24, 6.4, 1] },
+            { role: 'part', rect: [44, 10.4, 12, 13, 3] },
+        ],
+    },
+    controls: {
+        SA: { face: 'front', x: 16.8, y: 9.4, basis: 'photo' },
+        SB: { face: 'front', x: 83.2, y: 9.4, basis: 'photo' },
+        SC: { face: 'front', x: 26.4, y: 6.4, basis: 'photo' },
+        SD: { face: 'front', x: 73.6, y: 6.4, basis: 'photo' },
+        SE: { face: 'top', x: 9.6, y: 16.4, form: 'button', basis: 'photo' },
+        SF: { face: 'top', x: 90.4, y: 16.4, basis: 'photo' },
+        SW1: { face: 'front', x: 18.4, y: 50.7, basis: 'photo' },
+        SW2: { face: 'front', x: 35.5, y: 47.2, basis: 'photo' },
+        SW3: { face: 'front', x: 43.1, y: 47.2, basis: 'photo' },
+        SW4: { face: 'front', x: 56.9, y: 47.2, basis: 'photo' },
+        SW5: { face: 'front', x: 64.5, y: 47.2, basis: 'photo' },
+        SW6: { face: 'front', x: 81.6, y: 50.7, basis: 'photo' },
+        P1: { label: 'S1', face: 'front', x: 37.8, y: 11.7, r: 3, basis: 'photo' },
+        P2: { label: 'S2', face: 'front', x: 62.2, y: 11.7, r: 3, basis: 'photo' },
+    },
+};

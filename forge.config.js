@@ -127,6 +127,11 @@ export default {
             config: 'vite.main.config.js',
           },
           {
+            // Child process of the Ethos simulator (js/main/ethosSim.js), started by the main process per run
+            entry: 'js/main/ethosSimChild.js',
+            config: 'vite.main.config.js',
+          },
+          {
             entry: 'js/main/preload.js',
             config: 'vite.preload.config.js',
           },

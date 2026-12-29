@@ -1,28 +1,140 @@
 <div class="tab-auxiliary toolbar_fixed_bottom">
     <div class="content_wrapper">
         <div class="tab_title" i18n="tabAuxiliary">tabAuxiliary</div>
-        <div class="note spacebottom">
+        <div class="modes-only note spacebottom">
             <div class="note_spacer">
                 <p i18n="auxiliaryHelp"></p>
             </div>
         </div>
         <div class="toolbox">
-            <form>
+            <form class="modes-only">
                 <input type="checkbox" id="switch-toggle-unused" name="switch-toggle-unused" class="toggle" />
                 <span i18n="auxiliaryToggleUnused"></span>
             </form>
+            <form>
+                <input type="checkbox" id="radio-wizard-enabled" class="toggle" />
+                <span i18n="auxiliaryRadioWizard"></span>
+            </form>
         </div>
-        <table class="modes">
-            <tbody>
-            </tbody>
-        </table>
+        <div class="radio-wizard-panel" style="display: none">
+            <div class="gui_box grey">
+                <div class="gui_box_titlebar">
+                    <div class="spacer_box_title" i18n="auxiliaryRadioWizardAvatar"></div>
+                </div>
+                <div class="spacer_box">
+                    <div class="radio-wizard-options">
+                        <label class="radio-wizard-transmitter">
+                            <span i18n="auxiliaryRadioWizardTransmitter"></span>
+                            <select id="radio-wizard-transmitter"></select>
+                        </label>
+                        <div class="btn default_btn narrow radio-wizard-radio-edit" style="display: none">
+                            <a href="#" i18n="auxiliaryRadioWizardRadioEdit"></a>
+                        </div>
+                        <label class="radio-wizard-template-only">
+                            <span i18n="auxiliaryRadioWizardModel"></span>
+                            <select id="radio-wizard-model"></select>
+                        </label>
+                        <label class="radio-wizard-custom" style="display: none">
+                            <span i18n="auxiliaryRadioWizardCustomName"></span>
+                            <input type="text" id="radio-wizard-custom-name" spellcheck="false" />
+                        </label>
+                        <div class="btn default_btn narrow radio-wizard-custom" style="display: none">
+                            <a href="#" class="radio-wizard-custom-save" i18n="auxiliaryRadioWizardCustomSave"></a>
+                        </div>
+                        <div class="btn default_btn narrow radio-wizard-sd">
+                            <a href="#" class="radio-wizard-load" i18n="auxiliaryRadioWizardLoad"></a>
+                        </div>
+                        <div class="btn default_btn narrow">
+                            <a href="#" class="radio-wizard-load-file" i18n="auxiliaryRadioWizardModelFileLoad"></a>
+                        </div>
+                        <div class="btn default_btn narrow">
+                            <a href="#" class="radio-wizard-apply-fc" i18n="auxiliaryRadioWizardApplyFc"></a>
+                        </div>
+                        <div class="btn default_btn narrow radio-wizard-sd">
+                            <a href="#" class="radio-wizard-apply-radio" i18n="auxiliaryRadioWizardApplyRadio"></a>
+                        </div>
+                        <label class="radio-wizard-video" style="display: none">
+                            <span i18n="auxiliaryRadioWizardVideoSystem"></span>
+                            <select id="radio-wizard-video-system"></select>
+                        </label>
+                        <label>
+                            <span i18n="auxiliaryRadioWizardLink"></span>
+                            <select id="radio-wizard-link"></select>
+                        </label>
+                        <label>
+                            <input type="checkbox" id="radio-wizard-voice" class="togglemedium" />
+                            <span i18n="auxiliaryRadioWizardVoice"></span>
+                        </label>
+                    </div>
+                    <div class="radio-wizard-radio-editor" style="display: none"></div>
+                    <p class="radio-wizard-ports-hint note note_spacer" style="display: none"></p>
+                    <div class="note radio-wizard-no-template" style="display: none">
+                        <div class="note_spacer">
+                            <p i18n="auxiliaryRadioWizardNoTemplate"></p>
+                        </div>
+                    </div>
+                    <div class="note radio-wizard-ethos" style="display: none">
+                        <div class="note_spacer">
+                            <p i18n="auxiliaryRadioWizardEthos"></p>
+                        </div>
+                    </div>
+                    <div class="radio-wizard-avatar"></div>
+                    <a href="#" class="radio-wizard-expand radio-wizard-template-only" data-expand="assignment"><span class="radio-wizard-expand-arrow">▶ </span><span i18n="auxiliaryRadioWizardAssignmentTable"></span></a>
+                    <div class="radio-wizard-expandable" data-expand="assignment" style="display: none">
+                        <table class="radio-wizard-assignment">
+                            <thead>
+                                <tr>
+                                    <th i18n="auxiliaryRadioWizardChannel"></th>
+                                    <th i18n="auxiliaryRadioWizardSwitch"></th>
+                                    <th i18n="auxiliaryRadioWizardType"></th>
+                                    <th class="radio-wizard-positions" i18n="auxiliaryRadioWizardPositions"></th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                        <div class="radio-wizard-actions">
+                            <div class="btn default_btn narrow">
+                                <a href="#" class="radio-wizard-reset" i18n="auxiliaryRadioWizardReset"></a>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="radio-wizard-transcribe" style="display: none">
+                        <div class="note">
+                            <div class="note_spacer">
+                                <p i18n="auxiliaryRadioWizardTranscribe"></p>
+                            </div>
+                        </div>
+                        <table class="radio-wizard-assignment">
+                            <thead>
+                                <tr>
+                                    <th i18n="auxiliaryRadioWizardChannel"></th>
+                                    <th i18n="auxiliaryRadioWizardSwitch"></th>
+                                    <th i18n="auxiliaryRadioWizardType"></th>
+                                    <th class="radio-wizard-transcribe-positions" i18n="auxiliaryRadioWizardPositions"></th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                    <ul class="radio-wizard-errors"></ul>
+                </div>
+            </div>
+            <div class="clear-both"></div>
+            <a href="#" class="radio-wizard-expand" data-expand="modes"><span class="radio-wizard-expand-arrow">▶ </span><span i18n="auxiliaryRadioWizardModeList"></span></a>
+        </div>
+        <div class="modes-only" data-expand="modes">
+            <table class="modes">
+                <tbody>
+                </tbody>
+            </table>
+        </div>
     </div>
-    <div class="content_toolbar">
+    <div class="content_toolbar modes-only">
         <div class="btn save_btn">
             <a class="save" href="#" i18n="auxiliaryButtonSave"></a>
         </div>
     </div>
-    <div class="acroEnabled">
+    <div class="acroEnabled modes-only">
         <span i18n="auxiliaryAcroEnabled"></span>
     </div>
 </div>

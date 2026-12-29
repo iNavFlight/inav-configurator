@@ -1,0 +1,26 @@
+// Functions of tabs/auxiliary.js as they are in the file, for tests that run them with stand-ins for jQuery and
+// the rest of the tab.
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+export const tab = readFileSync(new URL('../../tabs/auxiliary.js', import.meta.url), 'utf8');
+
+// Source text of the top-level function `name` of the tab (plain or async)
+export function tabSource(name) {
+    const found = new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?^}`, 'm').exec(tab);
+    assert.ok(found, name);
+    return found[0];
+}
+
+// The first part of the tab that pattern matches
+export function tabBlock(pattern) {
+    const found = pattern.exec(tab);
+    assert.ok(found, String(pattern));
+    return found[0];
+}
+
+// Runs the source texts parts with the names of scope as their globals; returns the expression result over them
+export function evaluate(parts, scope, result) {
+    return new Function(...Object.keys(scope), `${parts.join('\n')}\nreturn ${result};`)(...Object.values(scope));
+}

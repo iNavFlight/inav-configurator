@@ -1,0 +1,72 @@
+'use strict';
+
+// HelloRadioSky V12. Format: index.js.
+export default {
+    source: 'Front read by eye from the maker\'s straight product photo of the V12 Standard (helloradiosky.com), which has no external antenna. Shoulder from the labelled top figure of the manual, the order of the names checked on a photo of the V12 Max shoulder (oscarliang.com). S1 = P1 and S2 = P2 assumed from the order, not confirmed.',
+    front: {
+        height: 73.5,
+        behind: [
+            { role: 'part', rect: [21.4, 3, 4.2, 5, 1], mirror: true },
+            { role: 'part', d: 'M10.8,10.4 L11.6,8.8 Q12,8.2 12.8,7.8 L18.4,5.4 Q19.6,5.2 19.8,6.4 L20,9 L12,12 Z', mirror: true },
+        ],
+        body: 'M33.4,0 H66.6 Q69.4,0 70.4,2.2 Q72,5.8 77,6.2 L83,7.2 Q90.6,9.2 93.4,14.4 Q95,18 95.6,23 L99.4,49 Q100.6,60 98.4,65.4 Q95,73 88.8,73.5 Q82.6,73.2 80,67.4 L76,55.4 Q74,49 68.6,48.9 H31.4 Q26,49 24,55.4 L20,67.4 Q17.4,73.2 11.2,73.5 Q5,73 1.6,65.4 Q-0.6,60 0.6,49 L4.4,23 Q5,18 6.6,14.4 Q9.4,9.2 17,7.2 L23,6.2 Q28,5.8 29.6,2.2 Q30.6,0 33.4,0 Z',
+        details: [
+            { role: 'edge', d: 'M29.4,3 L30.2,24.4 Q30.4,28 34,28 H50', mirror: true },
+            { role: 'panel', rect: [31.4, 1.2, 37.2, 25, 1.8] },
+            { role: 'screen', rect: [36.4, 3.4, 27.2, 20.8, 0.6] },
+            { role: 'key', d: 'M47,30.4 H53 L54,32.6 H46 Z' },
+            { role: 'key', rect: [37.4, 31.1, 7.6, 6, 2.6], mirror: true },
+            { role: 'panel', rect: [35.2, 38.4, 29.6, 7.4, 1.6] },
+            { role: 'edge', rect: [36.1, 39.2, 1.8, 5.8, 0.9], mirror: true },
+            { role: 'edge', rect: [39.5, 39.2, 1.8, 5.8, 0.9], mirror: true },
+            { role: 'edge', rect: [42.9, 39.2, 1.8, 5.8, 0.9], mirror: true },
+            { role: 'edge', line: [47, 40.4, 53, 40.4] },
+            { role: 'edge', line: [47, 42.1, 53, 42.1] },
+            { role: 'edge', line: [47, 43.8, 53, 43.8] },
+            { role: 'key', rect: [15.6, 43.8, 6.7, 5.2, 2.5] },
+            { role: 'key', rect: [13.7, 50.2, 6.7, 5.2, 2.5] },
+            { role: 'edge', circle: [85.4, 48, 5.2] },
+            { role: 'key', circle: [85.4, 48, 3.8] },
+            { role: 'edge', line: [84.1, 44.6, 84.1, 51.4] },
+            { role: 'edge', line: [86.7, 44.6, 86.7, 51.4] },
+        ],
+        sticks: [{ x: 18.9, y: 27.3, r: 10 }, { x: 81.1, y: 27.3, r: 10 }],
+        trims: [
+            { name: 'T3', x: 33.6, y: 34.2, orient: 'v', len: 5 },
+            { name: 'T2', x: 66.4, y: 34.2, orient: 'v', len: 5 },
+            { name: 'T4', x: 29.4, y: 42, orient: 'h', len: 5 },
+            { name: 'T1', x: 70.6, y: 42, orient: 'h', len: 5 },
+        ],
+    },
+    top: {
+        depth: 33,
+        behind: [
+            { role: 'part', d: 'M42,21 L43,26 Q43.2,26.8 44,26.8 H56 Q56.8,26.8 57,26 L58,21 Z' },
+        ],
+        body: 'M4.4,-6 V15 Q5.4,31.4 18,33 Q27,33 30,26 Q31.4,22.4 35,22.4 H65 Q68.6,22.4 70,26 Q73,33 82,33 Q94.6,31.4 95.6,15 V-6 Z',
+        details: [
+            { role: 'edge', d: 'M10,12 V18 Q10.6,29 19.4,29.6 Q26,29.4 27.6,22 L28.4,3.4', mirror: true },
+            { role: 'edge', d: 'M11.8,20.6 Q11.8,16.8 14.8,16.6 H23.6 Q26.6,16.8 26.6,20.6 V22 Q26.6,26.8 19.2,27 Q11.8,26.8 11.8,22 Z', mirror: true },
+            { role: 'panel', d: 'M44,9.4 H56 L54.4,17.6 H45.6 Z' },
+            { role: 'part', circle: [35.2, 10.8, 1.7] },
+            { role: 'part', rect: [38, 13.6, 4.6, 1.8, 0.9] },
+            { role: 'edge', line: [58.6, 17, 60.6, 10.6] },
+            { role: 'edge', line: [61.4, 17, 63.4, 10.6] },
+            { role: 'edge', line: [64.2, 17, 66.2, 10.6] },
+        ],
+    },
+    controls: {
+        SA: { face: 'top', x: 15.1, y: 9.9, form: 'button', basis: 'manual' },
+        SB: { face: 'top', x: 23.2, y: 9.9, basis: 'manual' },
+        SC: { face: 'top', x: 76.8, y: 9.9, basis: 'manual' },
+        SD: { face: 'top', x: 84.9, y: 9.9, basis: 'manual' },
+        SW1: { face: 'front', x: 37, y: 42.1, sym: [50, 55.4], basis: 'photo' },
+        SW2: { face: 'front', x: 40.4, y: 42.1, basis: 'photo' },
+        SW3: { face: 'front', x: 43.8, y: 42.1, basis: 'photo' },
+        SW4: { face: 'front', x: 56.2, y: 42.1, basis: 'photo' },
+        SW5: { face: 'front', x: 59.6, y: 42.1, basis: 'photo' },
+        SW6: { face: 'front', x: 63, y: 42.1, basis: 'photo' },
+        P1: { label: 'S1', face: 'top', x: 19.2, y: 22.2, form: 'wheel', size: [8, 3.4], verified: false, basis: 'manual' },
+        P2: { label: 'S2', face: 'top', x: 80.8, y: 22.2, form: 'wheel', size: [8, 3.4], verified: false, basis: 'manual' },
+    },
+};

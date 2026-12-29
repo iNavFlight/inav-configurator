@@ -1,0 +1,67 @@
+'use strict';
+
+// Jumper T14. Format: index.js.
+export default {
+    source: 'Front and shoulder read by eye from the straight renders in the manual (jumper-rc.com); all names as printed on the radio, seen on the photos of the review on oscarliang.com.',
+    front: {
+        height: 85.7,
+        behind: [
+            { role: 'part', d: 'M21,5 L28,-3.0 Q29,-3.8 31,-3.8 H69 Q71,-3.8 72,-3.0 L79,5 Z' },
+            { role: 'part', rect: [22.4, -0.5, 6, 3, 1], mirror: true },
+            { role: 'part', d: 'M50,-21 Q34.6,-21 24.6,-20 Q21.6,-19.6 20,-18.2 L14.6,-15.2 L14.6,-13.8 H85.4 L85.4,-15.2 L80,-18.2 Q78.4,-19.6 75.4,-20 Q65.4,-21 50,-21 Z' },
+            { role: 'part', rect: [43.6, -13.8, 12.8, 9.6, 1] },
+            { role: 'part', d: 'M50,-20.2 Q45.2,-20.2 45.2,-16 L45.2,-12.8 Q45.2,-10.2 50,-10.2 Q54.8,-10.2 54.8,-12.8 L54.8,-16 Q54.8,-20.2 50,-20.2 Z' },
+            { role: 'part', rect: [39.4, -7.2, 4.2, 8.5, 0.8], mirror: true },
+        ],
+        body: 'M40,0 L30,0.5 Q18,2 10.4,6.4 Q4,10.4 2,18 Q0.6,25 0.1,42 L0.6,62 Q1.4,71 5.4,76.4 Q9.6,81 18,83.4 L28,85.7 H72 L82,83.4 Q90.4,81 94.6,76.4 Q98.6,71 99.4,62 L99.9,42 Q99.4,25 98,18 Q96,10.4 89.6,6.4 Q82,2 70,0.5 L60,0 Z',
+        details: [
+            { role: 'edge', d: 'M50,3.2 H32 Q18,4.4 11.4,9.4 Q7,13.4 6.2,21 L4.8,42 L8.2,66 Q9.6,74.6 17,77.6 L28,81.4 H50', mirror: true },
+            { role: 'edge', d: 'M31,10 L35.6,5.4 H50', mirror: true },
+            { role: 'edge', line: [45, 19.4, 55, 19.4] },
+            { role: 'edge', line: [45, 21.6, 55, 21.6] },
+            { role: 'key', rect: [45.2, 25.9, 9.6, 9.6, 1.8] },
+            { role: 'key', circle: [50, 46.7, 3] },
+            { role: 'key', rect: [49.16, 44.84, 1.68, 3.72, 0.84] },
+            { role: 'panel', rect: [29.2, 54.8, 41.6, 22.8, 1.4] },
+            { role: 'screen', rect: [34.4, 57.4, 31.2, 15.8, 0.4] },
+            { role: 'key', rect: [16, 57.75, 8, 3.9, 1.95] },
+            { role: 'key', rect: [16, 64.75, 8, 3.9, 1.95] },
+            { role: 'key', rect: [16, 71.75, 8, 3.9, 1.95] },
+            { role: 'panel', rect: [78.46, 56.6, 5.47, 20.4, 2.74] },
+            { role: 'key', rect: [77.4, 60.4, 7.6, 12.4, 0.6] },
+            { role: 'edge', line: [79.3, 60.4, 79.3, 72.8] },
+            { role: 'edge', line: [81.2, 60.4, 81.2, 72.8] },
+            { role: 'edge', line: [83.1, 60.4, 83.1, 72.8] },
+        ],
+        sticks: [{ x: 21.8, y: 33.5, r: 15.4 }, { x: 78.2, y: 33.5, r: 15.4 }],
+        trims: [
+            { x: 40, y: 49.6, orient: 'pad' },
+            { x: 60, y: 49.6, orient: 'pad' },
+        ],
+    },
+    top: {
+        depth: 33,
+        behind: [],
+        body: 'M50,0 L30,0 L12,-2.4 L1.4,-5 L0.4,10 Q0,20 3,26 Q6.4,32.6 14,33 Q22,33 27,29.4 H73 Q78,33 86,33 Q93.6,32.6 97,26 Q100,20 99.6,10 L98.6,-5 L88,-2.4 L70,0 L50,0 Z',
+        details: [
+            { role: 'key', rect: [1.9, 9.4, 15.4, 14, 2.6], mirror: true },
+            { role: 'part', circle: [22.6, 16.4, 2.3], mirror: true },
+            { role: 'edge', d: 'M50,2.4 H36 Q34.6,2.4 34.6,4 V14', mirror: true },
+            { role: 'part', circle: [38.8, 6.9, 1.5] },
+            { role: 'panel', rect: [49, 6.2, 2, 1.4, 0.4] },
+            { role: 'panel', rect: [57.2, 5.8, 5.6, 2.4, 1.1] },
+            { role: 'part', rect: [38, 11.4, 24, 6.4, 1] },
+            { role: 'part', rect: [44, 10.4, 12, 13, 3] },
+        ],
+    },
+    controls: {
+        SA: { face: 'front', x: 16.9, y: 10.8, basis: 'photo' },
+        SC: { face: 'front', x: 26.5, y: 7.9, basis: 'photo' },
+        SE: { face: 'top', x: 9.6, y: 16.4, form: 'button', basis: 'photo' },
+        SB: { face: 'front', x: 83.1, y: 10.8, basis: 'photo' },
+        SD: { face: 'front', x: 73.5, y: 7.9, basis: 'photo' },
+        SF: { face: 'top', x: 90.4, y: 16.4, basis: 'photo' },
+        P1: { label: 'S1', face: 'front', x: 37.9, y: 13.5, r: 3.3, basis: 'photo' },
+        P2: { label: 'S2', face: 'front', x: 62.1, y: 13.5, r: 3.3, basis: 'photo' },
+    },
+};

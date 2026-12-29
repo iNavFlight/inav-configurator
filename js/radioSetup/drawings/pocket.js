@@ -1,0 +1,61 @@
+'use strict';
+
+// RadioMaster Pocket. Format: index.js.
+export default {
+    source: 'Front read by eye from the maker\'s straight product photo (radiomasterrc.com). Names SA, SB, SE from the maker\'s photo of the left shoulder, where they are moulded into the housing; SC, SD and the pot S1 (wheel at the rear of the right shoulder) from the front and rear figures of the quick start guide. Trims are two four-way pads, not labelled on the radio.',
+    front: {
+        height: 74.4,
+        behind: [
+            { role: 'part', d: 'M43,1 V-12.4 Q42.7,-16 38.5,-16.3 L14.5,-17.2 Q12.7,-17.4 12.7,-19 L13,-22 Q13.3,-23.5 15,-23.7 L46,-25 H54 L85,-23.7 Q86.7,-23.5 87,-22 L87.3,-19 Q87.3,-17.4 85.5,-17.2 L61.5,-16.3 Q57.3,-16 57,-12.4 V1 Z' },
+            { role: 'part', d: 'M45.4,-25 L47,-13 M54.6,-25 L53,-13' },
+            { role: 'part', rect: [46, -7.4, 8, 9, 0.8] },
+            { role: 'part', rect: [26, -2.8, 5, 5, 1], mirror: true },
+            { role: 'part', d: 'M8.8,8.4 L10.2,5 Q10.8,3.8 12,3.5 L20,1 Q21.8,0.9 21.4,3 L12,9 Z', mirror: true },
+        ],
+        body: 'M40,0 H60 L72,0.7 Q77,1.3 81,3 L89,6.6 Q93.5,9 94.5,14 L99.6,52 Q100.8,64 96,70 Q91.5,75.4 84,74.2 L72,71.8 Q61,70 50,70 Q39,70 28,71.8 L16,74.2 Q8.5,75.4 4,70 Q-0.8,64 0.4,52 L5.5,14 Q6.5,9 11,6.6 L19,3 Q23,1.3 28,0.7 Z',
+        details: [
+            { role: 'edge', d: 'M50,64.8 Q36,64.8 25,67.4 Q12,70 8.6,64 Q6.4,59 7.2,52 L11,19', mirror: true },
+            { role: 'panel', d: 'M39,12.8 H61 V27.8 L56.6,34 H43.4 L39,27.8 Z' },
+            { role: 'screen', rect: [39.8, 13.6, 20.4, 13, 0.6] },
+            { role: 'key', d: 'M44.4,35.6 H55.6 L54.4,38.4 H45.6 Z' },
+            { role: 'key', rect: [44.8, 41, 10.4, 4.6, 2.3] },
+            { role: 'edge', d: 'M21,42.6 H25.6 L39.6,51.6 Q40.8,53.4 39.6,55.2 L28,63.6 H21 Q19,63.6 19,61.6 V44.6 Q19,42.6 21,42.6 Z', mirror: true },
+            { role: 'key', circle: [35, 53.4, 3.2], mirror: true },
+            { role: 'key', rect: [20.8, 44.6, 6.2, 3.3, 1.6] },
+            { role: 'key', rect: [20.8, 49.3, 6.2, 3.3, 1.6] },
+            { role: 'key', rect: [20.8, 54, 6.2, 3.3, 1.6] },
+            { role: 'key', rect: [20.8, 58.7, 6.2, 3.3, 1.6] },
+            { role: 'key', rect: [72.8, 45.6, 6.6, 14.4, 1] },
+            { role: 'edge', line: [75, 45.6, 75, 60] },
+            { role: 'edge', line: [77.2, 45.6, 77.2, 60] },
+            { role: 'edge', circle: [50, 55.8, 7.6] },
+            { role: 'edge', line: [45.4, 52.6, 54.6, 52.6] },
+            { role: 'edge', line: [43.8, 55.8, 56.2, 55.8] },
+            { role: 'edge', line: [45.4, 59, 54.6, 59] },
+        ],
+        sticks: [{ x: 22.8, y: 27.6, r: 12.2 }, { x: 77.2, y: 27.6, r: 12.2 }],
+        trims: [{ x: 38, y: 43, orient: 'pad' }, { x: 62, y: 43, orient: 'pad' }],
+    },
+    top: {
+        depth: 31,
+        behind: [],
+        body: 'M4.6,-5 V19 Q5.2,29.6 14,31 Q22,31.8 27,27 H73 Q78,31.8 86,31 Q94.8,29.6 95.4,19 V-5 Z',
+        details: [
+            { role: 'edge', d: 'M4.8,16.4 H22 L27,27', mirror: true },
+            { role: 'edge', d: 'M9,10 Q9.2,12 11,12 H20 Q21.6,12 21.6,10 V5 Q21.6,3 19.6,3.4 L11.8,5.4 Q9.6,6 9,10 Z', mirror: true },
+            { role: 'key', rect: [25.8, 4.6, 5, 10, 2.4], mirror: true },
+            { role: 'panel', d: 'M33,6 L35,2.4 H65 L67,6 V12 H33 Z' },
+            { role: 'part', circle: [37.6, 7.6, 1.6], mirror: true },
+            { role: 'part', rect: [13, 14.4, 74, 3.6, 1.6] },
+            { role: 'part', rect: [44.6, 8.6, 10.8, 9.4, 1] },
+        ],
+    },
+    controls: {
+        SA: { face: 'top', x: 15.4, y: 7.8, form: 'button', basis: 'photo' },
+        SB: { face: 'top', x: 28.4, y: 9.4, basis: 'photo' },
+        SE: { face: 'top', x: 15.6, y: 23, basis: 'photo' },
+        SC: { face: 'top', x: 71.6, y: 9.4, basis: 'manual' },
+        SD: { face: 'top', x: 84.6, y: 7.8, form: 'button', basis: 'manual' },
+        P1: { label: 'S1', face: 'top', x: 84.4, y: 23, form: 'wheel', size: [10, 6], basis: 'manual' },
+    },
+};

@@ -1,0 +1,61 @@
+'use strict';
+
+// FrSky Taranis X9E. Format: index.js.
+export default {
+    source: 'Front read by eye from the labelled figure of the maker\'s X9E manual, checked against the maker\'s photo at an angle (frsky-rc.com); names from the same figure. The figure from above shows no switch, pot or slider on the shoulder, so there is only the front view. Width measured over the side grips.',
+    front: {
+        height: 63,
+        behind: [
+            // frame handle with the antenna tubes, stand at the bottom
+            { role: 'part', rect: [17.3, -13.9, 16, 4, 2], mirror: true },
+            { role: 'part', d: 'M31.5,1 V-13.9 H68.5 V1 H64.8 V-10 H35.2 V1 Z' },
+            { role: 'part', d: 'M37.4,62 H45 L43.4,65.4 H38.4 Z', mirror: true },
+        ],
+        body: 'M14.6,0 H85.4 Q89.4,0 89.4,4 V19.8 H95.4 Q99.8,20.4 99.8,25 V34.4 Q97.4,39.6 99.4,45 Q100,47.4 100,52.4 Q99.4,57.8 94,57.8 H89.4 V59 Q89.4,63 85.4,63 H14.6 Q10.6,63 10.6,59 V57.8 H6 Q0.6,57.8 0,52.4 Q0,47.4 0.6,45 Q2.6,39.6 0.2,34.4 V25 Q0.2,20.4 4.6,19.8 H10.6 V4 Q10.6,0 14.6,0 Z',
+        details: [
+            { role: 'edge', line: [10.6, 19.8, 10.6, 57.8], mirror: true },
+            { role: 'edge', d: 'M0.2,26.8 H10.6 M0.2,50.8 H10.6', mirror: true },
+            { role: 'edge', rect: [12.8, 2.2, 74.4, 58.6, 2.4] },
+            { role: 'panel', rect: [14.8, 4.2, 22.2, 10.2, 0.6], mirror: true },
+            { role: 'edge', circle: [16.8, 6.6, 1.5], mirror: true },
+            { role: 'edge', circle: [25.7, 6.6, 1.5], mirror: true },
+            { role: 'edge', circle: [30.2, 6.6, 1.5], mirror: true },
+            { role: 'edge', circle: [21.3, 11.4, 1.5], mirror: true },
+            { role: 'edge', circle: [34.5, 11.4, 1.5], mirror: true },
+            { role: 'edge', d: 'M50,15.8 H29.6 Q27.4,15.8 27.4,18 V19.9 M27.4,38.7 V55.8 Q27.4,58 29.6,58 H50', mirror: true },
+            { role: 'panel', rect: [39.8, 4.2, 20.4, 11.6, 0.4] },
+            { role: 'screen', rect: [40.6, 4.9, 18.8, 10.2, 0.4] },
+            { role: 'edge', d: 'M47.6,22.8 H52.4 M46.8,24.5 H53.2 M47.6,26.2 H52.4' },
+            { role: 'key', rect: [48, 32.1, 4, 8.6, 0.6] },
+            { role: 'screen', rect: [32, 43.8, 36, 13, 0.6] },
+            { role: 'key', rect: [17.4, 46.8, 8.4, 7.2, 3] },
+            { role: 'edge', d: 'M22.6,46.8 V54 M17.4,50.4 H22.6' },
+            { role: 'key', circle: [78.4, 50.4, 3.9] },
+            { role: 'key', circle: [78.4, 50.4, 2.8] },
+        ],
+        sticks: [{ x: 27.3, y: 29.3, r: 9.4 }, { x: 72.7, y: 29.3, r: 9.4 }],
+        trims: [
+            { name: 'T2', x: 38.3, y: 29.3, orient: 'v', len: 4.4 },
+            { name: 'T3', x: 61.7, y: 29.3, orient: 'v', len: 4.4 },
+            { name: 'T1', x: 24.1, y: 40.6, orient: 'h', len: 4.4 },
+            { name: 'T4', x: 75.9, y: 40.6, orient: 'h', len: 4.4 },
+        ],
+    },
+    top: null,
+    controls: {
+        SE: { face: 'front', x: 16.8, y: 11.4, basis: 'manual' },
+        SF: { face: 'front', x: 21.3, y: 6.6, sym: [15, -5], basis: 'manual' },
+        SA: { face: 'front', x: 25.7, y: 11.4, basis: 'manual' },
+        SB: { face: 'front', x: 30.2, y: 11.4, sym: [29, -11], basis: 'manual' },
+        SC: { face: 'front', x: 69.8, y: 11.4, sym: [71, -11], basis: 'manual' },
+        SD: { face: 'front', x: 74.3, y: 11.4, basis: 'manual' },
+        SH: { face: 'front', x: 78.7, y: 6.6, sym: [85, -5], basis: 'manual' },
+        SG: { face: 'front', x: 83.2, y: 11.4, basis: 'manual' },
+        P1: { label: 'F1', face: 'front', x: 34.5, y: 6.6, r: 2.2, basis: 'manual' },
+        P2: { label: 'F2', face: 'front', x: 65.5, y: 6.6, r: 2.2, basis: 'manual' },
+        SL1: { label: 'S1', face: 'front', x: 42.1, y: 36.4, orient: 'v', len: 8.6, basis: 'manual' },
+        SL2: { label: 'S2', face: 'front', x: 57.9, y: 36.4, orient: 'v', len: 8.6, basis: 'manual' },
+        SL3: { label: 'LS', face: 'front', x: 10.2, y: 16.5, on: 'side', orient: 'v', len: 6, basis: 'manual' },
+        SL4: { label: 'RS', face: 'front', x: 89.8, y: 16.5, on: 'side', orient: 'v', len: 6, basis: 'manual' },
+    },
+};

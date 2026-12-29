@@ -3026,13 +3026,15 @@ var mspHelper = (function () {
         }
     }
 
+    // onCompleteCallback gets true when the FC accepted every range
     self.sendModeRanges = function (onCompleteCallback) {
         var nextFunction = send_next_mode_range;
 
         var modeRangeIndex = 0;
+        var accepted = true;
 
         if (FC.MODE_RANGES.length == 0) {
-            onCompleteCallback();
+            onCompleteCallback(accepted);
         } else {
             send_next_mode_range();
         }
@@ -3054,7 +3056,10 @@ var mspHelper = (function () {
                 nextFunction = onCompleteCallback;
 
             }
-            MSP.send_message(MSPCodes.MSP_SET_MODE_RANGE, buffer, false, nextFunction);
+            MSP.send_message(MSPCodes.MSP_SET_MODE_RANGE, buffer, false, function (response) {
+                accepted = accepted && Boolean(response) && !response.unsupported;
+                nextFunction(accepted);
+            });
         }
     };
 

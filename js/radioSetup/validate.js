@@ -1,0 +1,211 @@
+'use strict';
+
+// Findings for a wizard proposal. Each finding: { level: 'error' | 'warn' | 'info', code, text }.
+// Pure, no DOM/FC dependencies.
+
+import { BOX, modeById, LATCH_REQUIRED } from './modes.js';
+import { isLatching, isSwitch } from './templates.js';
+import {
+    positionMicros, positionRanges, MIN_MARGIN_US, CHANNEL_RANGE_MIN, CHANNEL_RANGE_MAX,
+    CHANNEL_RANGE_STEP_WIDTH, RC_CHANNEL_COUNT, FIRST_AUX_CHANNEL, MAX_MODE_ACTIVATION_CONDITION_COUNT,
+} from './ranges.js';
+import { buildModeRanges, cellModes, armPlace } from './radioSetup.js';
+
+const CORE_MODE_IDS = Object.freeze([BOX.ARM, BOX.NAV_RTH, BOX.ANGLE, BOX.MANUAL]);
+
+const PROBLEM_LEVEL = Object.freeze({ STAGE_ON_CORE: 'warn' });
+
+function name(id) {
+    const m = modeById(id);
+    return m ? m.name : `box #${id}`;
+}
+
+function overlaps(a, b) {
+    return a.range.start < b.range.end && b.range.start < a.range.end;
+}
+
+// Overlapping ranges on one channel that must not overlap: ARM together with any other mode,
+// two modes of the same exclusive group, or the same mode twice.
+export function validateRanges(ranges) {
+    const out = [];
+    for (let i = 0; i < ranges.length; i++) {
+        const a = ranges[i];
+        const range = a.range;
+        if (range.start >= range.end || range.start < CHANNEL_RANGE_MIN || range.end > CHANNEL_RANGE_MAX
+            || (range.start - CHANNEL_RANGE_MIN) % CHANNEL_RANGE_STEP_WIDTH !== 0
+            || (range.end - CHANNEL_RANGE_MIN) % CHANNEL_RANGE_STEP_WIDTH !== 0) {
+            out.push({ level: 'error', code: 'BAD_RANGE', text: `${name(a.id)} range ${range.start}-${range.end} is not a usable 25 us step range within 900-2100` });
+        }
+        for (let j = i + 1; j < ranges.length; j++) {
+            const b = ranges[j];
+            if (a.auxChannelIndex !== b.auxChannelIndex || !overlaps(a, b)) continue;
+            const where = `CH${a.auxChannelIndex + FIRST_AUX_CHANNEL}`;
+            const ga = modeById(a.id)?.exclusive;
+            const gb = modeById(b.id)?.exclusive;
+            if (a.id === b.id) {
+                out.push({ level: 'warn', code: 'OVERLAP_DUPLICATE', text: `${name(a.id)} has two overlapping ranges on ${where}` });
+            } else if (a.id === BOX.ARM || b.id === BOX.ARM) {
+                out.push({ level: 'error', code: 'OVERLAP_ARM', text: `ARM overlaps ${name(a.id === BOX.ARM ? b.id : a.id)} on ${where}: arming must not switch another mode` });
+            } else if (ga && ga === gb) {
+                out.push({ level: 'error', code: 'OVERLAP_EXCLUSIVE', text: `${name(a.id)} and ${name(b.id)} overlap on ${where}; they exclude each other` });
+            }
+        }
+    }
+    return out;
+}
+
+const switchCarriesMode = (cells, sw) => (cells[sw] || []).some((cell) => cell && cellModes(cell.value).length > 0);
+
+// Findings for one stage. layout as in channelMap().
+export function validateStage(template, profile, stage, overrides = {}, layout = null) {
+    const built = buildModeRanges(template, profile, stage, overrides, layout);
+    const { cells, problems } = built.assignment;
+    const elements = new Map(template.inventory.map((e) => [e.name, e]));
+    const out = problems.map((p) => ({ level: PROBLEM_LEVEL[p.code] || 'error', code: p.code, text: p.text }));
+
+    // The proposal's stabilisation switch (a check of the profile; the pilot may put the modes anywhere)
+    const stabElement = elements.get(profile.core.STAB.sw);
+    if (!stabElement || stabElement.type !== '3pos') {
+        out.push({ level: 'error', code: 'STAB_NOT_3POS', text: `Stabilisation switch ${profile.core.STAB.sw} must be a 3-position switch` });
+    }
+
+    let armPositions = 0;
+    const unverified = new Set();
+    // ARM on a button pair (armPlace(): the pressed position of exactly two push buttons, wherever the pilot put them):
+    // one ARM; the arm lock makes it a toggle that holds its state, the only exception to "ARM on a latching switch".
+    // The core is no lock: every rule below is a check of what the cells hold.
+    const place = armPlace(template, cells);
+    const pair = place && place.pair;
+    const onPair = (sw, cell) => Boolean(pair) && pair.includes(sw) && Boolean(cell);
+    for (const sw of Object.keys(cells)) {
+        const element = elements.get(sw);
+        cells[sw].forEach((cell) => {
+            const ids = cell ? cellModes(cell.value) : [];
+            if (ids.length && element.verified === false) unverified.add(sw);
+            ids.forEach((id) => {
+                if (!modeById(id)) {
+                    out.push({ level: 'error', code: 'UNKNOWN_MODE', text: `${sw}: unknown box permanent id ${id}` });
+                }
+                if (id === BOX.ARM && onPair(sw, cell)) {
+                    if (sw === pair[0]) armPositions++;
+                    if (element.type !== 'momentary') {
+                        out.push({ level: 'error', code: 'ARM_NOT_LATCHING', text: `ARM pair ${pair.join(' + ')}: ${sw} (${element.type}) is no push button` });
+                    }
+                } else if (id === BOX.ARM) {
+                    armPositions++;
+                    if (!isLatching(element)) {
+                        out.push({ level: 'error', code: 'ARM_NOT_LATCHING', text: `ARM on ${sw} (${element.type}): ARM must sit on a latching 2- or 3-position switch` });
+                    }
+                } else if (LATCH_REQUIRED.includes(id) && !isLatching(element) && !element.holds) {
+                    out.push({ level: 'warn', code: 'NEEDS_LATCHING', text: `${name(id)} on ${sw} (${element.type}) does not hold its state; use a latching switch` });
+                }
+            });
+        });
+    }
+    if (armPositions !== 1) {
+        out.push({ level: 'error', code: 'ARM_COUNT', text: `ARM is assigned to ${armPositions} positions; it must be exactly one` });
+    }
+    // The pair's channel carries the arm lock's output, not the buttons: the pressed position of both is ARM alone, the
+    // released one free (a mode there would follow armed / disarmed, not the button).
+    if (pair) {
+        pair.forEach((sw) => (cells[sw] || []).forEach((cell, pos) => {
+            const pressed = pos === place.pos;
+            const fits = pressed ? Boolean(cell) && cell.value === BOX.ARM : !cell || cellModes(cell.value).length === 0;
+            if (!fits) {
+                out.push({ level: 'error', code: 'ARM_PAIR', text: `ARM pair ${pair.join(' + ')}: ${sw} position ${pos} must ${pressed ? 'arm' : 'stay free'}` });
+            }
+        }));
+    }
+
+    // No RTH switch: a warning, not an error (a model without one is the pilot's decision). The FC's
+    // failsafe still returns home on a lost link (failsafe_procedure), and a model without GPS has no NAV RTH at all.
+    const rthCells = Object.keys(cells).some((sw) => cells[sw].some((cell) => cell && cellModes(cell.value).includes(BOX.NAV_RTH)));
+    if (!rthCells) {
+        out.push({ level: 'warn', code: 'NO_RTH', text: 'No switch position carries NAV RTH: the model can only return home through the failsafe' });
+    }
+
+    // The pilot's own channels (layout.pins): one channel per switch (a button pair shares one), none of the Servo Wizard
+    const pins = (layout && layout.pins) || {};
+    const owners = new Map();
+    Object.keys(built.channels).forEach((sw) => {
+        if (pair && pair.includes(sw) && sw !== pair[0]) return;
+        const ch = built.channels[sw];
+        owners.set(ch, (owners.get(ch) || []).concat(sw));
+    });
+    owners.forEach((list, ch) => {
+        if (list.length > 1) out.push({ level: 'error', code: 'CHANNEL_TAKEN', text: `CH${ch} is given to ${list.join(' and ')}; every switch needs its own channel` });
+    });
+    Object.keys(built.channels).forEach((sw) => {
+        if (Number.isInteger(pins[sw]) && built.channels[sw] === pins[sw] && ((layout && layout.avoid) || []).includes(pins[sw])) {
+            out.push({ level: 'error', code: 'CHANNEL_RESERVED', text: `CH${pins[sw]} (${sw}) is read by a servo rule, a glider trigger or a logic condition` });
+        }
+        if (Number.isInteger(pins[sw]) && (pins[sw] < FIRST_AUX_CHANNEL || pins[sw] > RC_CHANNEL_COUNT)) {
+            out.push({ level: 'error', code: 'BAD_CHANNEL', text: `${sw} is set to CH${pins[sw]}, outside CH${FIRST_AUX_CHANNEL}-CH${RC_CHANNEL_COUNT}` });
+        }
+    });
+
+    const armRange = built.ranges.find((r) => r.id === BOX.ARM);
+    if (armRange && armRange.channel !== FIRST_AUX_CHANNEL) {
+        out.push({ level: 'warn', code: 'ARM_NOT_FIRST_AUX', text: `ARM sits on CH${armRange.channel}, expected CH${FIRST_AUX_CHANNEL}` });
+        // ExpressLRS sends CH5 as one bit (presets.js, elrs.js): another switch there keeps only its two ends
+        const first = Object.keys(built.channels).find((sw) => built.channels[sw] === FIRST_AUX_CHANNEL);
+        const element = first && elements.get(first);
+        if (element && element.positions.length > 2 && switchCarriesMode(cells, first)) {
+            out.push({ level: 'warn', code: 'CH5_ONE_BIT', text: `${first} sits on CH${FIRST_AUX_CHANNEL}, which ExpressLRS sends as one bit: only its two ends arrive` });
+        }
+    }
+
+    const maxChannel = Math.max(0, ...Object.values(built.channels));
+    if (maxChannel > RC_CHANNEL_COUNT) {
+        out.push({ level: 'error', code: 'TOO_MANY_CHANNELS', text: `Needs CH${maxChannel}, only ${RC_CHANNEL_COUNT} RC channels (${RC_CHANNEL_COUNT - FIRST_AUX_CHANNEL + 1} AUX) available` });
+    }
+    if (built.ranges.length > MAX_MODE_ACTIVATION_CONDITION_COUNT) {
+        out.push({ level: 'error', code: 'TOO_MANY_RANGES', text: `${built.ranges.length} mode ranges, the FC holds ${MAX_MODE_ACTIVATION_CONDITION_COUNT}` });
+    }
+
+    // Every position's output must sit inside its own range with a margin.
+    for (const sw of new Set(built.ranges.map((r) => r.sw))) {
+        const element = elements.get(sw);
+        const us = positionMicros(element);
+        positionRanges(element).forEach((r, p) => {
+            if (us[p] - r.start < MIN_MARGIN_US || r.end - us[p] < MIN_MARGIN_US) {
+                out.push({ level: 'error', code: 'MARGIN', text: `${sw} position ${p} (${us[p]} us) is closer than ${MIN_MARGIN_US} us to its range ${r.start}-${r.end}` });
+            }
+        });
+    }
+
+    out.push(...validateRanges(built.ranges));
+
+    unverified.forEach((sw) => {
+        out.push({ level: 'info', code: 'UNVERIFIED', text: `${sw} is used but not verified: ${elements.get(sw).verifyNote || 'no note'}` });
+    });
+    return out;
+}
+
+function coreSignature(ranges) {
+    return ranges.filter((r) => CORE_MODE_IDS.includes(r.id))
+        .map((r) => `${r.id}@${r.auxChannelIndex}:${r.range.start}-${r.range.end}`)
+        .sort()
+        .join('|');
+}
+
+// Findings over all stages of a profile: per-stage findings (with stage), plus CORE_DIFFERS when
+// the ranges of the core modes (ARM, NAV RTH, ANGLE, MANUAL) are not identical in every stage.
+export function validateProfile(template, profile, overrides = {}, layout = null) {
+    const out = [];
+    const stages = Object.keys(profile.stages);
+    let reference = null;
+    for (const stage of stages) {
+        validateStage(template, profile, stage, overrides, layout).forEach((f) => out.push({ ...f, stage }));
+        const sig = coreSignature(buildModeRanges(template, profile, stage, overrides, layout).ranges);
+        if (reference === null) {
+            reference = { stage, sig };
+        } else if (sig !== reference.sig) {
+            out.push({ level: 'error', code: 'CORE_DIFFERS', stage, text: `Core modes in stage "${stage}" differ from stage "${reference.stage}"` });
+        }
+    }
+    if (!template.inventory.some(isSwitch)) {
+        out.push({ level: 'error', code: 'NO_SWITCHES', text: `${template.id} has no switches` });
+    }
+    return out;
+}

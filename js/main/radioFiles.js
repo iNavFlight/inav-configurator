@@ -1,0 +1,101 @@
+'use strict';
+
+// File steps the radio storage modules share (radioSd.js for EdgeTX SD cards, ethosStorage.js for Ethos radios): one
+// operation at a time, a fresh backup folder, and the write of one model file that never leaves a half file under a
+// model name. File system and path module are injected by the caller.
+
+import { createHash } from 'node:crypto';
+import { tempModelName, classifyFsError } from './radioSdPlatform.js';
+
+export function sha256(data) {
+    return createHash('sha256').update(data).digest('hex');
+}
+
+export function fail(code, extra = {}) {
+    return { ok: false, code, ...extra };
+}
+
+// One operation at a time: a call while another runs gets BUSY (double clicks write once)
+export function createExclusive() {
+    let busy = false;
+    return async function exclusive(fn) {
+        if (busy) return fail('BUSY');
+        busy = true;
+        try {
+            return await fn();
+        } finally {
+            busy = false;
+        }
+    };
+}
+
+// A new folder name below base (name, name-2, ... name-99), created
+export async function freshBackupDir(fs, P, base, name) {
+    await fs.mkdir(base, { recursive: true });
+    for (let k = 1; k < 100; k++) {
+        const dir = P.join(base, k === 1 ? name : `${name}-${k}`);
+        try {
+            await fs.mkdir(dir);
+            return dir;
+        } catch (err) {
+            if (err.code !== 'EEXIST') throw err;
+        }
+    }
+    throw Object.assign(new Error('no free backup folder name'), { code: 'EEXIST' });
+}
+
+async function exists(fs, p) {
+    try {
+        await fs.lstat(p);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+// Writes data as dir/name: a temp file in dir (exclusive create, flushed), read back, renamed to name only while name
+// is still free, read back. same(buffer) says whether what was read back is what was meant (default: equal bytes).
+// Returns the final path. On any failure the file this call created is removed again (a renamed one goes back to its
+// temp name first) and the error is thrown with its code (EVERIFY: read back differs, ETARGET: name taken meanwhile).
+export async function writeNewFile(fs, P, { dir, name, data, nonce, same = (buffer) => buffer.equals(data) }) {
+    let temp = null;
+    let renamed = false;
+    const final = P.join(dir, name);
+    try {
+        const tempPath = P.join(dir, tempModelName(nonce()));
+        const fh = await fs.open(tempPath, 'wx');
+        temp = tempPath; // only a file this call created is ever removed again
+        try {
+            await fh.writeFile(data);
+            await fh.sync();
+        } finally {
+            await fh.close();
+        }
+        if (!same(await fs.readFile(temp))) {
+            throw Object.assign(new Error('temporary file differs after writing'), { code: 'EVERIFY' });
+        }
+        if (await exists(fs, final)) {
+            throw Object.assign(new Error('target appeared while writing'), { code: 'ETARGET' });
+        }
+        await fs.rename(temp, final);
+        renamed = true;
+        if (!same(await fs.readFile(final))) {
+            throw Object.assign(new Error('model file differs after writing'), { code: 'EVERIFY' });
+        }
+        return final;
+    } catch (err) {
+        // Leave no half model under a model name: a mismatching file goes back to a temp name.
+        if (renamed) {
+            await fs.rename(final, temp).catch(() => {});
+        }
+        if (temp) {
+            await fs.unlink(temp).catch(() => {});
+        }
+        throw err;
+    }
+}
+
+// Result code of an error thrown by writeNewFile() or the file system
+export function writeFailCode(err) {
+    return { EVERIFY: 'WRITE_VERIFY_FAILED', ETARGET: 'TARGET_EXISTS' }[err && err.code] || classifyFsError(err);
+}
