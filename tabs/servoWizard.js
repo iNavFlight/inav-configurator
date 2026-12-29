@@ -115,6 +115,8 @@ const W = {
     watchdog: null,
     checks: {},
     ctrl: null,
+    reached: null,       // the check the servos were driven to (showCheck); null while driving and after a failed drive
+    notice: null,        // the "Saving settings" dialog (saving)
     pose: null,          // ControlPose of the check page
     pwmOutput: undefined, // feature PWM_OUTPUT_ENABLE, undefined = not known (preflight)
     enableOutput: false, // switched on on the build page, written with the provisional mixer
@@ -1183,9 +1185,17 @@ function contentReview() {
 // Two motors on the wing: differential thrust is not part of the checks
 const twinWarning = () => (isTwin(W.gen.build.drive) ? warningP(t('servoWizardControlTwin')) : '');
 
+// rows: [{ move, moving, label, ok, confirmed, text, locked }], move and ok: data attributes. The
+// button moves the servos, the switch next to it confirms what they did: only once they show it
+const checkTable = (rows) => `<table class="servo-wizard-table">${rows.map(({ move, moving, label, ok, confirmed, text, locked }, i) => `<tr>
+      <td><a class="modal__button ${moving ? 'modal__button--main' : ''}" ${move}>${label}</a></td>
+      <td class="${locked ? 'is-disabled' : ''}"><input type="checkbox" class="toggle" id="servo-wizard-ok-${i}" ${ok} ${confirmed ? 'checked' : ''} ${locked ? 'disabled' : ''}>
+        <label for="servo-wizard-ok-${i}">${text}</label></td></tr>`).join('')}</table>`;
+
 function contentControl() {
     const checks = controlChecks(runGen());
     const allOk = checks.every((c) => W.checks[c.id]);
+    const posed = !!(W.pose && W.pose.posed);
     const motors = W.motorPlan && W.motorPlan.write ? mmixLines(motorPlanWrites(W.motorPlan)) : [];
     const lines = W.mixer ? [...mixerSetLines(presetFor(W.build), WIZARD_HAS_FLAPS), ...motors, ...smixLines(W.mixer.rules),
         ...servoLines(runServoConfigs()), ...logicLines(W.lcWrites)] : [];
@@ -1194,14 +1204,15 @@ function contentControl() {
     <div class="servo-wizard-manual" ${manualMode.isOff() ? '' : 'style="display: none"'}>${warningP(t('servoWizardManualOff'))}</div>
     <p class="servo-wizard-hint">${t('servoWizardModelHintControl')}</p>
     ${twinWarning()}
-    <div class="servo-wizard-checks">
-      ${checks.map((c) => `<div class="servo-wizard-row"><a class="modal__button ${W.ctrl === c.id && W.pose && W.pose.posed ? 'modal__button--main' : ''}" data-check="${c.id}">${t('servoWizardCheck_' + c.id)}</a>
-        <label>${t('servoWizardCorrect')} <input type="checkbox" data-ok="${c.id}" ${W.checks[c.id] ? 'checked' : ''}></label></div>`).join('')}
-    </div>
+    ${checkTable(checks.map((c) => {
+        const moving = W.reached === c.id && posed;
+        return { move: `data-check="${c.id}"`, moving, label: t('servoWizardCheck_' + c.id), ok: `data-ok="${c.id}"`, confirmed: W.checks[c.id],
+            text: t('servoWizardCorrect'), locked: W.working || !(moving || W.checks[c.id]) };
+    }))}
     ${W.lc && W.lc.conditions.length && runGen().lcBuild.motorLock ? noteP(t('servoWizardControlMotorLock')) : ''}
-    ${noteP(t(W.pose && W.pose.posed ? 'servoWizardPoseHeld' : 'servoWizardPoseReleased'))}
+    ${noteP(t(posed ? 'servoWizardPoseHeld' : 'servoWizardPoseReleased'))}
     <div class="servo-wizard-buttons">
-      ${button('release', t('servoWizardPoseRelease'), '', !(W.pose && W.pose.posed))}
+      ${button('release', t('servoWizardPoseRelease'), '', !posed)}
       ${button('redo', t('servoWizardRedo'))}
       ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
       ${button('to-apply', t('servoWizardNext'), 'modal__button--main', !allOk)}
@@ -1294,7 +1305,8 @@ function render() {
     let html = '';
     if (W.leaving) {
         html += `<p class="servo-wizard-status note note_spacer">${t('servoWizardLeaving')}</p>`;
-    } else if (leavePlan(leaveState()).hold && !W.working) {
+    } else if (leavePlan({ ...leaveState(), busy: false }).hold) {
+        // what the FC holds, not whether it is talking: the note stays during an action (no jump)
         html += `<p class="servo-wizard-status note note_spacer">${t('servoWizardLockNote')}</p>`;
     }
     if (W.page === 'interrupted') {
@@ -1596,10 +1608,15 @@ function bindView() {
     $view.on('click.servoWizard', '[data-action]', function (e) {
         e.preventDefault();
         if ($(this).hasClass('is-disabled')) return;
-        const action = ACTIONS[$(this).data('action')];
-        if (action) userAction(action);
+        const name = $(this).data('action');
+        const action = ACTIONS[name];
+        if (action) userAction(savesAndReboots(name) ? () => saving(action) : action);
     });
 }
+
+// These actions save and reboot (an abort only with a provisional mixer saved, abortAndRestore):
+// the note from the click on (saving)
+const savesAndReboots = (name) => ['write-provisional', 'apply'].includes(name) || (name === 'abort' && W.provisionalSaved);
 
 function setBusy(busy) {
     W.busy = busy;
@@ -1755,6 +1772,7 @@ function setMixerConfigForBuild() {
 // after the reconnect.
 function rebootFc() {
     if (W.leaving) {
+        closeNotice();
         GUI.log(t('servoWizardRebootPending'));
         return;
     }
@@ -1763,6 +1781,28 @@ function rebootFc() {
         return;
     }
     manualMode.want('servoWizard', false).catch(logError).finally(() => W.ctx.reboot());
+}
+
+/*
+ * An action that saves and reboots: on screen from the click to the reboot, it takes seconds.
+ * The dialog of GUI.handleReconnect shows its own from the reboot on. With a reboot due this one
+ * stays until the tab's cleanup right before the reboot (cleanup), else it goes at once.
+ */
+async function saving(action) {
+    W.notice = new jBox('Modal', { width: 400, height: 120, animation: false, closeOnClick: false, closeOnEsc: false, closeButton: false,
+        content: `<div id="modal-reconnect"><div>${t('servoWizardSaving')}</div></div>` });
+    W.notice.open();
+    try {
+        await action();
+    } finally {
+        if (!W.rebootDue) closeNotice();
+    }
+}
+
+// Closed by hand: the mixer tab's cleanup leaves an open dialog with #modal-reconnect (tabs/mixer.js)
+function closeNotice() {
+    W.notice?.destroy();
+    W.notice = null;
 }
 
 const ACTIONS = {
@@ -1987,7 +2027,7 @@ function applyTuning(kind) {
         try {
             tuning = await applyFixedWingTuning({
                 getSetting: (n) => servoWizard.fc.getSetting(n).then((value) => ({ value })),
-                setSetting: (n, v) => mspHelper.setSetting(n, v),
+                setSetting: (n, v) => withTimeout(mspHelper.setSetting(n, v), MSP_TIMEOUT_MS, n),
                 selectProfile: (i) => mspCall(MSPCodes.MSP_SELECT_SETTING, [i]).then(() => true),
                 currentProfile,
             }, kind);
@@ -2008,10 +2048,12 @@ async function writeLogicConditionSlots(conditions) {
 // Check page: the servos stand where the final mixer moves them for check `id` (ControlPose)
 async function showCheck(id) {
     W.ctrl = id;
+    W.reached = null;
     const check = controlChecks(runGen()).find((c) => c.id === id);
     if (!W.pose || !check) return;
     try {
         await W.pose.show(W.mixer, check.inputs);
+        W.reached = id;
     } catch (e) {
         if (e.message === 'ARMED') throw new Error(t('servoWizardPoseArmed'));
         throw e;
@@ -2020,6 +2062,7 @@ async function showCheck(id) {
 
 // Final servo config back: a radio moves the surfaces again
 async function releasePose() {
+    W.reached = null;
     if (W.pose) await W.pose.release();
 }
 
@@ -2521,6 +2564,7 @@ const servoWizard = {
      * the connect button away meanwhile (configurator_main.js, serial_backend.js).
      */
     cleanup(callback) {
+        closeNotice(); // before the reboot is sent, or the tab is left
         const $connect = $('div.connect_controls a.connect');
         let lockBefore = false;
         leaveSequence({

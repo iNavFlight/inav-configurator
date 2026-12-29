@@ -6921,7 +6921,7 @@
         "message": "Die Fläche des entsperrten Schiebers ist markiert. Ein Klick auf eine Fläche springt zu ihrem Kästchen."
     },
     "servoDeflectionsIntro": {
-        "message": "Schieber entsperren, um die Steuerfläche in die gewünschte Position zu fahren. Werte außerhalb 1000..2000 µs als Zahl eingeben (500..2500 µs)."
+        "message": "Klicke auf einen Wert: Der Servo fährt langsam dorthin, und sein Schieber ist frei. Ein weiterer Klick sperrt ihn wieder, und der Servo fährt langsam zurück. Werte außerhalb 1000..2000 µs als Zahl eingeben (500..2500 µs)."
     },
     "servoDeflectionsSaveTitle": {
         "message": "Speichern"
@@ -6940,9 +6940,6 @@
     },
     "servoDeflectionsNoBuild": {
         "message": "Erst den Servo Wizard durchlaufen: Der Throws Wizard arbeitet auf den Servos des Mixers, den er geschrieben hat."
-    },
-    "servoDeflectionsLock": {
-        "message": "Sperre"
     },
     "servoDeflectionsAutotrim": {
         "message": "Außerhalb 1300..1700 µs: Ist „Servos bei Flächenmodellen kontinuierlich trimmen“ eingeschaltet, holt der Flight Controller diesen Neutralpunkt im Flug in diesen Bereich zurück."
@@ -7602,7 +7599,7 @@
         "message": "Kein Status vom Flugcontroller: Die Servos wurden freigegeben und folgen dem Mischer."
     },
     "servoWizardControlIntro": {
-        "message": "Der neue Mischer ist im RAM aktiv. Klicke eine Funktion an: Aus der Neutralstellung fährt jede Fläche, die sie bewegt, die vollen $1 µs der Safety-Seite in ihre Richtung, nie über die Endpunkte hinaus (Störklappen, Fahrwerk, Mast und freie Kanäle ihren Anteil davon), und das Modell zeigt, wohin jede Fläche muss. Geprüft werden nur Richtung und Zuordnung: Das sind nicht die echten Ausschläge, die stellt danach der Throws Wizard ein. Vergleiche und bestätige jede Funktion. Eine Funke ist nicht nötig; ist sie schon eingerichtet, gib die Servos frei und prüfe zusätzlich Knüppel und Schalter."
+        "message": "Der neue Mischer ist im RAM aktiv. Klicke eine Funktion an: Aus der Neutralstellung fährt jede Fläche, die sie bewegt, die vollen $1 µs der Safety-Seite in ihre Richtung, nie über die Endpunkte hinaus (Störklappen, Fahrwerk, Mast und freie Kanäle ihren Anteil davon), und das Modell zeigt, wohin jede Fläche muss. Geprüft werden nur Richtung und Zuordnung: Das sind nicht die echten Ausschläge, die stellt danach der Throws Wizard ein. Vergleiche und bestätige jede Funktion mit dem Schalter daneben; danach fahren die Servos zur nächsten offenen Funktion. Eine Funke ist nicht nötig; ist sie schon eingerichtet, gib die Servos frei und prüfe zusätzlich Knüppel und Schalter."
     },
     "servoWizardCheck_rollRight": {
         "message": "Querruderknüppel rechts"
@@ -7783,6 +7780,9 @@
     },
     "servoWizardLeaveRestoring": {
         "message": "Servo-Wizard: Stelle zuerst den Stand von vor dem Lauf wieder her, bitte warten."
+    },
+    "servoWizardSaving": {
+        "message": "Gerät - <span style=\"color: red\">Speichere Einstellungen</span><br>Danach startet der FC neu."
     },
     "servoWizardRebootPending": {
         "message": "Servo-Wizard: gespeichert, aber der FC wurde nicht neu gestartet. Ausgänge und FLAPERON ändern sich erst nach einem Neustart."

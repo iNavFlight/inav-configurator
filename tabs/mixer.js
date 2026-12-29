@@ -1199,7 +1199,8 @@ mixerTab.cleanup = function (callback) {
     servoDeflections.cleanup(() => servoWizard.cleanup(function () {
         //delete modal;
         //delete motorWizardModal;
-        $('.jBox-wrapper').remove();
+        // the open "Rebooting" dialog of GUI.handleReconnect stays: the cleanup runs again when the connection closes
+        $('.jBox-wrapper').not(':visible:has(#modal-reconnect)').remove();
         if (callback) callback();
     }));
 };

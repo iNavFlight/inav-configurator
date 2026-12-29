@@ -5,10 +5,11 @@
  * control surface, left and right on their own, with its two endpoints (up / down, left / right,
  * retracted / extended) and its neutral point: the servo's min, max and middle in us, as on the
  * Outputs tab, each with a slider and a number field. No value changes another one
- * (js/servoDeflections.js). Every value has its own lock; on opening all are locked and only
- * one can be unlocked at a time (two values of one surface would ask its servo for two
- * positions at once). The unlocked value holds its servo there (rate 0, middle = position, RAM
- * only, as the servo wizard's identification), so the throw can be measured on the airplane.
+ * (js/servoDeflections.js). Every value is locked until its button frees it; on opening all
+ * are locked and only one can be unlocked at a time (two values of one surface would ask its
+ * servo for two positions at once). The unlocked value holds its servo there (rate 0, middle =
+ * position, RAM only, as the servo wizard's identification), so the throw can be measured on
+ * the airplane.
  * Flaps and ailerons also have their camber (speed, thermal) and butterfly positions as values,
  * the servo output in that switch position (js/servoDeflections.js).
  * "Save" writes the changed servos and the rates of the position rules that changed, and saves
@@ -76,16 +77,15 @@ const valueOf = (index, field) => (isPosition(field)
     ? positionAt(D.edited[index], D.outputs[index][field], D.positions[index][field]).us : D.edited[index][field]);
 const changedPositions = () => changedRules(D.positions, D.edited, D.outputs);
 
+// A value: its button takes the servo there and frees the slider, a second click locks it again
 function valueRow({ index }, { id, field }) {
     const open = isUnlocked(index, field);
-    const name = `servo-deflections-${index}-${field}`;
     const label = t('servoDeflectionsFn_' + id);
-    const value = `data-servo="${index}" data-field="${field}" ${open && !D.working ? '' : 'disabled'}`;
+    const value = `data-servo="${index}" data-field="${field}" aria-label="${label}" ${open && !D.working ? '' : 'disabled'}`;
     return `<div class="servo-deflections-fn ${open ? 'is-selected' : ''}">
-      <label for="${name}">${label}</label>
-      <input type="range" class="servo-deflections-slider" step="1" aria-label="${label}" ${value}>
-      <input type="number" class="servo-deflections-value" id="${name}" min="500" max="2500" step="1" ${value}>
-      <label class="servo-deflections-lock"><input type="checkbox" data-lock-servo="${index}" data-lock-field="${field}" ${open ? '' : 'checked'} ${D.working ? 'disabled' : ''}> ${t('servoDeflectionsLock')}</label>
+      <a class="modal__button ${open ? 'modal__button--main' : ''} ${D.working ? 'is-disabled' : ''}" data-set-servo="${index}" data-set-field="${field}">${label}</a>
+      <input type="range" class="servo-deflections-slider" step="1" ${value}>
+      <input type="number" class="servo-deflections-value" min="500" max="2500" step="1" ${value}>
     </div>`;
 }
 
@@ -420,9 +420,11 @@ function bind() {
     $v.on('input.servoDeflections', '.servo-deflections-slider', function () { setValue(this, true); });
     // the end of a drag, and a number typed or stepped
     $v.on('change.servoDeflections', '[data-field]', function () { setValue(this, false); });
-    $v.on('change.servoDeflections', '[data-lock-servo]', function () {
-        const next = this.checked ? null : { index: +this.dataset.lockServo, field: this.dataset.lockField };
-        setUnlocked(next).catch(releaseFailed);
+    $v.on('click.servoDeflections', '[data-set-servo]', function () {
+        if (this.classList.contains('is-disabled')) return;
+        const index = +this.dataset.setServo;
+        const { setField: field } = this.dataset;
+        setUnlocked(isUnlocked(index, field) ? null : { index, field }).catch(releaseFailed);
     });
     $v.on('click.servoDeflections', '[data-action]', function (e) {
         e.preventDefault();

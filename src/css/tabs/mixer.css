@@ -446,11 +446,6 @@
     white-space: pre;
 }
 
-.servo-wizard-checks {
-    display: flex;
-    flex-direction: column;
-}
-
 @media only screen and (max-width: 1055px) {
     .servo-wizard-layout {
         grid-template-columns: minmax(0, 1fr);
@@ -463,14 +458,6 @@
     .servo-wizard-stage-box {
         height: 45vh;
     }
-}
-
-.servo-wizard-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.6em;
-    margin: 0.2em 0;
 }
 
 /* Rows as in the Configuration tab (.config-section, tabs/configuration.css): control on the
@@ -712,21 +699,12 @@
     opacity: 0.7;
 }
 
-.servo-deflections-lock {
-    white-space: nowrap;
-}
-
 .servo-deflections-fn {
     display: grid;
-    grid-template-columns: minmax(6em, 20%) 1fr auto auto;
+    grid-template-columns: 11em 1fr auto;   /* the button: wide enough for the longest value name */
     align-items: center;
     gap: 0.8em;
     padding: 0.2em 0.3em;
-}
-
-.servo-deflections-fn label {
-    justify-self: start;
-    text-align: left;
 }
 
 .servo-deflections-value {
