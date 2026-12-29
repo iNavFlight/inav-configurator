@@ -4826,6 +4826,8 @@ function iconKey(filename) {
                     selectedFwApproachSh.setElevation(elevation);
                     $('#safehomeElevation').text(selectedFwApproachSh.getElevation() / 100 + " m");
                 })();
+            } else {
+                $('#safehomeElevation').text(selectedFwApproachSh.getElevation() / 100 + " m");
             }
 
             const $safehomeBox = $safehomeContentBox.find('.missionPlannerSafehomeBox:last-child');
@@ -6444,7 +6446,7 @@ function iconKey(filename) {
 
                     }
 
-                    $('#safehomeElevation').text(elevation / 100);
+                    $('#safehomeElevation').text(elevation / 100 + " m");
                     $('#safehomeApproachAlt').val(altitudeToDisplay(selectedFwApproachSh.getApproachAltAsl()));
                     $('#safehomeLandAlt').val(altitudeToDisplay(selectedFwApproachSh.getLandAltAsl()));
                     $('#safehomeLandAltM').text(altitudeReadout(selectedFwApproachSh.getLandAltAsl()));
@@ -6459,7 +6461,7 @@ function iconKey(filename) {
 
             if (selectedFwApproachSh) {
                 let altitude = parseFieldValue($(event.currentTarget).val(), MISSION_UNIT_ALT);
-                if (altitude !== null && checkApproachAltitude(altitude, $('#safehomeSeaLevelRef').prop('checked'), Number($('#safehomeElevation').text()))) {
+                if (altitude !== null && checkApproachAltitude(altitude, $('#safehomeSeaLevelRef').prop('checked'), selectedFwApproachSh.getElevation() / 100 || 0)) {
                     selectedFwApproachSh.setApproachAltAsl(altitude);
                     $('#safehomeApproachAltM').text(altitudeReadout(selectedFwApproachSh.getApproachAltAsl()));
                     cleanSafehomeLayers();
@@ -6475,7 +6477,7 @@ function iconKey(filename) {
 
             if (selectedFwApproachSh) {
                 let altitude = parseFieldValue($(event.currentTarget).val(), MISSION_UNIT_ALT);
-                if (altitude !== null && checkLandingAltitude(altitude, $('#safehomeSeaLevelRef').prop('checked'), Number($('#safehomeElevation').text()))) {
+                if (altitude !== null && checkLandingAltitude(altitude, $('#safehomeSeaLevelRef').prop('checked'), selectedFwApproachSh.getElevation() / 100 || 0)) {
                     selectedFwApproachSh.setLandAltAsl(altitude);
                     $('#safehomeLandAltM').text(altitudeReadout(selectedFwApproachSh.getLandAltAsl()));
                     cleanSafehomeLayers();
