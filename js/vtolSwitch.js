@@ -234,14 +234,20 @@ const sameSwitch = (a, b) => (a && b ? ['channel', 'low', 'high'].every((k) => a
  * vtolProfiles): the tab shows the airplane in either. In hover, platform and preset are locked:
  * a change would go into the hover profile.
  *   platformType: of the active profile (MSP2_INAV_MIXER), vtolPreset: its preset is a VTOL preset,
- *   mixerProfile: the active one from 0, -1 while unknown, vtolSwitch: readVtolSwitch() or null
- * Returns { platform: the one to show, locked, mode }. mode, for a VTOL preset or a VTOL switch:
- * { hover, profile: from 1, channel: of the switch or null }, else null.
+ *   mixerProfile: the active one from 0, -1 while unknown, vtolSwitch: readVtolSwitch() or null,
+ *   ranges: the mode ranges, for a switch of the user's own on MIXER PROFILE 2,
+ *   otherUsed: the other mixer profile has motor rules
+ * Returns { platform: the one to show, locked, mode }. mode, for a VTOL: { hover, profile: from 1,
+ * channel: of the switch or null }, else null. A VTOL has the preset, the switch or, set up by hand,
+ * two profiles in use; a multirotor in the first of two is no sign of one.
  */
-function vtolMixerView({ platformType, vtolPreset, mixerProfile, vtolSwitch }) {
+function vtolMixerView({ platformType, vtolPreset, mixerProfile, vtolSwitch, ranges = [], otherUsed }) {
     const hover = isHoverPlatform(Number(platformType));
     const locked = !!vtolPreset && hover;
-    const mode = (vtolPreset || vtolSwitch) && mixerProfile >= 0 ? { hover, profile: mixerProfile + 1, channel: vtolSwitch?.channel ?? null } : null;
+    const own = ranges.find((r) => r.id === BOX.MIXER_PROFILE_2 && isUsedRange(r));
+    const channel = vtolSwitch?.channel ?? (own ? own.auxChannelIndex + SW_LIMITS.RC_CHANNEL_MIN : null);
+    const vtol = vtolPreset || channel !== null || (otherUsed && !(hover && mixerProfile === 0));
+    const mode = vtol && mixerProfile >= 0 ? { hover, profile: mixerProfile + 1, channel } : null;
     return { platform: locked ? PLATFORM.AIRPLANE : Number(platformType), locked, mode };
 }
 

@@ -116,8 +116,7 @@
     display: none;
 }
 
-#needToUpdateMixerMessage,
-#mixerVtolMode {
+#needToUpdateMixerMessage {
     margin-bottom: 5px;
 }
 
@@ -638,6 +637,18 @@
 .servo-wizard-dirs .is-disabled {
     opacity: 0.4;
     pointer-events: none;
+}
+
+/* One cell, as high as the tallest answer: only one of them is seen (steadyAnswer) */
+.servo-wizard-answers {
+    display: grid;
+}
+
+.servo-wizard-answer {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4em;
 }
 
 .servo-wizard-outputs {

@@ -64,7 +64,7 @@ import { applyFixedWingTuning, fixedWingKind, tuningLog } from './../js/fixedWin
 import { fcKey as fcIdentityKey, readPerFc, writePerFc } from './../js/fcIdentity.js';
 import {
     freshVtol, isVtol, hasTilt, switchStays, loadVtolState, vtolPreflight, vtolSurfaceName, profileName, problemSubject, canSkip,
-    tailRow, surfaceRows, motorRows, tiltSafetyRow, pickButtons, contentTilt, updateTilt, tiltModelDeflections, tiltWatchdog, restoreServos,
+    tailRow, surfaceRows, motorRows, tiltSafetyRow, pickButtons, steadyAnswer, contentTilt, updateTilt, tiltModelDeflections, tiltWatchdog, restoreServos,
     bindVtol, VTOL_ACTIONS, VTOL_CONTENT,
 } from './servoWizardVtol.js';
 import {
@@ -1158,7 +1158,7 @@ function contentIdentify() {
     <p class="servo-wizard-prompt">${t('servoWizardIdentifyPrompt', [W.pos + 1, out ? out.label : '', n])}</p>
     ${isSitl() ? noteP(t('servoWizardSitlSimulation')) : ''}
     <div class="servo-wizard-progress">${progressBar(n)}</div>
-    ${identifyAnswer(sel, held)}
+    ${steadyAnswer(identifyAnswer(sel, held), identifyAnswer)}
     ${pickButtons()}
     ${skipRow}
     ${skippedNote}
@@ -1267,14 +1267,6 @@ function contentReview() {
 const twinWarning = () => (isTwin(W.gen.build.drive) ? warningP(t('servoWizardControlTwin', [motorOrderOf(W.build).indexOf('L') + 1])) : '');
 
 const isPosed = () => !!W.pose && W.pose.posed;
-
-// The checks, each with the button that shows it and its confirmation; name(check)
-function checksHtml(checks, name) {
-    return `<div class="servo-wizard-checks">
-      ${checks.map((c) => `<div class="servo-wizard-row"><a class="modal__button ${W.ctrl === c.id && isPosed() ? 'modal__button--main' : ''}" data-check="${c.id}">${name(c)}</a>
-        <label>${t('servoWizardCorrect')} <input type="checkbox" data-ok="${c.id}" ${W.checks[c.id] ? 'checked' : ''}></label></div>`).join('')}
-    </div>`;
-}
 
 // rows: [{ move, moving, label, ok, confirmed, text, locked }], move and ok: data attributes. The
 // button moves the servos, the switch next to it confirms what they did: only once they show it
@@ -2813,7 +2805,7 @@ export function servoWizardRunPending() {
 export {
     W, t, fcIo, manualMode, mspCall, loadLogicConditions, readLogicConditionsPlain, writeLogicConditionSlots, putServoRules, sendServoRules,
     writeMotorRule, writeServoConfigs, savedEntry, saveBuild, generateForFc,
-    render, box, button, selectRow, toggleRow, options, noteP, warningP, errorP, errorHtml, cliBlock, rebootHtml, checksHtml, isPosed, problemText,
+    render, box, button, selectRow, toggleRow, options, noteP, warningP, errorP, errorHtml, cliBlock, rebootHtml, isPosed, problemText, checkTable,
     surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck, releasePose,
     identifyAgain, runApplied, endRun, hideView, rebootFc,

@@ -8031,16 +8031,19 @@
         "message": "braucht zwei Mixer-Profile, dieses Board hat eines"
     },
     "mixerVtolMode": {
-        "message": "Aktiv: $1 (Mixer-Profil $2)"
+        "message": "Gerade aktiv: <b>$1</b> (Mixer-Profil $2). Noch kein VTOL-Schalter: Setze ihn im Modes-Tab."
     },
     "mixerVtolModeSwitch": {
-        "message": "Aktiv: $1 (Mixer-Profil $2, VTOL-Schalter CH $3)"
+        "message": "Gerade aktiv: <b>$1</b> (Mixer-Profil $2). Der VTOL-Schalter liegt auf CH $3."
     },
     "mixerVtolModeAirplane": {
         "message": "Flugzeug"
     },
     "mixerVtolModeHover": {
         "message": "Schwebeflug"
+    },
+    "mixerVtolModeLocked": {
+        "message": "Plattform und Preset zeigen das Flugzeug."
     },
     "mixerVtolUseWizard": {
         "message": "Ein VTOL braucht beide Mixer-Profile.<br />Klicke auf <b>Servo-Wizard öffnen</b>: Er richtet Motoren, Servos, beide Profile und den VTOL-Schalter ein."
@@ -8274,7 +8277,7 @@
         "message": "Der Flight Controller hat nicht den erwarteten Stand ($1)."
     },
     "servoWizardVtolTiltIntro": {
-        "message": "Stelle drei Stellungen jedes Tilt-Servos mit dem Schieber ein. Entsperre einen Wert: Der Servo fährt langsam dorthin. Waagerecht: Schub genau zur Nase. Senkrecht: Schub genau nach oben. 45 Grad ist die Stellung während der Transition."
+        "message": "Stelle drei Stellungen jedes Tilt-Servos ein. Klicke auf eine Stellung: Der Servo fährt langsam dorthin, und ihr Schieber ist frei. Ein weiterer Klick sperrt ihn wieder. Waagerecht: Schub genau zur Nase. Senkrecht: Schub genau nach oben. 45 Grad ist die Stellung während der Transition."
     },
     "servoWizardVtolPosition_horizontal": {
         "message": "Waagerecht"
@@ -8295,13 +8298,13 @@
         "message": "Stellungen prüfen"
     },
     "servoWizardVtolTiltCheck": {
-        "message": "Fahre alle Tilt-Servos in jede Stellung, sieh dir das Modell an und bestätige. Am hinteren Anschlag müssen Propellerkreis und Mechanik überall frei sein."
+        "message": "Klicke auf eine Stellung: Alle Tilt-Servos fahren dorthin. Sieh dir das Modell an und bestätige dann mit dem Schalter daneben. Am hinteren Anschlag müssen Propellerkreis und Mechanik überall frei sein."
     },
     "servoWizardVtolClear": {
         "message": "alles frei"
     },
     "servoWizardVtolControlIntro": {
-        "message": "Klicke auf eine Bewegung: Aus der Neutralstellung fährt jede Fläche, die dieses Profil bewegt, die vollen $1 µs der Safety-Seite in ihre Richtung (Störklappen, Fahrwerk und freie Kanäle ihren Anteil davon). Vergleiche mit der Zeile darunter und bestätige jede. Davon ist noch nichts gespeichert, und der Sender bewegt die Servos hier nicht."
+        "message": "Klicke auf eine Bewegung: Aus der Neutralstellung fährt jede Fläche, die dieses Profil bewegt, die vollen $1 µs der Safety-Seite in ihre Richtung (Störklappen, Fahrwerk und freie Kanäle ihren Anteil davon). Vergleiche mit der Zeile darunter und bestätige jede mit dem Schalter daneben. Davon ist noch nichts gespeichert, und der Sender bewegt die Servos hier nicht."
     },
     "servoWizardVtolOutputDisabled": {
         "message": "PWM-Ausgabe ist aus (Feature PWM_OUTPUT_ENABLE): Der Flugcontroller hält die Servoausgänge auf Low, kein Servo bewegt sich. Im Tab Ausgänge einschalten, speichern und neu starten, dann den Wizard neu starten."

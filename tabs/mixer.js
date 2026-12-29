@@ -50,6 +50,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
     }
 
     loadChainer.setChain([
+        mspHelper.queryFcStatus, // the active mixer profile: unknown right after a connect
         mspHelper.loadMixerConfig,
         mspHelper.loadMotors,
         mspHelper.loadServoMixRules,
@@ -699,7 +700,8 @@ mixerTab.initialize = function (callback, scrollPosition) {
 
         // A VTOL shows its airplane in both mixer profiles; in hover platform and preset are locked
         const vtolView = vtolMixerView({ platformType: FC.MIXER_CONFIG.platformType, vtolPreset: !!mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset)?.vtol,
-            mixerProfile: FC.CONFIG.mixer_profile, vtolSwitch: fcVtolSwitch() });
+            mixerProfile: FC.CONFIG.mixer_profile, vtolSwitch: fcVtolSwitch(), ranges: FC.MODE_RANGES,
+            otherUsed: FC.MOTOR_RULES.getInactive().some((r) => r.isUsed()) });
         const shownPlatform = () => (vtolView.locked ? vtolView.platform : FC.MIXER_CONFIG.platformType);
 
         // The platform menu: "Multirotor" keeps a tricopter. A locked VTOL keeps its hover platform.
@@ -712,6 +714,14 @@ mixerTab.initialize = function (callback, scrollPosition) {
         function choosePresetPlatform(preset) {
             if (vtolView.locked || !isMultirotorType(FC.MIXER_CONFIG.platformType)) return;
             FC.MIXER_CONFIG.platformType = preset.platform;
+        }
+
+        // locked: the menus show the airplane while the hover profile is active
+        function vtolModeText({ mode, locked }) {
+            if (!mode) return '';
+            const name = i18n.getMessage(mode.hover ? 'mixerVtolModeHover' : 'mixerVtolModeAirplane');
+            const text = i18n.getMessage(mode.channel ? 'mixerVtolModeSwitch' : 'mixerVtolMode', [name, mode.profile, mode.channel]);
+            return locked ? `${text} ${i18n.getMessage('mixerVtolModeLocked')}` : text;
         }
 
         function fillMixerPreset() {
@@ -1039,11 +1049,9 @@ mixerTab.initialize = function (callback, scrollPosition) {
         $platformSelect.val(isMultirotorType(shownPlatform()) ? PLATFORM.MULTIROTOR : shownPlatform()).trigger('change');
         $platformSelect.add($mixerPreset).prop('disabled', vtolView.locked);
 
-        // Which profile of a VTOL is active, one line below the presets
-        const mode = vtolView.mode;
-        const modeName = mode && i18n.getMessage(mode.hover ? 'mixerVtolModeHover' : 'mixerVtolModeAirplane');
-        $('#mixerVtolMode').toggleClass('is-hidden', !mode)
-            .text(mode ? i18n.getMessage(mode.channel ? 'mixerVtolModeSwitch' : 'mixerVtolMode', [modeName, mode.profile, mode.channel]) : '');
+        // Which profile of a VTOL is active, above the platform, which is the airplane's in either.
+        // The tab is loaded again when the FC changes the profile (GUI.updateProfileChange)
+        $('#mixerVtolMode').toggleClass('is-hidden', !vtolView.mode).html(vtolModeText(vtolView));
 
         $mixerPreset.on('change', function () {
             const presetId = parseInt($mixerPreset.val(), 10);

@@ -28,12 +28,12 @@ import { isTilt, isTiltOrdered, TILT_POSITIONS, tiltRear, limitTilt, tiltStart, 
 import { writeProvisionalVtol, writeFinalVtol, restoreVtol, latestSwitch, hadAutotransition, vtolSwitchProblems, mixerIo } from './../js/vtolWrite.js';
 import { differs, helperChannel, readVtolSwitch } from './../js/vtolSwitch.js';
 import { hasHoverProfile, vtolSwitchIo, problemTexts, reasonText } from './vtolSwitch.js';
-import { lockedRow, newHolder } from './servoDeflections';
+import { newHolder } from './servoDeflections';
 import { motorOrderOf } from './../js/servoWizardMotors.js';
 import { hasMotorStep, toMotors } from './servoWizardMotors.js';
 import {
     W, t, fcIo, manualMode, mspCall, readLogicConditionsPlain, putServoRules, sendServoRules, writeMotorRule, writeServoConfigs, savedEntry,
-    render, box, button, selectRow, toggleRow, options, noteP, warningP, errorHtml, cliBlock, rebootHtml, checksHtml, isPosed, problemText,
+    render, box, button, selectRow, toggleRow, options, noteP, warningP, errorHtml, cliBlock, rebootHtml, isPosed, problemText, checkTable,
     surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck, releasePose,
     identifyAgain, runApplied, endRun, hideView, rebootFc,
@@ -200,11 +200,22 @@ function motorRows() {
 const tiltSafetyRow = () => (hasTilt() ? toggleRow('data-safety', 'tilt', !!W.safety.tilt, t('servoWizardVtolSafetyTilt', [W.driveOffset])) : '');
 
 // The model shows neither the tilting motors nor the wings of an X-wing: buttons instead
+const hiddenSurfaces = () => (isVtol() ? W.gen.surfaces.filter((s) => ['motor', 'xwing'].includes(s.avatar?.zone)) : []);
 function pickButtons() {
-    const hidden = isVtol() ? W.gen.surfaces.filter((s) => ['motor', 'xwing'].includes(s.avatar?.zone)) : [];
+    const hidden = hiddenSurfaces();
     if (!hidden.length) return '';
     return noteP(t('servoWizardVtolPick')) + `<div class="servo-wizard-dirs">${hidden.map((s) =>
         `<a class="modal__button ${W.selected === s.id ? 'modal__button--main' : ''}" data-pick="${s.id}">${surfaceName(s)}</a>`).join('')}</div>`;
+}
+
+// The answer (identifyAnswer) above the pick buttons, in the room of the tallest one: a click must
+// not move the buttons, STOP among them, away from the mouse. question(surface): its answer
+function steadyAnswer(answer, question) {
+    if (!hiddenSurfaces().length) return answer;
+    const cell = (html, attrs = '') => `<div class="servo-wizard-answer"${attrs}>${html}</div>`;
+    // the others only give the room: not seen, not clicked, not read out
+    const room = W.gen.surfaces.map((s) => cell(question(s).replace(/ data-[\w-]+="[^"]*"/g, ''), ' style="visibility: hidden" aria-hidden="true"'));
+    return `<div class="servo-wizard-answers">${cell(answer)}${room.join('')}</div>`;
 }
 
 // A VTOL is never written without one of its control surfaces or tilt servos
@@ -309,18 +320,28 @@ async function tiltWatchdog(onLost = () => {}) {
 
 const isUnlocked = (id, field) => W.vtol.unlocked?.id === id && W.vtol.unlocked.field === field;
 
-const tiltRow = (id, field) => lockedRow({ name: `servo-wizard-tilt-${id}-${field}`, label: t(`servoWizardVtolPosition_${field}`), open: isUnlocked(id, field),
-    value: `data-tilt="${id}" data-tilt-field="${field}"`, lock: `data-tilt-lock="${id}" data-tilt-lock-field="${field}"` });
+// Every button on these pages moves servos, every switch only confirms. A position: its button
+// takes the servo there and frees the slider, a second click locks it again
+function tiltRow(id, field) {
+    const open = isUnlocked(id, field);
+    const label = t(`servoWizardVtolPosition_${field}`);
+    const input = `data-tilt="${id}" data-tilt-field="${field}" aria-label="${label}" min="500" max="2500" step="1" ${open ? '' : 'disabled'}`;
+    return `<div class="servo-deflections-fn ${open ? 'is-selected' : ''}">
+      <a class="modal__button ${open ? 'modal__button--main' : ''}" data-tilt-set="${id}" data-tilt-set-field="${field}">${label}</a>
+      <input type="range" class="servo-deflections-slider" ${input}>
+      <input type="number" class="servo-deflections-value" ${input}>
+    </div>`;
+}
 
 function contentTilt(step) {
-    const rows = POSITIONS.map((p) => `<div class="servo-wizard-row"><a class="modal__button ${W.vtol.shown === p ? 'modal__button--main' : ''}" data-tilt-show="${p}">${t(`servoWizardVtolPosition_${p}`)}</a>
-        <label>${t(p === 'rear' ? 'servoWizardVtolClear' : 'servoWizardCorrect')} <input type="checkbox" data-tilt-ok="${p}"></label></div>`);
+    const rows = POSITIONS.map((p) => ({ move: `data-tilt-show="${p}"`, moving: W.vtol.shown === p, label: t(`servoWizardVtolPosition_${p}`),
+        ok: `data-tilt-ok="${p}"`, confirmed: W.vtol.confirmed[p], text: t(p === 'rear' ? 'servoWizardVtolClear' : 'servoWizardCorrect'), locked: W.vtol.shown !== p }));
     return [
         box(step, `${errorHtml()}<p>${t('servoWizardVtolTiltIntro')}</p>`),
         ...tiltServos().map(({ id, index, name }) => box(step, FIELDS.map((field) => tiltRow(id, field)).join('')
             + `<p class="servo-wizard-note" data-tilt-rear="${id}"></p>`, `${name} S${index}`)),
         box(step, `<p>${t('servoWizardVtolTiltCheck')}</p>
-          <div class="servo-wizard-checks">${rows.join('')}</div>
+          ${checkTable(rows)}
           <div class="servo-wizard-buttons">
             ${button('redo', t('servoWizardRedo'))}
             ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
@@ -341,6 +362,7 @@ function updateTilt(dragged) {
     $view.find('[data-tilt-ok]').each(function () {
         this.checked = !!W.vtol.confirmed[this.dataset.tiltOk];
         this.disabled = W.vtol.shown !== this.dataset.tiltOk;
+        $(this).closest('td').toggleClass('is-disabled', this.disabled);
     });
     $view.find('[data-tilt-show]').each(function () { this.classList.toggle('modal__button--main', W.vtol.shown === this.dataset.tiltShow); });
     $view.find('[data-action="to-control"]').toggleClass('is-disabled', !POSITIONS.every((p) => W.vtol.confirmed[p]));
@@ -412,18 +434,25 @@ async function toControl() {
     await showCheck(vtolChecks(runGen())[0].id);
 }
 
+function checkRows(checks) {
+    return checks.map((c) => {
+        const moving = W.reached === c.id && isPosed();
+        return { move: `data-check="${c.id}"`, moving, label: checkName(c), ok: `data-ok="${c.id}"`, confirmed: W.checks[c.id], text: t('servoWizardCorrect'),
+            locked: W.working || !(moving || W.checks[c.id]) };
+    });
+}
 const checkName = ({ id, profile }) => `${profileName(profile)}: ${t(`servoWizardCheck_${id.replace(/^hover(.)/, (_, c) => c.toLowerCase())}`)}`;
 
 function contentControl() {
     const checks = vtolChecks(runGen());
-    const current = isPosed() && checks.find((c) => c.id === W.ctrl);
+    const current = isPosed() && checks.find((c) => c.id === W.reached);
     const moves = current && Object.entries(current.expected).map(([id, dir]) => {
         const s = surfaceById(id);
         return `${surfaceName(s)}: ${t(dirsFor(s).find(([v]) => v === dir)[1])}`;
     });
     return `
     <p>${t('servoWizardVtolControlIntro', [W.driveOffset])}${hasTilt() ? ` ${t('servoWizardVtolControlTilt')}` : ''}</p>
-    ${checksHtml(checks, checkName)}
+    ${checkTable(checkRows(checks))}
     ${moves ? `<p class="servo-wizard-hint">${t('servoWizardVtolExpected', [moves.join(', ')])}</p>` : ''}
     ${warningP(t('servoWizardVtolControlMotors'))}
     <div class="servo-wizard-buttons">
@@ -478,8 +507,7 @@ function contentApply() {
     ${noteP(t('servoWizardVtolCentre'))}
     ${noteP(t('servoWizardVtolProfileHint'))}
     ${switchNotes()}
-    <div class="servo-wizard-checks">${confirmations().map(({ key, text }) => `<label class="servo-wizard-row">${text}
-      <input type="checkbox" data-accept="${key}" ${W.vtol.accepted[key] ? 'checked' : ''}></label>`).join('')}</div>
+    ${confirmations().map(({ key, text }) => toggleRow('data-accept', key, !!W.vtol.accepted[key], text)).join('')}
     ${noteP(`${W.mixer.servos.length ? `${t('servoWizardVtolApplyThrows')} ` : ''}${t('servoWizardVtolApplyNote')}`)}
     <div class="servo-wizard-buttons">
       ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
@@ -589,8 +617,9 @@ function bindVtol($view) {
     $view.on('click.servoWizard', '[data-pick]', function () { pickSurface(this.dataset.pick); });
     $view.on('input.servoWizard', '[data-tilt][type="range"]', function () { setTilt(this, true); });
     $view.on('change.servoWizard', '[data-tilt]', function () { setTilt(this, false); });
-    $view.on('change.servoWizard', '[data-tilt-lock]', function () {
-        unlockTilt(this.checked ? null : { id: this.dataset.tiltLock, field: this.dataset.tiltLockField });
+    $view.on('click.servoWizard', '[data-tilt-set]', function () {
+        const { tiltSet: id, tiltSetField: field } = this.dataset;
+        unlockTilt(isUnlocked(id, field) ? null : { id, field });
     });
     $view.on('click.servoWizard', '[data-tilt-show]', function () { showTilt(this.dataset.tiltShow); });
     $view.on('change.servoWizard', '[data-tilt-ok]', function () {
@@ -605,6 +634,6 @@ function bindVtol($view) {
 
 export {
     freshVtol, isVtol, hasTilt, holdAirplane, motorName, fcVtolSwitch, vtolTask, switchStays, loadVtolState, vtolPreflight, vtolSurfaceName, profileName, problemSubject, canSkip,
-    tailRow, surfaceRows, motorRows, tiltSafetyRow, pickButtons, contentTilt, updateTilt, tiltModelDeflections, tiltWatchdog, restoreServos,
+    tailRow, surfaceRows, motorRows, tiltSafetyRow, pickButtons, steadyAnswer, contentTilt, updateTilt, tiltModelDeflections, tiltWatchdog, restoreServos,
     bindVtol, VTOL_ACTIONS, VTOL_CONTENT,
 };

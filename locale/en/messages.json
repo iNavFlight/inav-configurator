@@ -9071,16 +9071,19 @@
         "message": "needs two mixer profiles, this board has one"
     },
     "mixerVtolMode": {
-        "message": "Active: $1 (mixer profile $2)"
+        "message": "Active now: <b>$1</b> (mixer profile $2). No VTOL switch yet: set it in the Modes tab."
     },
     "mixerVtolModeSwitch": {
-        "message": "Active: $1 (mixer profile $2, VTOL switch CH $3)"
+        "message": "Active now: <b>$1</b> (mixer profile $2). The VTOL switch is on CH $3."
     },
     "mixerVtolModeAirplane": {
-        "message": "airplane"
+        "message": "Airplane"
     },
     "mixerVtolModeHover": {
-        "message": "hover"
+        "message": "Hover"
+    },
+    "mixerVtolModeLocked": {
+        "message": "Platform and preset show the airplane."
     },
     "mixerVtolUseWizard": {
         "message": "A VTOL needs both mixer profiles.<br />Click <b>Open servo wizard</b>: it sets up motors, servos, both profiles and the VTOL switch."
@@ -9314,7 +9317,7 @@
         "message": "The flight controller does not have what was expected ($1)."
     },
     "servoWizardVtolTiltIntro": {
-        "message": "Set three positions of every tilt servo with its slider. Unlock one value: the servo goes there slowly. Horizontal: thrust straight to the nose. Vertical: thrust straight up. 45 degrees is the position during the transition."
+        "message": "Set three positions of every tilt servo. Click a position: the servo goes there slowly and its slider is free. Another click locks it again. Horizontal: thrust straight to the nose. Vertical: thrust straight up. 45 degrees is the position during the transition."
     },
     "servoWizardVtolPosition_horizontal": {
         "message": "Horizontal"
@@ -9335,13 +9338,13 @@
         "message": "Check the positions"
     },
     "servoWizardVtolTiltCheck": {
-        "message": "Move all tilt servos to each position, look at the aircraft and confirm. At the rear end propeller arc and mechanics must be clear of everything."
+        "message": "Click a position: all tilt servos go there. Look at the aircraft, then confirm with the switch next to it. At the rear end propeller arc and mechanics must be clear of everything."
     },
     "servoWizardVtolClear": {
         "message": "everything clear"
     },
     "servoWizardVtolControlIntro": {
-        "message": "Click a movement: from neutral, every surface that profile moves goes the full $1 µs of the safety page in its direction (spoilers, gear and free channels their share of it). Compare with the line below and confirm each one. Nothing of this is saved yet, and the radio does not move the servos here."
+        "message": "Click a movement: from neutral, every surface that profile moves goes the full $1 µs of the safety page in its direction (spoilers, gear and free channels their share of it). Compare with the line below and confirm each one with the switch next to it. Nothing of this is saved yet, and the radio does not move the servos here."
     },
     "servoWizardVtolOutputDisabled": {
         "message": "PWM output is off (feature PWM_OUTPUT_ENABLE): the flight controller holds the servo outputs low and no servo moves. Enable it in the Outputs tab, save and reboot, then start the wizard again."

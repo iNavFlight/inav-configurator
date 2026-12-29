@@ -147,6 +147,7 @@ function applyPage(now, backup, { preset = 38, problems = [], accepted = {} } = 
     const env = { W, t, latestSwitch, hadAutotransition, isTailsitter, SW_LIMITS: { RC_CHANNEL_MIN: 5 }, ACCEPT: ['SPIN_NO_YAW'], problemText: (p) => p.code,
         noteP: (text) => `<note>${text}</note>`, warningP: (text) => `<warning>${text}</warning>`,
         profileLines: () => [], servoLines: () => [], logicLines: () => [], finalProfiles: () => [], runServoConfigs: () => [], motorTable: () => '',
+        toggleRow: (attr, key) => `<toggle ${attr}="${key}">`,
         button: (action, label, cls, disabled) => `[${action}${disabled ? ' disabled' : ''}]`, cliBlock: () => '' };
     for (const name of ['switchAfter', 'channelsOf', 'channelsOfSwitch']) env[name] = cut(page, `const ${name} = `, env, ';\n');
     for (const name of ['confirmations', 'switchNotes']) env[name] = cut(page, `function ${name}() {`, env);

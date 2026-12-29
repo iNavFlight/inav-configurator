@@ -82,12 +82,46 @@ test('Mixer tab: the menus as before for anything that is not locked', () => {
 
 test('Mixer tab: the mode line in English and German, the old hover text is gone', () => {
     const texts = Object.fromEntries(['en', 'de'].map((l) => [l, JSON.parse(read(`locale/${l}/messages.json`))]));
-    const text = (l, key, ...params) => params.reduce((s, p, i) => s.replace(`$${i + 1}`, p), texts[l][key].message);
-    assert.equal(text('en', 'mixerVtolModeSwitch', texts.en.mixerVtolModeHover.message, 2, 8), 'Active: hover (mixer profile 2, VTOL switch CH 8)');
-    assert.equal(text('en', 'mixerVtolMode', texts.en.mixerVtolModeAirplane.message, 1), 'Active: airplane (mixer profile 1)');
-    assert.equal(text('de', 'mixerVtolModeSwitch', texts.de.mixerVtolModeHover.message, 2, 8), 'Aktiv: Schwebeflug (Mixer-Profil 2, VTOL-Schalter CH 8)');
-    assert.equal(text('de', 'mixerVtolMode', texts.de.mixerVtolModeAirplane.message, 1), 'Aktiv: Flugzeug (Mixer-Profil 1)');
-    for (const l of ['en', 'de']) assert.equal(texts[l].mixerVtolHover, undefined, l);
+    const line = (l, vtolView) => cut(mixerTab, 'function vtolModeText(', { i18n: { getMessage: (key, params = []) =>
+        params.reduce((s, p, i) => s.replace(`$${i + 1}`, p), texts[l][key].message) } }, '\n        }')(vtolView);
+    // hover profile with the VTOL preset (locked) and a switch, airplane profile without one
+    assert.equal(line('en', view(0, true, 1)), 'Active now: <b>Hover</b> (mixer profile 2). The VTOL switch is on CH 8. Platform and preset show the airplane.');
+    assert.equal(line('en', view(1, true, 0, null)), 'Active now: <b>Airplane</b> (mixer profile 1). No VTOL switch yet: set it in the Modes tab.');
+    assert.equal(line('de', view(0, true, 1)), 'Gerade aktiv: <b>Schwebeflug</b> (Mixer-Profil 2). Der VTOL-Schalter liegt auf CH 8. Plattform und Preset zeigen das Flugzeug.');
+    assert.equal(line('de', view(1, true, 0, null)), 'Gerade aktiv: <b>Flugzeug</b> (Mixer-Profil 1). Noch kein VTOL-Schalter: Setze ihn im Modes-Tab.');
+    for (const l of ['en', 'de']) {
+        assert.equal(line(l, view(0, false, 0, null)), '', 'no VTOL, no line');
+        assert.equal(texts[l].mixerVtolHover, undefined, l);
+    }
+});
+
+test('a VTOL set up by hand: its own switch on MIXER PROFILE 2 or two used profiles make the mode line', () => {
+    const own = (id, aux, start, end) => ({ id, auxChannelIndex: aux, range: { start, end } });
+    const mode = (platformType, mixerProfile, more) => vtolMixerView({ platformType, vtolPreset: false, mixerProfile, vtolSwitch: null, ...more }).mode;
+    // aux 2 is CH 7
+    assert.deepEqual(mode(1, 0, { ranges: [own(62, 2, 1700, 2100)] }), { hover: false, profile: 1, channel: 7 });
+    assert.deepEqual(mode(0, 1, { ranges: [own(62, 2, 1700, 2100)] }), { hover: true, profile: 2, channel: 7 });
+    assert.equal(mode(1, 0, { ranges: [own(62, 2, 900, 900)] }), null, 'an empty range is no switch');
+    assert.equal(mode(1, 0, { ranges: [own(63, 2, 1300, 1700)] }), null, 'MIXER TRANSITION alone never changes the profile');
+    assert.deepEqual(vtolMixerView({ platformType: 1, vtolPreset: true, mixerProfile: 0, vtolSwitch: SWITCH, ranges: [own(62, 2, 1700, 2100)] }).mode.channel, 8, 'the switch of the wizard first');
+    // no switch: both profiles have motors; a multirotor in the first one is no VTOL
+    assert.deepEqual(mode(1, 0, { otherUsed: true }), { hover: false, profile: 1, channel: null });
+    assert.deepEqual(mode(0, 1, { otherUsed: true }), { hover: true, profile: 2, channel: null });
+    assert.equal(mode(0, 0, { otherUsed: true }), null);
+    assert.equal(mode(1, 0, { otherUsed: false }), null);
+});
+
+test('Mixer tab: the note asks for the active profile first and knows ranges and the other profile', () => {
+    assert.match(mixerTab, /loadChainer\.setChain\(\[\s*mspHelper\.queryFcStatus,/);
+    const seen = (otherRules) => cut(mixerTab, 'const vtolView = vtolMixerView(', { vtolMixerView: (args) => args, mixer: { getById: () => ({ vtol: 'tiltY3' }) }, fcVtolSwitch: () => SWITCH,
+        FC: { MIXER_CONFIG: { platformType: 1, appliedMixerPreset: 38 }, CONFIG: { mixer_profile: 1 }, MODE_RANGES: ['ranges'], MOTOR_RULES: { getInactive: () => otherRules.map((used) => ({ isUsed: () => used })) } } }, ';\n');
+    assert.deepEqual(seen([false, true]), { platformType: 1, vtolPreset: true, mixerProfile: 1, vtolSwitch: SWITCH, ranges: ['ranges'], otherUsed: true });
+    assert.equal(seen([false, false]).otherUsed, false);
+    // yellow, above the platform menu
+    const html = read('tabs/mixer.html');
+    assert.match(html, /<div id="mixerVtolMode" class="note note--big is-hidden"><\/div>/);
+    assert.ok(html.indexOf('id="mixerVtolMode"') < html.indexOf('class="leftWrapper"'));
+    assert.match(mixerTab, /\$\('#mixerVtolMode'\)\.toggleClass\('is-hidden', !vtolView\.mode\)\.html\(vtolModeText\(vtolView\)\);/);
 });
 
 /* ---------------- consumers of the preset ---------------- */
