@@ -259,9 +259,9 @@ function createWindow() {
 };
 
 app.on('before-quit', async () => {
+  child_process.stop(); // first, quitting does not wait for the closes below
   await tcp.close();
   await serial.close();
-  child_process.stop();
 });
 
 app.on('window-all-closed', async () => {
