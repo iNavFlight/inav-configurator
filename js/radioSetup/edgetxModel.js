@@ -48,7 +48,7 @@
 
 import { isSwitch, findElement } from './templates.js';
 import { PROFILES } from './profiles.js';
-import { channelMap, buildModeRanges, coreSwitches } from './radioSetup.js';
+import { channelMap, buildModeRanges, coreSwitches, ARM_CHANNEL_KEY } from './radioSetup.js';
 import { basics, timersLines, flightModeLines, switchWarningLines } from './edgetxBasics.js';
 import { NON_AUX_CHANNEL_COUNT } from './ranges.js';
 import { TEMPLATE_RADIO_BOARDS } from './radioSd.js';
@@ -309,11 +309,23 @@ export function edgetxSwitchPosition(template, sw, pos) {
     throw new Error(`${sw} (${element.type}) on ${template.id} has no EdgeTX switch position`);
 }
 
+// ARM on an element with steps (radioSetup.js armPlace() stepped) as input of basics(): a button of a group by its switch
+// position; an analog input (a knob or slider with the borders of its steps, a detented knob with those halfway between
+// its positions) by the borders of the ARM step in %, null = end of the travel.
+export function armStep(template, place) {
+    if (!place || !place.stepped) return null;
+    const element = findElement(template, place.sw);
+    const source = place.source || element.edgetxSource;
+    if (!source) return { on: edgetxSwitchPosition(template, place.sw, place.pos) };
+    const borders = place.thresholds || element.edgetxValues.slice(1).map((value, k) => Math.round((element.edgetxValues[k] + value) / 20.48));
+    return { source, lo: borders[place.pos - 1] ?? null, hi: borders[place.pos] ?? null };
+}
+
 // Readable channel names: the core roles by name, every other switch by its own name. roles: coreSwitches(), where the
 // cells have the core (the pilot may move it).
 function switchChannelNames(roles) {
     const names = {};
-    [[roles.arm, 'ARM'], [roles.stab, 'STAB'], [roles.rth, 'RTH']].forEach(([sw, role]) => {
+    [[roles.stepped ? null : roles.arm, 'ARM'], [roles.stab, 'STAB'], [roles.rth, 'RTH']].forEach(([sw, role]) => {
         if (sw && !names[sw]) names[sw] = role;
     });
     return names;
@@ -365,16 +377,19 @@ export function generateEdgetxModel({
     // Basic functions (edgetxBasics.js) below, from the cells and the ranges the FC gets with this model: the switches'
     // (buildModeRanges() with the same channels as above) and the stepped knobs' (planKnobs()).
     const built = buildModeRanges(template, prof, stage, overrides, layout);
-    const roles = coreSwitches(template, prof, built.assignment.cells);
+    const knobArm = (layout && layout.knobArm) || [];
+    const roles = coreSwitches(template, prof, built.assignment.cells, knobArm);
     const roleNames = switchChannelNames(roles);
     // ARM on a button pair (radioSetup.js armPlace(), wherever the pilot put it): the channel is the arm lock's, MAX at
     // the disarm value and one line MAX REPL to ARM on "armed" (below); no switch feeds it
     const pair = roles.pair;
+    // ... and with ARM on an element with steps
+    const step = armStep(template, roles.stepped);
     Object.keys(map).forEach((sw) => {
         const channel = map[sw];
         const element = findElement(template, sw);
-        if (pair && pair.includes(sw)) {
-            if (sw === pair[0]) channels.push({ channel, name: 'ARM', armPair: true });
+        if (sw === ARM_CHANNEL_KEY || (pair && pair.includes(sw))) {
+            if (!pair || sw === pair[0]) channels.push({ channel, name: 'ARM', armLock: true });
             return;
         }
         if (channel <= NON_AUX_CHANNEL_COUNT || channel - 1 > DEST_CH_MAX) {
@@ -396,7 +411,7 @@ export function generateEdgetxModel({
 
     const logical = [];
     const addLogicalSwitch = (entry) => `L${logical.push(entry)}`;
-    const mixes = channels.flatMap((c) => (c.armPair
+    const mixes = channels.flatMap((c) => (c.armLock
         ? [[['destCh', c.channel - 1], ['srcRaw', '"MAX"'], ['weight', -MIX_WEIGHT]]]
         : knobMixes(c.knob || c, addLogicalSwitch)));
 
@@ -404,12 +419,12 @@ export function generateEdgetxModel({
     const extra = basics({
         template, board: def, cells: built.assignment.cells, logical, throttle: EDGETX_STICK_SOURCES.T,
         ranges: built.ranges.concat(knobs.flatMap((k) => k.ranges || [])),
-        position, pair: pair ? pair.map((sw) => position(sw, 1)) : null,
+        position, pair: pair ? pair.map((sw) => position(sw, 1)) : null, step,
     });
     findings.push(...extra.findings);
-    // the extra CH5 line: behind the switch line the disarm value while not armed; with a pair ARM while armed
+    // the extra CH5 line: behind the switch line the disarm value while not armed; with a pair or a step ARM while armed
     const armLine = extra.arm && (extra.arm.mix
-        || (pair && extra.armed ? [['destCh', extra.arm.channel - 1], ['srcRaw', '"MAX"'], ['mltpx', 'REPL'], ['weight', MIX_WEIGHT], ['swtch', `"${extra.armed}"`]] : null));
+        || (extra.armed ? [['destCh', extra.arm.channel - 1], ['srcRaw', '"MAX"'], ['mltpx', 'REPL'], ['weight', MIX_WEIGHT], ['swtch', `"${extra.armed}"`]] : null));
     if (armLine) {
         const at = mixes.map((m) => m[0][1]).lastIndexOf(extra.arm.channel - 1);
         mixes.splice(at + 1, 0, armLine);

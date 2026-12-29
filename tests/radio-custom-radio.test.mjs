@@ -26,7 +26,7 @@ import {
 } from '../js/radioWizardRadio.js';
 import { TEMPLATE_RADIO_BOARDS, compareRadioWithTemplate, parseRadioYaml } from '../js/radioSetup/radioSd.js';
 import { assignmentModel } from '../js/radioWizardKnobs.js';
-import { normalizeWizardSetup } from '../js/radioWizardPanel.js';
+import { normalizeWizardSetup, planApply, CUSTOM_STAGE } from '../js/radioWizardPanel.js';
 import { normalizeCustomModels, customStoreValue, modelChoices } from '../js/radioWizardCustom.js';
 import { normalizeWizardState } from '../js/radioWizard.js';
 import { loadRadioModel } from '../js/radioWizardLoad.js';
@@ -282,6 +282,31 @@ describe('the Custom model on a radio of the pilot\'s own', () => {
         assert.equal(TEMPLATE_RADIO_BOARDS['own-c'], undefined);   // no card fits it
         assert.equal(radioModelBoard('own-c'), null);
         registerCustomRadios([]);
+    });
+});
+
+describe('ARM on a radio of the pilot\'s own without a model file', () => {
+    test('a position of a 6-position element is refused, for the flight controller as well; a switch still works', () => {
+        const draft = addElement(sampleDraft(), { type: '6pos', face: 'front', x: 0.5, y: 0.5 }).draft;
+        const model = (overrides) => {
+            const { view, edgetx } = assignmentModel({ transmitter: 'own-c', overrides, ...FC_INPUT });
+            const plan = planApply({ view, knownIds: Object.values(BOX), auxChannelCount: 12, slotCount: 40 });
+            return { noFile: edgetx.noFile, apply: plan.ok, errors: view.findings.filter((f) => f.level === 'error').map((f) => [f.code, f.text]) };
+        };
+        const refused = [['ARM_NO_MODEL_FILE', 'ARM on 6POS needs the arm lock of the model file, and this radio has no model file. Put ARM on a 2- or 3-position switch that stays in place']];
+        registerCustomRadios(savedRadio(draft, [], 12).radios);
+        for (let pos = 0; pos < 6; pos++) {
+            assert.deepEqual(model({ SA: { 1: null }, '6POS': { [pos]: BOX.ARM } }), { noFile: true, apply: false, errors: refused }, String(pos));
+        }
+        assert.deepEqual(model({}), { noFile: true, apply: true, errors: [] });
+        assert.deepEqual(model({ SA: { 1: null }, SD: { 2: BOX.ARM } }), { noFile: true, apply: true, errors: [] });
+        assert.deepEqual(model({ '6POS': { 2: BOX.BEEPER } }), { noFile: true, apply: true, errors: [] });
+        registerCustomRadios([]);
+    });
+    test('an Ethos row has no EdgeTX file either, but its own model with the arm lock: not refused', () => {
+        const ethos = { ...TEMPLATES.horus, noModelFile: true, ethos: true };
+        const codes = (template) => validateStage(template, PROFILES.horus, CUSTOM_STAGE, { SF: { 1: null }, '6POS': { 2: BOX.ARM } }).filter((f) => f.level === 'error').map((f) => f.code);
+        assert.deepEqual([codes(ethos), codes({ ...ethos, ethos: false })], [[], ['ARM_NO_MODEL_FILE']]);
     });
 });
 

@@ -54,12 +54,12 @@
 import { BOX, MODES, modeById, modeName } from './modes.js';
 import { findElement } from './templates.js';
 import { PROFILES } from './profiles.js';
-import { resolveAssignment, cellModes, armPair, armPlace } from './radioSetup.js';
-import { validateRanges } from './validate.js';
+import { resolveAssignment, cellModes, armPair, armPlace, armCountText } from './radioSetup.js';
+import { validateRanges, armTuneFindings, switchModes } from './validate.js';
 import { MIN_MARGIN_US, FIRST_AUX_CHANNEL, RC_CHANNEL_COUNT, MAX_MODE_ACTIVATION_CONDITION_COUNT } from './ranges.js';
 import {
     EDGETX_BOARDS, EDGETX_STICK_SOURCES, DEFAULT_MODEL_NAME, DEFAULT_RCMAP, nextModelPath, parseRcmap, cleanName,
-    customSwitchesLines, knobMixes, modelBoard, edgetxSwitchPosition, MAX_LOGICAL_SWITCHES,
+    customSwitchesLines, knobMixes, modelBoard, edgetxSwitchPosition, armStep, MAX_LOGICAL_SWITCHES,
 } from './edgetxModel.js';
 import { EOL, INDENT } from './edgetxRead.js';
 import { basics, timersLines, flightModeLines, switchWarningLines, basicsSchemaBlocks } from './edgetxBasics.js';
@@ -143,8 +143,8 @@ const COMMON_KEYS = Object.freeze({
     mixData: ['destCh', 'srcRaw', 'mltpx', 'weight', 'swtch'],
     limitData: ['name'],
     // duration (re-arm window of edgetxBasics.js), v2.12.6: x10 564, gx12 519, 128x64 495, tx16smk3 590, tx15 589,
-    // t15 573, t15pro / t15h7 588
-    logicalSw: ['func', 'def', 'andsw', 'duration'],
+    // t15 573, t15pro / t15h7 588; delay (ARM on a step) the line before it
+    logicalSw: ['func', 'def', 'andsw', 'delay', 'duration'],
     customFn: ['swtch', 'func', 'def'],
     flightModeData: ['trim', 'name', 'swtch'],
     switchWarning: ['pos'],
@@ -475,8 +475,11 @@ function threshold(weights, i) {
 // CORE_RTH, LAUNCH_EXCLUSIVE, RTH_PRIORITY) check the changed preset as they check the preset; a change that breaks one
 // is refused, never corrected.
 // The core is no lock: ARM may move to another latching switch or button pair that no other channel of the
-// preset uses (the ARM channel CH5 then takes that switch; ARM_CHANNEL when it is used), RTH to another position of a
-// switch on the mode channel (its line becomes the top one; RTH_CHANNEL elsewhere, NO_RTH without one: a preset is built around its RTH level, the pilot continues as Custom, where no RTH is a warning).
+// preset uses (the ARM channel CH5 then takes that switch; ARM_CHANNEL when it is used), or to an element with steps
+// (radioSetup.js armPlace() stepped: CH5 then only carries the arm lock, step: its name). On the way ARM may sit on no
+// place or on two: the error ARM_COUNT, nothing is written, and the change is kept (radioWizardEdit.js presetEditVerdict()).
+// RTH may move to another position of a switch on the mode channel (its line becomes the top one; RTH_CHANNEL elsewhere,
+// NO_RTH without one: a preset is built around its RTH level, the pilot continues as Custom, where no RTH is a warning).
 
 // INAV's priority of the modes a level of the mode channel may carry (navigation.c:6213-6285, maintenance-10.x: RTH, then
 // MANUAL, then WP, POSHOLD, CRUISE, COURSE HOLD) with NAV LAUNCH between MANUAL and the navigation modes as on every
@@ -547,8 +550,10 @@ function rebuildLevels(c) {
 // stage with the changes (resolveAssignment()); findings = errors of changes that do not fit (code PRESET_EDIT, i18n key
 // auxiliaryRadioWizardPresetEdit_<reason>). A channel that keeps no mode at all is marked empty: it keeps its number,
 // so the others stay where they are, and is not written.
-// rth: the RTH position [sw, pos] when the changes moved it, else null (the profile's core).
-export function applyPresetChanges({ template, profile, stage, channelDefs: defsIn, changes = {} }) {
+// rth: the RTH position [sw, pos] when the changes moved it, else null (the profile's core). place: armPlace(), null while
+// ARM sits on no place, on several or on one button of the preset's pair.
+// knobArm: the ARM steps of the pilot's knobs and sliders (knobs.js knobArms()).
+export function applyPresetChanges({ template, profile, stage, channelDefs: defsIn, changes = {}, knobArm = [] }) {
     let channelDefs = defsIn;
     const findings = [];
     const cellsOf = (overrides) => resolveAssignment(template, profile, stage, overrides).cells;
@@ -561,7 +566,10 @@ export function applyPresetChanges({ template, profile, stage, channelDefs: defs
         const now = modesAt(cells, sw, pos);
         if (modesKey(old) !== modesKey(now)) changed.push({ sw, pos, old, now });
     }));
-    if (!changed.length) return { defs: channelDefs, cells, findings, rth: null };
+    let armDef = channelDefs.find((c) => c.role === 'ARM');
+    let place = armPlace(template, cells, knobArm);
+    if (place && !place.pair && armDef && (armDef.pair || []).includes(place.sw)) place = null;
+    if (!changed.length && !knobArm.length) return { defs: channelDefs, cells, findings, rth: null, place };
 
     const label = (sw, pos) => {
         const element = findElement(template, sw);
@@ -576,9 +584,17 @@ export function applyPresetChanges({ template, profile, stage, channelDefs: defs
 
     // ARM where the cells have it (armPlace()). Moved to another switch or pair: the ARM channel takes it, while no other
     // channel of the preset uses that switch; its ARM cells are no change for the loop below. No ARM, or ARM on more
-    // than one place: left as it is, the guard CORE_ARM refuses it.
-    let armDef = channelDefs.find((c) => c.role === 'ARM');
-    const place = armPlace(template, cells);
+    // than one place: the error ARM_COUNT; the ARM cells are left out, a pair that is none any more feeds nothing.
+    const justArm = (modes) => !modes.length || modesKey(modes) === String(BOX.ARM);
+    if (armDef && !place) {
+        const whole = armDef.pair && armDef.pair.every((sw) => modesAt(cells, sw, 1).includes(BOX.ARM));
+        if (armDef.pair && !whole) {
+            const open = { role: 'ARM', name: armDef.name, channel: armDef.channel, step: null };
+            channelDefs = channelDefs.map((c) => (c === armDef ? open : c));
+            armDef = open;
+        }
+        changed = changed.filter((c) => !(justArm(c.old) && justArm(c.now)) || (whole && armDef.pair.includes(c.sw)));
+    }
     if (armDef && place) {
         const before = armDef.pair ? armDef.pair : [armDef.direct];
         const now = place.pair || [place.sw];
@@ -588,11 +604,10 @@ export function applyPresetChanges({ template, profile, stage, channelDefs: defs
                 busy.forEach((sw) => misfit('ARM_CHANNEL', `${sw}: another channel of this preset uses it, so ARM cannot take it`, [sw]));
                 return { defs: channelDefs, cells, findings, rth: null };
             }
-            const moved = { role: 'ARM', name: armDef.name, channel: armDef.channel, ...(place.pair ? { pair: place.pair.slice() } : { direct: place.sw }) };
+            const moved = { role: 'ARM', name: armDef.name, channel: armDef.channel, ...(place.pair ? { pair: place.pair.slice() } : { [place.stepped ? 'step' : 'direct']: place.sw }) };
             channelDefs = channelDefs.map((c) => (c === armDef ? moved : c));
             armDef = moved;
-            const armOnly = (modes) => !modes.length || modesKey(modes) === String(BOX.ARM);
-            changed = changed.filter((c) => !([...before, ...now].includes(c.sw) && armOnly(c.old) && armOnly(c.now)));
+            changed = changed.filter((c) => !([...before, ...now].includes(c.sw) && justArm(c.old) && justArm(c.now)));
         }
     }
     // The buttons of the ARM pair carry nothing else: a mode on one of them would switch with every press of the pair
@@ -711,6 +726,8 @@ export function applyPresetChanges({ template, profile, stage, channelDefs: defs
 
     // A switch the preset does not use: its own channel, in inventory order; a switch with up to three positions as the
     // mix source itself (as ARM), one with more as a line per position (constant values, exact in every ELRS mode)
+    // ARM on a multi-position switch goes through the ARM channel, its position is free here
+    const ownModes = (sw, pos) => modesAt(cells, sw, pos).filter((id) => !(id === BOX.ARM && place && place.stepped));
     template.inventory.filter((e) => added.includes(e.name)).forEach((element) => {
         const sw = element.name;
         if (element.positions.length <= 3) {
@@ -718,8 +735,8 @@ export function applyPresetChanges({ template, profile, stage, channelDefs: defs
             return;
         }
         edits.push({
-            role: 'SWITCH', name: sw, edit: true, touched: true, levels: [], baseSet: modesAt(cells, sw, 0),
-            list: element.positions.slice(1).map((_, k) => ({ when: [[sw, k + 1]], set: modesAt(cells, sw, k + 1), rth: false, fallback: false, origin: null })),
+            role: 'SWITCH', name: sw, edit: true, touched: true, levels: [], baseSet: ownModes(sw, 0),
+            list: element.positions.slice(1).map((_, k) => ({ when: [[sw, k + 1]], set: ownModes(sw, k + 1), rth: false, fallback: false, origin: null })),
         });
     });
 
@@ -750,7 +767,7 @@ export function applyPresetChanges({ template, profile, stage, channelDefs: defs
         if (plain.levels.length === 1 && plain.levels[0].modes.length === 0) return { ...plain, empty: true };
         return plain;
     });
-    return { defs, cells, findings, rth: rthPos };
+    return { defs, cells, findings, rth: rthPos, place };
 }
 
 // --- modes the FC does not offer --------------------------------------------------------------------
@@ -821,6 +838,7 @@ function withoutModes({ defs, cells }, ids) {
 //   existingFiles:    file names already in MODELS/ (for the path)
 //   knobs:            assigned knobs and sliders (knobs.js planKnobs().mixes), on channels the preset
 //                     does not use
+//   knobArm:          the ARM steps of the assigned knobs and sliders (knobs.js knobArms())
 //   knownIds:         the box permanent ids the FC offers, null = not known (modesNotOffered())
 //   definitions:      for tests only, defaults to PRESET_DEFS
 //   board:            radio board the file is for (edgetxModel.js modelBoard()), default the template's
@@ -836,7 +854,7 @@ function withoutModes({ defs, cells }, ids) {
 // stick commands are left out), null without.
 export function generatePresetModel({
     template, preset, reservedChannels = [], modelName = DEFAULT_MODEL_NAME, voice = false, rcmap = DEFAULT_RCMAP,
-    existingFiles = [], knobs = [], definitions = PRESET_DEFS, board: radioBoard = null, arming = null, changes = {}, knownIds = null,
+    existingFiles = [], knobs = [], definitions = PRESET_DEFS, board: radioBoard = null, arming = null, changes = {}, knownIds = null, knobArm = [],
 } = {}) {
     const findings = [];
     const fail = () => ({ yaml: null, path: null, name: null, modeRanges: [], channels: [], tuning: null, chain: null, findings });
@@ -875,7 +893,7 @@ export function generatePresetModel({
     }
     const stage = PRESET_STAGE[preset];
     // The pilot's changes on the preset (applyPresetChanges()); without them the preset as defined
-    const edited = applyPresetChanges({ template, profile, stage, channelDefs: presetDefs, changes: changes || {} });
+    const edited = applyPresetChanges({ template, profile, stage, channelDefs: presetDefs, changes: changes || {}, knobArm });
     findings.push(...edited.findings);
     if (findings.some((f) => f.level === 'error')) return fail();
     const missing = modesNotOffered(knownIds);
@@ -930,6 +948,8 @@ export function generatePresetModel({
                     continue;
                 }
                 c.pair.forEach((sw) => edgetxSwitchPosition(template, sw, 1));   // throws for unverified elements
+            }
+            if (c.pair || c.step !== undefined) {
                 levels = [lv([]), lv([BOX.ARM])];
                 lines = [{ when: [ARMED], level: 1, rth: false, conditions: [ARMED] }];
             } else if (c.direct) {
@@ -991,13 +1011,18 @@ export function generatePresetModel({
     // with the RTH or MANUAL level of CH6); RTH as last (highest) line on its channel.
     const byChannel = new Map(channels.map((c) => [c.channel, c]));
     const arm = byChannel.get(FIRST_AUX_CHANNEL);
-    // ... on a latching switch or a button pair (a pilot's change may move it, applyPresetChanges()), and on no other channel
+    // ... on a latching switch, a button pair or an element with steps (a pilot's change may move it, applyPresetChanges()),
+    // and on no other channel
     const armSwitch = arm && arm.source ? findElement(template, arm.source) : null;
-    if (!arm || !arm.levels.some((l) => l.modes.includes(BOX.ARM)) || arm.levels.some((l) => l.modes.some((m) => m !== BOX.ARM))
-        || (!arm.pair && !(armSwitch && ['2pos', '3pos'].includes(armSwitch.type)))
+    if (!edited.place) {
+        findings.push(error('ARM_COUNT', armCountText(template, cells, knobArm)));
+    } else if (!arm || !arm.levels.some((l) => l.modes.includes(BOX.ARM)) || arm.levels.some((l) => l.modes.some((m) => m !== BOX.ARM))
+        || (!arm.pair && !arm.step && !(armSwitch && ['2pos', '3pos'].includes(armSwitch.type)))
+        || (arm.step && (cells[arm.step] || []).some((cell) => cell && cellModes(cell.value).includes(BOX.ARM) && cellModes(cell.value).length > 1))
         || channels.some((c) => c !== arm && c.levels.some((l) => l.modes.includes(BOX.ARM)))) {
-        findings.push(error('CORE_ARM', `ARM must sit alone on CH${FIRST_AUX_CHANNEL}, on a latching switch or a pair of push buttons`));
+        findings.push(error('CORE_ARM', `ARM must sit alone on CH${FIRST_AUX_CHANNEL}, on an element that holds its position or a pair of push buttons`));
     }
+    if (arm && arm.step) findings.push(...armTuneFindings(arm.step, switchModes(cells, arm.step)));
     const modeChannel = byChannel.get(FIRST_AUX_CHANNEL + 1);
     const levelsWith = (c, id) => c.levels.filter((l) => l.modes.includes(id));
     if (!modeChannel || modeChannel.role !== 'MODE' || !levelsWith(modeChannel, BOX.NAV_RTH).length
@@ -1053,6 +1078,26 @@ export function generatePresetModel({
     if (modeRanges.length > MAX_MODE_ACTIVATION_CONDITION_COUNT) {
         findings.push(error('TOO_MANY_RANGES', `${modeRanges.length} mode ranges, the FC holds ${MAX_MODE_ACTIVATION_CONDITION_COUNT}`));
     }
+
+    const summary = () => channels.slice().sort((a, b) => a.channel - b.channel).map((c) => ({
+        channel: c.channel,
+        role: c.role,
+        name: c.name,
+        source: c.source,
+        ...(c.pair ? { pair: c.pair.slice() } : {}),
+        ...(c.step ? { step: c.step } : {}),
+        levels: c.levels.map((l, i) => ({
+            modes: l.modes.slice(),
+            weight: c.weights[i],
+            range: { start: c.edges[i], end: c.edges[i + 1] },
+            micros: Object.fromEntries(ELRS_MODES.map((mode) => [mode, levelMicros(c.weights[i], c.channel, mode)])),
+            say: sayOf(l),
+        })),
+        lines: c.lines.map((l) => ({ when: l.conditions.slice(), level: l.level })),
+    }));
+    const incomplete = () => ({ yaml: null, path: null, name: null, modeRanges: [], channels: summary(), tuning: null, chain: null, findings });
+    // Without one place for ARM there is no arm lock to build the rest on
+    if (!edited.place) return incomplete();
 
     // --- model text ---
     const mixes = [];
@@ -1175,6 +1220,7 @@ export function generatePresetModel({
         position: (sw, pos) => edgetxSwitchPosition(template, sw, pos),
         tuning: tuning ? tokens.get('top') : null,
         pair: armPair ? armPair.pair.map((sw) => edgetxSwitchPosition(template, sw, 1)) : null,
+        step: armStep(template, edited.place),
     });
     findings.push(...extra.findings);
     if (extra.arm) {
@@ -1266,26 +1312,8 @@ export function generatePresetModel({
         findings.push(error('NO_FREE_SLOT', e.message));
     }
 
-    const summary = channels.slice().sort((a, b) => a.channel - b.channel).map((c) => ({
-        channel: c.channel,
-        role: c.role,
-        name: c.name,
-        source: c.source,
-        ...(c.pair ? { pair: c.pair.slice() } : {}),
-        levels: c.levels.map((l, i) => ({
-            modes: l.modes.slice(),
-            weight: c.weights[i],
-            range: { start: c.edges[i], end: c.edges[i + 1] },
-            micros: Object.fromEntries(ELRS_MODES.map((mode) => [mode, levelMicros(c.weights[i], c.channel, mode)])),
-            say: sayOf(l),
-        })),
-        lines: c.lines.map((l) => ({ when: l.conditions.slice(), level: l.level })),
-    }));
-
-    if (findings.some((f) => f.level === 'error')) {
-        return { yaml: null, path: null, name: null, modeRanges: [], channels: summary, tuning: null, chain: null, findings };
-    }
-    return { yaml: text.join(EOL) + EOL, path, name, modeRanges, channels: summary, tuning, chain, findings };
+    if (findings.some((f) => f.level === 'error')) return incomplete();
+    return { yaml: text.join(EOL) + EOL, path, name, modeRanges, channels: summary(), tuning, chain, findings };
 }
 
 // --- button chain of stick commands -----------------------------------------------------------------------

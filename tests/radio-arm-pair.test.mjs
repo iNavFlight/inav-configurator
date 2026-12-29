@@ -248,7 +248,7 @@ describe('GX12 preset files: the lock by hand', () => {
 
 // --- the core rule: ARM on a single button stays forbidden ------------------------------------------------------------
 describe('ARM only on the pair', () => {
-    test('a mode on a released position of SA or SG of a GX12 preset does not fit (ARM_PAIR); ARM left on one button is refused (CORE_ARM)', () => {
+    test('a mode on a released position of SA or SG of a GX12 preset does not fit (ARM_PAIR); ARM left on one button is on its way (ARM_COUNT), nothing goes out', () => {
         for (const preset of PRESETS) {
             // released positions: the pair stays, the mode would follow the lock (ARM_PAIR, the pilot may go on as Custom)
             for (const [sw, mode] of [['SA', BOX.BEEPER], ['SG', BOX.ARM]]) {
@@ -257,12 +257,11 @@ describe('ARM only on the pair', () => {
                     [['PRESET_EDIT', `${sw} Released: SA + SG arm and disarm together and carry no other mode`]], `${preset} ${sw}0`);
                 assert.equal(r.yaml, null, `${preset} ${sw}0`);
             }
-            // a pressed position without ARM (the core is no lock): ARM is left on ONE push button, the ARM channel
-            // takes it, and the guard refuses it (ARM never on a single button); the arm lock cannot be built either
+            // a pressed position without ARM (the core is no lock): ARM is left on ONE push button of the pair, as while the
+            // pilot moves it elsewhere cell by cell: the error stands and there is no model
             for (const sw of ['SA', 'SG']) {
                 const r = gen(preset, { changes: { [sw]: { 1: BOX.BEEPER } } });
-                // (the arm lock missing, its logical switches cannot be named either: BAD_LINE behind them)
-                assert.deepEqual(r.findings.filter((f) => f.level === 'error').map((f) => f.code).slice(0, 2), ['CORE_ARM', 'ARM_LOCK'], `${preset} ${sw}1`);
+                assert.ok(r.findings.some((f) => f.level === 'error' && f.code === 'ARM_COUNT'), `${preset} ${sw}1`);
                 assert.equal(r.yaml, null, `${preset} ${sw}1`);
             }
         }

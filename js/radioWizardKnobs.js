@@ -6,9 +6,9 @@
 
 import {
     TEMPLATES, PROFILES, PRESET_STAGE, FIRST_AUX_CHANNEL, RC_CHANNEL_COUNT, KNOB_STEP_COUNTS, modeById, toFcModeRanges,
-    isKnobChannel, isKnobMode, knobLayout, planKnobs, sanitizeKnobs, presetKnobs, coreSwitches, resolveAssignment,
+    isKnobChannel, isKnobMode, knobLayout, planKnobs, sanitizeKnobs, presetKnobs, coreSwitches, resolveAssignment, knobArms, BOX,
 } from './radioSetup/index.js';
-import { CUSTOM_STAGE, buildWizardView, edgetxExport, presetExport, previewRanges } from './radioWizardPanel.js';
+import { CUSTOM_STAGE, buildWizardView, edgetxExport, presetExport, previewRanges, steppedArm } from './radioWizardPanel.js';
 import { presetAvatarView } from './radioWizardPreset.js';
 import { modeRangesChanged } from './radioWizardVideo.js';
 import { linkOf } from './radioWizardLink.js';
@@ -84,7 +84,7 @@ export function setKnob(template, knobs, name, value, servoChannels) {
 export function setKnobStep(template, knobs, name, pos, value) {
     const next = sanitizeKnobs(template, knobs);
     const steps = next[name] && next[name].steps;
-    if (!steps || !Number.isInteger(pos) || pos < 0 || pos >= steps.length || (value !== '' && !isKnobMode(Number(value)))) return next;
+    if (!steps || !Number.isInteger(pos) || pos < 0 || pos >= steps.length || (value !== '' && !(/^\d+$/.test(value) && isKnobMode(Number(value))))) return next;
     steps[pos] = value === '' ? null : Number(value);
     return next;
 }
@@ -95,7 +95,8 @@ export function setKnobStep(template, knobs, name, pos, value) {
 //   value (option of knobChoices), steps (true = one cell per step), channel (null = not mixed),
 //   edges (of the steps), functions (what the proportional channel does, servoPlanFunctions) and
 //   cells: the steps as the cells of a switch; one empty cell for a proportional knob, none when free.
-function knobRows(plan, functions) {
+// arm: { sw, pos, channel } when ARM sits on a step of one of them (radioWizardPanel.js steppedArm()), else null
+function knobRows(plan, functions, arm = null) {
     return plan.knobs.map(({ name, type, entry, channel, edges }) => {
         const cell = (id, pos) => ({
             pos, label: String(pos + 1), value: id === null ? '' : String(id), text: id === null ? '' : modeById(id).name,
@@ -106,6 +107,7 @@ function knobRows(plan, functions) {
         if (entry) cells = (steps ? entry.steps : [null]).map(cell);
         return {
             sw: name, type, value: encodeKnob(entry), steps, channel, edges, cells,
+            ...steppedArm(arm && arm.sw === name ? arm : null, channel),
             wanted: entry && entry.channel ? entry.channel : null,
             functions: (entry && entry.channel && functions[entry.channel]) || [],
         };
@@ -201,16 +203,20 @@ export function assignmentModel({
     const template = TEMPLATES[transmitter];
     const avoid = [...new Set([...(servoChannels || []), ...(conditionChannels || []), ...(reservedChannels || [])])].sort((a, b) => a - b);
     // pins: the pilot's own channels (radioWizardPanel.js sanitizeChannelPins()); profile: the proposal for the FC's platform
-    const layout = { stage, avoid, pins: pins || {} };
+    const knobArm = knobArms(template, knobs);
+    const layout = { stage, avoid, pins: pins || {}, ...(knobArm.length ? { knobArm } : {}) };
     const proposal = profile || PROFILES[transmitter];
-    const roles = coreSwitches(template, proposal, resolveAssignment(template, proposal, stage, overrides).cells);
+    const { cells } = resolveAssignment(template, proposal, stage, overrides);
+    const roles = coreSwitches(template, proposal, cells, knobArm);
     const switches = withServoRules(buildWizardView({ transmitter, stage, overrides, layout, profile: proposal }), reservedChannels, roles, layout.pins);
+    const armRange = switches.ranges.find((r) => r.id === BOX.ARM);
     const plan = planKnobs({
-        template, knobs, servoChannels, conditionChannels, triggerChannels, takenChannels: switches.rows.filter((row) => row.channel).map((row) => row.channel),
+        template, knobs, servoChannels, conditionChannels, triggerChannels,
+        takenChannels: switches.rows.filter((row) => row.channel).map((row) => row.channel).concat(armRange ? armRange.channel : []),
     });
     // Unread servo rules are told once, for the whole model
     const knobPlan = reservedChannels === null ? { ...plan, findings: plan.findings.filter((f) => f.code !== 'SERVO_RULES_UNREAD') } : plan;
-    const view = { ...withKnobs(switches, knobPlan, linkChannels), knobs: knobRows(plan, functions) };
+    const view = { ...withKnobs(switches, knobPlan, linkChannels), knobs: knobRows(plan, functions, roles.stepped && armRange ? { ...roles.stepped, channel: armRange.channel } : null) };
     return { view, edgetx: edgetxExport({ view, overrides, rcMap, existingFiles, modelName, layout, knobs: plan.mixes, board, profile: proposal }) };
 }
 
@@ -227,7 +233,9 @@ function withServoRules(view, reservedChannels, roles, pins = {}) {
         });
     } else {
         const reserved = new Set(reservedChannels.map(Number));
-        [...new Set([roles.arm, roles.stab, roles.rth].filter((sw) => sw && !Number.isInteger(pins[sw])))].map((sw) => view.rows.find((row) => row.sw === sw))
+        // ARM on an element with steps: the ARM channel is the arm lock's, whatever channel the element has
+        const arm = roles.stepped ? view.ranges.filter((r) => r.id === BOX.ARM).map(({ sw, channel }) => ({ sw, channel })) : [];
+        [...new Set([roles.stepped ? null : roles.arm, roles.stab, roles.rth].filter((sw) => sw && !Number.isInteger(pins[sw])))].map((sw) => view.rows.find((row) => row.sw === sw)).concat(arm)
             .filter((row) => row && reserved.has(row.channel))
             .forEach(({ sw, channel }) => findings.push({
                 level: 'error', code: 'CORE_CHANNEL_RESERVED', text: `CH${channel} (${sw}) is part of the fixed core but reserved by the Servo Wizard`,
@@ -253,7 +261,8 @@ export function presetModel({
     const owned = presetKnobs(template);
     const own = Object.fromEntries(Object.entries(sanitizeKnobs(template, knobs)).filter(([name]) => !owned.includes(name)));
     const layout = knobLayout({ template, stage: PRESET_STAGE[preset], knobs: own, servoChannels, conditionChannels });
-    const options = { ...rest, changes, reservedChannels: reservedChannels.concat(layout ? layout.avoid.filter(isKnobChannel) : []) };
+    const knobArm = knobArms(template, own);
+    const options = { ...rest, changes, knobArm, reservedChannels: reservedChannels.concat(layout ? layout.avoid.filter(isKnobChannel) : []) };
     const bare = presetExport({ transmitter, preset, ...options });
     const plan = planKnobs({
         template, knobs: own, servoChannels, conditionChannels, triggerChannels, takenChannels: bare.channels.map((c) => c.channel),
@@ -270,7 +279,8 @@ export function presetModel({
     if (Object.keys(changes).length) edgetx.findings = edgetx.findings.concat(stageView.findings.filter((f) => f.code === 'NEEDS_LATCHING'));
     edgetx.ok = exported.ok && !edgetx.hasErrors;
     const view = presetAvatarView(stageView, exported.channels, exported.chain);
-    const rows = knobRows(plan, functions).map((row) => (owned.includes(row.sw) ? presetKnobRow(row, exported.channels) : row));
+    const armChannel = exported.channels.find((c) => c.role === 'ARM' && c.step === (knobArm[0] || {}).sw);
+    const rows = knobRows(plan, functions, armChannel && knobArm.length ? { ...knobArm[0], channel: armChannel.channel } : null).map((row) => (owned.includes(row.sw) ? presetKnobRow(row, exported.channels) : row));
     return { view: { ...view, knobs: rows }, edgetx };
 }
 

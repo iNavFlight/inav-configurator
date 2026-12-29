@@ -61,11 +61,13 @@ describe('core cells editable', () => {
 
 describe('every safety rule is an error, not a lock', () => {
     const check = (overrides) => custom(overrides).view.findings;
-    test('no ARM, ARM twice, ARM on a single push button or a 6-position switch, a mode next to the ARM pair', () => {
+    test('no ARM, ARM twice, ARM on a single push button, a mode next to the ARM pair', () => {
         assert.ok(errors(check({ SF: { 1: null } })).includes('ARM_COUNT'));
         assert.ok(errors(check({ SB: { 2: BOX.ARM } })).includes('ARM_COUNT'));
         assert.ok(errors(check({ SF: { 1: null }, SH: { 1: BOX.ARM } })).includes('ARM_NOT_LATCHING'));
-        assert.ok(errors(check({ SF: { 1: null }, '6POS': { 0: BOX.ARM } })).includes('ARM_NOT_LATCHING'));
+        // a 6-position switch holds its position: no error; next to another mode in that position: as on a switch
+        assert.deepEqual(errors(check({ SF: { 1: null }, '6POS': { 0: BOX.ARM } })), []);
+        assert.ok(errors(check({ SF: { 1: null }, '6POS': { 0: [BOX.ARM, BOX.BEEPER] } })).includes('OVERLAP_ARM'));
         assert.ok(errors(check({ SF: { 1: [BOX.ARM, BOX.BEEPER] } })).includes('OVERLAP_ARM'));
         const gx12 = assignmentModel({ ...COMMON, transmitter: 'gx12', overrides: { SG: { 0: BOX.BEEPER } } }).view.findings;
         assert.ok(errors(gx12).includes('ARM_PAIR'));
@@ -78,8 +80,8 @@ describe('every safety rule is an error, not a lock', () => {
         assert.equal(check({ SD: { 2: null }, SH: { 1: BOX.NAV_RTH } }).find((f) => f.code === 'NEEDS_LATCHING').level, 'warn');
     });
 
-    test('ARM, RTH and MANUAL never on a knob or slider: the knob store drops them', () => {
-        assert.deepEqual(sanitizeKnobs(TEMPLATES.horus, { S1: { steps: [BOX.ARM, BOX.NAV_RTH, BOX.MANUAL] } }), { S1: { steps: [null, null, null] } });
+    test('RTH and MANUAL never on a knob or slider: the knob store drops them, ARM stays', () => {
+        assert.deepEqual(sanitizeKnobs(TEMPLATES.horus, { S1: { steps: [BOX.ARM, BOX.NAV_RTH, BOX.MANUAL] } }), { S1: { steps: [BOX.ARM, null, null] } });
     });
 
     test('a preset with ARM on a single push button is refused (CORE_ARM)', () => {
@@ -87,9 +89,9 @@ describe('every safety rule is an error, not a lock', () => {
         const after = presetModel({ ...COMMON, transmitter: 'horus', preset: 'maidenTuning', changes: { SF: { 1: null }, SH: { 1: BOX.ARM } } }).edgetx.findings;
         assert.equal(presetEditVerdict(before, after).kind, 'refused');
         assert.ok(errors(after).includes('CORE_ARM'));
-        // a second ARM on SB (its own channel) next to SF: refused as well
+        // a second ARM on SB next to SF: on the way from one to the other, kept with the error (nothing can be written)
         const twice = presetModel({ ...COMMON, transmitter: 'horus', preset: 'maidenTuning', changes: { SB: { 2: BOX.ARM } } }).edgetx.findings;
-        assert.deepEqual([presetEditVerdict(before, twice).kind, errors(twice)[0]], ['refused', 'CORE_ARM']);
+        assert.deepEqual([presetEditVerdict(before, twice).kind, errors(twice)], ['ok', ['ARM_COUNT']]);
     });
 });
 

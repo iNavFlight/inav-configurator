@@ -482,8 +482,8 @@ describe('evaluation, values by hand', () => {
         const result = load({ modelText });
         assert.deepEqual([result.overrides, result.name, result.skipped], [stageCells('horus', 'mission'), 'Old', []]);
         const knob = load({ modelText: modelText.replace('srcRaw: SF', 'srcRaw: LS') });
-        // ARM on a slider: never taken over (KNOB_MODE)
-        assert.deepEqual(knob.skipped.map((e) => [e.code, e.sw, e.ids]), [['KNOB_MODE', 'LS', [ARM]]]);
+        // ARM on a slider: CH5 is one bit, so its upper half arms
+        assert.deepEqual([knob.skipped, knob.knobs, knob.overrides.SF], [[], { LS: { steps: [null, ARM] } }, { 1: null }]);
     });
     test('a source the radio does not know counts by channel, not by its place in the file', () => {
         const row = (destCh, src) => ` -\n   destCh: ${destCh}\n   srcRaw: ${src}\n   weight: 100\n`;

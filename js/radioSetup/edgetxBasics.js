@@ -80,6 +80,31 @@
 // same pass as with a switch. After an unexpected shutdown the radio restores the sticky results as for the switch
 // (armed stays armed when the radio restarts in the air); a normal power on or model load starts disarmed.
 // quick (re-arm window) is AND !both, fell: the pair released inside the window, then pressed again.
+//
+// ARM on a step: one step of a knob or slider or one position of a multi-position switch. The element's own channel would
+// not do: ExpressLRS sends CH5 as one bit, and turning passes the ARM step. So CH5 is MAX at the disarm value with one line
+// MAX REPL to the ARM value on armed, as with the pair; no block line is needed. Every memory but flying is a logical
+// switch that reads itself (the result of the last pass), so it changes in the pass its condition changes: a step may be
+// passed between two ticks, which a STICKY set at one tick and due for reset before the next never notices.
+//   outer   the element is in the step, with the borders of its mix lines ("SW3" on: a button of a group)
+//   inner   outer less STEP_MARGIN % at each border to a neighbour
+//   away    AND   !outer, thrLow, !tune   delay 2    seen outside for 0.2 s, throttle down, no tuning mode
+//   primed  AND   (OR away, primed), ok              goes with the throttle or a tuning mode
+//   landed  AND   !armed, !armed   delay 1           !armed one tick later, so flying always sees it come on
+//   flying  STICKY(airborne, landed)                 flight timer, as above;  airborne = AND(armed, run) delay 1, for the
+//                                                    same reason: armed again before the tick that resets flying, it
+//                                                    still comes on anew and sets flying again
+//   stands  AND   inner, (OR primed, fell)  delay 5  turning through the step does not arm, standing in it for 0.5 s does
+//   again   AND   inner, flying                      flying outlives armed by up to 0.2 s: a blink out of the step in
+//                                                    flight, and the first pass after an unexpected shutdown in flight
+//   go      OR    stands, again
+//   armed   AND   (OR go, armed), outer
+//   fell    AND   flying, !armed   duration 50       re-arm window: 5 s from the first slip. It does not start anew at a
+//                                                    second slip within them (switches.cpp:624-659): that one re-arms with
+//                                                    the throttle up only when inner is on 0.5 s before they end
+// Arming needs inner, staying armed only outer: noise at a border disarms once and cannot arm again there. Leaving the step
+// disarms in the same pass. Powered on in the step nothing primes, neither does lowering the throttle in it. After an
+// unexpected shutdown in flight a knob within STEP_MARGIN of a border has to be moved into its step again (5 s window).
 
 import { BOX, ACRO, modeById } from './modes.js';
 import { findElement } from './templates.js';
@@ -92,6 +117,8 @@ export const THROTTLE_RUN_PERCENT = -80;          // 10 % of the stick travel (-
 export const TRIM_MODE_NONE = 31;                 // myeeprom.h:229; no trim offset, the buttons change nothing
 export const STICK_TRIMS = 4;                     // trim indices 0-3 = the four stick trims (order not checked: all four)
 export const REARM_WINDOW = 50;                   // 0.1 s ticks: 5 s, INAV's window (fc_core.c:573-594)
+export const STEP_MARGIN = 5;                     // % of the travel (-100..+100) an ARM step is narrower for arming
+export const ARM_STEP_DELAY = 5;                  // 0.1 s: how long the element stands in the ARM step before it arms
 
 const RANGE_MIN = 900;
 const RANGE_MAX = 2100;
@@ -127,7 +154,7 @@ const warnName = (element, pos) => {
 // Value in % a switch sends in a position (3POS -100/0/+100, 2POS -100/+100; mixer.cpp:335-345)
 const positionPercent = (element, pos) => (element.type === '3pos' ? (pos - 1) * 100 : (pos === 0 ? -100 : 100));
 
-// basics({ template, board, cells, ranges, logical, position, throttle, tuning })
+// basics({ template, board, cells, ranges, logical, position, throttle, tuning, pair, step })
 //   board:     EDGETX_BOARDS entry (flightModeNameMax, timerNameMax, trimsPerFlightMode)
 //   cells:     resolveAssignment().cells of the model (switch -> cells)
 //   ranges:    every mode range the FC gets with this model ({ id, channel, range: { start, end } })
@@ -143,17 +170,19 @@ const positionPercent = (element, pos) => (element.type === '3pos' ? (pos - 1) *
 //   pair:      ARM on a pair of push buttons (header), their EdgeTX "pressed" positions (["SA2", "SG2"]), null = ARM on a
 //              switch position of cells. With a pair, ARM in cells only on the pair's pressed positions; ARM's range
 //              comes from ranges.
+//   step:      ARM on a step (header): { on: "SW32" } for a button of a group, { source, lo, hi } for an analog input with
+//              the borders of the step in % (null = end of the travel); null = none. ARM is nowhere else then.
 // No announcement of arming: the radio cannot know whether INAV accepted it.
 // Returns { arm: { channel, mix } | null, armed, lock, tuning, timers, flightModes, switchWarning, findings }. mix: the extra
-// CH5 line ([[key, value], ...]) to go right behind the channel's switch line, null with a pair. lock: { on, thrLow, fell },
-// the ARM switch position (with a pair: "both pressed") and the logical switches "throttle down" and "re-arm window" for
+// CH5 line ([[key, value], ...]) to go right behind the channel's switch line, null with a pair or a step. lock: { on, thrLow, fell },
+// the ARM switch position (with a pair: "both pressed", with a step: outer) and the logical switches "throttle down" and "re-arm window" for
 // the button chain of the presets (null without arm lock). tuning: the switch "tuning on" (null without tuning). Lines of
 // the blocks: basicsLines().
-export function basics({ template, board, cells, ranges, logical, position, throttle = 'Thr', tuning = null, pair = null }) {
+export function basics({ template, board, cells, ranges, logical, position, throttle = 'Thr', tuning = null, pair = null, step = null }) {
     const findings = [];
     const add = (entry) => `L${logical.push(entry)}`;
-    const ls = (func, def, andsw = null, duration = 0) => add([['func', func], ['def', `"${def}"`],
-        ...(andsw ? [['andsw', `"${andsw}"`]] : []), ...(duration ? [['duration', duration]] : [])]);
+    const ls = (func, def, andsw = null, duration = 0, delay = 0) => add([['func', func], ['def', `"${def}"`],
+        ...(andsw ? [['andsw', `"${andsw}"`]] : []), ...(delay ? [['delay', delay]] : []), ...(duration ? [['duration', duration]] : [])]);
 
     // Condition "one of these modes is on" from the channel windows of their ranges, null without any.
     const modesOn = (ids) => {
@@ -218,6 +247,36 @@ export function basics({ template, board, cells, ranges, logical, position, thro
             logical[primeAnyAt][1][1] = `"${primed},${rescue}"`;
             lock = { on: both, thrLow, fell };
         }
+    } else if (step && armRange) {
+        const thrLow = ls('FUNC_VNEG', `${throttle},${THROTTLE_LOW_PERCENT}`);
+        const tune = modesOn(TUNE_MODES);
+        const ok = tune ? ls('FUNC_AND', `${thrLow},!${tune}`) : thrLow;
+        const outer = step.on || stepWindow(step, ls);
+        const inner = step.on || innerWindow(step, ls);
+        // A def that names a switch with a higher number: written as '' first, filled once that one exists
+        const later = (func, text, ...rest) => {
+            const at = logical.length;
+            return { name: ls(func, '', ...rest), set: (name) => { logical[at][1][1] = `"${text(name)}"`; } };
+        };
+        const away = ls('FUNC_AND', `!${outer},${ok}`, null, 0, 2);
+        const seen = later('FUNC_OR', (primed) => `${away},${primed}`);
+        const primed = ls('FUNC_AND', `${seen.name},${ok}`);
+        seen.set(primed);
+        const run = ls('FUNC_VPOS', `${throttle},${THROTTLE_RUN_PERCENT}`);
+        const airborne = later('FUNC_AND', (name) => `${name},${run}`, null, 0, 1);
+        const landed = later('FUNC_AND', (name) => `!${name},!${name}`, null, 0, 1);
+        const flying = ls('FUNC_STICKY', `${airborne.name},${landed.name}`);
+        const window = later('FUNC_OR', (name) => `${primed},${name}`);
+        const stands = ls('FUNC_AND', `${inner},${window.name}`, null, 0, ARM_STEP_DELAY);
+        const go = ls('FUNC_OR', `${stands},${ls('FUNC_AND', `${inner},${flying}`)}`);
+        const hold = later('FUNC_OR', (name) => `${go},${name}`);
+        armed = ls('FUNC_AND', `${hold.name},${outer}`);
+        [airborne, landed, hold].forEach((entry) => entry.set(armed));
+        const fell = ls('FUNC_AND', `${flying},!${armed}`, null, REARM_WINDOW);
+        window.set(fell);
+        arm = { channel: armRange.channel, mix: null };
+        timers.push([['swtch', `"${flying}"`], ['mode', 'ON'], ['name', `"${board.timerNameMax >= 6 ? 'Flight' : 'Flt'}"`]]);
+        lock = { on: outer, thrLow, fell };
     } else if (!armElement || !armRange || disarmPos === null) {
         findings.push({ level: 'error', code: 'ARM_LOCK', text: 'The arm lock needs ARM on exactly one position of a latching switch with a position without ARM' });
     } else {
@@ -283,6 +342,19 @@ export function basics({ template, board, cells, ranges, logical, position, thro
     }).filter(Boolean);
 
     return { arm, armed, lock, tuning: tuningOn || null, timers, flightModes, switchWarning, findings };
+}
+
+// Logical switch "the source is in the step", the borders as the mix lines of the steps have them (source > border)
+function stepWindow({ source, lo, hi }, ls) {
+    const beyond = hi === null ? null : ls('FUNC_VPOS', `${source},${hi}`);
+    if (lo === null) return ls('FUNC_AND', `!${beyond},!${beyond}`);
+    return ls('FUNC_VPOS', `${source},${lo}`, beyond && `!${beyond}`);
+}
+
+// ... at least STEP_MARGIN inside its borders
+function innerWindow({ source, lo, hi }, ls) {
+    const below = hi === null ? null : ls('FUNC_VNEG', `${source},${hi - STEP_MARGIN}`);
+    return lo === null ? below : ls('FUNC_VPOS', `${source},${lo + STEP_MARGIN}`, below);
 }
 
 // Every trim of the radio (the template's trims T1..Tn; "Tuning" sets them all), indices 0..n-1

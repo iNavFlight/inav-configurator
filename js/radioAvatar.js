@@ -27,6 +27,8 @@ const KINDS = Object.freeze({ pot: 'pot', slider: 'slider' });
 
 // Plausible values of a proportional channel, the span of the mode ranges.
 const PROPORTIONAL_EDGES = Object.freeze([CHANNEL_RANGE_MIN, CHANNEL_RANGE_MAX]);
+// The two halves of an ARM channel the arm lock drives: disarmed, armed
+const ARM_EDGES = Object.freeze([CHANNEL_RANGE_MIN, 1500, CHANNEL_RANGE_MAX]);
 
 // Position index whose range [edges[p], edges[p + 1]) holds the value, as INAV tests a mode range
 // (start inclusive, end exclusive, rc_modes.c:249-250). null when no position owns it.
@@ -248,6 +250,7 @@ export function buildAvatarModel(view, {
         out.channel = row && row.channel ? row.channel : null;
         out.channels = row && Array.isArray(row.channels) ? row.channels.slice() : (out.channel ? [out.channel] : []);
         out.used = out.channel !== null;
+        if (row && row.armOnly !== undefined) out.armOnly = row.armOnly;
         out.editable = true;
         out.edges = positionEdges(element);
         out.positions = element.positions.map((label, pos) => {
@@ -300,7 +303,8 @@ function knobState(knob) {
     return {
         ...out,
         channel: knob.channel,
-        channels: knob.channel ? [knob.channel] : [],
+        channels: knob.channels || (knob.channel ? [knob.channel] : []),
+        ...(knob.armOnly !== undefined ? { armOnly: knob.armOnly } : {}),
         proportional: !knob.steps,
         edges: knob.edges || [],
         positions: knob.cells.map((cell) => ({ ...cell, modes: cell.modes.slice() })),
@@ -387,7 +391,8 @@ export function avatarElement(model, name) {
 // Per switch: { signal, us, pos, state, modes: [{ mode, state }] }. state of the active position:
 // 'on' when a mode of it is active on the FC, 'inRange' when it holds modes but none is active
 // (the value is inside the wizard's range, as the tab's inRange), 'free' when it holds none;
-// null when no position is active. A proportional knob has no position, only its value.
+// null when no position is active. A proportional knob has no position, only its value; neither has an element with steps
+// that carries only ARM (armOnly) while its channel says disarmed.
 export function avatarLiveState(model, { channels = [], activeChannels = 0, isModeActive = () => false, acroActive = false } = {}) {
     const out = {};
     const delivered = Number.isInteger(activeChannels) && activeChannels > 0 ? activeChannels : 0;
@@ -404,7 +409,13 @@ export function avatarLiveState(model, { channels = [], activeChannels = 0, isMo
             out[element.name] = { signal: LIVE_OK, us, pos: null, state: null, modes: [] };
             return;
         }
-        const pos = positionInEdges(element.edges, us);
+        // Only ARM on an element with steps: its channel tells armed (the ARM position) or not (any other one)
+        const armed = element.armOnly === undefined ? null : positionInEdges(ARM_EDGES, us);
+        if (armed === 0) {
+            out[element.name] = { signal: LIVE_OK, us, pos: null, state: null, modes: [] };
+            return;
+        }
+        const pos = armed === 1 ? element.armOnly : positionInEdges(element.edges, us);
         if (pos === null) {
             out[element.name] = { signal: LIVE_OUT_OF_RANGE, us, pos: null, state: null, modes: [] };
             return;

@@ -12,7 +12,7 @@
 
 import {
     TEMPLATES, PROFILES, BOX, modeById, isKnobMode, radioTemplateId, radioForBoard, findElement, isSwitch, templateKnobs, sanitizeKnobs,
-    PRESET_STAGE, resolveAssignment, modesNotOffered, cellWithout,
+    PRESET_STAGE, resolveAssignment, modesNotOffered, cellWithout, cellModes, knobArms, presetKnobs,
 } from './radioSetup/index.js';
 import { RADIO_WIZARD_MODEL_ASSIGNMENT, RADIO_WIZARD_MODELS, wizardModelPreset } from './radioWizard.js';
 import { CUSTOM_NAME_STORE_MAX, encodeCell, sanitizeOverrides, setCellOverride, presetCellChanges, setChannelPin, sanitizeChannelPins } from './radioWizardPanel.js';
@@ -23,17 +23,39 @@ import { presetShownOverrides } from './radioWizardPreset.js';
 // Modes to choose from in the categories of the tab's list: [{ section, modes: [{ value, label }] }].
 //   shown: the rows of that list in its order, [{ id, name, section }], so exactly what this FC offers
 //   knob:  for a step of a knob or slider (isKnobMode), else for a switch position
-// ARM is offered on a switch, the core is no lock (validate.js checks where it goes), never on a knob. A
+// ARM is offered everywhere, the core is no lock (validate.js checks where it goes; armOnSlowElement() for the notice). A
 // mode the wizard does not know cannot be put on a switch.
 export function modeGroups(shown, { knob = false } = {}) {
     const groups = [];
     (shown || []).forEach(({ id, name, section }) => {
-        if (!modeById(id) || (knob && (id === BOX.ARM || !isKnobMode(id)))) return;
+        if (!modeById(id) || (knob && !isKnobMode(id))) return;
         let group = groups.find((g) => g.section === section);
         if (!group) groups.push(group = { section, modes: [] });
         group.modes.push({ value: String(id), label: name });
     });
     return groups;
+}
+
+// Where ARM sits on an element the pilot cannot leave quickly (multi-position switch, knob, slider), as "<element> <position>",
+// each once; [] = nowhere. The tab tells the pilot about each place that a change or a loaded model file adds
+// (armNoticeDue()).
+export function armOnSlowElement(state) {
+    const id = radioTemplateId(state.transmitter);
+    const template = id && TEMPLATES[id];
+    if (!template) return [];
+    const preset = wizardModelPreset(state.model);
+    const cells = (preset ? presetChangesOf(state, id, preset) : state.setup.overrides[id]) || {};
+    // the core proposal has ARM on a switch or a pair, so a cell with it here is the pilot's
+    const slow = template.inventory.filter((e) => e.type === '6pos')
+        .flatMap((e) => Object.keys(cells[e.name] || {}).filter((pos) => cellModes(cells[e.name][pos]).includes(BOX.ARM)).map((pos) => `${e.name} ${pos}`));
+    const owned = preset ? presetKnobs(template) : [];
+    return slow.concat(knobArms(template, state.knobs[id]).filter((a) => !owned.includes(a.sw)).map((a) => `${a.sw} ${a.pos}`));
+}
+
+// Whether the notice is due: ARM sits on such a place in state that is not among before (armOnSlowElement() ahead of the
+// change; [] for a loaded model file).
+export function armNoticeDue(before, state) {
+    return armOnSlowElement(state).some((place) => !before.includes(place));
 }
 
 // Everything the choices of a dialog rest on. The channels are no part of it: they follow from what is
@@ -70,7 +92,8 @@ export function openControl(state, view, sw) {
         kind: 'switch', sw, key,
         cells: row.cells.map(({ pos, label, value, text }) => ({ pos, label, value, text })),
         reversible: ['2pos', '3pos', '6pos'].includes(row.type),
-        channel: row.channel || null,
+        // ARM alone on a multi-position switch: the ARM channel is not that switch's to give away
+        channel: row.armOnly === undefined ? row.channel || null : null,
         pin: Number.isInteger(pins[sw]) ? pins[sw] : null,
     };
 }
@@ -168,10 +191,11 @@ export function presetToCustom(state, knownIds = null) {
 }
 
 // Errors of the generator's safety guards: a change that breaks one is refused, never made a Custom model by itself
-export const PRESET_GUARD_CODES = Object.freeze(['CORE_ARM', 'CORE_RTH', 'LAUNCH_EXCLUSIVE', 'RTH_PRIORITY', 'CORE_CHANNEL_RESERVED']);
+export const PRESET_GUARD_CODES = Object.freeze(['CORE_ARM', 'ARM_TUNE', 'CORE_RTH', 'LAUNCH_EXCLUSIVE', 'RTH_PRIORITY', 'CORE_CHANNEL_RESERVED']);
 
 // What a change of a preset's switches comes to, from the findings of the preset model before and after it:
-//   { kind: 'ok' }                    no error the preset did not have before
+//   { kind: 'ok' }                    no error the preset did not have before, or only ARM_COUNT: ARM on its way from one
+//                                     place to another is on none or on two, the error stands until it is on one
 //   { kind: 'refused', findings }     it breaks a safety guard: not taken
 //   { kind: 'custom', findings }      it does not fit the preset's channels (levels, margins, lines, channels, a mode
 //                                     the mode channel cannot carry): not taken, unless the pilot goes on as Custom
@@ -179,7 +203,7 @@ export const PRESET_GUARD_CODES = Object.freeze(['CORE_ARM', 'CORE_RTH', 'LAUNCH
 export function presetEditVerdict(before, after) {
     const key = (f) => `${f.code}|${f.text}`;
     const had = new Set((before || []).filter((f) => f.level === 'error').map(key));
-    const fresh = (after || []).filter((f) => f.level === 'error' && !had.has(key(f)));
+    const fresh = (after || []).filter((f) => f.level === 'error' && f.code !== 'ARM_COUNT' && !had.has(key(f)));
     if (!fresh.length) return { kind: 'ok', findings: [] };
     return { kind: fresh.some((f) => PRESET_GUARD_CODES.includes(f.code)) ? 'refused' : 'custom', findings: fresh };
 }

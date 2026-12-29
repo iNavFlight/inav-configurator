@@ -175,8 +175,8 @@ describe('6POS in a model of the pilot', () => {
         const result = load({
             modelText: `header:\n   name: Own\nmixData:\n${mix(1, 'Ail')}${mix(6, 'SA')}${mix(7, 'SD')}${mix(8, 'P2')}`, ranges: [range(ARM, 8, 1900, 2100), ...core.slice(1)],
         });
-        // taken over (no core lock): ARM on 6POS 5, on its channel of the card; SF Down set free (validate.js
-        // ARM_NOT_LATCHING is the wizard's error for it then)
-        assert.deepEqual([left(result), result.overrides, result.channels], [[], { SF: { 1: null }, '6POS': { 5: ARM } }, { '6POS': 8, SA: 6, SD: 7 }]);
+        // taken over (no core lock): ARM on 6POS 5; SF Down set free. The card's CH8 is not kept: with ARM alone the 6POS
+        // has no channel of its own, CH5 is the arm lock's; so SA and SD have CH6 and CH7 by themselves
+        assert.deepEqual([left(result), result.overrides, result.channels], [[], { SF: { 1: null }, '6POS': { 5: ARM } }, {}]);
     });
 });

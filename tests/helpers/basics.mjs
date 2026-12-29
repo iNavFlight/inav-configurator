@@ -131,6 +131,9 @@ export function simulate(yaml, { restore = [] } = {}) {
         if (/^Trim(Rud|Ele|Thr|Ail)(Left|Right|Down|Up)$/.test(name)) return Boolean((env.trims || {})[name]);
         const l = /^L(\d+)$/.exec(name);
         if (l) return state[Number(l[1]) - 1];
+        // a button of the GX12's group, SW12..SW62: env.group = the lit one, 1..6 (default 1)
+        const button = /^SW([1-6])2$/.exec(name);
+        if (button) return (env.group ?? 1) === Number(button[1]);
         const s = /^(S[A-Z])([0-2])$/.exec(name);
         if (s) return position(env, s[1]) === Number(s[2]);
         throw new Error(`simulate: unknown switch ${name}`);
@@ -149,13 +152,14 @@ export function simulate(yaml, { restore = [] } = {}) {
         // the GX12's six front buttons (one source, -100 % button 1 ... +100 % button 6): % from env.GR1, default
         // button 1; no logical switch of the lock reads it
         if (src === 'GR1') return pct(env.GR1 ?? -100);
+        if (/^(P|SL|EXT)\d$/.test(src)) return pct((env.knobs || {})[src] ?? -40);
         throw new Error(`simulate: unknown source ${src}`);
     };
     const value = (src, env) => {
         if (src === 'Thr') return pct(env.Thr);
         const c = /^ch\((\d+)\)$/.exec(src);
         if (c) return exChans[Number(c[1])] ?? 0;
-        if (/^(P|SL)\d$/.test(src)) return pct((env.knobs || {})[src] ?? -40);
+        if (/^(P|SL|EXT)\d$/.test(src)) return pct((env.knobs || {})[src] ?? -40);
         throw new Error(`simulate: no value for ${src}`);
     };
     // value comparison: a global variable as it is, everything else against the % value scaled to 1024

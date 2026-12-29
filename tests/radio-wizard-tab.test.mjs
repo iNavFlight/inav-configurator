@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import MSPCodes from '../js/msp/MSPCodes.js';
 import {
-    BOX, MODES, planAdjustments, planOsdLayouts, OSD_NONE, OSD_SCREENS, decodeOsdLayoutCounts, decodeOsdLayout, PROFILES, platformProfile, wizardPlatform, offeredVariants, PRESETS,
+    BOX, MODES, planAdjustments, planOsdLayouts, OSD_NONE, OSD_SCREENS, decodeOsdLayoutCounts, decodeOsdLayout, PROFILES, platformProfile, wizardPlatform, offeredVariants, PRESETS, TEMPLATES, armKnobs,
 } from '../js/radioSetup/index.js';
 import { encodeLayoutItem } from '../js/osdLayouts.js';
 import { radioModelBoard } from '../js/radioSetup/radios.js';
@@ -21,7 +21,7 @@ import {
     customModelName, customNameText, setCustomName, linkCustoms, RADIO_WIZARD_NAMES_STORE_KEY, aircraftNames, withAircraftNames, withoutSuggestedName,
 } from '../js/radioWizardCustom.js';
 import { readPerFc, writePerFc } from '../js/fcIdentity.js';
-import { presetChangesOf, presetEditVerdict, presetToCustom, withPresetChanges, editKey } from '../js/radioWizardEdit.js';
+import { presetChangesOf, presetEditVerdict, presetToCustom, withPresetChanges, editKey, armOnSlowElement, armNoticeDue } from '../js/radioWizardEdit.js';
 import { normalizeWizardSetup } from '../js/radioWizardPanel.js';
 import { videoSystemChoices, hasMspDisplayPort, hasLegacyDjiPort } from '../js/osdVideoSystems.js';
 import { compareVideoSystem, encodeVideoSystem, videoSystemLocks, isArmed, createVideoSystemWriter } from '../js/radioWizardVideo.js';
@@ -557,7 +557,7 @@ test('Load from Radio: every preset as this FC has it first, then for the other 
         radioWizardStoredRanges: [], rcMapToString, FC: { RC_MAP: [0, 1, 3, 2] }, radioWizardRangeLogic: 'OR', glider: { loading: false, conditions: [] },
         radioWizardLink: { id: 12 }, radioWizardKnobServoChannels: [], isCustomRadio: () => false, radioWizardState: { transmitter: 'horus' }, radioWizardProfile: null,
         radioWizardOfferedIds: () => offered, offeredVariants, PRESETS, presetChangesOf: () => ({}), radioWizardAssignment: () => ({}), radioWizardCustoms: {},
-        radioWizardModelInput: () => ({}),
+        radioWizardModelInput: () => ({}), radioWizardKnobs: {}, TEMPLATES, armKnobs,
         radioWizardPresetModel: (preset, input) => ({ edgetx: { yaml: `${preset} ${has(input.knownIds)}`, channels: has(input.knownIds) } }),
     }, 'radioWizardLoadInput')('', '').presets('horus').map((c) => c.wizard('horus'));
     assert.deepEqual(candidates.map((c) => c.yaml), PRESETS.flatMap((p) => ['false,true', 'true,true', 'true,false', 'false,false'].map((s) => `${p} ${s}`)));
@@ -580,7 +580,7 @@ describe('a switch change on a preset in the tab', () => {
             radioWizardFindingTexts: (list) => list.map((f) => f.text), radioWizardPlainMessage: text,
             radioWizardNotice: async (sw, what) => { h.notices.push([sw, what]); },
             radioWizardAsk: async (what) => { h.asks.push(what); if (moved) current = { ...current, model: 'maidenTuning' }; return answer; },
-            radioWizardShown: true, $: () => ({ text: () => 'body' }),
+            radioWizardShown: true, $: () => ({ text: () => 'body' }), armOnSlowElement, radioWizardArmNotice: async (before) => { h.armNotice = before; },
         };
         await evaluate([source('takeRadioWizardPresetEdit'), source('radioWizardCancelOr')], scope, 'takeRadioWizardPresetEdit')('SB', next);
         return { h, next };
@@ -745,4 +745,11 @@ describe('name fields: stored when the field is left, not with every key', () =>
         assert.match(handler[1], /renderButtons\(\);\s*env\.changed\(\);/);
         assert.match(handler[2], /env\.persist\(edit\)/);
     });
+});
+
+test('the switch table is filled alone: a second target would get the selects without their values', () => {
+    const filled = /const \$body = \$\('([^']+)'\)\.empty\(\)/.exec(source('renderRadioWizardTable'))[1];
+    assert.equal(filled, '.tab-auxiliary .radio-wizard-expandable .radio-wizard-assignment tbody');
+    const inside = read('tabs/auxiliary.html').split('class="radio-wizard-expandable"').slice(1).map((part) => part.split('class="radio-wizard-transcribe"')[0]);
+    assert.equal(inside.join('').split('class="radio-wizard-assignment"').length - 1, 1);
 });

@@ -219,7 +219,7 @@ describe('Save Settings to Radio, Ethos', () => {
         codes.forEach((code) => assert.ok(text(`auxiliaryRadioWizardEthosCode_${code}`) || text(`auxiliaryRadioWizardSdCode_${code}`), code));
         ['CONVERT', 'UNREADABLE', 'READBACK', 'LOAD', 'RUNNING', 'SWEEP_INCOMPLETE', 'STRAY', 'VALUE', 'RANGES', 'ARM']
             .forEach((code) => assert.ok(text(`auxiliaryRadioWizardEthosProblem_${code}`), code));
-        ['NO_TABLE', 'ARM_PAIR', 'BAD_CHANNEL', 'UNKNOWN_SWITCH', 'SWITCH_KIND', 'KNOB_STEPS', 'KNOB_SOURCE', 'KNOB_ASSUMED', 'CHANNEL_TWICE', 'NO_BASICS', 'RF_NOT_SET']
+        ['NO_TABLE', 'ARM_PAIR', 'BAD_CHANNEL', 'UNKNOWN_SWITCH', 'SWITCH_KIND', 'KNOB_STEPS', 'KNOB_SOURCE', 'KNOB_ASSUMED', 'CHANNEL_TWICE', 'NO_BASICS', 'NO_BASICS_ARM_STEP', 'RF_NOT_SET']
             .forEach((code) => assert.ok(text(`auxiliaryRadioWizardEthos_${code}`), code));
     });
 });

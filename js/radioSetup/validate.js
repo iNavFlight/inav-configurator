@@ -9,7 +9,8 @@ import {
     positionMicros, positionRanges, MIN_MARGIN_US, CHANNEL_RANGE_MIN, CHANNEL_RANGE_MAX,
     CHANNEL_RANGE_STEP_WIDTH, RC_CHANNEL_COUNT, FIRST_AUX_CHANNEL, MAX_MODE_ACTIVATION_CONDITION_COUNT,
 } from './ranges.js';
-import { buildModeRanges, cellModes, armPlace } from './radioSetup.js';
+import { buildModeRanges, cellModes, armPlace, armCountText } from './radioSetup.js';
+import { TUNE_MODES } from './edgetxBasics.js';
 
 const CORE_MODE_IDS = Object.freeze([BOX.ARM, BOX.NAV_RTH, BOX.ANGLE, BOX.MANUAL]);
 
@@ -22,6 +23,15 @@ function name(id) {
 
 function overlaps(a, b) {
     return a.range.start < b.range.end && b.range.start < a.range.end;
+}
+
+// ARM on an element with steps that carries a tuning mode as well: the arm lock wants the element seen out of its ARM step
+// without one (edgetxBasics.js "ARM on a step"). ids: the modes of the element
+export function armTuneFindings(sw, ids) {
+    return TUNE_MODES.filter((id) => ids.includes(id)).map((id) => ({
+        level: 'error', code: 'ARM_TUNE',
+        text: `ARM and ${name(id)} are both on ${sw}: the arm lock needs the throttle down and no tuning mode on. Give ${name(id)} another switch`,
+    }));
 }
 
 // Overlapping ranges on one channel that must not overlap: ARM together with any other mode,
@@ -54,7 +64,9 @@ export function validateRanges(ranges) {
     return out;
 }
 
-const switchCarriesMode = (cells, sw) => (cells[sw] || []).some((cell) => cell && cellModes(cell.value).length > 0);
+// Every mode on a switch
+export const switchModes = (cells, sw) => (cells[sw] || []).flatMap((cell) => (cell ? cellModes(cell.value) : []));
+const switchCarriesMode = (cells, sw) => switchModes(cells, sw).length > 0;
 
 // Findings for one stage. layout as in channelMap().
 export function validateStage(template, profile, stage, overrides = {}, layout = null) {
@@ -74,7 +86,10 @@ export function validateStage(template, profile, stage, overrides = {}, layout =
     // ARM on a button pair (armPlace(): the pressed position of exactly two push buttons, wherever the pilot put them):
     // one ARM; the arm lock makes it a toggle that holds its state, the only exception to "ARM on a latching switch".
     // The core is no lock: every rule below is a check of what the cells hold.
-    const place = armPlace(template, cells);
+    // ARM on a step of a knob or slider counts as well (layout.knobArm); any position that holds itself is fine.
+    const knobArm = (layout && layout.knobArm) || [];
+    const place = armPlace(template, cells, knobArm);
+    armPositions += knobArm.length;
     const pair = place && place.pair;
     const onPair = (sw, cell) => Boolean(pair) && pair.includes(sw) && Boolean(cell);
     for (const sw of Object.keys(cells)) {
@@ -93,8 +108,12 @@ export function validateStage(template, profile, stage, overrides = {}, layout =
                     }
                 } else if (id === BOX.ARM) {
                     armPositions++;
-                    if (!isLatching(element)) {
-                        out.push({ level: 'error', code: 'ARM_NOT_LATCHING', text: `ARM on ${sw} (${element.type}): ARM must sit on a latching 2- or 3-position switch` });
+                    if (!isLatching(element) && element.type !== '6pos') {
+                        out.push({ level: 'error', code: 'ARM_NOT_LATCHING', text: `ARM on ${sw} (${element.type}): ARM must sit on an element that holds its position (switch, knob or slider) or on a pair of push buttons` });
+                    }
+                    // The channel of a multi-position switch does not carry its ARM, so validateRanges() cannot see it
+                    if (element.type === '6pos' && ids.length > 1) {
+                        out.push({ level: 'error', code: 'OVERLAP_ARM', text: `ARM shares a position of ${sw} with ${ids.filter((other) => other !== BOX.ARM).map(name).join(', ')}: arming must not switch another mode` });
                     }
                 } else if (LATCH_REQUIRED.includes(id) && !isLatching(element) && !element.holds) {
                     out.push({ level: 'warn', code: 'NEEDS_LATCHING', text: `${name(id)} on ${sw} (${element.type}) does not hold its state; use a latching switch` });
@@ -103,8 +122,17 @@ export function validateStage(template, profile, stage, overrides = {}, layout =
         });
     }
     if (armPositions !== 1) {
-        out.push({ level: 'error', code: 'ARM_COUNT', text: `ARM is assigned to ${armPositions} positions; it must be exactly one` });
+        out.push({ level: 'error', code: 'ARM_COUNT', text: armCountText(template, cells, knobArm) });
     }
+    // By hand the pilot can set up neither the arm lock nor a channel that arms in this one step (customRadios.js
+    // transcribeRows()). An Ethos row has no EdgeTX file, but a model with the lock (ethosModel.js)
+    if (place && place.stepped && template.noModelFile && !template.ethos) {
+        out.push({
+            level: 'error', code: 'ARM_NO_MODEL_FILE',
+            text: `ARM on ${place.sw} needs the arm lock of the model file, and this radio has no model file. Put ARM on a 2- or 3-position switch that stays in place`,
+        });
+    }
+    if (place && place.stepped) out.push(...armTuneFindings(place.sw, switchModes(cells, place.sw)));
     // The pair's channel carries the arm lock's output, not the buttons: the pressed position of both is ARM alone, the
     // released one free (a mode there would follow armed / disarmed, not the button).
     if (pair) {
@@ -164,7 +192,8 @@ export function validateStage(template, profile, stage, overrides = {}, layout =
     }
 
     // Every position's output must sit inside its own range with a margin.
-    for (const sw of new Set(built.ranges.map((r) => r.sw))) {
+    // (ARM on an element with steps does not come from its position but from the arm lock)
+    for (const sw of new Set(built.ranges.filter((r) => built.channels[r.sw] === r.channel).map((r) => r.sw))) {
         const element = elements.get(sw);
         const us = positionMicros(element);
         positionRanges(element).forEach((r, p) => {

@@ -11,7 +11,7 @@ import {
     TEMPLATES, PROFILES, ACRO, modeById, modeName, isSwitch,
     buildModeRanges, toFcModeRanges, validateStage, validateProfile, generateEdgetxModel,
     MAX_MODE_ACTIVATION_CONDITION_COUNT, FIRST_AUX_CHANNEL, DEFAULT_RCMAP, DEFAULT_MODEL_NAME,
-    generatePresetModel, PRESET_STAGE, resolveAssignment, armPlace, RC_CHANNEL_COUNT, WIZARD_PLATFORMS,
+    generatePresetModel, PRESET_STAGE, resolveAssignment, armPlace, ARM_CHANNEL_KEY, RC_CHANNEL_COUNT, WIZARD_PLATFORMS,
 } from './radioSetup/index.js';
 import { isObject } from './radioSetup/util.js';
 
@@ -210,6 +210,14 @@ export function previewRanges(ranges) {
 
 const hasError = (findings) => findings.some((f) => f.level === 'error');
 
+// Row fields of an element with steps that carries ARM (radioSetup.js armPlace() stepped): channels = the ARM channel and the
+// element's own; without an own one channel is the ARM channel and armOnly the ARM position, since that channel only tells
+// armed or not. arm: { pos, channel }, null = no ARM there; own: the element's channel or null.
+export function steppedArm(arm, own) {
+    if (!arm) return {};
+    return own ? { channels: [own, arm.channel].sort((a, b) => a - b) } : { channel: arm.channel, channels: [arm.channel], armOnly: arm.pos };
+}
+
 // Everything the panel shows for a transmitter and its overrides. stage: CUSTOM_STAGE for a Custom
 // model, the stage of a preset (PRESET_STAGE) for its view.
 //   rows:     one per switch; switches with a channel first (by channel), then the free ones in
@@ -226,12 +234,13 @@ export function buildWizardView({ transmitter, stage = CUSTOM_STAGE, overrides =
         throw new Error(`Unknown transmitter "${transmitter}"`);
     }
     const built = buildModeRanges(template, profile, stage, overrides, layout);
-    const place = armPlace(template, built.assignment.cells);
+    const place = armPlace(template, built.assignment.cells, (layout && layout.knobArm) || []);
     const pair = place && place.pair;
     const rows = template.inventory.filter(isSwitch).map((element, order) => ({
         sw: element.name,
         type: element.type,
         channel: built.channels[element.name] || null,
+        ...steppedArm(place && place.stepped && place.sw === element.name ? { pos: place.pos, channel: built.channels[ARM_CHANNEL_KEY] } : null, built.channels[element.name] || null),
         order,
         cells: element.positions.map((label, pos) => {
             const cell = built.assignment.cells[element.name][pos];
@@ -393,7 +402,7 @@ function finishExport(result, rcmap, extra = []) {
 //   reservedChannels: RC channels of the Servo Wizard (radioPlan().rcChannels), never used.
 //   voice:            announce the flight modes (EdgeTX standard sound pack, English).
 //   rcMap, existingFiles, modelName: as for edgetxExport().
-//   knobs:            assigned knobs and sliders, as for generatePresetModel().
+//   knobs, knobArm:   assigned knobs and sliders and their ARM steps, as for generatePresetModel().
 //   board:            as for edgetxExport().
 //   arming:           { airplane, motorStop, autoArm } of the FC for the button chain, null = not read (generatePresetModel).
 //   changes:          the pilot's switch changes on the preset (presetCellChanges()), {} = the preset as it is.
@@ -402,11 +411,11 @@ function finishExport(result, rcmap, extra = []) {
 // ranges), null without, and chain: { button, commands }, null without.
 export function presetExport({
     transmitter, preset, reservedChannels = [], voice = false, rcMap = null, existingFiles = [], modelName = '', knobs = [], board = null,
-    arming = null, changes = {}, knownIds = null,
+    arming = null, changes = {}, knownIds = null, knobArm = [],
 }) {
     const rcmap = rcMapToString(rcMap);
     const result = generatePresetModel({
-        template: TEMPLATES[transmitter], preset, reservedChannels, voice, rcmap: rcmap || DEFAULT_RCMAP, existingFiles, knobs, board, arming, changes, knownIds,
+        template: TEMPLATES[transmitter], preset, reservedChannels, voice, rcmap: rcmap || DEFAULT_RCMAP, existingFiles, knobs, board, arming, changes, knownIds, knobArm,
         modelName: String(modelName || '').trim() || DEFAULT_MODEL_NAME,
     });
     const { findings, file } = finishExport(result, rcmap);

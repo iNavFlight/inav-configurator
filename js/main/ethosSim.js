@@ -204,8 +204,8 @@ export function createEthosSim(deps) {
             if (!cache.ok) return cache;
             verified = null;
             const answer = await runChild(cache, {
-                board: target, file, patch: { name: patch.name, mixes: patch.mixes },
-                steps: steps.map((s) => ({ switches: s.switches, analogs: s.analogs })),
+                board: target, file, patch: { name: patch.name, mixes: patch.mixes, ...(patch.logicSwitches ? { logicSwitches: patch.logicSwitches } : {}) },
+                steps: steps.map((s) => ({ switches: s.switches, analogs: s.analogs, ...(s.wait ? { wait: s.wait } : {}) })),
             });
             if (!answer || answer.type !== 'result') {
                 return fail(answer && answer.timeout ? 'TIMEOUT' : 'SIMULATOR', { message: answer && answer.message });

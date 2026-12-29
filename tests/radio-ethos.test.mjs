@@ -466,7 +466,7 @@ describe('tab: the actions with an Ethos row', () => {
             setRadioWizardLink: (n) => { h.link = n; }, radioWizardLink: { id: 12 }, radioWizardVideo: null, GUI: { log() {} },
             window: { electronAPI: { showOpenDialog: async () => ({ canceled: false, filePaths: ['/x/f.inavradio.json'] }), readFile: async () => ({ error: false, data: file }) } },
             radioWizardPlainMessage: text, radioWizardNotice: async (title, what) => { h.notices.push(what); },
-            setRadioWizardAssignment: (s) => { h.set = s; },
+            setRadioWizardAssignment: (s) => { h.set = s; }, radioWizardArmNotice: async () => {},
         }, 'loadRadioWizardFromFile')('Load Model File from File');
         assert.deepEqual([h.set.transmitter, h.notices, h.link], ['x20', [], 12]);
     });

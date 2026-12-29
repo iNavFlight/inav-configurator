@@ -27,16 +27,35 @@ export function armPair(profile) {
     return Array.isArray(pair) && pair.length === 2 ? pair : null;
 }
 
+// channelMap()'s name for the ARM channel while ARM sits on an element with steps (armPlace() stepped): that channel carries
+// the arm lock's output and belongs to no switch.
+export const ARM_CHANNEL_KEY = 'ARM';
+
+const armCells = (template, cells) => template.inventory.flatMap((element) => (cells[element.name] || [])
+    .flatMap((cell, pos) => (cell && cellModes(cell.value).includes(BOX.ARM) ? [{ sw: element.name, pos, element }] : [])));
+
+// Text of the error ARM_COUNT, for ARM on no place or on several that are no pair (or on one button of a preset's pair)
+export function armCountText(template, cells, knobArm = []) {
+    const at = [...armCells(template, cells), ...knobArm].map(({ sw }) => sw);
+    const names = [...new Set(at)];
+    if (!at.length) return 'ARM is assigned to no position; it must be exactly one';
+    if (at.length === 1) return `ARM is left on the push button ${at[0]} alone; it must be on both buttons of a pair or on exactly one other position`;
+    if (names.length === 1) return `ARM is assigned to ${at.length} positions of ${names[0]}; it must be exactly one`;
+    return `ARM is assigned to ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}; it must be exactly one position`;
+}
+
 // Where ARM sits in the cells (resolveAssignment().cells): { sw, pos, pair } or null when it sits on no position or on
 // more than one that do not make a pair. A pair = ARM on the pressed position of exactly two different push buttons and
 // nowhere else (edgetxBasics.js "ARM on a pair of push buttons"); sw / pos name the first of them in inventory order.
+// An element with steps (a multi-position switch, or a knob or slider: knobArm = its ARM steps, knobs.js knobArms(), passed
+// through) gives stepped: true. ExpressLRS sends the ARM channel as one bit, so such an element does not feed it: the
+// radio's arm lock does (edgetxBasics.js "ARM on a step"), and the element's other modes go on a channel of its own.
 // Whether the place is allowed (latching switch, one position) is validate.js's business, not this one's.
-export function armPlace(template, cells) {
-    const at = [];
-    template.inventory.forEach((e) => (cells[e.name] || []).forEach((cell, pos) => {
-        if (cell && cellModes(cell.value).includes(BOX.ARM)) at.push({ sw: e.name, pos, element: e });
-    }));
-    if (at.length === 1) return { sw: at[0].sw, pos: at[0].pos, pair: null };
+export function armPlace(template, cells, knobArm = []) {
+    const at = armCells(template, cells);
+    if (at.length + knobArm.length === 1 && knobArm.length) return { ...knobArm[0], pair: null, stepped: true };
+    if (knobArm.length) return null;
+    if (at.length === 1) return { sw: at[0].sw, pos: at[0].pos, pair: null, ...(at[0].element.type === '6pos' ? { stepped: true } : {}) };
     if (at.length === 2 && at[0].sw !== at[1].sw && at.every((a) => a.element.type === 'momentary' && a.pos === 1)) {
         return { sw: at[0].sw, pos: 1, pair: [at[0].sw, at[1].sw] };
     }
@@ -44,12 +63,13 @@ export function armPlace(template, cells) {
 }
 
 // The switches of the three core roles as the cells have them (the proposal of the profile moved by the pilot):
-//   arm:  armPlace()'s switch, else the proposal's;  pair: armPlace()'s pair, null on a switch
+//   arm:  armPlace()'s switch, else the proposal's;  pair: armPlace()'s pair, null on a switch; stepped: armPlace()'s
+//         place, only there on an element with steps (arm is then no switch that feeds the ARM channel)
 //   stab: the proposal's stabilisation switch while it carries anything (a mode or ACRO), else the first switch with a
 //         stabilisation mode (ANGLE, HORIZON, MANUAL), else null
 //   rth:  the first switch with NAV RTH, else null
-export function coreSwitches(template, profile, cells) {
-    const place = armPlace(template, cells);
+export function coreSwitches(template, profile, cells, knobArm = []) {
+    const place = armPlace(template, cells, knobArm);
     const { ARM, STAB } = profile.core;
     const occupied = (sw) => (cells[sw] || []).some((c) => c && (c.value === ACRO || cellModes(c.value).length > 0));
     const has = (sw, ids) => (cells[sw] || []).some((c) => c && cellModes(c.value).some((id) => ids.includes(id)));
@@ -60,6 +80,7 @@ export function coreSwitches(template, profile, cells) {
         pair: place ? place.pair : null,
         stab,
         rth: switches.find((sw) => has(sw, [BOX.NAV_RTH])) || null,
+        ...(place && place.stepped ? { stepped: place } : {}),
     };
 }
 
@@ -129,8 +150,9 @@ export function resolveAssignment(template, profile, stage, overrides = {}) {
     return { stage, cells, problems };
 }
 
-function switchHasMode(cells, sw) {
-    return (cells[sw] || []).some((c) => c && cellModes(c.value).length > 0);
+// except: a mode that does not count (ARM on an element with steps takes no channel of that element)
+function switchHasMode(cells, sw, except = null) {
+    return (cells[sw] || []).some((c) => c && cellModes(c.value).some((id) => id !== except));
 }
 
 // RC channel per switch (1-based). The core switches come first: ARM switch = first AUX channel (CH5), then the
@@ -147,6 +169,8 @@ function switchHasMode(cells, sw) {
 // its pin, every other one the lowest channel from CH5 on that no pin and (for a switch outside the core) no avoid takes,
 // so the others move around a pin without gaps. A pin on a switch without a channel is not used; a pin on an avoid channel
 // or one two switches share is kept as asked and reported (validate.js CHANNEL_RESERVED / CHANNEL_TAKEN).
+// layout.knobArm: the ARM steps of the knobs and sliders (knobs.js knobArms()), missing = none. With ARM on an element with
+// steps the ARM channel is ARM_CHANNEL_KEY, first in the order; the element has a channel only for its other modes.
 export function channelMap(template, profile, overrides = {}, layout = null) {
     const order = [];
     const add = (sw) => { if (sw && !order.includes(sw)) order.push(sw); };
@@ -154,16 +178,16 @@ export function channelMap(template, profile, overrides = {}, layout = null) {
     const resolved = stages.map((stage) => resolveAssignment(template, profile, stage, overrides).cells);
     // the roles as the first stage has them (the Custom model has one; the stages of a profile share the core, validate.js
     // CORE_DIFFERS)
-    const roles = coreSwitches(template, profile, resolved[0] || resolveAssignment(template, profile, 'none', overrides).cells);
+    const roles = coreSwitches(template, profile, resolved[0] || resolveAssignment(template, profile, 'none', overrides).cells, (layout && layout.knobArm) || []);
     // ARM on a button pair: both buttons share the ARM channel (the arm lock's, edgetxBasics.js), the first one
     // stands for it in the order
     const pair = roles.pair || [];
-    const core = [roles.arm, roles.stab, roles.rth].filter(Boolean);
+    const core = [roles.stepped ? ARM_CHANNEL_KEY : roles.arm, roles.stab, roles.rth].filter(Boolean);
     core.forEach(add);
 
     const used = new Set();
     resolved.forEach((cells) => {
-        Object.keys(cells).forEach((sw) => { if (switchHasMode(cells, sw)) used.add(sw); });
+        Object.keys(cells).forEach((sw) => { if (switchHasMode(cells, sw, roles.stepped ? BOX.ARM : null)) used.add(sw); });
     });
     template.inventory.filter((e) => isSwitch(e) && used.has(e.name) && !pair.includes(e.name)).forEach((e) => add(e.name));
 
@@ -191,6 +215,15 @@ export function buildModeRanges(template, profile, stage, overrides = {}, layout
     const channels = channelMap(template, profile, overrides, layout);
     const elements = switchMap(template);
     const ranges = [];
+    // ARM on an element with steps: the arm lock's two levels, as on a 2-position switch
+    const place = armPlace(template, assignment.cells, (layout && layout.knobArm) || []);
+    const stepped = Boolean(place && place.stepped);
+    if (stepped) {
+        ranges.push({
+            id: BOX.ARM, auxChannelIndex: channels[ARM_CHANNEL_KEY] - FIRST_AUX_CHANNEL, range: { start: 1500, end: 2100 },
+            channel: channels[ARM_CHANNEL_KEY], sw: place.sw, fromPos: place.pos, toPos: place.pos,
+        });
+    }
 
     for (const sw of Object.keys(channels)) {
         const cells = assignment.cells[sw];
@@ -201,6 +234,7 @@ export function buildModeRanges(template, profile, stage, overrides = {}, layout
         cells.forEach((c) => { if (c) cellModes(c.value).forEach((id) => { if (!ids.includes(id)) ids.push(id); }); });
 
         for (const id of ids) {
+            if (stepped && id === BOX.ARM) continue;
             let p = 0;
             while (p < cells.length) {
                 if (!cells[p] || !cellModes(cells[p].value).includes(id)) { p++; continue; }

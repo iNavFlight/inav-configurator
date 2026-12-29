@@ -29,7 +29,7 @@ import {
     DEFAULT_RADIO_ID, CUSTOM_RADIO_STORE_KEY, CUSTOM_RADIO_DRAFT_STORE_KEY, isCustomRadio, normalizeCustomRadios, registerCustomRadios,
     customRadioStoreValue, transcribeRows, registerRowTemplates, templateWithoutPresets, moveRadioElement, PRESETS,
     FIRST_AUX_CHANNEL, ETHOS_RADIOS, isEthosRadio, DEFAULT_RCMAP,
-    ETHOS_RELEASE, ETHOS_MIN_FIRMWARE, ethosRowTargets, ethosModel, nextEthosModelFile, offeredVariants,
+    ETHOS_RELEASE, ETHOS_MIN_FIRMWARE, ethosRowTargets, ethosModel, nextEthosModelFile, offeredVariants, armKnobs,
 } from './../js/radioSetup/index.js';
 import {
     AVATAR_POSITIONS_STORE_KEY, normalizeAvatarPositions, positionsOf, setElementPlace, movablePositions, withMovablePositions,
@@ -50,6 +50,7 @@ import {
 import { LINK_IDS, linkOf, normalizeLink } from './../js/radioWizardLink';
 import {
     modeGroups, editKey, openControl, applyControl, applyLoaded, presetChangesOf, withPresetChanges, presetToCustom, presetEditVerdict, reverseValues,
+    armOnSlowElement, armNoticeDue,
 } from './../js/radioWizardEdit';
 import {
     RADIO_WIZARD_CUSTOM_STORE_KEY, normalizeCustomModels, customStoreValue, linkCustoms, linkedModel, linkedPreset, modelUnsaved, lostChanges,
@@ -1535,6 +1536,14 @@ function radioWizardNotice(title, { error, ...options }) {
     }).closed;
 }
 
+// After a change of the assignment that put ARM on a slider, pot or 6-position switch (js/radioWizardEdit.js armNoticeDue()):
+// a note to read, the assignment stands. before: armOnSlowElement() ahead of the change, [] for a loaded model file
+async function radioWizardArmNotice(before) {
+    if (radioWizardShown && armNoticeDue(before, radioWizardAssignment())) {
+        await radioWizardNotice(radioWizardPlainMessage('auxiliaryRadioWizardArmSlowTitle'), { intro: radioWizardPlainMessage('auxiliaryRadioWizardArmSlow') });
+    }
+}
+
 // Something is running: no button, ends with close().
 function radioWizardProgress(title, text) {
     return radioWizardDialog({ title: title, intro: text });
@@ -2146,12 +2155,14 @@ async function loadRadioWizardFromFile(title) {
     if (result.dropped) {
         await radioWizardNotice(title, { error: radioWizardPlainMessage('auxiliaryRadioWizardModelFileDropped') });
     }
+    await radioWizardArmNotice([]);
 }
 
 function renderRadioWizardTable(view, preset) {
     const maxPositions = Math.max(1, ...view.rows.concat(view.knobs).map(function (row) { return row.cells.length; }));
     $('.tab-auxiliary .radio-wizard-positions').attr('colspan', maxPositions);
-    const $body = $('.tab-auxiliary .radio-wizard-assignment tbody').empty();
+    // Only the table itself: jQuery fills several targets with copies, and a copied select shows its first option
+    const $body = $('.tab-auxiliary .radio-wizard-expandable .radio-wizard-assignment tbody').empty();
     view.rows.forEach(function (row) {
         const channels = row.channels || (row.channel ? [row.channel] : []);
         // a chain button without a channel works on the radio itself: its hint instead of "-"
@@ -2188,7 +2199,7 @@ function renderRadioWizardTable(view, preset) {
     const knobs = radioWizardKnobs[radioWizardTemplateId()];
     view.knobs.forEach(function (knob) {
         const $tr = $('<tr>').toggleClass('radio-wizard-unused', !knob.channel);
-        $tr.append($('<td>').text(knob.channel ? 'CH' + knob.channel : '-'));
+        $tr.append($('<td>').text((knob.channels || [knob.channel]).map(function (c) { return c ? 'CH' + c : '-'; }).join(', ')));
         $tr.append($('<td>').text(knob.sw));
         // The knob a preset takes itself (the OSD layouts on S1): its steps like the locked cells of a switch
         if (knob.locked) {
@@ -2265,9 +2276,11 @@ function setRadioWizardCell(sw, pos, encoded) {
     if (!tx || wizardModelPreset(radioWizardModel)) {
         return;
     }
+    const armBefore = armOnSlowElement(radioWizardAssignment());
     radioWizardSetup.overrides[tx] = setCellOverride(TEMPLATES[tx], PROFILES[tx], radioWizardSetup.overrides[tx], sw, pos, encoded);
     saveRadioWizardSetup();
     renderRadioWizard();
+    radioWizardArmNotice(armBefore);
 }
 
 // What a channel of the servo rules moves: "Spoiler (CH9)" while the Servo Wizard's plan fits the FC,
@@ -2300,11 +2313,13 @@ function setRadioWizardKnob(name, pos, value) {
     if (!tx) {
         return;
     }
+    const armBefore = armOnSlowElement(radioWizardAssignment());
     radioWizardKnobs[tx] = pos === undefined
         ? setKnob(TEMPLATES[tx], radioWizardKnobs[tx], name, value, radioWizardKnobServoChannels)
         : setKnobStep(TEMPLATES[tx], radioWizardKnobs[tx], name, pos, value);
     saveRadioWizardKnobs();
     renderRadioWizard();
+    radioWizardArmNotice(armBefore);
 }
 
 // "Edit Physical Switch Positions" (while on "Done", in the same button) between the front and the shoulder drawing,
@@ -2506,6 +2521,7 @@ async function openRadioWizardControl(sw) {
         return;
     }
     if (answer === true) {
+        const armBefore = armOnSlowElement(radioWizardAssignment());
         const result = applyControl(radioWizardAssignment(), control, control.kind === 'knob' ? draft : values, channel, radioWizardOfferedIds());
         if (result.status === 'changed' && control.kind === 'switch' && wizardModelPreset(radioWizardModel)) {
             await takeRadioWizardPresetEdit(sw, result.state);
@@ -2513,6 +2529,7 @@ async function openRadioWizardControl(sw) {
         }
         if (result.status === 'changed') {
             setRadioWizardAssignment(result.state);
+            await radioWizardArmNotice(armBefore);
         } else if (result.status === 'stale') {
             radioWizardNotice(sw, { error: radioWizardPlainMessage('auxiliaryRadioWizardControlStale') });
             return;
@@ -2528,6 +2545,7 @@ async function openRadioWizardControl(sw) {
 // Judged with every box offered: the changes stay for the next FC, which may offer NAV LAUNCH.
 async function takeRadioWizardPresetEdit(sw, next) {
     const before = radioWizardAssignment();
+    const armBefore = armOnSlowElement(before);
     const tx = radioWizardTemplateId();
     const preset = wizardModelPreset(radioWizardModel);
     const findingsOf = function (state) {
@@ -2538,6 +2556,7 @@ async function takeRadioWizardPresetEdit(sw, next) {
     const verdict = presetEditVerdict(findingsOf(before), findingsOf(next));
     if (verdict.kind === 'ok') {
         setRadioWizardAssignment(next);
+        await radioWizardArmNotice(armBefore);
         focusRadioWizardControl(sw);
         return;
     }
@@ -2558,6 +2577,7 @@ async function takeRadioWizardPresetEdit(sw, next) {
     const custom = presetToCustom(next, radioWizardOfferedIds());
     if (custom) {
         setRadioWizardAssignment(withPresetChanges(custom, tx, preset, presetChangesOf(before, tx, preset)));
+        await radioWizardArmNotice(armBefore);
     }
 }
 
@@ -3609,6 +3629,7 @@ async function loadRadioWizardFromRadio(title) {
     const next = editKey(radioWizardAssignment()) === opened ? (own ? applyLoadedCustom : applyLoaded)(radioWizardAssignment(), result, board) : null;
     if (next) {
         setRadioWizardAssignment(next);
+        await radioWizardArmNotice([]);
     } else {
         radioWizardNotice(title, { error: radioWizardPlainMessage('auxiliaryRadioWizardControlStale') });
     }
@@ -3632,14 +3653,14 @@ function radioWizardLoadInput(modelText, radioText) {
         // other settings of launch mode and servo trim (offeredVariants()): the radio may have been written before a change
         presets: function (templateId) {
             const offered = radioWizardOfferedIds();
-            const candidates = function (preset, changes) {
+            const candidates = function (preset, changes, knobs = {}) {
                 return offeredVariants(offered).map(function (knownIds) { return {
                     preset: preset,
                     changes: changes,
-                    // Without knobs: they are the pilot's own and decide nothing about a preset
+                    // Without knobs: they are the pilot's own and decide nothing about a preset; except where ARM sits on one
                     wizard: function (id) {
                         const model = function (ids) {
-                            return radioWizardPresetModel(preset, { ...radioWizardModelInput(id), knobs: {}, existingFiles: [], changes: changes, knownIds: ids }).edgetx;
+                            return radioWizardPresetModel(preset, { ...radioWizardModelInput(id), knobs: knobs, existingFiles: [], changes: changes, knownIds: ids }).edgetx;
                         };
                         const edgetx = model(knownIds);
                         // the preview shows what the wizard shows afterwards: the preset for this FC
@@ -3649,15 +3670,16 @@ function radioWizardLoadInput(modelText, radioText) {
                 }; });
             };
             const changed = [];
-            const add = function (preset, changes) {
-                if (Object.keys(changes).length > 0 && !changed.some(function (c) { return c.preset === preset && JSON.stringify(c.changes) === JSON.stringify(changes); })) {
-                    changed.push({ preset: preset, changes: changes });
+            const add = function (preset, changes, knobs) {
+                const own = { preset: preset, changes: changes, knobs: armKnobs(TEMPLATES[templateId], knobs) };
+                if (Object.keys(changes).length > 0 && !changed.some(function (c) { return JSON.stringify(c) === JSON.stringify(own); })) {
+                    changed.push(own);
                 }
             };
-            PRESETS.forEach(function (preset) { add(preset, presetChangesOf(radioWizardAssignment(), templateId, preset)); });
-            (radioWizardCustoms[templateId] || []).forEach(function (entry) { if (entry.preset) { add(entry.preset, entry.changes || {}); } });
+            PRESETS.forEach(function (preset) { add(preset, presetChangesOf(radioWizardAssignment(), templateId, preset), radioWizardKnobs[templateId]); });
+            (radioWizardCustoms[templateId] || []).forEach(function (entry) { if (entry.preset) { add(entry.preset, entry.changes || {}, entry.knobs); } });
             return PRESETS.flatMap(function (preset) { return candidates(preset, {}); })
-                .concat(changed.flatMap(function (c) { return candidates(c.preset, c.changes); }));
+                .concat(changed.flatMap(function (c) { return candidates(c.preset, c.changes, c.knobs); }));
         },
     };
 }

@@ -441,9 +441,9 @@ describe('steps: own channel, equal parts of the travel, normal mode ranges', ()
 });
 
 describe('modes that never sit on a knob or slider', () => {
-    test('ARM, NAV RTH, MANUAL, FAILSAFE and what takes over or reverses the controls: not in the choice, not settable, not from the store', () => {
+    test('NAV RTH, MANUAL, FAILSAFE and what takes over or reverses the controls: not in the choice, not settable, not from the store', () => {
         // permanent ids, fc_msp_box.c: 50 MSP RC OVERRIDE, 52 TURTLE, 62 MIXER PROFILE 2, 63 MIXER TRANSITION, 72 THRUST REVERSE
-        const forbidden = [0, 10, 12, 27, 50, 52, 62, 63, 72];
+        const forbidden = [10, 12, 27, 50, 52, 62, 63, 72];
         assert.deepEqual([...KNOB_FORBIDDEN_MODES].sort((x, y) => x - y), forbidden);
         const offered = modeGroups(MODES.map(({ id, name }) => ({ id, name, section: 'all' })), { knob: true })[0].modes.map((m) => Number(m.value));
         assert.deepEqual(offered, MODES.map((m) => m.id).filter((id) => !forbidden.includes(id)));
@@ -535,6 +535,8 @@ describe('one source per channel', () => {
         const template = { ...TEMPLATES.pocket, inventory: TEMPLATES.pocket.inventory.map((e) => (e.name === 'S1' ? { ...e, verified: false } : e)) };
         const find = (knobs) => planKnobs({ template, knobs, servoChannels: [], conditionChannels: [] }).findings.filter((f) => f.level === 'error').map((f) => f.code);
         assert.deepEqual(find({ S1: OSD3 }), ['UNVERIFIED']);
+        // ARM alone wants no channel of the element, but the element all the same
+        assert.deepEqual(find({ S1: { steps: [null, BOX.ARM] } }), ['UNVERIFIED']);
         assert.deepEqual(find({}), []);
     });
 });
@@ -608,6 +610,7 @@ describe('choices', () => {
         knobs = setKnob(t, knobs, 'S1', 'steps4', []);
         assert.deepEqual(knobs, { S1: { steps: [null, OSD_ALT_2, null, null] } });
         assert.deepEqual(setKnobStep(t, knobs, 'S1', 1, ''), { S1: { steps: [null, null, null, null] } });
+        assert.deepEqual(setKnobStep(t, knobs, 'S1', 0, '0'), { S1: { steps: [0, OSD_ALT_2, null, null] } });      // ARM
         [[4, '42'], [-1, '42'], [0.5, '42'], ['0', '42'], [0, '999'], [0, 'x'], [0, null]].forEach(([pos, value]) => assert.deepEqual(setKnobStep(t, knobs, 'S1', pos, value), knobs));
         assert.deepEqual(setKnob(t, knobs, 'S1', '', []), {});
         ['steps1', 'steps7', 'x', null].forEach((value) => assert.deepEqual(setKnob(t, knobs, 'S1', value, []), knobs));

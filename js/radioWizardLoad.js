@@ -419,7 +419,8 @@ function missingOfPreset({ actual, tables, withRanges, needsAll, wizard, linkCha
             return known.get(ch);
         };
     };
-    const bySwitch = (system, id, tableOf) => channelsOf(system, id).filter((ch) => !onlyKnob(tableOf(ch)));
+    // ARM counts wherever it sits: a card that arms with a knob is no preset that arms with a switch
+    const bySwitch = (system, id, tableOf) => channelsOf(system, id).filter((ch) => id === BOX.ARM || !onlyKnob(tableOf(ch)));
     const presetTable = tablesOf(expected);
     const modes = unique(expected.ranges.map((r) => r.id));
     // ON: the mode is on exactly where the preset has it;  OFF: only there, but not everywhere;  OPEN: neither, or not known
@@ -454,7 +455,7 @@ function missingOfPreset({ actual, tables, withRanges, needsAll, wizard, linkCha
     };
     const both = (a, b) => (a === OPEN || b === OPEN ? OPEN : (a === OFF || b === OFF ? OFF : ON));
     const found = modes.map((id) => {
-        // A knob that arms, or does anything else the wizard never puts on one, is no preset
+        // A knob with a mode the wizard never puts on one is no preset
         const onKnob = channelsOf(actual, id).some((ch) => onlyKnob(tables(ch)));
         return needsAll(id) || (onKnob && coreHome(PROFILES[wizard.transmitter], id) && !isKnobMode(id)) ? OPEN
             : both(agrees(actual, tables, id), knobAgrees(actual, tables, id));
@@ -591,8 +592,7 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
     const traceKnob = (id, channel) => {
         const control = tables(channel).controls[0];
         const at = { ids: [id], sw: nameOf(control.id), channel };
-        if (id === BOX.ARM) skip('KNOB_MODE', at);   // never on a knob (knobs.js KNOB_FORBIDDEN_MODES)
-        else if (elementOf(control)) skip('SWITCH_TYPE', { ...at, reason: 'TEMPLATE_TYPE', detail: at.sw });
+        if (elementOf(control)) skip('SWITCH_TYPE', { ...at, reason: 'TEMPLATE_TYPE', detail: at.sw });
         else if (!fits(control)) skip('NOT_IN_WIZARD', at);
         else if (!modeById(id)) skip('MODE_UNKNOWN', at);
         else if (!isKnobMode(id)) skip('KNOB_MODE', at);
@@ -639,6 +639,8 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
                 want(sw, pos, id);
                 // a channel of its own on the card (no second control on it): a channel the wizard can give it
                 const alone = tables(channel).controls.length === 1;
+                // (ARM on a multi-position switch has the ARM channel, not that switch's)
+                if (id === BOX.ARM && elementOf(control).type === '6pos') return;
                 cardChannels.set(sw, unique((cardChannels.get(sw) || []).concat(alone ? channel : null)));
             }
         });

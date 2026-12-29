@@ -2615,7 +2615,7 @@
         "message": "$1 is a different kind of switch on the Ethos radio $3 ($2)."
     },
     "auxiliaryRadioWizardEthos_KNOB_STEPS": {
-        "message": "$1: steps are not available for Ethos radios yet."
+        "message": "$1: steps with other modes than ARM are not available for Ethos radios yet."
     },
     "auxiliaryRadioWizardEthos_KNOB_SOURCE": {
         "message": "$1: its source on the Ethos radio $2 is not known yet."
@@ -2628,6 +2628,9 @@
     },
     "auxiliaryRadioWizardEthos_NO_BASICS": {
         "message": "The Ethos model has no arm lock, flight timer, trim lock or switch warning. Set them up on the radio if you want them."
+    },
+    "auxiliaryRadioWizardEthos_NO_BASICS_ARM_STEP": {
+        "message": "The arm lock of the Ethos model does not check the throttle. After a restart of the radio, also in flight, it arms only once the control has left the ARM step and come back. Until then it sends disarm. The model has no flight timer, trim lock or switch warning. Set them up on the radio if you want them."
     },
     "auxiliaryRadioWizardEthos_RF_NOT_SET": {
         "message": "The model has no RF module settings: set up the internal or external module on the radio before you fly."
@@ -3618,6 +3621,12 @@
     },
     "auxiliaryRadioWizardPresetEditCustom": {
         "message": "Continue as Custom"
+    },
+    "auxiliaryRadioWizardArmSlowTitle": {
+        "message": "For your safety"
+    },
+    "auxiliaryRadioWizardArmSlow": {
+        "message": "Sliders, pots and 6-position switches do not allow the user to quickly disarm in an emergency situation. Use at your own risk. Not recommended."
     },
     "auxiliaryRadioWizardPresetEdit_MODE_CHANNEL": {
         "message": "$1: $2 cannot share the mode channel CH$3, where only one level is on at a time"

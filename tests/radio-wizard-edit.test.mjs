@@ -32,7 +32,7 @@ const viewOf = (s) => {
 const open = (s, sw) => openControl(s, viewOf(s), sw);
 
 describe('modes to choose from', () => {
-    test('what the list of the tab shows, in its categories and order, with its names; ARM on a switch, never on a knob', () => {
+    test('what the list of the tab shows, in its categories and order, with its names; ARM on a switch and on a knob', () => {
         const shown = [
             { id: ARM, name: 'ARM', section: 'Arming' }, { id: BOX.PREARM, name: 'PREARM', section: 'Arming' },
             { id: ANGLE, name: 'ANGLE', section: 'Flight Modes' }, { id: MANUAL, name: 'MANUAL', section: 'Flight Modes' },
@@ -47,7 +47,7 @@ describe('modes to choose from', () => {
         ]);
         // A knob passes through its steps: neither MANUAL nor TURTLE
         assert.deepEqual(modeGroups(shown, { knob: true }).map((g) => g.section), ['Arming', 'Flight Modes', 'Navigation Modes']);
-        assert.deepEqual(modeGroups(shown, { knob: true })[0].modes, [{ value: '51', label: 'PREARM' }]);
+        assert.deepEqual(modeGroups(shown, { knob: true })[0].modes, [{ value: '0', label: 'ARM' }, { value: '51', label: 'PREARM' }]);
         assert.deepEqual(modeGroups(undefined), []);
     });
 

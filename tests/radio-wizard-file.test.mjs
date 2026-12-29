@@ -471,7 +471,7 @@ describe('Load Model from File in the tab', () => {
             setRadioWizardRadios: (list) => { h.added = list; registerCustomRadios(list); }, fillRadioWizardTransmitters: () => {},
             setRadioWizardLink: (v) => { h.link = v; }, $: () => ({ val: () => {} }),
             setRadioWizardAssignment: (s) => { h.set = s; }, GUI: { log: (line) => h.logs.push(line) },
-            filePositionsDiffer, ...placesScope(positions),
+            filePositionsDiffer, ...placesScope(positions), radioWizardArmNotice: async (before) => { h.armNotice = before; },
             saveRadioWizardPositions: (next) => { h.positions = next; }, radioWizardEthosShown: () => false,
         };
         await evaluate([source('radioWizardMovablePositions'), source('radioWizardCancelOr'), source('radioWizardAskDiscard'), source('loadRadioWizardFromFile')], scope, 'loadRadioWizardFromFile')('Load Model from File');
@@ -587,7 +587,7 @@ describe('Load Model from File in the tab: the places', () => {
             radioWizardNotice: async () => {}, radioWizardAsk: async (what) => { h.asks.push(what.intro); return answers.shift() ?? null; },
             setRadioWizardRadios: () => {}, fillRadioWizardTransmitters: () => {}, setRadioWizardLink: () => {}, $: () => ({ val: () => {} }),
             setRadioWizardAssignment: (s) => { h.set = s; }, GUI: { log: () => {} },
-            filePositionsDiffer, ...placesScope(positions),
+            filePositionsDiffer, ...placesScope(positions), radioWizardArmNotice: async (before) => { h.armNotice = before; },
             saveRadioWizardPositions: (next) => { h.positions = next; }, radioWizardEthosShown: () => false,
         };
         await evaluate([source('radioWizardMovablePositions'), source('radioWizardCancelOr'), source('radioWizardAskDiscard'), source('loadRadioWizardFromFile')], scope, 'loadRadioWizardFromFile')('Load Model from File');

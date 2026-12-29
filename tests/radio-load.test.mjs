@@ -246,9 +246,12 @@ describe('the core: only filled in, taken over where the card has it', () => {
         assert.deepEqual([result.overrides, result.channels], [{ SB: { 2: BEEPER }, SF: { 1: null }, SH: { 1: ARM } }, {}]);
         assert.deepEqual([taken(result).filter((t) => t.endsWith(' 0')), added(result)], [['SH Pressed 0'], ['SB Down 13', 'SH Pressed 0']]);
     });
-    test('ARM on a second switch as well: both (ARM_COUNT is the wizard\'s error then); on a knob never', () => {
+    test('ARM on a second switch as well: both (ARM_COUNT is the wizard\'s error then); on a knob where it switches in equal steps', () => {
         const result = own({ 8: 'SB', 9: 'P1' }, [down(ARM, 8), down(ARM, 9)]);
-        assert.deepEqual([left(result), result.overrides], [[['KNOB_MODE', 'S1', null, [ARM], 9, null]], { SB: { 2: ARM } }]);
+        assert.deepEqual([left(result), result.overrides], [[['KNOB_STEPS', 'S1', null, [ARM], 9, null]], { SB: { 2: ARM } }]);
+        // 1500..2100 is the upper half of the travel: step 2 of 2
+        const half = load({ modelText: model({ 6: 'SA', 7: 'SD', 9: 'P1' }), fc: { ranges: CORE_RANGES.slice(1).concat(range(ARM, 9, 1500, 2100)) } });
+        assert.deepEqual([left(half), half.overrides, half.knobs], [[], { SF: { 1: null } }, { S1: { steps: [null, ARM] } }]);
     });
     test('ARM inverted: up arms, as the card has it', () => {
         const result = own({ 5: mix(5, 'SF', '', -100) }, []);

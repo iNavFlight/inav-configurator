@@ -40,6 +40,7 @@ import { BOX, DRASTIC_MODES, modeById } from './modes.js';
 import { TEMPLATES } from './templates.js';
 import { FIRST_AUX_CHANNEL, RC_CHANNEL_COUNT } from './ranges.js';
 import { cellModes } from './radioSetup.js';
+import { armTuneFindings } from './validate.js';
 import { ELRS_SWITCH_LAST_CHANNEL } from './elrs.js';
 import { LEVEL_WEIGHTS, LEVEL_EDGES, checkLevelMargins } from './presets.js';
 
@@ -54,8 +55,9 @@ export const KNOB_SOURCES = Object.freeze({
     boxer: Object.freeze({ S1: 'P1', S2: 'P2' }),      // P3 is the 6POS element
 });
 
-// Never on a knob or slider, whatever the choice or the store says.
-export const KNOB_FORBIDDEN_MODES = Object.freeze([BOX.ARM, BOX.NAV_RTH, BOX.MANUAL, BOX.FAILSAFE, ...DRASTIC_MODES]);
+// Never on a knob or slider, whatever the choice or the store says. ARM is the pilot's to put there: it goes through the
+// arm lock on the ARM channel (edgetxBasics.js "ARM on a step"), not on the knob's own.
+export const KNOB_FORBIDDEN_MODES = Object.freeze([BOX.NAV_RTH, BOX.MANUAL, BOX.FAILSAFE, ...DRASTIC_MODES]);
 
 export const KNOB_STEP_COUNTS = Object.freeze([2, 3, 4, 5, 6]);
 
@@ -111,11 +113,26 @@ export function normalizeKnobs(stored) {
     return Object.fromEntries(Object.entries(TEMPLATES).map(([id, template]) => [id, sanitizeKnobs(template, state[id])]));
 }
 
-// A knob that wants a channel: steps with a mode, or a channel the servo rules read (while they are
-// not read: any channel).
+const hasArm = (entry) => Boolean(entry && entry.steps) && entry.steps.includes(BOX.ARM);
+
+// ARM steps of the assigned knobs and sliders, for armPlace() and layout.knobArm: { sw, pos, source, thresholds } each
+export function knobArms(template, knobs = {}) {
+    const clean = sanitizeKnobs(template, knobs);
+    return templateKnobs(template).flatMap((e) => ((clean[e.name] && clean[e.name].steps) || [])
+        .flatMap((id, pos, steps) => (id === BOX.ARM ? [{ sw: e.name, pos, source: knobSource(template, e), thresholds: stepThresholds(steps.length) }] : [])));
+}
+
+// The assignment with nothing but its ARM steps: the part of it that decides about a preset; {} without one
+export function armKnobs(template, knobs = {}) {
+    return Object.fromEntries(Object.entries(sanitizeKnobs(template, knobs)).filter(([, entry]) => hasArm(entry))
+        .map(([sw, { steps }]) => [sw, { steps: steps.map((id) => (id === BOX.ARM ? id : null)) }]));
+}
+
+// A knob that wants a channel: steps with a mode other than ARM (ARM has the ARM channel), or a channel the servo rules
+// read (while they are not read: any channel).
 function wantsChannel(entry, servoChannels) {
     if (!entry) return false;
-    if (entry.steps) return entry.steps.some((id) => id !== null);
+    if (entry.steps) return entry.steps.some((id) => id !== null && id !== BOX.ARM);
     return servoChannels === null || servoChannels.includes(entry.channel);
 }
 
@@ -145,7 +162,8 @@ const finding = (level, code, text, ...params) => ({ level, code, text, i18n: { 
 //                      null = not read
 //   triggerChannels:   those of them where a proportional knob is an error: Camber, Butterfly, Override
 //                      RC Channel (null = all). Any other condition reading along is only a warning.
-//   takenChannels:     RC channels of the model's switches
+//   takenChannels:     RC channels of the model's switches and of ARM
+// An ARM step is empty on the knob's own channel: ARM and its range come from buildModeRanges() / generatePresetModel().
 // Returns
 //   knobs    one entry per knob: { name, type, entry (or null), channel (null = not mixed), edges }
 //   ranges   mode ranges in the shape of buildModeRanges().ranges
@@ -170,9 +188,11 @@ export function planKnobs({ template, knobs = {}, servoChannels = null, conditio
     } else if (wanting.length && conditionChannels === null) {
         findings.push(finding('error', 'CONDITIONS_UNREAD', 'The logic conditions are not read, so the channels of the knobs and sliders cannot be checked'));
     }
-    wanting.filter((e) => e.verified === false).forEach((e) => {
+    elements.filter((e) => e.verified === false && (wanting.includes(e) || hasArm(clean[e.name]))).forEach((e) => {
         findings.push(finding('error', 'UNVERIFIED', `${e.name} is not verified`, e.name));
     });
+
+    elements.filter((e) => hasArm(clean[e.name])).forEach((e) => findings.push(...armTuneFindings(e.name, clean[e.name].steps)));
 
     // Proportional first: their channels are given by the FC.
     const users = new Set(takenChannels);
@@ -201,7 +221,7 @@ export function planKnobs({ template, knobs = {}, servoChannels = null, conditio
     // Steps: lowest free channel behind the core that no switch, servo rule, logic condition or other knob uses.
     const busy = new Set([...users, ...(servoChannels || []), ...(conditionChannels || [])]);
     wanting.filter((e) => clean[e.name].steps).forEach((e) => {
-        const { steps } = clean[e.name];
+        const steps = clean[e.name].steps.map((id) => (id === BOX.ARM ? null : id));
         let channel = FIRST_KNOB_CHANNEL;
         while (busy.has(channel)) channel++;
         if (channel > RC_CHANNEL_COUNT) {

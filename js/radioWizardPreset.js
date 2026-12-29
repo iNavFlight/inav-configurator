@@ -4,9 +4,9 @@
 // Modes & Radio Wizard panel: which switch feeds which channel, for the avatar, the switch table
 // and the SD card check. Pure: no DOM, no FC, no MSP.
 
-import { TEMPLATES, PROFILES, PRESET_STAGE, EDGETX_BOARDS, BOX, ACRO, findElement, cellModes, resolveAssignment } from './radioSetup/index.js';
+import { TEMPLATES, PROFILES, PRESET_STAGE, EDGETX_BOARDS, BOX, ACRO, findElement, isSwitch, cellModes, resolveAssignment } from './radioSetup/index.js';
 import { CHAIN_COMMANDS, CHAIN_TICKS, modesNotOffered, cellWithout } from './radioSetup/presets.js';
-import { encodeCell, decodeCell, cellText, buildWizardView, presetExport, sanitizeOverrides } from './radioWizardPanel.js';
+import { encodeCell, decodeCell, cellText, buildWizardView, presetExport, sanitizeOverrides, steppedArm } from './radioWizardPanel.js';
 
 // Template element of an EdgeTX switch position as the preset lines name it ("SA1", "SD2",
 // "SW12"): the position digit is the last character. A custom function switch (SW1..SW6) of a
@@ -23,7 +23,7 @@ export function presetElementName(template, position) {
 }
 
 // { element name: [channels, ascending] } of a preset: a direct source feeds its channel, every
-// switch in a line's condition feeds that line's channel. channels: presetExport().channels.
+// switch in a line's condition feeds that line's channel, a multi-position switch with ARM the ARM channel. channels: presetExport().channels.
 export function presetSwitchChannels(templateId, channels) {
     const template = TEMPLATES[templateId];
     const out = {};
@@ -35,6 +35,7 @@ export function presetSwitchChannels(templateId, channels) {
     (channels || []).forEach((c) => {
         if (c.source) add(c.source, c.channel);
         (c.pair || []).forEach((sw) => add(sw, c.channel));
+        if (c.step && isSwitch(findElement(template, c.step))) add(c.step, c.channel);
         (c.lines || []).forEach((l) => (l.when || []).forEach((pos) => add(presetElementName(template, pos), c.channel)));
     });
     Object.keys(out).forEach((name) => out[name].sort((a, b) => a - b));
@@ -59,9 +60,11 @@ export function presetAvatarView(view, channels, chain = null) {
     const bySwitch = presetSwitchChannels(view.transmitter, channels);
     const carried = new Map((channels || []).map((c) => [c.channel, new Set((c.levels || []).flatMap((l) => l.modes))]));
     const armPair = ((channels || []).find((c) => c.role === 'ARM' && Array.isArray(c.pair)) || {}).pair || null;
+    const { step: armStep = null, channel: armChannel = null } = (channels || []).find((c) => c.role === 'ARM' && c.step) || {};
     const rows = view.rows.map((row) => {
         const list = bySwitch[row.sw] || [];
-        const modes = new Set(list.flatMap((ch) => [...(carried.get(ch) || [])]));
+        // ARM is always shown where it is, also while the preset has it on no or on two places (ARM_COUNT)
+        const modes = new Set(list.flatMap((ch) => [...(carried.get(ch) || [])]).concat(BOX.ARM));
         const cells = row.cells.map((cell) => {
             // a button of the ARM pair: pressed ARM with the other one, released nothing. No lock: a change goes
             // through presets.js applyPresetChanges() (ARM moved, or ARM_PAIR for a mode next to the pair)
@@ -76,7 +79,10 @@ export function presetAvatarView(view, channels, chain = null) {
             if (value === decoded) return cell;
             return { ...cell, value: encodeCell(value), text: cellText(value), src: value === null ? null : cell.src };
         });
-        const out = { ...row, cells, channel: list.length ? list[0] : null, channels: list };
+        // ARM on a multi-position switch: the ARM channel tells armed or not; its other modes come first when it has any
+        const own = armStep === row.sw ? list.filter((ch) => ch !== armChannel) : list;
+        const out = { ...row, cells, channel: own.length ? own[0] : null, channels: list };
+        if (armStep === row.sw) Object.assign(out, steppedArm({ pos: row.cells.findIndex((cell) => cellModes(decodeCell(cell.value)).includes(BOX.ARM)), channel: armChannel }, own[0] || null));
         if (chain && chain.button === row.sw) out.chain = { commands: Boolean(chain.commands) };
         return out;
     });

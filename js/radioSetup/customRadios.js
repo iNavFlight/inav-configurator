@@ -271,17 +271,18 @@ export function importRadioYaml(text) {
 const ROLE_MODES = Object.freeze({ ARM: [BOX.ARM], STAB: [BOX.ANGLE, BOX.MANUAL], RTH: [BOX.NAV_RTH] });
 
 // May the element (inventory element) carry the role? The rules of the wizard, where they are:
-//   knobs.js KNOB_FORBIDDEN_MODES  ARM, RTH, MANUAL, FAILSAFE never on a pot or slider
-//   validate.js ARM_NOT_LATCHING    ARM only on a latching 2- or 3-position switch (never on a button)
+//   knobs.js KNOB_FORBIDDEN_MODES  RTH, MANUAL, FAILSAFE never on a pot or slider
+//   ARM                             proposed on a latching 2- or 3-position switch only; an element with steps is the
+//                                   pilot's own choice in the assignment
 //   validate.js STAB_NOT_3POS       the stabilisation switch has three positions
 //   modes.js LATCH_REQUIRED         RTH on a switch that holds its position; a 6-position element would hold, but the
 //                                   arm lock and the basic functions have no EdgeTX position for it, so latching only
 export function coreCandidate(role, element) {
     if (!element || !ROLE_MODES[role]) return false;
+    if (role === 'ARM') return isLatching(element);
     if (isKnob(element)) return ROLE_MODES[role].every((id) => !KNOB_FORBIDDEN_MODES.includes(id));
     if (!isSwitch(element)) return false;
     if (role === 'STAB') return element.type === '3pos';
-    if (role === 'ARM') return isLatching(element);
     return ROLE_MODES[role].every((id) => !LATCH_REQUIRED.includes(id)) || isLatching(element);
 }
 

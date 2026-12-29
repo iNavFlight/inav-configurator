@@ -12,7 +12,7 @@
 //      locateFile, wasmBinary, instantiateWasm or mainScriptUrlOrBlob), its in-memory file system only (MEMFS, no
 //      host folder), /persist/<board>/models created as the firmware expects it
 //   2. default settings and model, start(); base = the model JSON of that default model
-//   3. target = base with the keys of patch (name, mixes); jsonToBin(target, /models/<file>), binToJson back
+//   3. target = base with the keys of patch (name, mixes, logicSwitches); jsonToBin(target, /models/<file>), binToJson back
 //   4. loadModel(<file>): the .bin itself becomes the running model; its JSON
 //   5. steps: switch and analog positions set, the channel outputs read once they hold still
 // Answer: { type: 'result', base, target, readback, running, loaded, bin, outputs, errors } (strings and numbers only, bin
@@ -178,6 +178,7 @@ export async function runSimulator(message) {
     for (const step of steps) {
         (step.switches || []).forEach(([index, value]) => M.ccall('setSwitchPosition', null, ['number', 'number'], [index, value]));
         (step.analogs || []).forEach(([index, value]) => M.ccall('setAnalogPosition', null, ['number', 'number'], [index, value]));
+        if (step.wait) await sleep(step.wait);
         observed.push(await settled());
     }
     return { base, target, readback, running, loaded: loaded || null, bin, outputs: observed, errors: [], log };

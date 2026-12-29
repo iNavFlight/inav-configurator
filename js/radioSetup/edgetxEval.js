@@ -39,6 +39,7 @@ import { divRoundClosest, calc100toRESX } from './elrs.js';
 import { edgetxFunctionGroupValues, edgetxMultiposValues, EDGETX_RESX as RESX } from './ranges.js';
 import { isMap, text, int, indexed, listed } from './edgetxRead.js';
 import { constrain } from '../helpers.js';
+import { ARM_STEP_DELAY, REARM_WINDOW } from './edgetxBasics.js';
 
 const MAX_INT32 = 2 ** 31 - 1;
 const MAX_MIXES = 64;                // x10:918 (YAML_ARRAY mixData), as presets.js
@@ -616,21 +617,92 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
     // AND in either order, none of them with an AND switch, delay or duration (a duration would drop the latch,
     // switches.cpp:636-643). Every other use of STICKY stays a memory that is not computed.
     // The two operands of logical switch <name> ("L5") with this function, null for anything else or one with an AND
-    // switch, delay or duration
-    const lockParts = (name, func) => {
+    // switch, or a delay or duration (0.1 s) outside [min, max]
+    const lockParts = (name, func, delay = [0, 0], duration = [0, 0]) => {
         const m = /^L(\d{1,2})$/.exec(name || '');
         const ls = m ? logical.get(Number(m[1]) - 1) : undefined;
-        if (!isMap(ls) || text(ls, 'func', '') !== func || text(ls, 'andsw', 'NONE') !== 'NONE' || int(ls, 'delay') !== 0
-            || int(ls, 'duration') !== 0 || !follows(ls, 'def', 'func')) return null;
+        const within = (key, [min, max]) => int(ls, key) >= min && int(ls, key) <= max;
+        if (!isMap(ls) || text(ls, 'func', '') !== func || text(ls, 'andsw', 'NONE') !== 'NONE' || !within('delay', delay)
+            || !within('duration', duration) || !follows(ls, 'def', 'func')) return null;
         const d = /^([^,]+),([^,]+)$/.exec(text(ls, 'def', '') || '');
         return d ? [d[1], d[2]] : null;
     };
     const lockEither = (p, test) => Boolean(p) && (test(p[0], p[1]) || test(p[1], p[0]));
     const lockStickDown = (name) => {
         const p = lockParts(name, 'FUNC_VNEG');
-        return Boolean(p) && STICKS.includes(p[0]) && /^-\d{1,3}$/.test(p[1]);
+        return p && STICKS.includes(p[0]) && /^-\d{1,3}$/.test(p[1]) ? p : null;
     };
-    const lockThrottleOk = (name) => lockStickDown(name) || lockEither(lockParts(name, 'FUNC_AND'), (a, b) => lockStickDown(a) && /^!L\d{1,2}$/.test(b));
+    // [stick, n] of "ok", null = none
+    const lockThrottleLow = (name) => {
+        const [a, b] = lockParts(name, 'FUNC_AND') || [];
+        return lockStickDown(name) || (/^!L\d{1,2}$/.test(b) && lockStickDown(a)) || (/^!L\d{1,2}$/.test(a) && lockStickDown(b)) || null;
+    };
+    const lockThrottleOk = (name) => lockThrottleLow(name) !== null;
+
+    // Borders of a step of an analog input as edgetxBasics.js writes them (stepWindow(), innerWindow()): { src, lo, hi } in %,
+    // null = none, for logical switch <name>, else null
+    function stepBorders(name) {
+        const m = /^L(\d{1,2})$/.exec(name || '');
+        const ls = m ? logical.get(Number(m[1]) - 1) : undefined;
+        if (!isMap(ls) || int(ls, 'delay') !== 0 || int(ls, 'duration') !== 0 || !follows(ls, 'def', 'func')) return null;
+        const func = text(ls, 'func', '');
+        const and = text(ls, 'andsw', 'NONE');
+        const d = /^([^,]+),([^,]+)$/.exec(text(ls, 'def', '') || '');
+        if (!d) return null;
+        // the upper border: "not above it" as a switch of its own, or named twice where there is no lower one
+        const above = (raw) => {
+            const upper = /^!L\d{1,2}$/.test(raw) ? stepBorders(raw.slice(1)) : null;
+            return upper && upper.hi === null ? { src: upper.src, lo: null, hi: upper.lo } : null;
+        };
+        if (func === 'FUNC_AND') return and === 'NONE' && d[1] === d[2] ? above(d[1]) : null;
+        if (!['FUNC_VPOS', 'FUNC_VNEG'].includes(func) || !/^-?\d{1,3}$/.test(d[2])) return null;
+        const own = { src: d[1], lo: func === 'FUNC_VPOS' ? Number(d[2]) : null, hi: func === 'FUNC_VNEG' ? Number(d[2]) : null };
+        if (and === 'NONE') return own;
+        const upper = above(and) || stepBorders(and);
+        return func === 'FUNC_VPOS' && upper && upper.src === own.src && upper.lo === null ? { ...own, hi: upper.hi } : null;
+    }
+
+    // Name of the switch "the element is in its ARM step" when logical switch <number> is the "armed" output of the wizard's
+    // arm lock on a step (edgetxBasics.js, "ARM on a step"), else null:
+    //   armed  AND (OR go, armed), outer;  go OR stands, again;  stands AND inner, (OR primed, <window>) (delay);
+    //   again AND inner, flying;  primed AND (OR away, primed), ok;  away AND !outer, ok (delay);  ok as for
+    //   armLockPosition;  flying STICKY (AND armed, <throttle above n>), (AND !armed, !armed);  <window> AND flying,
+    //   !armed (duration, at most REARM_WINDOW): both end with armed;  inner the same button as outer, or the same input with borders inside those of outer
+    // "armed" counts as the step, the pilot is taken to arm the way the lock wants it.
+    function armLockStep(number) {
+        const self = `L${number}`;
+        const holdOf = (name) => {
+            const kept = lockParts(name, 'FUNC_AND');
+            const either = kept && lockParts(kept[0], 'FUNC_OR');
+            return either && either[1] === name ? { set: either[0], while: kept[1] } : null;
+        };
+        const armed = holdOf(self);
+        if (!armed) return null;
+        const outer = armed.while;
+        const go = lockParts(armed.set, 'FUNC_OR');
+        const stands = go && lockParts(go[0], 'FUNC_AND', [ARM_STEP_DELAY, Infinity]);
+        const again = go && lockParts(go[1], 'FUNC_AND');
+        if (!stands || !again || again[0] !== stands[0]) return null;
+        const window = lockParts(stands[1], 'FUNC_OR');
+        const primed = window && holdOf(window[0]);
+        if (!primed || !lockThrottleOk(primed.while)) return null;
+        const away = lockParts(primed.set, 'FUNC_AND', [1, Infinity]);
+        if (!away || away[0] !== `!${outer}` || away[1] !== primed.while) return null;
+        const flying = lockParts(again[1], 'FUNC_STICKY');
+        const airborne = flying && lockParts(flying[0], 'FUNC_AND', [0, 1]);
+        const landed = flying && lockParts(flying[1], 'FUNC_AND', [0, 1]);
+        const fell = lockParts(window[1], 'FUNC_AND', [0, 0], [1, REARM_WINDOW]);
+        const [low, run] = [lockThrottleLow(primed.while), airborne && lockParts(airborne[1], 'FUNC_VPOS')];
+        if (!run || airborne[0] !== self || run[0] !== low[0] || !/^-?\d{1,3}$/.test(run[1]) || Number(run[1]) <= Number(low[1])
+            || !landed || landed.some((name) => name !== `!${self}`) || !fell || fell[0] !== again[1] || fell[1] !== `!${self}`) return null;
+        const step = stands[0];
+        if (step === outer) return /^SW\d2$/.test(outer) ? outer : null;
+        const [wide, narrow] = [stepBorders(outer), stepBorders(step)];
+        const inside = Boolean(wide && narrow) && wide.src === narrow.src && (wide.lo === null) === (narrow.lo === null)
+            && (wide.hi === null) === (narrow.hi === null) && (wide.lo === null || narrow.lo >= wide.lo) && (wide.hi === null || narrow.hi <= wide.hi)
+            && (narrow.lo === null || narrow.hi === null || narrow.lo < narrow.hi);
+        return inside ? outer : null;
+    }
 
     function armLockPosition(number) {
         const parts = lockParts;
@@ -738,7 +810,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
             if (!m) no(/lua\(/.test(def || '') ? 'LUA' : 'UNKNOWN', name);
             // The wizard's arm lock (edgetxBasics.js): "armed" counts as its switch position, the pilot is taken to
             // arm the way the lock wants it (switch off, throttle down, no tuning mode, then on).
-            const lockOn = func === 'FUNC_AND' ? armLockPosition(number) : null;
+            const lockOn = func === 'FUNC_AND' ? armLockPosition(number) || armLockStep(number) : null;
             if (lockOn) return { compute: condition(lockOn) };
             const combine = { FUNC_AND: (a, b) => a && b, FUNC_OR: (a, b) => a || b, FUNC_XOR: (a, b) => a !== b }[func];
             if (combine) {
