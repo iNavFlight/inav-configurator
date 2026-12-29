@@ -51,8 +51,9 @@ const isHoverPlatform = (platform) => [PLATFORM.MULTIROTOR, PLATFORM.TRICOPTER].
  * ramp: of the profile, in ms, 0 where the transition runs without it or without the dynamic mixer.
  * With the one the servo wizard gives a tilt rotor (js/vtolBuild.js TILT_RAMP) the way to hover is
  * shorter: once the motors are up, the airplane profile only half controls it. A longer ramp of the
- * user's own keeps the longer time, or more where it needs it, up to the highest the FC takes. Any
- * other VTOL has the longer time both ways.
+ * user's own keeps the longer time, or more where it needs it, up to the highest the FC takes, in
+ * either profile: else the profile changes before the ramp has ended. Any other VTOL has the longer
+ * time both ways.
  */
 const TRANSITION_TIMER = 50;
 const TILT_TIMER_TO_HOVER = 30;
@@ -61,9 +62,10 @@ const RAMP_PER_TIMER = 80;  // ms of the ramp per 0.1 s of the timer: it ends af
 // The smallest timer for this ramp
 const shortestTimer = (ramp) => Math.ceil(ramp / RAMP_PER_TIMER);
 function transitionTimer(index, ramp) {
-    if (index !== 0 || !ramp) return TRANSITION_TIMER;
+    if (!ramp) return TRANSITION_TIMER;
     const shortest = shortestTimer(ramp);
-    return shortest <= TILT_TIMER_TO_HOVER ? TILT_TIMER_TO_HOVER : Math.min(Math.max(TRANSITION_TIMER, shortest), TIMER_MAX);
+    if (index === 0 && shortest <= TILT_TIMER_TO_HOVER) return TILT_TIMER_TO_HOVER;
+    return Math.min(Math.max(TRANSITION_TIMER, shortest), TIMER_MAX);
 }
 
 // Helper channel: value of each state and the edges of its mode ranges (25 us grid)
