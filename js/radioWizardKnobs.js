@@ -147,7 +147,7 @@ function linkWording(findings, link) {
 // Errors for switches, knobs and preset channels that switch a mode or move a servo above the channels
 // of the link: a mode there would be on all the time, or go on with ARM or a weak link.
 // The channels of the in-flight tuning (Adj P / Adj V of a preset) switch no mode but select and step a PID value on the
-// FC: on a channel that follows ARM or the link they would step it all the time.
+// FC: on a channel that follows ARM or the link they would step it all the time. A switch without a mode counts as well.
 function linkFindings(ranges, mixes, link, tuning = []) {
     const rows = link.system === 'elrs' ? NOT_TRANSMITTED : frskyNotTransmitted(link);
     const rowOf = (channel) => rows.find((row) => channel >= row.first && channel <= row.last);
@@ -170,7 +170,7 @@ function withKnobs(model, plan, linkChannels) {
     const ranges = model.ranges.concat(previewRanges(plan.ranges)).sort((a, b) => a.channel - b.channel || a.start - b.start || a.id - b.id);
     const tuning = (model.channels || []).filter((c) => c.role === 'ADJP' || c.role === 'ADJV').map((c) => ({ sw: c.name, channel: c.channel }));
     const findings = plan.findings.filter((f) => f.code !== 'ELRS_HYBRID' || link.switchModes)
-        .concat(linkFindings(ranges, plan.mixes, link, tuning));
+        .concat(linkFindings(ranges, plan.mixes, link, tuning.concat((model.rows || []).filter((row) => row.channel))));
     return {
         ...model,
         findings: linkWording(model.findings, link).concat(findings),

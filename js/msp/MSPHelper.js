@@ -192,6 +192,10 @@ var mspHelper = (function () {
                 if (mixer_profile !== FC.CONFIG.mixer_profile && FC.CONFIG.mixer_profile !== -1) {
                     profile_changed |= GUI.PROFILES_CHANGED.MIXER;
                 }
+                if (FC.CONFIG.mixer_profile === -1) {
+                    // The Setup tab reads the mixer config before the first status
+                    FC.MIXER_CONFIG.mixerProfile = mixer_profile;
+                }
                 FC.CONFIG.mixer_profile = mixer_profile;
                 GUI.updateStatusBar();
                 if (profile_changed > 0 || wasUninitialized) {
@@ -1529,6 +1533,7 @@ var mspHelper = (function () {
                 FC.MIXER_CONFIG.yawJumpPreventionLimit = data.getUint8(1, true);
                 FC.MIXER_CONFIG.motorStopOnLow = data.getUint8(2, true);
                 FC.MIXER_CONFIG.platformType = data.getInt8(3);
+                FC.MIXER_CONFIG.mixerProfile = FC.CONFIG.mixer_profile;
                 FC.MIXER_CONFIG.hasFlaps = data.getInt8(4);
                 FC.MIXER_CONFIG.appliedMixerPreset = data.getInt16(5, true);
                 FC.MIXER_CONFIG.numberOfMotors = data.getInt8(7);

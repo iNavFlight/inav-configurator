@@ -66,7 +66,6 @@ export function validateRanges(ranges) {
 
 // Every mode on a switch
 export const switchModes = (cells, sw) => (cells[sw] || []).flatMap((cell) => (cell ? cellModes(cell.value) : []));
-const switchCarriesMode = (cells, sw) => switchModes(cells, sw).length > 0;
 
 // Findings for one stage. layout as in channelMap().
 export function validateStage(template, profile, stage, overrides = {}, layout = null) {
@@ -164,10 +163,14 @@ export function validateStage(template, profile, stage, overrides = {}, layout =
         if (list.length > 1) out.push({ level: 'error', code: 'CHANNEL_TAKEN', text: `CH${ch} is given to ${list.join(' and ')}; every switch needs its own channel` });
     });
     Object.keys(built.channels).forEach((sw) => {
-        if (Number.isInteger(pins[sw]) && built.channels[sw] === pins[sw] && ((layout && layout.avoid) || []).includes(pins[sw])) {
+        if (!Number.isInteger(pins[sw])) return;
+        // Without a mode the switch may feed a servo rule or logic condition; that is what such a channel is for
+        if (!(cells[sw] || []).some((cell) => cell)) {
+            out.push({ level: 'info', code: 'CHANNEL_WITHOUT_MODE', text: `${sw} sends CH${pins[sw]} without a mode on it` });
+        } else if (built.channels[sw] === pins[sw] && ((layout && layout.avoid) || []).includes(pins[sw])) {
             out.push({ level: 'error', code: 'CHANNEL_RESERVED', text: `CH${pins[sw]} (${sw}) is read by a servo rule, a glider trigger or a logic condition` });
         }
-        if (Number.isInteger(pins[sw]) && (pins[sw] < FIRST_AUX_CHANNEL || pins[sw] > RC_CHANNEL_COUNT)) {
+        if (pins[sw] < FIRST_AUX_CHANNEL || pins[sw] > RC_CHANNEL_COUNT) {
             out.push({ level: 'error', code: 'BAD_CHANNEL', text: `${sw} is set to CH${pins[sw]}, outside CH${FIRST_AUX_CHANNEL}-CH${RC_CHANNEL_COUNT}` });
         }
     });
@@ -178,7 +181,7 @@ export function validateStage(template, profile, stage, overrides = {}, layout =
         // ExpressLRS sends CH5 as one bit (presets.js, elrs.js): another switch there keeps only its two ends
         const first = Object.keys(built.channels).find((sw) => built.channels[sw] === FIRST_AUX_CHANNEL);
         const element = first && elements.get(first);
-        if (element && element.positions.length > 2 && switchCarriesMode(cells, first)) {
+        if (element && element.positions.length > 2) {
             out.push({ level: 'warn', code: 'CH5_ONE_BIT', text: `${first} sits on CH${FIRST_AUX_CHANNEL}, which ExpressLRS sends as one bit: only its two ends arrive` });
         }
     }

@@ -18,6 +18,8 @@
 //             A row has a template only when every one of its boards is in
 //             TEMPLATE_RADIO_BOARDS of that template (radioSd.js), so the SD card check accepts
 //             it. The X10 row has the id 'horus', the key of its template.
+//   variantOf id of the row this one is the same radio of, with other switches fitted (same board); only on such a row.
+//             Its template is made from that row's (rowTemplates.js variantTemplate()).
 // Left out: mt12, nb4p (surface radios, SURFACE_RADIO); commando8, lr3pro, t8, tlite, tlitef4,
 // xlite (four switches only); h17 (no hand-held transmitter: cockpit controls without gimbals).
 // x9e also covers the x9e-hall build (same FLAVOUR, other sticks).
@@ -149,6 +151,10 @@ export const RADIOS = deepFreeze([
         ['SA:TOGGLE', 'SB:3POS', 'SE:3POS', 'SC:3POS', 'SD:TOGGLE', 'SF:3POS'], ['P1:POT_CENTER', 'P2:POT_CENTER']),
     radio('tx15', 'RadioMaster', 'RadioMaster TX15', 'tx15', 'tx15', true, [['tx15', 'RadioMaster TX15']],
         T15_SWITCHES, ['P1:POT', 'P2:POT']),
+    // With the maker's 3-position switches in place of the buttons SE and SF (sold as a pair and one by one; a radio with
+    // only one of them sends a part of the same values)
+    { ...radio('tx15-3pos', 'RadioMaster', 'RadioMaster TX15 (SE/SF 3-position)', null, 'tx15', true, [['tx15', 'RadioMaster TX15 (SE/SF 3-position)']],
+        T15_SWITCHES.map((s) => (/^S[EF]:/.test(s) ? `${s.slice(0, 2)}:3POS` : s)), ['P1:POT', 'P2:POT']), variantOf: 'tx15' },
     // TX16S, TX16S MKII and TX16S MAX: one housing, the same switches and pots and one EdgeTX target tx16s (EdgeTX
     // v2.12.6 fw.json: a single target 'RadioMaster TX16S'; legacy_names.py:5), so one row with all three names.
     radio('tx16s', 'RadioMaster', 'RadioMaster TX16S / TX16S MKII / TX16S MAX', 'horus', 'x10', true, [['tx16s', 'RadioMaster TX16S / TX16S MKII / TX16S MAX']],
@@ -242,12 +248,14 @@ export function radioById(id) {
 }
 
 // Row of a board as RADIO/radio.yml names it (case-insensitive, surrounding blanks ignored), or
-// null for a board not in the dropdown (unknown or left out, see above).
-export function radioForBoard(board) {
+// null for a board not in the dropdown (unknown or left out, see above). Where a board has several rows (variantOf): the
+// one with the template templateId, else the radio as delivered.
+export function radioForBoard(board, templateId = null) {
     if (typeof board !== 'string') return null;
     const wanted = board.trim().toLowerCase();
     if (!wanted) return null;
-    return RADIOS.find((r) => r.variants.some((v) => v.board === wanted)) || null;
+    const rows = RADIOS.filter((r) => r.variants.some((v) => v.board === wanted));
+    return rows.find((r) => templateId && radioTemplateId(r.id) === templateId) || rows.find((r) => !r.variantOf) || null;
 }
 
 // TEMPLATES key of a row: its own template, else the one made for it (rowTemplates.js); null for an unknown row or a

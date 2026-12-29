@@ -3130,6 +3130,9 @@
     "auxiliaryRadioWizardSdSwitchMissing": {
         "message": "$1 is missing in the radio settings (template: $2)."
     },
+    "auxiliaryRadioWizardSdSwitchNotLatching": {
+        "message": "$1 is set to TOGGLE (a push button) on the radio, but its mode needs a switch that stays where it is put: letting go would switch it back. Put the mode on another switch, or set the switch type in the radio settings if it does stay. Nothing is written to this radio."
+    },
     "auxiliaryRadioWizardSdSwitchDiffersUsed": {
         "message": "$1 is set to $2 on the radio, the template expects $3, and the model uses it. Check the switch type in the radio settings."
     },
@@ -3138,6 +3141,9 @@
     },
     "auxiliaryRadioWizardSdSwitchValuesDiffer": {
         "message": "$1 is set to $2 on the radio, the template expects $3, and the model uses it: the switch would send values the model is not made for. Set the type back in the radio settings or leave $1 out of the assignment; nothing is written to this radio."
+    },
+    "auxiliaryRadioWizardSdOtherRow": {
+        "message": "The switches of this radio fit \"$1\" in the Transmitter list: choose it there and apply again."
     },
     "auxiliaryRadioWizardSdModelBoardMismatch": {
         "message": "The radio is a \"$1\", but the model is made for $2: the function buttons are stored differently there. Choose the matching transmitter; nothing is written to this radio."
@@ -3649,6 +3655,9 @@
     "auxiliaryRadioWizardControlChannelAuto": {
         "message": "Automatic ($1)"
     },
+    "auxiliaryRadioWizardControlChannelNone": {
+        "message": "Automatic (none without a mode)"
+    },
     "auxiliaryRadioWizardControlChannel_servo": {
         "message": "$1 (Servo Wizard)"
     },
@@ -3657,6 +3666,15 @@
     },
     "auxiliaryRadioWizardControlReverse": {
         "message": "Reverse Switch Direction"
+    },
+    "auxiliaryRadioWizardControlVtol": {
+        "message": "Set Up as VTOL Switch"
+    },
+    "auxiliaryRadioWizardVtolNote": {
+        "message": "VTOL: MIXER PROFILE 2 off is the airplane, on is the multirotor (hover). Both modes together are the transition, run by hand: stay there until it is done. Automatic transition is not needed. On a tail sitter without an airspeed sensor leave it off: it may not get back to hover."
+    },
+    "auxiliaryRadioWizardVtolNoteSwapped": {
+        "message": "VTOL: mixer profile 1 is the multirotor here, so MIXER PROFILE 2 off is the multirotor (hover), on is the airplane. MIXER TRANSITION alone is the transition, run by hand: stay there until it is done. Automatic transition is not needed. On a tail sitter without an airspeed sensor leave it off: it may not get back to hover."
     },
     "auxiliaryRadioWizardPresetEdit_SHARED_LEVEL": {
         "message": "$1: $2 uses the level of this position for something else (while a tuning parameter is chosen)"
@@ -3924,6 +3942,12 @@
     },
     "auxiliaryRadioLoadSkipped_KNOB_TRAVEL": {
         "message": "$2 moves CH$3 with another travel or direction than the wizard's model would."
+    },
+    "auxiliaryRadioLoadSkipped_IDLE_CHANNEL": {
+        "message": "$2 also sends CH$3, which switches no mode. The wizard cannot give it this channel, so its model will not send it."
+    },
+    "auxiliaryRadioLoadSkipped_IDLE_REVERSED": {
+        "message": "$2 sends CH$3 the other way round on the radio; the wizard's model sends its positions from low to high."
     },
     "auxiliaryRadioLoadSkipped_SERVO_CHANNEL": {
         "message": "CH$3 moves a servo; the wizard's model will not move it the way this model does."

@@ -13,7 +13,9 @@ import {
     setCellOverride, normalizeWizardSetup, channelChoices, presetsOffered, sanitizeChannelPins, setChannelPin,
 } from '../js/radioWizardPanel.js';
 import { assignmentModel, presetModel } from '../js/radioWizardKnobs.js';
-import { openControl, applyControl, reverseValues, presetEditVerdict } from '../js/radioWizardEdit.js';
+import { evaluate, tabSource } from './helpers/tabSource.mjs';
+import { loadRealMspStack } from './helpers/realMspStack.mjs';
+import { openControl, applyControl, reverseValues, presetEditVerdict, modeGroups, hasVtolMode, vtolOffered, vtolValues } from '../js/radioWizardEdit.js';
 
 const COMMON = { servoChannels: [], conditionChannels: [], triggerChannels: [], linkChannels: 12 };
 const custom = (overrides, more = {}) => assignmentModel({ ...COMMON, transmitter: 'horus', overrides, ...more });
@@ -173,6 +175,60 @@ describe('the pilot\'s own channel of a switch', () => {
         assert.equal(applyControl(next.state, openControl(next.state, custom({}, { pins: { SD: 9 } }).view, 'SD'), {}, '9').status, 'unchanged');
     });
 
+    test('a switch without a mode: no channel by itself, its own one is sent and switches nothing on the FC', () => {
+        const before = custom({}).view;
+        assert.equal(before.rows.find((r) => r.sw === 'SB').channel, null);
+        const { view, edgetx } = custom({}, { pins: { SB: 8 } });
+        assert.equal(view.rows.find((r) => r.sw === 'SB').channel, 8);
+        assert.deepEqual([errors(view.findings), edgetx.ok, view.fcRanges], [[], true, before.fcRanges]);
+        assert.match(edgetx.yaml, / -\r\n {3}destCh: 7\r\n {3}srcRaw: "SB"\r\n {3}weight: 100\r\n/);
+        assert.equal((edgetx.yaml.match(/"SB/g) || []).length - (custom({}).edgetx.yaml.match(/"SB/g) || []).length, 2, 'mix line and channel name only');
+        // the automatic channels go around it, also those of the core
+        const { view: moved } = custom({ SC: { 0: BOX.BEEPER } }, { pins: { SB: 6 } });
+        assert.deepEqual(['SF', 'SA', 'SD', 'SB', 'SC'].map((sw) => moved.rows.find((r) => r.sw === sw).channel), [5, 7, 8, 6, 9]);
+        assert.deepEqual(errors(moved.findings), []);
+    });
+
+    test('a switch without a mode gets past no rule of the channels', () => {
+        const found = (pins, more = {}) => custom({}, { pins, ...more });
+        // CH5: ARM moves on and both warnings of any other switch there come
+        const first = found({ SB: 5 });
+        assert.deepEqual([range(first.view, BOX.ARM)[0][0], codes(first.view.findings).includes('ARM_NOT_FIRST_AUX'), codes(first.view.findings).includes('CH5_ONE_BIT')], [6, true, true]);
+        // for a servo rule or a logic condition is what such a channel is there for; without a mode is said
+        ['servoChannels', 'conditionChannels'].forEach((by) => {
+            const { view, edgetx } = found({ SB: 9 }, { [by]: [9] });
+            assert.deepEqual([errors(view.findings), codes(view.findings).includes('CHANNEL_WITHOUT_MODE'), edgetx.ok], [[], true, true], by);
+        });
+        assert.equal(codes(found({ SD: 9 }).view.findings).includes('CHANNEL_WITHOUT_MODE'), false);
+        // above the channels of the link
+        const beyond = found({ SB: 14 });
+        assert.deepEqual([errors(beyond.view.findings), beyond.edgetx.ok], [['LINK_CHANNELS'], false]);
+        // a mode on a servo channel or one a logic condition reads, a channel shared with another switch: errors, nothing is written
+        [[{ SD: 9 }, { servoChannels: [9] }, 'CHANNEL_RESERVED'], [{ SD: 9 }, { conditionChannels: [9] }, 'CHANNEL_RESERVED'], [{ SB: 8, SC: 8 }, {}, 'CHANNEL_TAKEN'],
+            [{ SB: 6, SA: 6 }, {}, 'CHANNEL_TAKEN']].forEach(([pins, more, code]) => {
+            const { view, edgetx } = found(pins, more);
+            assert.deepEqual([errors(view.findings).includes(code), edgetx.ok], [true, false], JSON.stringify(pins));
+        });
+        // a stepped knob takes the next free channel after it
+        const knob = custom({}, { pins: { SB: 8 }, knobs: { S1: { steps: [BOX.BEEPER, null] } } });
+        assert.equal(knob.view.knobs.find((k) => k.sw === 'S1').channel, 9);
+    });
+
+    test('the dialog offers the channel of a switch without a mode; a preset keeps its shared channels', () => {
+        const state = { transmitter: 'horus', model: 'assignment', setup: normalizeWizardSetup({}), knobs: {}, customs: {} };
+        const dialog = openControl(state, custom({}).view, 'SB');
+        assert.deepEqual([dialog.channel, dialog.pin, dialog.idle], [null, null, true]);
+        assert.equal(openControl(state, custom({}).view, 'SD').idle, false);
+        const next = applyControl(state, dialog, {}, '8');
+        assert.deepEqual([next.status, next.state.setup.channels.horus, next.state.setup.overrides.horus], ['changed', { SB: 8 }, {}]);
+        const again = openControl(next.state, custom({}, { pins: { SB: 8 } }).view, 'SB');
+        assert.deepEqual([again.channel, again.pin, again.idle], [8, 8, true]);
+        assert.deepEqual(applyControl(next.state, again, {}, '').state.setup.channels.horus, {});
+        const preset = { ...state, model: 'flightNav' };
+        const view = presetModel({ ...COMMON, transmitter: 'horus', preset: 'flightNav' }).view;
+        assert.equal(applyControl(preset, openControl(preset, view, 'SG'), {}, '8').status, 'unchanged');
+    });
+
     test('ARM pinned to CH8: its range and the arm lock\'s line on CH8, a warning that ARM is not on CH5', () => {
         const { view, edgetx } = custom({}, { pins: { SF: 8 } });
         assert.deepEqual(range(view, BOX.ARM), [[8, 1500, 2100]]);
@@ -181,6 +237,65 @@ describe('the pilot\'s own channel of a switch', () => {
         assert.deepEqual([view.rows.find((r) => r.sw === 'SA').channel, view.findings.find((f) => f.code === 'CH5_ONE_BIT').level], [5, 'warn']);
         // block line of the lock: MAX REPL to SF Up (-100) on destCh 7 = CH8
         assert.match(edgetx.yaml, / -\r\n {3}destCh: 7\r\n {3}srcRaw: "MAX"\r\n {3}mltpx: REPL\r\n {3}weight: -100\r\n/);
+    });
+});
+
+describe('the switch of a VTOL (inav docs/MixerProfile.md)', () => {
+    const { MIXER_PROFILE_2: P2, MIXER_TRANSITION: TR } = BOX;   // 62, 63
+    const state = { transmitter: 'horus', model: 'assignment', setup: normalizeWizardSetup({}), knobs: {}, customs: {} };
+    const offered = (sw, overrides = {}, ids = null) => { const { view } = custom(overrides); return vtolOffered(openControl(state, view, sw), view, ids); };
+
+    test('Up airplane, Mid both modes, Down profile 2; profiles the other way round: the ends swapped', () => {
+        assert.deepEqual(vtolValues(), { 0: '', 1: '62+63', 2: '62' });
+        assert.deepEqual(vtolValues(true), { 0: '62', 1: '63', 2: '' });
+        const { view } = custom({});
+        const next = applyControl(state, openControl(state, view, 'SB'), vtolValues());
+        assert.equal(next.status, 'changed');
+        const made = custom(next.state.setup.overrides.horus);
+        // SB is the first switch after the core: CH8. The two ranges of profile 2 may be one or two, on from Mid to Down
+        assert.deepEqual([errors(made.view.findings), made.edgetx.ok], [[], true]);
+        assert.deepEqual(range(made.view, TR), [[8, 1250, 1750]]);
+        const on = (id, us) => range(made.view, id).some(([ch, start, end]) => ch === 8 && us >= start && us < end);
+        assert.deepEqual([1000, 1500, 2000].map((us) => [on(P2, us), on(TR, us)]), [[false, false], [true, true], [true, false]]);
+    });
+
+    test('offered on a free 3-position switch, when the FC has both modes and no other switch has them', () => {
+        assert.deepEqual(['SB', 'SC', 'SA', 'SF', 'SH'].map((sw) => offered(sw)), [true, true, false, false, false]);
+        assert.equal(offered('SB', { SB: { 2: BOX.BEEPER } }), false);
+        assert.equal(offered('SB', { SB: { 2: P2 } }), true);
+        assert.equal(offered('SB', { SC: { 2: P2 } }), false);
+        assert.deepEqual([[P2, TR], [P2], []].map((ids) => offered('SB', {}, ids)), [true, false, false]);
+        assert.deepEqual(['', ACRO, '62', '62+63', '13'].map(hasVtolMode), [false, false, true, true, false]);
+    });
+
+    test('the choice of a position has both modes together, a knob has neither', () => {
+        const shown = [{ id: BOX.ANGLE, name: 'ANGLE', section: 'Flight Modes' }, { id: P2, name: 'MIXER PROFILE 2', section: 'VTOL' }, { id: TR, name: 'MIXER TRANSITION', section: 'VTOL' }];
+        assert.deepEqual(modeGroups(shown)[1], { section: 'VTOL', modes: [{ value: '62', label: 'MIXER PROFILE 2' }, { value: '63', label: 'MIXER TRANSITION' },
+            { value: '62+63', label: 'MIXER PROFILE 2 + MIXER TRANSITION' }] });
+        assert.deepEqual(modeGroups(shown.slice(0, 2)).map((g) => g.modes.length), [1, 1]);
+        assert.deepEqual(modeGroups(shown, { knob: true }).map((g) => g.section), ['Flight Modes']);
+    });
+
+    test('which profile is the multirotor, from the profile the platform was read with; the active one follows the switch', () => {
+        const first = (platform, mixerProfile, active = mixerProfile) => evaluate([tabSource('radioWizardMultirotorFirst')], { radioWizardPlatform: () => platform, FC: { CONFIG: { mixer_profile: active }, MIXER_CONFIG: { mixerProfile } } }, 'radioWizardMultirotorFirst()');
+        assert.deepEqual([first('airplane', 0), first('multirotor', 1), first('multirotor', 0), first('airplane', 1), first(null, -1)], [false, false, true, true, false]);
+        assert.deepEqual([first('airplane', 0, 1), first('multirotor', 0, 1), first('airplane', -1, 0)], [false, true, null]);
+    });
+
+    test('the profile of the platform: the one it was read with, also read before the first status (Setup tab)', async () => {
+        const FC = { PIDs: [], CONFIG: { mixer_profile: -1 }, MIXER_CONFIG: { mixerProfile: -1 }, MOTOR_RULES: { setMotorCount() {} }, SERVO_RULES: { setServoCount() {} } };
+        const { mspHelper, MSPCodes, GUI } = await loadRealMspStack(import.meta.url, 'radio-core-edit.test.mjs', 'radio-core-edit-', FC);
+        Object.assign(GUI, { PROFILES_CHANGED: {}, updateStatusBar() {}, updateProfileChange() {} });
+        const receive = (code, length, last) => {
+            const bytes = new Uint8Array(length);
+            bytes[length - 1] = last;
+            mspHelper.processData({ code, message_buffer: bytes.buffer, message_length_expected: length, unsupported: 0, callbacks: [] });
+            return FC.MIXER_CONFIG.mixerProfile;
+        };
+        const status = (profile) => receive(MSPCodes.MSPV2_INAV_STATUS, 22, profile);
+        const mixer = () => receive(MSPCodes.MSP2_INAV_MIXER, 9, 0);
+        // read, first status, the pilot's switch, read again
+        assert.deepEqual([mixer(), status(0), status(1), mixer(), status(0)], [-1, 0, 0, 1, 1]);
     });
 });
 

@@ -21,7 +21,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-    TEMPLATES, PROFILES, RADIOS, BOX, radioTemplateId, radioModelBoard, radioById, normalizeKnobs, generatePresetModel, boardSchema,
+    TEMPLATES, PROFILES, RADIOS, BOX, radioTemplateId, radioModelBoard, radioById, normalizeKnobs, generatePresetModel, boardSchema, radioForBoard, templateForCard,
     registerRowTemplates, unregisterRowTemplates, rowTemplateProblems, templateWithoutPresets, rowPlace, registerCustomRadios,
     normalizeCustomRadios, moveRadioElement,
 } from '../js/radioSetup/index.js';
@@ -31,7 +31,7 @@ import { normalizeWizardSetup } from '../js/radioWizardPanel.js';
 import { normalizeCustomModels, modelChoices } from '../js/radioWizardCustom.js';
 import { normalizeWizardState, wizardModelPreset, RADIO_WIZARD_MODEL_ASSIGNMENT } from '../js/radioWizard.js';
 import { loadRadioModel } from '../js/radioWizardLoad.js';
-import { applyLoaded } from '../js/radioWizardEdit.js';
+import { applyLoaded, latchingSwitches } from '../js/radioWizardEdit.js';
 import { buildAvatarModel, avatarElement } from '../js/radioAvatar.js';
 import { avatarGeometry, renderAvatarSvg } from '../js/radioAvatarSvg.js';
 import {
@@ -161,9 +161,9 @@ describe('templates made for the rows without one', () => {
 
     test('registered again: the same; removed: back to the rows without a template', () => {
         const ids = registerRowTemplates();
-        // 36 EdgeTX rows without a template of their own, then the 10 Ethos rows
-        assert.equal(ids.length, 36 + 10);
-        assert.equal(RADIOS.filter((r) => !r.template).length, 36);
+        // 37 EdgeTX rows without a template of their own, then the 10 Ethos rows
+        assert.equal(ids.length, 37 + 10);
+        assert.equal(RADIOS.filter((r) => !r.template).length, 37);
         unregisterRowTemplates();
         assert.equal(TEMPLATES.t12, undefined);
         assert.equal(PROFILES.t12, undefined);
@@ -173,6 +173,89 @@ describe('templates made for the rows without one', () => {
         assert.deepEqual(Object.keys(TEMPLATES), ['horus', 'gx12', 'pocket', 'tx16smk3', 'tx15', 't15', 'boxer']);
         registerRowTemplates();
         assert.equal(radioTemplateId('t12'), 't12');
+    });
+});
+
+describe('TX15 with 3-position switches for SE and SF (a row of its own)', () => {
+    const TX15 = { SA: '3POS', SB: '3POS', SC: '3POS', SD: '3POS', SE: '2POS', SF: 'TOGGLE' };
+    const card = (change = {}) => radioYml('tx15', { ...TX15, ...change });
+    const BOTH = { SE: '3POS', SF: '3POS' };
+
+    test('the template of the TX15 with SE and SF 3-position: buttons, knobs, board and core as there, no presets', () => {
+        assert.deepEqual(inventory('tx15-3pos'), ['SA:3pos', 'SB:3pos', 'SC:3pos', 'SD:3pos', 'SE:3pos', 'SF:3pos', 'S1:pot<P1', 'S2:pot<P2', 'GR1:6pos', ...TRIMS]);
+        assert.deepEqual([TEMPLATES['tx15-3pos'].edgetxBoard, TEMPLATES['tx15-3pos'].schemaUnchecked, radioModelBoard('tx15-3pos')], ['tx15', undefined, 'tx15']);
+        assert.deepEqual(PROFILES['tx15-3pos'].core, PROFILES.tx15.core);
+        assert.equal(templateWithoutPresets('tx15-3pos'), true);
+        assert.deepEqual(boardSchema('tx15'), { modelBoard: 'tx15', checked: true, family: null });
+        // SE is a lever on the avatar, a push button on the radio as delivered; nothing to place by hand
+        assert.deepEqual(['tx15', 'tx15-3pos'].map((id) => avatarElement(buildAvatarModel(bareView(id)), 'SE').place.form), ['button', undefined]);
+        assert.equal(positionEditKind(TEMPLATES['tx15-3pos']), null);
+    });
+
+    test('modes on all three positions of SE and SF: ranges by hand, the card takes the model', () => {
+        const { view, edgetx } = assignmentModel({
+            transmitter: 'tx15-3pos', overrides: { SE: { 1: BOX.NAV_POSHOLD, 2: BOX.BEEPER }, SF: { 0: BOX.BLACKBOX } }, ...FC_INPUT, modelName: 'X', board: 'tx15',
+        });
+        assert.deepEqual(view.fcRanges.filter((r) => [BOX.NAV_POSHOLD, BOX.BEEPER, BOX.BLACKBOX].includes(r.id)), [
+            { id: BOX.NAV_POSHOLD, auxChannelIndex: 3, range: { start: 1250, end: 1750 } },
+            { id: BOX.BEEPER, auxChannelIndex: 3, range: { start: 1750, end: 2100 } },
+            { id: BOX.BLACKBOX, auxChannelIndex: 4, range: { start: 900, end: 1250 } },
+        ]);
+        assert.deepEqual([edgetx.ok, edgetx.findings.some((f) => f.code === 'SCHEMA_UNCHECKED')], [true, false]);
+        const compare = (id, change) => { const r = compareRadioWithTemplate(TEMPLATES[id], parseRadioYaml(card(change)), { usedSwitches: ['SE', 'SF'] }); return [r.blocked, r.needsConfirm]; };
+        assert.deepEqual([compare('tx15-3pos', BOTH), compare('tx15', BOTH)], [[false, false], [true, false]]);
+        // SF still the push button: ARM on it would go off with the finger
+        const latch = compareRadioWithTemplate(TEMPLATES['tx15-3pos'], parseRadioYaml(card({ SE: '3POS' })), { usedSwitches: ['SF'], latchSwitches: ['SF'] });
+        assert.deepEqual([latch.blocked, latch.findings.map((f) => f.code)], [true, ['BOARD_OK', 'SWITCH_NOT_LATCHING']]);
+        const armed = assignmentModel({ transmitter: 'tx15-3pos', overrides: { SB: { 0: null, 2: null }, SF: { 2: BOX.ARM }, SE: { 1: BOX.BEEPER } }, ...FC_INPUT, modelName: 'X', board: 'tx15' }).view;
+        assert.deepEqual([latchingSwitches(armed).includes('SF'), latchingSwitches(armed).includes('SE')], [true, false]);
+        // only one of them fitted: the other one sends a part of the values, asked and not refused
+        assert.deepEqual([compare('tx15-3pos', { SE: '3POS' }), compare('tx15-3pos', { SF: '3POS' })], [[false, true], [false, true]]);
+    });
+
+    test('the card says which row it is', () => {
+        const row = (change) => templateForCard(parseRadioYaml(card(change)));
+        assert.deepEqual([row({}), row(BOTH), row({ SE: '3POS' }), row({ SF: '3POS' })], ['tx15', 'tx15-3pos', 'tx15-3pos', 'tx15-3pos']);
+        assert.equal(row({ SA: 'NONE', SE: '3POS' }), 'tx15-3pos', 'a switch that fits neither row does not decide');
+        assert.equal(templateForCard(parseRadioYaml(radioYml('t12', {}))), 't12');
+        assert.equal(templateForCard(parseRadioYaml(radioYml('nope', {}))), null);
+        assert.equal(templateForCard(parseRadioYaml('')), null);
+        assert.deepEqual([radioForBoard('tx15', 'tx15-3pos').id, radioForBoard('tx15', 'tx15').id, radioForBoard('t15pro', 'tx15-3pos').id], ['tx15-3pos', 'tx15', 't15pro']);
+    });
+
+    test('Load: a model of such a radio comes back on that row, SE and SF with their middle', () => {
+        const overrides = { SE: { 1: BOX.NAV_POSHOLD, 2: BOX.BEEPER } };
+        const { view, edgetx } = assignmentModel({ transmitter: 'tx15-3pos', overrides, pins: { SF: 10 }, ...FC_INPUT, modelName: 'KIT', board: 'tx15' });
+        const load = (radioText, modelText = edgetx.yaml) => loadRadioModel({
+            modelText, radioText, linkChannels: 12, servoChannels: [], fc: { ranges: view.fcRanges, rcmap: 'AETR', rangeLogic: 'OR', conditions: [] },
+        });
+        const result = load(card(BOTH));
+        assert.deepEqual([result.state, result.templateId, result.model, result.overrides, result.channels, result.skipped], ['done', 'tx15-3pos', 'assignment', overrides, { SF: 10 }, []]);
+        const state = { transmitter: 'horus', model: 'flightNav', setup: normalizeWizardSetup(null), knobs: normalizeKnobs(null), customs: normalizeCustomModels(null) };
+        const next = applyLoaded(state, result, 'tx15');
+        assert.deepEqual([next.transmitter, next.model, next.setup.channels['tx15-3pos']], ['tx15-3pos', 'assignment', { SF: 10 }]);
+        // a function button by itself on a channel: named, as the wizard cannot give it one
+        const button = load(card(BOTH), edgetx.yaml.replace('srcRaw: "SF"', 'srcRaw: "SW6"').replace(/type: 2POS|group: 1/g, (t) => (t === 'group: 1' ? 'group: 0' : 'type: GLOBAL')));
+        assert.deepEqual([button.channels, button.skipped.map((e) => [e.code, e.sw, e.channel])], [{}, [['IDLE_CHANNEL', 'SW6', 10]]]);
+        // as delivered: the TX15 row as before
+        assert.equal(load(card()).templateId, 'tx15');
+    });
+
+    test('a card refused for its switch types names the row that fits', () => {
+        const run = (template, change, transmitter = template) => {
+            const radio = parseRadioYaml(card(change));
+            const compare = compareRadioWithTemplate(TEMPLATES[template], radio, { usedSwitches: ['SE'] });
+            return evaluateParts([tabFunction('radioWizardCardLockText')], {
+                plan: { radio, compare, computed: { radioFindings: [], usedSwitches: ['SE'] }, reasons: [] },
+                radioWizardFindingTexts: (findings) => findings.filter((f) => f.level === 'error').map((f) => f.code),
+                radioWizardPlainMessage: (key, params) => `${key} ${params}`, radioWizardSdText: (r) => r,
+                templateForCard, radioForBoard, compareRadioWithTemplate, TEMPLATES, radioWizardTemplateId: () => template, radioWizardState: { transmitter },
+            }, 'radioWizardCardLockText(plan, { ok: true })');
+        };
+        assert.equal(run('tx15', { SE: '3POS' }), 'SWITCH_VALUES_DIFFER auxiliaryRadioWizardSdOtherRow RadioMaster TX15 (SE/SF 3-position)');
+        assert.equal(run('horus', { SE: '3POS' }), 'BOARD_MISMATCH');
+        // neither row fits: none is named
+        assert.equal(run('tx15', { SE: 'NONE' }).includes('SdOtherRow'), false);
     });
 });
 

@@ -27,7 +27,7 @@ import {
     radioModelBoard, modelBoard, modelRadioBoards, armingOf, planAdjustments, encodeAdjustmentRangeWrite, MAX_ADJUSTMENT_RANGES,
     planOsdLayouts, OSD_NONE, OSD_SCREENS, decodeOsdLayoutCounts, decodeOsdLayout,
     DEFAULT_RADIO_ID, CUSTOM_RADIO_STORE_KEY, CUSTOM_RADIO_DRAFT_STORE_KEY, isCustomRadio, normalizeCustomRadios, registerCustomRadios,
-    customRadioStoreValue, transcribeRows, registerRowTemplates, templateWithoutPresets, moveRadioElement, PRESETS,
+    customRadioStoreValue, transcribeRows, registerRowTemplates, templateForCard, templateWithoutPresets, moveRadioElement, PRESETS,
     FIRST_AUX_CHANNEL, ETHOS_RADIOS, isEthosRadio, DEFAULT_RCMAP,
     ETHOS_RELEASE, ETHOS_MIN_FIRMWARE, ethosRowTargets, ethosModel, nextEthosModelFile, offeredVariants, armKnobs,
 } from './../js/radioSetup/index.js';
@@ -49,7 +49,7 @@ import {
 } from './../js/radioWizardKnobs';
 import { LINK_IDS, linkOf, normalizeLink } from './../js/radioWizardLink';
 import {
-    modeGroups, editKey, openControl, applyControl, applyLoaded, presetChangesOf, withPresetChanges, presetToCustom, presetEditVerdict, reverseValues,
+    modeGroups, editKey, openControl, applyControl, applyLoaded, presetChangesOf, withPresetChanges, presetToCustom, presetEditVerdict, reverseValues, hasVtolMode, latchingSwitches, vtolOffered, vtolValues,
     armOnSlowElement, armNoticeDue,
 } from './../js/radioWizardEdit';
 import {
@@ -2409,6 +2409,17 @@ function renderRadioWizardAvatar(view, presetShown) {
     }
 }
 
+// Whether mixer profile 1 is the multirotor of a VTOL, against the usual order; null = not known. From the profile the
+// platform was read with: the active one follows the pilot's switch, the platform is not read again here.
+function radioWizardMultirotorFirst() {
+    const platform = radioWizardPlatform();
+    if (platform === null) {
+        return false;
+    }
+    const profile = FC.MIXER_CONFIG.mixerProfile;
+    return [0, 1].includes(profile) ? platform === (profile === 1 ? 'airplane' : 'multirotor') : null;
+}
+
 function focusRadioWizardControl(sw) {
     $('.tab-auxiliary .radio-wizard-avatar .editable[tabindex][data-sw="' + sw + '"]')[0]?.focus({ preventScroll: true });
 }
@@ -2445,10 +2456,10 @@ async function openRadioWizardControl(sw) {
             selects[cell.pos] = $choice;
             addRow(symbols[cell.pos], cell.label, $choice).attr('data-pos', cell.pos);
         });
-        // The channel: the pilot's own in a Custom model (automatic by default), read-only in a preset, whose channel
-        // layout is the point of it (the head above says it). Channels of the Servo Wizard and those given to another switch
-        // are shown but not offered.
-        if (!wizardModelPreset(radioWizardModel) && control.channel !== null) {
+        // The channel, also of a switch without a mode: the pilot's own in a Custom model (automatic by default), read-only
+        // in a preset, whose channel layout is the point of it (the head above says it). Channels of the Servo Wizard and
+        // those given to another switch are shown but not offered; a switch without a mode may feed the first ones.
+        if (!wizardModelPreset(radioWizardModel)) {
             const tx = radioWizardTemplateId();
             const pins = (radioWizardSetup.channels || {})[tx] || {};
             const $channel = $('<select>').attr('aria-label', sw + ' ' + i18n.getMessage('auxiliaryRadioWizardControlChannel'));
@@ -2458,30 +2469,48 @@ async function openRadioWizardControl(sw) {
             const avoid = (input.servoChannels || []).concat(input.conditionChannels || [], radioWizardReservedChannels());
             channelChoices({ sw: sw, pins: pins, avoid: avoid, lastChannel: linkOf(radioWizardLink.id).channels, pair: partner ? [sw, partner] : null }).forEach(function (choice) {
                 const text = choice.channel === null
-                    ? radioWizardPlainMessage('auxiliaryRadioWizardControlChannelAuto', ['CH' + control.channel])
+                    ? radioWizardPlainMessage(control.idle ? 'auxiliaryRadioWizardControlChannelNone' : 'auxiliaryRadioWizardControlChannelAuto', ['CH' + control.channel])
                     : (choice.reason ? radioWizardPlainMessage('auxiliaryRadioWizardControlChannel_' + choice.reason, ['CH' + choice.channel]) : 'CH' + choice.channel);
-                $channel.append($('<option>').val(choice.value).text(text).prop('disabled', choice.reason !== null && choice.channel !== control.pin));
+                $channel.append($('<option>').val(choice.value).text(text).prop('disabled', choice.reason !== null && choice.channel !== control.pin && !(choice.reason === 'servo' && control.idle)));
             });
             $channel.val(control.pin === null ? '' : String(control.pin)).on('change', function () { channel = $(this).val(); });
             $('<div class="radio-wizard-control__row">').append($('<span>')).append($('<span>').text(i18n.getMessage('auxiliaryRadioWizardControlChannel')))
                 .append($channel).insertBefore($rows);
         }
-        // Reverse Switch Direction: the choices of the positions in reverse order, taken with OK as one change
-        if (control.reversible) {
-            $('<div class="btn default_btn narrow">').append($('<a href="#">').text(i18n.getMessage('auxiliaryRadioWizardControlReverse')).on('click', function (event) {
+        // Buttons that fill in the choices of all positions, taken with OK as one change
+        const $actions = $('<div class="radio-wizard-control__actions">');
+        const addFill = function (key, choices) {
+            $('<div class="btn default_btn narrow">').append($('<a href="#">').text(i18n.getMessage(key)).on('click', function (event) {
                 event.preventDefault();
-                const reversed = reverseValues(control, values);
-                Object.keys(reversed).forEach(function (pos) {
-                    if (selects[pos]) {
-                        if (!selects[pos].find('option').filter(function () { return $(this).val() === reversed[pos]; }).length) {
-                            selects[pos].append($('<option>').val(reversed[pos]).text(radioWizardCellText(reversed[pos])));
-                        }
-                        selects[pos].val(reversed[pos]);
-                        values[pos] = reversed[pos];
+                const filled = choices();
+                Object.keys(filled).forEach(function (pos) {
+                    if (!selects[pos].find('option').filter(function () { return $(this).val() === filled[pos]; }).length) {
+                        selects[pos].append($('<option>').val(filled[pos]).text(radioWizardCellText(filled[pos])));
                     }
+                    selects[pos].val(filled[pos]);
+                    values[pos] = filled[pos];
                 });
-            })).appendTo($box);
+                showVtolNote();
+            })).appendTo($actions);
+        };
+        // What the two modes of a VTOL do, as long as a position has one of them
+        const multirotorFirst = radioWizardMultirotorFirst();
+        const $vtolNote = $('<p class="note note_spacer">').text(i18n.getMessage(multirotorFirst ? 'auxiliaryRadioWizardVtolNoteSwapped' : 'auxiliaryRadioWizardVtolNote'));
+        const showVtolNote = function () {
+            $vtolNote.toggle(multirotorFirst !== null && Object.values(selects).some(function ($choice) { return hasVtolMode($choice.val()); }));
+        };
+        $rows.on('change', showVtolNote);
+        if (control.reversible) {
+            addFill('auxiliaryRadioWizardControlReverse', function () { return reverseValues(control, values); });
         }
+        if (multirotorFirst !== null && vtolOffered(control, computed.view, radioWizardTab.knownIds)) {
+            addFill('auxiliaryRadioWizardControlVtol', function () { return vtolValues(multirotorFirst); });
+        }
+        if ($actions.children().length > 0) {
+            $actions.appendTo($box);
+        }
+        $vtolNote.appendTo($box);
+        showVtolNote();
     } else {
         const template = TEMPLATES[radioWizardTemplateId()];
         const $what = radioWizardKnobSelect(draft[sw]).attr('aria-label', sw);
@@ -3042,7 +3071,9 @@ function radioWizardCardPlan(info) {
     const radio = info.ok ? parseRadioYaml(info.radioYml) : null;
     // The file is made for the board of the chosen row (radioWizardModelInput()); it goes to no other one
     const modelBoards = modelRadioBoards(template, modelBoard(template, radioModelBoard(radioWizardState.transmitter)));
-    const compare = radio ? compareRadioWithTemplate(template, radio, { usedSwitches: computed.usedSwitches, modelBoards: modelBoards }) : null;
+    const compare = radio ? compareRadioWithTemplate(template, radio, {
+        usedSwitches: computed.usedSwitches, latchSwitches: latchingSwitches(computed.view), modelBoards: modelBoards,
+    }) : null;
     return {
         ...sdWritePlan({ sd: info, compare: compare, edgetx: computed.edgetx }),
         compare: compare, radio: radio, computed: computed, yaml: computed.edgetx.yaml, outdated: computed.outdated,
@@ -3373,6 +3404,12 @@ function radioWizardCardLockText(plan, info) {
         return radioWizardCardProblem(info);
     }
     const errors = radioWizardFindingTexts((plan.compare ? plan.compare.findings : []).concat(plan.computed.radioFindings), true);
+    // The same radio with other switches fitted has a row of its own (radios.js variantOf)
+    const fits = plan.compare && plan.compare.blocked && plan.compare.mismatches.length > 0 ? templateForCard(plan.radio) : null;
+    if (fits && fits !== radioWizardTemplateId()
+        && !compareRadioWithTemplate(TEMPLATES[fits], plan.radio, { usedSwitches: plan.computed.usedSwitches }).blocked) {
+        errors.push(radioWizardPlainMessage('auxiliaryRadioWizardSdOtherRow', [radioForBoard(plan.radio.board, fits).label]));
+    }
     return (errors.length > 0 ? errors : plan.reasons.map(function (reason) { return radioWizardSdText(reason); })).join(' ');
 }
 
@@ -3698,7 +3735,7 @@ function showRadioWizardLoadPreview($preview, result, board) {
             .text(radioWizardPlainMessage('auxiliaryRadioLoadBlocked_' + result.code, [detail])).appendTo($preview);
         return;
     }
-    const radio = radioForBoard(board);
+    const radio = radioForBoard(board, result.templateId);
     if (radio && radio.id !== radioWizardState.transmitter) {
         $('<p class="modal__text">').text(radioWizardPlainMessage('auxiliaryRadioLoadTransmitter', [radio.label])).appendTo($preview);
     }

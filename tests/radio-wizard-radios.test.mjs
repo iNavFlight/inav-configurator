@@ -51,13 +51,13 @@ describe('transmitter dropdown (radios.js)', () => {
         'v12', 'v14', 'v15', 'v16',
         'c14',
         'bumblebee', 'tpro', 'tpros', 'tprov2', 't12', 't12max', 't14', 't15', 't15pro', 't15h7', 't16', 't18h7', 't20', 't22',
-        'boxer', 'gx12', 'gx15', 'pocket', 'tx12', 'tx15', 'tx16s', 'tx16smk3', 'zorro',
+        'boxer', 'gx12', 'gx15', 'pocket', 'tx12', 'tx15', 'tx15-3pos', 'tx16s', 'tx16smk3', 'zorro',
     ];
 
-    test('46 rows in the order of maker and name, ids unique', () => {
-        assert.equal(RADIOS.length, 46);
+    test('47 rows in the order of maker and name, ids unique', () => {
+        assert.equal(RADIOS.length, 47);
         assert.deepEqual(RADIOS.map((r) => r.id), IDS);
-        assert.equal(new Set(IDS).size, 46);
+        assert.equal(new Set(IDS).size, 47);
     });
 
     test('sorted by maker, then name (case-insensitive)', () => {
@@ -72,10 +72,12 @@ describe('transmitter dropdown (radios.js)', () => {
         }
     });
 
-    test('every board in one row only; surface and four-switch radios and cockpit controls left out', () => {
-        const boards = RADIOS.flatMap((r) => r.variants.map((v) => v.board));
+    test('every board in one row only, a row with other switches fitted (variantOf) aside; surface and four-switch radios and cockpit controls left out', () => {
+        const boards = RADIOS.filter((r) => !r.variantOf).flatMap((r) => r.variants.map((v) => v.board));
         assert.equal(boards.length, 53);
         assert.equal(new Set(boards).size, 53);
+        assert.deepEqual(RADIOS.filter((r) => r.variantOf).map((r) => [r.id, r.variantOf, r.variants.map((v) => v.board)]), [['tx15-3pos', 'tx15', ['tx15']]]);
+        assert.equal(radioForBoard('tx15').id, 'tx15');
         ['mt12', 'nb4p', 'commando8', 'lr3pro', 't8', 'tlite', 'tlitef4', 'xlite', 'h17'].forEach((b) => {
             assert.equal(boards.includes(b), false, b);
             assert.equal(radioForBoard(b), null, b);

@@ -70,10 +70,12 @@ export function edgetxValueToMicros(value) {
     return Math.round(EDGETX_PPM_CENTER_US + value / 2);
 }
 
+// What a switch sends per position over a plain mix line (weight 100); 6-position elements carry their own values.
+export const switchValues = (element) => element.edgetxValues || EDGETX_SWITCH_VALUES[element.type];
+
 // Output microseconds of every position of a switch element.
 export function positionMicros(element) {
-    // 6-position elements carry their own values.
-    const values = element.edgetxValues || EDGETX_SWITCH_VALUES[element.type];
+    const values = switchValues(element);
     if (!values || values.length !== element.positions.length) {
         throw new Error(`No EdgeTX output values for ${element.name} (${element.type})`);
     }

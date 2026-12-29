@@ -28,14 +28,18 @@
 //              stabilisation gets no template (rowTemplateProblems()). Without a latching switch left for RTH it gets
 //              one all the same: core.RTH null, no RTH proposed, validate.js NO_RTH warns (RTH is only a warning;
 //              e.g. Jumper T-Pro: SA ARM, SB stabilisation, SC / SD are push buttons).
+// A row that is another one with other switches fitted (radios.js variantOf) keeps that row's hand-made template with its
+// checked board schema, function buttons and core instead (variantTemplate()), also without presets: they are laid out
+// for the switches the radio is delivered with.
 // The Ethos rows (radios.js ETHOS_RADIOS) get such a template as well (ethosTemplate()), for the avatar, the switch table
 // and the Model dropdown, but edgetx null: no model file, no board, no SD card (customRadios.js noModelFile).
 
-import { TEMPLATES } from './templates.js';
+import { TEMPLATES, POS_3 } from './templates.js';
 import { PROFILES } from './profiles.js';
-import { TEMPLATE_RADIO_BOARDS } from './radioSd.js';
-import { RADIOS, ETHOS_RADIOS, setGeneratedTemplateIds } from './radios.js';
-import { customRadioTemplate, customRadioProfile, coreProblems, boardSchema, elementNameProblem, normalizeElements } from './customRadios.js';
+import { TEMPLATE_RADIO_BOARDS, compareRadioWithTemplate } from './radioSd.js';
+import { RADIOS, ETHOS_RADIOS, radioTemplateId, setGeneratedTemplateIds } from './radios.js';
+import { knobSource } from './knobs.js';
+import { isCustomRadioId, customRadioTemplate, customRadioProfile, coreProblems, boardSchema, elementNameProblem, normalizeElements } from './customRadios.js';
 import { radioDrawing } from './drawings/index.js';
 import { deepFreeze } from './util.js';
 
@@ -114,6 +118,41 @@ export function rowTemplate(row, drawing = radioDrawing(row.id)) {
     return generatedTemplate(row, rowEntry(row, drawing), drawing, {}, 'EdgeTX hw_defs, see there');
 }
 
+// Template of a row that is another one with other switches fitted (variantOf): the other row's template with the switches
+// of this one, 3-position ones; null for any other row.
+export function variantTemplate(row) {
+    const base = row && row.variantOf ? TEMPLATES[radioTemplateId(row.variantOf)] : null;
+    if (!base) return null;
+    const types = Object.fromEntries(row.switches.map((entry) => entry.split(':')));
+    return deepFreeze({
+        ...base,
+        id: row.id,
+        name: row.label,
+        custom: true,
+        generated: true,
+        inventory: base.inventory.map((e) => {
+            if (types[e.name] === '3POS') return { name: e.name, type: '3pos', positions: POS_3 };
+            const source = knobSource(base, e);
+            return source ? { ...e, edgetxSource: source } : e;
+        }),
+        sources: { ...base.sources, inventory: `The template ${base.id} with the switches of the row ${row.id} of radios.js` },
+    });
+}
+
+// Which of the wizard's own templates (none of the pilot's) a card belongs to: one made for its board; of several (variantOf)
+// the one whose switches fit the types of its radio.yml best: the fewest that send values the template does not have, then the
+// fewest differences, then the radio as delivered. radio: parseRadioYaml(); null = no template for that board.
+export function templateForCard(radio) {
+    const board = String((radio && radio.board) || '').toLowerCase();
+    const fits = Object.keys(TEMPLATES).filter((id) => (TEMPLATE_RADIO_BOARDS[id] || []).includes(board) && !isCustomRadioId(id));
+    if (fits.length < 2) return fits[0] || null;
+    const rank = (id) => {
+        const { findings, mismatches } = compareRadioWithTemplate(TEMPLATES[id], radio, { usedSwitches: TEMPLATES[id].inventory.map((e) => e.name) });
+        return 1000 * findings.filter((f) => f.level === 'error').length + mismatches.length;
+    };
+    return fits.map((id) => [id, rank(id)]).reduce((best, next) => (next[1] < best[1] ? next : best))[0];
+}
+
 // Template of an Ethos row (radios.js ETHOS_RADIOS) as rowTemplate() makes it, but without an EdgeTX model file (edgetx
 // null: noModelFile; its model comes from the Ethos simulator, ethosModel.js) and with ethos: true; null for any other row.
 export function ethosTemplate(row, drawing = radioDrawing(row.id)) {
@@ -156,10 +195,11 @@ export function registerRowTemplates() {
     unregisterRowTemplates();
     RADIOS.concat(ETHOS_RADIOS).forEach((row) => {
         if (row.template || TEMPLATES[row.id]) return;
-        const template = row.system === 'ethos' ? ethosTemplate(row) : rowTemplate(row);
+        const template = row.system === 'ethos' ? ethosTemplate(row) : variantTemplate(row) || rowTemplate(row);
         if (!template) return;
         TEMPLATES[row.id] = template;
-        PROFILES[row.id] = customRadioProfile({ elements: rowElements(row), core: {} });
+        PROFILES[row.id] = row.variantOf ? deepFreeze({ core: PROFILES[radioTemplateId(row.variantOf)].core, stages: { none: {} }, explain: '' })
+            : customRadioProfile({ elements: rowElements(row), core: {} });
         if (row.variants.length) TEMPLATE_RADIO_BOARDS[row.id] = Object.freeze(row.variants.map((v) => v.board));
         registered.push(row.id);
     });

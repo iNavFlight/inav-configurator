@@ -167,8 +167,9 @@ function switchHasMode(cells, sw, except = null) {
 // reads). The core switches do not give way to avoid (radioWizardKnobs.js reports the clash).
 // pins: { [switch]: channel }, the pilot's own channel of a switch (Custom model): a switch with a channel takes
 // its pin, every other one the lowest channel from CH5 on that no pin and (for a switch outside the core) no avoid takes,
-// so the others move around a pin without gaps. A pin on a switch without a channel is not used; a pin on an avoid channel
-// or one two switches share is kept as asked and reported (validate.js CHANNEL_RESERVED / CHANNEL_TAKEN).
+// so the others move around a pin without gaps. A pin gives a switch without a mode its channel as well: the radio sends the
+// switch there, the FC has no range on it. A pin on an avoid channel or one two switches share is kept as asked and
+// reported (validate.js CHANNEL_RESERVED / CHANNEL_TAKEN).
 // layout.knobArm: the ARM steps of the knobs and sliders (knobs.js knobArms()), missing = none. With ARM on an element with
 // steps the ARM channel is ARM_CHANNEL_KEY, first in the order; the element has a channel only for its other modes.
 export function channelMap(template, profile, overrides = {}, layout = null) {
@@ -189,10 +190,10 @@ export function channelMap(template, profile, overrides = {}, layout = null) {
     resolved.forEach((cells) => {
         Object.keys(cells).forEach((sw) => { if (switchHasMode(cells, sw, roles.stepped ? BOX.ARM : null)) used.add(sw); });
     });
-    template.inventory.filter((e) => isSwitch(e) && used.has(e.name) && !pair.includes(e.name)).forEach((e) => add(e.name));
-
     const pins = (layout && layout.pins) || {};
     const pinOf = (sw) => (Number.isInteger(pins[sw]) ? pins[sw] : null);
+    template.inventory.filter((e) => isSwitch(e) && (used.has(e.name) || pinOf(e.name) !== null) && !pair.includes(e.name)).forEach((e) => add(e.name));
+
     const pinned = new Set(order.map(pinOf).filter((ch) => ch !== null));
     const map = {};
     let next = FIRST_AUX_CHANNEL;

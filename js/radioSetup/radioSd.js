@@ -123,15 +123,17 @@ function finding(level, code, text, key, params) {
 // Radio (parseRadioYaml) against the template.
 //   usedSwitches: switches that get a channel in the model (a differing type there changes what
 //   the pilot flies; on unused switches it is only reported).
+//   latchSwitches: of these, the ones with a mode that needs a switch that stays where it is put (ARM, NAV RTH, ...)
 //   modelBoards:  radio boards the model file is made for (edgetxModel.js modelRadioBoards()); null = every
 //                 board of the template. A card of another board is refused (T15 file on a T15 Pro and back).
 // Returns { blocked, needsConfirm, findings, mismatches: [{ sw, expected, actual, used }] }.
 //   blocked:      board unknown, not the template's or not the model's, or a used switch would send values the
-//                 model does not expect (a 3POS type where the template has two positions, a switch set to NONE)
+//                 model does not expect (a 3POS type where the template has two positions, a switch set to NONE),
+//                 or one of latchSwitches is a push button (TOGGLE): letting go of it would switch back
 //                 -> no write. 6POS elements are not checked: their setup on the radio is the pilot's
 //   needsConfirm: a used switch differs otherwise or is missing, or radio.yml has no switchConfig -> write only
 //                 after the pilot confirmed the listed differences
-export function compareRadioWithTemplate(template, radio, { usedSwitches = [], modelBoards = null } = {}) {
+export function compareRadioWithTemplate(template, radio, { usedSwitches = [], latchSwitches = [], modelBoards = null } = {}) {
     const findings = [];
     const mismatches = [];
     if (!radio || !radio.ok) {
@@ -181,6 +183,12 @@ export function compareRadioWithTemplate(template, radio, { usedSwitches = [], m
             blocked = true;
             findings.push(finding('error', 'SWITCH_VALUES_DIFFER', `${element.name}: radio ${actual}, template ${expected}; it would send values the model does not expect`,
                 'auxiliaryRadioWizardSdSwitchValuesDiffer', [element.name, actual, expected]));
+            return;
+        }
+        if (actual === 'TOGGLE' && latchSwitches.includes(element.name)) {
+            blocked = true;
+            findings.push(finding('error', 'SWITCH_NOT_LATCHING', `${element.name}: a push button on the radio, its mode needs a switch that stays where it is put`,
+                'auxiliaryRadioWizardSdSwitchNotLatching', [element.name]));
             return;
         }
         if (isUsed) needsConfirm = true;

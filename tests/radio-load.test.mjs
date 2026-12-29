@@ -547,12 +547,15 @@ describe('knobs and sliders', () => {
         // every channel that is fed has a mode: no knob can be missing
         assert.deepEqual(servo({ 8: 'SB' }, null, { ranges: [down(BEEPER, 8)] }), [{}, []]);
     });
-    test('a switch on a servo channel, a channel a logic condition reads: lost, so said', () => {
+    test('a switch on a servo channel, a channel a logic condition reads: kept without a mode, else lost and said', () => {
         const condition = { enabled: 1, activatorId: -1, operation: 2, operandAType: 1, operandAValue: 10, operandBType: 0, operandBValue: 1700, flags: 0 };
         const result = own({ 9: 'SB', 10: 'SC', 11: 'SE', 12: 'T1' }, [], { servoChannels: [9, 12], fc: { conditions: [condition] } });
         assert.deepEqual(result.skipped.map((e) => [e.code, e.channel, e.reason, e.detail]), [
-            ['SERVO_CHANNEL', 9, null, 'SB'], ['LOGIC_CHANNEL', 10, null, 'SC'], ['SERVO_CHANNEL', 12, 'TRIM', 'T1'],
+            ['SERVO_CHANNEL', 12, 'TRIM', 'T1'],
         ]);
+        assert.deepEqual([result.channels.SB, result.channels.SC], [9, 10]);
+        // half the travel is not what the wizard sends: lost
+        assert.deepEqual(own({ 9: mix(9, 'SB', '', 50) }, [], { servoChannels: [9] }).skipped.map((e) => [e.code, e.channel, e.detail]), [['SERVO_CHANNEL', 9, 'SB']]);
         // the wizard's model gives that switch the next free channel (CH9): CH8 keeps only the servo, so said
         assert.deepEqual(own({ 8: 'SB' }, [down(BEEPER, 8)], { servoChannels: [8] }).skipped.map((e) => [e.code, e.channel]), [['SERVO_CHANNEL', 8]]);
         // a channel that no servo reads: the wizard's model gives it the same switch again, nothing is lost
@@ -665,9 +668,9 @@ test('every code has its text, and no text is left over', () => {
     const source = readFileSync(new URL('../js/radioWizardLoad.js', import.meta.url), 'utf8');
     const quoted = [...source.matchAll(/'([A-Z][A-Z_]+)'/g)].map((m) => m[1]);
     const skipped = ['CORE_NONE', 'CORE_ALWAYS', 'CORE_COMBINED', 'CORE_OPEN', 'COMBINED', 'ALWAYS', 'NEVER', 'CHANNEL', 'POSITION', 'SWITCH_TYPE',
-        'NOT_IN_WIZARD', 'MODE_UNKNOWN', 'KNOB_STEPS', 'KNOB_STEPS_FRSKY', 'KNOB_MODE', 'KNOB_MULTI', 'KNOB_TRAVEL', 'SERVO_CHANNEL', 'LOGIC_CHANNEL', 'SERVO_UNREAD', 'CHECK', 'PRESET_MISSING', 'PRESET_EXTRA'];
+        'NOT_IN_WIZARD', 'MODE_UNKNOWN', 'KNOB_STEPS', 'KNOB_STEPS_FRSKY', 'KNOB_MODE', 'KNOB_MULTI', 'KNOB_TRAVEL', 'IDLE_CHANNEL', 'IDLE_REVERSED', 'SERVO_CHANNEL', 'LOGIC_CHANNEL', 'SERVO_UNREAD', 'CHECK', 'PRESET_MISSING', 'PRESET_EXTRA'];
     const blocked = ['FC_UNREAD', 'NO_MODES', 'RADIO_UNREADABLE', 'MODEL_UNREADABLE', 'NO_TEMPLATE', 'MODEL_NOT_EVALUABLE', 'CHECK_FAILED'];
-    const other = ['OR', 'PULSE', 'RANGE_LOGIC', 'TEMPLATE_TYPE', 'TOO_COMPLEX', 'CORE_', 'RADIO_UNREADABLE', 'MODEL_UNREADABLE', 'MODEL_NOT_EVALUABLE'];
+    const other = ['OR', 'PULSE', 'RANGE_LOGIC', 'TEMPLATE_TYPE', 'TOO_COMPLEX', 'CORE_', 'CUSTOM_SWITCH', 'RADIO_UNREADABLE', 'MODEL_UNREADABLE', 'MODEL_NOT_EVALUABLE'];
     assert.deepEqual(quoted.filter((code) => !skipped.concat(blocked, other).includes(code)), []);
     // FAILED is set by the dialog
     assert.deepEqual(Object.keys(messages).filter((key) => /^auxiliaryRadioLoad(Skipped|Blocked)_/.test(key)).sort(),
@@ -719,6 +722,28 @@ describe('own channels and the platform\'s proposal', () => {
         const overrides = { SB: { 2: BEEPER }, SF: { 1: null }, SH: { 1: ARM } };
         const result = loadGenerated('horus', { stage: 'none', overrides, pins: { SB: 11 } });
         assert.deepEqual([result.overrides, result.channels, result.skipped], [overrides, { SB: 11 }, []]);
+    });
+    test('a switch the card sends without a mode keeps its channel', () => {
+        const result = own({ 8: 'SB', 11: 'SC' }, [down(BEEPER, 11)]);
+        assert.deepEqual([result.overrides, result.channels, left(result)], [{ SC: { 2: BEEPER } }, { SB: 8, SC: 11 }, []]);
+        assert.deepEqual(result.taken.filter((t) => t.sw === 'SB'), [{ sw: 'SB', pos: null, label: 'CH8', ids: [] }]);
+        // known answer: made by the wizard, loaded again
+        const back = loadGenerated('horus', { stage: 'none', pins: { SG: 12 } });
+        assert.deepEqual([back.overrides, back.channels, back.skipped], [{}, { SG: 12 }, []]);
+    });
+    test('without a mode: reversed is taken over and said; what the wizard cannot give is said', () => {
+        const idle = (channels, options) => { const r = own(channels, [], options); return [r.channels, left(r).map(([code, sw, , , channel]) => [code, sw, channel])]; };
+        assert.deepEqual(idle({ 8: mix(8, 'SB', '', -100) }), [{ SB: 8 }, [['IDLE_REVERSED', 'SB', 8]]]);
+        assert.deepEqual(idle({ 8: mix(8, 'SB', '', 50) }), [{}, [['IDLE_CHANNEL', 'SB', 8]]]);
+        // SD has NAV RTH on CH7 already: one channel per switch
+        assert.deepEqual(idle({ 8: 'SD' }), [{}, [['IDLE_CHANNEL', 'SD', 8]]]);
+        // on a channel of a servo only just as the card has it, reversed would move the servo the other way; one the link does not carry says nothing
+        assert.deepEqual(idle({ 8: 'SB' }, { servoChannels: [8] }), [{ SB: 8 }, []]);
+        assert.deepEqual(idle({ 8: mix(8, 'SB', '', -100) }, { servoChannels: [8] }), [{}, [['SERVO_CHANNEL', null, 8]]]);
+        // the FC has no ARM, the card its switch on CH9: ARM stays on the wizard's place and channel
+        const noArm = load({ modelText: model({ 9: 'SF', 6: 'SA', 7: 'SD' }), fc: { ranges: [up(ANGLE, 6), down(MANUAL, 6), down(NAV_RTH, 7)] } });
+        assert.deepEqual([noArm.channels, left(noArm).map(([code, , , ids]) => [code, ids])], [{}, [['CORE_NONE', [ARM]]]]);
+        assert.deepEqual(idle({ 14: 'SB' }), [{}, []]);
     });
     test('no own channel onto a servo or logic channel, nor onto a channel two switches share', () => {
         // CH8 read by a servo: SB moves on (SERVO_CHANNEL says what CH8 loses), it does not keep CH8

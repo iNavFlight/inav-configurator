@@ -20,7 +20,7 @@ import { deepFreeze } from './util.js';
 //   (screen, sticks) and colours are not part of a template.
 
 const POS_2 = Object.freeze(['Up', 'Down']);
-const POS_3 = Object.freeze(['Up', 'Mid', 'Down']);
+export const POS_3 = Object.freeze(['Up', 'Mid', 'Down']);
 const POS_BTN = Object.freeze(['Released', 'Pressed']);
 const POS_6 = Object.freeze(['1', '2', '3', '4', '5', '6']);
 

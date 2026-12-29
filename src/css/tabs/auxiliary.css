@@ -381,7 +381,8 @@
     font-weight: bold;
 }
 
-.tab-auxiliary .radio-wizard-actions {
+.tab-auxiliary .radio-wizard-actions,
+.radio-wizard-control__actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -856,7 +857,7 @@
 
 .radio-wizard-control__row {
     display: grid;
-    grid-template-columns: 1.5em 5em 1fr;
+    grid-template-columns: 1.5em 5em minmax(0, 1fr);   /* a long mode name does not widen the row */
     align-items: center;
     gap: 8px;                  /* .content_toolbar > div, main.css:1351 */
     padding: 5px 10px;
@@ -864,6 +865,10 @@
 
 .radio-wizard-control__row.active {
     background-color: rgba(130, 136, 133, 0.25);
+}
+
+.radio-wizard-control__actions {
+    padding: 5px 10px;
 }
 
 .radio-wizard-control__symbol {

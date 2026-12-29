@@ -90,6 +90,10 @@ import r_kavan_v15 from './kavan_v15.js';
 import r_kavan_v20 from './kavan_v20.js';
 import { deepFreeze } from '../util.js';
 
+// The TX15 with 3-position switches for its shoulder buttons: SE is no push button there
+const { form: _button, ...tx15Lever } = r_tx15.controls.SE;
+const r_tx15_3pos = { ...r_tx15, controls: { ...r_tx15.controls, SE: tx15Lever } };
+
 export const RADIO_DRAWINGS = deepFreeze({
     n14: r_n14,
     f16: r_f16,
@@ -134,6 +138,7 @@ export const RADIO_DRAWINGS = deepFreeze({
     pocket: r_pocket,
     tx12: r_tx12,
     tx15: r_tx15,
+    'tx15-3pos': r_tx15_3pos,
     tx16s: r_tx16s,
     tx16smk3: r_tx16smk3,
     zorro: r_zorro,

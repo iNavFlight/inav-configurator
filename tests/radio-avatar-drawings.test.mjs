@@ -29,14 +29,16 @@ const has = (findings, pattern) => assert.ok(findings.some((f) => pattern.test(f
 
 // Every row of the Transmitter dropdown: the EdgeTX rows, then the Ethos rows (shown as work in progress)
 const ROWS = RADIOS.concat(ETHOS_RADIOS);
+const FILES = ROWS.filter((r) => !r.variantOf);
 
 describe('index of the drawings', () => {
     test('one file and one entry per row of the dropdown', () => {
         assert.deepEqual(Object.keys(RADIO_DRAWINGS), ROWS.map((r) => r.id));
-        assert.deepEqual(readdirSync(DIR).sort(), ROWS.map((r) => fileOf(r.id)).concat('index.js').sort());
+        // a row that is another one with other switches fitted (radios.js variantOf) has that one's drawing
+        assert.deepEqual(readdirSync(DIR).sort(), FILES.map((r) => fileOf(r.id)).concat('index.js').sort());
         // Each entry is its own file, not a neighbour's.
         const index = readFileSync(new URL('index.js', DIR), 'utf8');
-        ROWS.forEach((r) => {
+        FILES.forEach((r) => {
             const name = `r_${r.id.replace(/\+/g, '_')}`;
             assert.ok(index.includes(`import ${name} from './${fileOf(r.id)}';`), r.id);
             assert.match(index, new RegExp(`'?${r.id.replace(/\+/g, '\\+')}'?: ${name},`), r.id);
@@ -51,7 +53,7 @@ describe('index of the drawings', () => {
     });
 
     test('files are data only: no import, no code, no markup', () => {
-        ROWS.forEach((r) => {
+        FILES.forEach((r) => {
             const text = readFileSync(new URL(fileOf(r.id), DIR), 'utf8');
             assert.doesNotMatch(text, /\bimport\b|=>|\bfunction\b|\brequire\b|data:|<svg|<path/, r.id);
             assert.equal(count(text, 'export '), 1, r.id);

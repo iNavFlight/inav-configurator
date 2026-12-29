@@ -319,6 +319,7 @@ var FC = {
             yawJumpPreventionLimit: 0,
             motorStopOnLow: false,
             platformType: -1,
+            mixerProfile: -1,   // the profile these values were read from (0, 1)
             hasFlaps: false,
             appliedMixerPreset: -1,
             numberOfMotors: 0,

@@ -122,8 +122,8 @@ describe('Ethos rows (radios.js ETHOS_RADIOS)', () => {
             assert.equal(radioModelBoard(id), null, id);
         });
         ['horus', 'x9d', 'tx16s', 'own-abc', 'x10', '', null, undefined, 'toString'].forEach((id) => assert.equal(isEthosRadio(id), false, String(id)));
-        // the EdgeTX list stays as it was
-        assert.equal(RADIOS.length, 46);
+        // none of them is in the EdgeTX list
+        assert.equal(RADIOS.length, 47);
     });
 
     test('a stored choice of an Ethos row is kept (shown, its buttons locked by the tab)', () => {

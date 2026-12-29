@@ -11,11 +11,11 @@
 //          Every function returns a new one.
 
 import {
-    TEMPLATES, PROFILES, BOX, modeById, isKnobMode, radioTemplateId, radioForBoard, findElement, isSwitch, templateKnobs, sanitizeKnobs,
+    TEMPLATES, PROFILES, BOX, LATCH_REQUIRED, modeById, isKnobMode, radioTemplateId, radioForBoard, findElement, isSwitch, templateKnobs, sanitizeKnobs,
     PRESET_STAGE, resolveAssignment, modesNotOffered, cellWithout, cellModes, knobArms, presetKnobs,
 } from './radioSetup/index.js';
 import { RADIO_WIZARD_MODEL_ASSIGNMENT, RADIO_WIZARD_MODELS, wizardModelPreset } from './radioWizard.js';
-import { CUSTOM_NAME_STORE_MAX, encodeCell, sanitizeOverrides, setCellOverride, presetCellChanges, setChannelPin, sanitizeChannelPins } from './radioWizardPanel.js';
+import { CUSTOM_NAME_STORE_MAX, encodeCell, decodeCell, sanitizeOverrides, setCellOverride, presetCellChanges, setChannelPin, sanitizeChannelPins } from './radioWizardPanel.js';
 import { findCustom } from './radioWizardCustom.js';
 import { normalizeName } from './radioSetup/util.js';
 import { presetShownOverrides } from './radioWizardPreset.js';
@@ -33,7 +33,38 @@ export function modeGroups(shown, { knob = false } = {}) {
         if (!group) groups.push(group = { section, modes: [] });
         group.modes.push({ value: String(id), label: name });
     });
+    // The transition position of a VTOL switch needs both of its modes (vtolValues())
+    const vtol = VTOL_MODES.map((id) => (shown || []).find((mode) => mode.id === id));
+    if (!knob && vtol.every(Boolean)) {
+        groups.find((g) => g.section === vtol[1].section).modes.push({ value: encodeCell(VTOL_MODES), label: vtol.map((mode) => mode.name).join(' + ') });
+    }
     return groups;
+}
+
+// The switch of a VTOL (inav docs/MixerProfile.md, "RC mode settings"): MIXER PROFILE 2 off / on = airplane / multirotor, and
+// MIXER TRANSITION on while the transition runs, together with the profile of the multirotor. That works with and without the
+// firmware's automatic transition (mixer_vtol_manualswitch_autotransition_controller).
+const VTOL_MODES = Object.freeze([BOX.MIXER_PROFILE_2, BOX.MIXER_TRANSITION]);
+
+// Switches of a view with a mode that needs a switch that stays where it is put (modes.js LATCH_REQUIRED)
+export const latchingSwitches = (view) => view.rows
+    .filter((row) => row.cells.some((cell) => cellModes(decodeCell(cell.value)).some((id) => LATCH_REQUIRED.includes(id)))).map((row) => row.sw);
+
+export const hasVtolMode = (value) => cellModes(decodeCell(value)).some((id) => VTOL_MODES.includes(id));
+
+// Whether "Set Up as VTOL Switch" is offered in the dialog of a switch (openControl()): three positions that hold nothing else,
+// the FC offers both modes (offered: box ids of the tab's list, null = all), and no other switch of the view has one of them.
+export function vtolOffered(dialog, view, offered = null) {
+    return dialog.kind === 'switch' && dialog.latching3 && VTOL_MODES.every((id) => !offered || offered.includes(id))
+        && dialog.cells.every((cell) => cellModes(decodeCell(cell.value)).every((id) => VTOL_MODES.includes(id)))
+        && !view.rows.some((row) => row.sw !== dialog.sw && row.cells.some((cell) => hasVtolMode(cell.value)));
+}
+
+// Its choices per position: Up airplane, Mid transition, Down multirotor. multirotorFirst: mixer profile 1 is the multirotor
+// and profile 2 the airplane, against the usual order.
+export function vtolValues(multirotorFirst = false) {
+    const [profile2, transition] = VTOL_MODES;
+    return multirotorFirst ? { 0: encodeCell(profile2), 1: encodeCell(transition), 2: '' } : { 0: '', 1: encodeCell(VTOL_MODES), 2: encodeCell(profile2) };
 }
 
 // Where ARM sits on an element the pilot cannot leave quickly (multi-position switch, knob, slider), as "<element> <position>",
@@ -69,10 +100,11 @@ export function editKey({ transmitter, model, setup, knobs }) {
 
 // The dialog of a control of the drawing, null when there is nothing to set (no template, unknown name).
 //   view: buildWizardView() or the view of presetModel(), what the pilot sees right now
-// switch: { kind: 'switch', sw, key, cells: [{ pos, label, value, text }], reversible, channel, pin }
+// switch: { kind: 'switch', sw, key, cells: [{ pos, label, value, text }], reversible, latching3, channel, pin, idle }
 //   reversible: "Reverse Switch Direction" is offered (reverseValues()): 2- and 3-position switches and multi-position
 //   switches; not a push button (a mode on "Released" would be on whenever nobody touches it)
-//   channel: the channel the switch feeds now (null = none); pin: the pilot's own channel (setup.channels), null = automatic.
+//   channel: the channel the switch feeds now (null = none); pin: the pilot's own channel (setup.channels), null = automatic:
+//   a switch without a mode has a channel only as the pilot's own (idle: all its positions are free).
 //   The tab offers the channel only in the Custom model (radioWizardPanel.js channelChoices()); a preset shows it.
 // knob:   { kind: 'knob', sw, key, knobs } (draft of all knobs, changed by setKnob() and setKnobStep())
 export function openControl(state, view, sw) {
@@ -92,9 +124,11 @@ export function openControl(state, view, sw) {
         kind: 'switch', sw, key,
         cells: row.cells.map(({ pos, label, value, text }) => ({ pos, label, value, text })),
         reversible: ['2pos', '3pos', '6pos'].includes(row.type),
+        latching3: row.type === '3pos',
         // ARM alone on a multi-position switch: the ARM channel is not that switch's to give away
         channel: row.armOnly === undefined ? row.channel || null : null,
         pin: Number.isInteger(pins[sw]) ? pins[sw] : null,
+        idle: row.armOnly !== undefined || row.cells.every((cell) => cell.value === ''),
     };
 }
 
@@ -218,7 +252,7 @@ export function presetEditVerdict(before, after) {
 // a preset with changes is recognised as such) and replace those of that preset. null when the result does not fit that
 // radio.
 export function applyLoaded(state, result, board) {
-    const row = radioForBoard(board);
+    const row = radioForBoard(board, result.templateId);
     // its own template or the one made for it (js/radioSetup/rowTemplates.js)
     const id = row && radioTemplateId(row.id);
     if (!id || result.templateId !== id || !RADIO_WIZARD_MODELS.includes(result.model)) return null;

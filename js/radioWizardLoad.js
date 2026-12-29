@@ -24,9 +24,9 @@
 import {
     TEMPLATES, PROFILES, STAGES, PRESET_STAGE, KNOB_SOURCES, KNOB_STEP_COUNTS, BOX, ACRO, FIRST_AUX_CHANNEL, RC_CHANNEL_COUNT,
     modeById, isSwitch, isKnobMode, isKnobChannel, isRangeActive, stepThresholds, resolveAssignment, cellModes, calc100toRESX, presetKnobs,
-    armPair,
+    armPair, switchValues, templateForCard,
 } from './radioSetup/index.js';
-import { acceptedSwitchTypes, TEMPLATE_RADIO_BOARDS } from './radioSetup/radioSd.js';
+import { acceptedSwitchTypes, parseRadioYaml, TEMPLATE_RADIO_BOARDS } from './radioSetup/radioSd.js';
 import { text } from './radioSetup/edgetxRead.js';
 import { KNOB_MIN, KNOB_MAX, KNOB_STATES } from './radioSetup/edgetxEval.js';
 import {
@@ -375,14 +375,17 @@ export function confirmAssignment({
 // ---- loading -----------------------------------------------------------------------------------------------
 
 // Cells and steps a view shows: [{ sw, pos, label, ids }]. ids [] = ACRO on a switch, pos null and label "CH8" = a knob
-// that moves that channel.
-function shownBy(view) {
+// that moves that channel, or a switch without a mode that feeds it (pins: the own channels of a Custom model).
+function shownBy(view, pins = {}) {
     const switches = view.rows.flatMap((row) => row.cells.filter((c) => c.value !== '')
         .map((c) => ({ sw: row.sw, pos: c.pos, label: c.label, ids: c.value === ACRO ? [] : cellModes(decodeCell(c.value)) })));
     const knobs = view.knobs.flatMap((knob) => (knob.steps
         ? knob.cells.filter((c) => c.modes.length).map((c) => ({ sw: knob.sw, pos: c.pos, label: c.label, ids: c.modes }))
         : (knob.channel ? [{ sw: knob.sw, pos: null, label: `CH${knob.channel}`, ids: [] }] : [])));
-    return switches.concat(knobs);
+    // a switch without a mode that feeds a channel
+    const idle = view.rows.filter((row) => row.channel && row.channel === pins[row.sw] && row.armOnly === undefined && row.cells.every((c) => c.value === ''))
+        .map((row) => ({ sw: row.sw, pos: null, label: `CH${row.channel}`, ids: [] }));
+    return switches.concat(idle, knobs);
 }
 
 // One entry for modes that say the same; the modes of the core first, ARM at the top
@@ -514,6 +517,8 @@ function missingOfPreset({ actual, tables, withRanges, needsAll, wizard, linkCha
 //     MODE_UNKNOWN   the wizard does not know the mode
 //     KNOB_STEPS     not cut into 2 to 6 equal steps (or reason)      KNOB_MODE     a mode the wizard puts on no knob
 //     KNOB_MULTI     several modes in one step                        KNOB_TRAVEL   moves a servo, but not plainly -100..100 %
+//     IDLE_CHANNEL   a switch feeds a channel without a mode, and the wizard cannot give it that channel
+//     IDLE_REVERSED  it can, but the card sends the positions the other way round
 //     SERVO_CHANNEL  feeds a channel of a servo, the wizard's model will not (reason, when it is not evaluable)
 //     LOGIC_CHANNEL  the same for a channel a logic condition reads   SERVO_UNREAD  servo rules not read, knobs not looked at
 //     CHECK          the counter-check does not agree
@@ -528,7 +533,8 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
     // preferred: the radio of the pilot's own being shown (js/radioSetup/customRadios.js), when its board is the card's;
     // it may share the board with a built-in template, which would come first
     const fitsCard = (id) => (TEMPLATE_RADIO_BOARDS[id] || []).includes(card.board);
-    const templateId = preferred && TEMPLATES[preferred] && fitsCard(preferred) ? preferred : Object.keys(TEMPLATES).find(fitsCard);
+    const templateId = preferred && TEMPLATES[preferred] && fitsCard(preferred) ? preferred
+        : templateForCard(parseRadioYaml(radioText)) || Object.keys(TEMPLATES).find(fitsCard);
     if (!templateId) return blockedBy('NO_TEMPLATE', card.board);
     // A mode that needs several ranges at once is left out by itself (below), not with its whole channel
     const opened = cardSystem({ card, fc: { ...fc, rangeLogic: 'OR' }, ranges, linkChannels });
@@ -578,6 +584,7 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
     const preset = found ? found.name : null;
 
     // ---- modes on switches
+    const free = (channel) => !ranges.some((r) => channelOf(r) === channel);
     const wanted = {};             // { sw: { pos: [ids] } }, the core's modes included where the card has them
     const coreWrong = new Set();   // modes of the core whose place on the card is not known: they stay on the proposal's
     const atHome = new Set();      // ARM on the proposal's button pair, which no cell can name: it stays there
@@ -659,6 +666,36 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
         unique(CORE_MODES.filter((id) => coreHome(profile, id)).concat(ids)).forEach(traceMode);
     }
 
+    // ---- switches the card sends on a channel of their own without a mode: the switch keeps that channel (cardPins()).
+    // Not for a switch that has a mode elsewhere, or that keeps a mode of the core the card does not have. A channel of a
+    // servo rule or logic condition only when it is sent just as the wizard does; SERVO_CHANNEL / LOGIC_CHANNEL say it else
+    const idle = new Set();
+    if (!preset) {
+        const taken = (servoChannels || []).concat(conditionChannels);
+        for (let channel = FIRST_AUX_CHANNEL; channel <= Math.min(carried, RC_CHANNEL_COUNT); channel++) {
+            if (!free(channel) || !evaluator.feeds(link.start + channel)) continue;
+            const found = actual.channel(channel);
+            // one function button by itself: the wizard has only the group of them
+            if (found.reason === 'CUSTOM_SWITCH' && !taken.includes(channel)) skip('IDLE_CHANNEL', { sw: found.detail, channel });
+            if (found.reason || found.controls.length !== 1 || found.controls[0].type === 'knob') continue;
+            const control = found.controls[0];
+            const element = elementOf(control);
+            const sw = nameOf(control.id);
+            if ([...coreWrong].some((id) => (coreHome(profile, id) || {}).sw === sw)) continue;
+            const at = { sw, channel };
+            const sent = control.positions.map((_, pos) => found.in({ [control.id]: pos }).output);
+            const plain = element && fits(control) ? switchValues(element) : [];
+            const reversed = !taken.includes(channel) && sent.join() === plain.slice().reverse().join();
+            if (!element || cardChannels.has(sw) || (sent.join() !== plain.join() && !reversed)) {
+                if (!taken.includes(channel)) skip('IDLE_CHANNEL', at);
+                continue;
+            }
+            if (sent.join() !== plain.join()) skip('IDLE_REVERSED', at);
+            cardChannels.set(sw, [channel]);
+            idle.add(sw);
+        }
+    }
+
     // ---- modes on knobs and sliders
     const knobs = {};
     onKnob.forEach((list, control) => {
@@ -688,7 +725,6 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
     });
 
     // ---- knobs that move a servo
-    const free = (channel) => !ranges.some((r) => channelOf(r) === channel);
     const plain = ({ cells }) => cells.every((cell, i) => cell.output === i + KNOB_MIN);
     const bent = new Set();
     (servoChannels || []).filter((ch) => isKnobChannel(ch) && ch <= carried && free(ch)).sort((a, b) => a - b).forEach((channel) => {
@@ -719,7 +755,7 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
     // condition reads: the switch takes the next free one, SERVO_CHANNEL / LOGIC_CHANNEL below say what that channel loses
     // (a pin there would be an error, validate.js CHANNEL_RESERVED)
     const avoid = (servoChannels || []).concat(conditionChannels);
-    const pinsFor = (base) => (preset ? {} : cardPins(base, cardChannels, avoid));
+    const pinsFor = (base) => (preset ? {} : cardPins(base, cardChannels, avoid, idle));
     const read = stageFor(templateId, wanted, { profile, keep: preset ? [] : [...coreWrong, ...atHome] });
     let pins = pinsFor({ templateId, stage: read.stage, overrides: read.overrides, knobs, servoChannels, conditionChannels, profile });
     let { setup, removed } = confirmPins(pins);
@@ -758,16 +794,16 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
     return {
         state: 'done', templateId, model: preset || 'assignment',
         ...(preset ? { changes } : { overrides: foldStage(templateId, setup.stage, setup.overrides), channels: sanitizeChannelPins(template, setup.pins) }),
-        knobs: setup.knobs, name: modelNameOf(card.model), taken: shownBy(view), skipped: sortSkipped(skipped),
+        knobs: setup.knobs, name: modelNameOf(card.model), taken: shownBy(view, preset ? {} : setup.pins), skipped: sortSkipped(skipped),
     };
 }
 
 // Own channels that give the switches of a setup the channels of the card: { <switch>: channel } for every switch with a
 // channel in the wizard whose modes the card has on exactly one channel that carries it alone (cardChannels: switch ->
 // [channels], null for one shared with other controls), another one than the wizard would give it, and that no other
-// switch claims, and none of avoid (channels of servo rules and logic conditions). Round by round, as a pin moves the
-// automatic switches around it.
-function cardPins(setup, cardChannels, avoid = []) {
+// switch claims, and none of avoid (channels of servo rules and logic conditions). idle: switches without a mode, which
+// have no channel but this one, and may have one of avoid. Round by round, as a pin moves the automatic switches around it.
+function cardPins(setup, cardChannels, avoid = [], idle = new Set()) {
     const claims = [...cardChannels.values()].filter((own) => own.length === 1 && own[0] !== null).map((own) => own[0]);
     const shared = new Set(claims.filter((ch, i) => claims.indexOf(ch) !== i));
     let pins = {};
@@ -776,7 +812,7 @@ function cardPins(setup, cardChannels, avoid = []) {
         const next = { ...pins };
         view.rows.forEach((row) => {
             const own = cardChannels.get(row.sw) || [];
-            if (row.channel && own.length === 1 && own[0] !== null && own[0] !== row.channel && !shared.has(own[0]) && !avoid.includes(own[0])
+            if ((row.channel || idle.has(row.sw)) && own.length === 1 && own[0] !== null && own[0] !== row.channel && !shared.has(own[0]) && (idle.has(row.sw) || !avoid.includes(own[0]))
                 && own[0] >= FIRST_AUX_CHANNEL && own[0] <= RC_CHANNEL_COUNT) next[row.sw] = own[0];
         });
         if (JSON.stringify(next) === JSON.stringify(pins)) return pins;
