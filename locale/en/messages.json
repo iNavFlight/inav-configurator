@@ -2383,6 +2383,9 @@
     "auxiliaryVtolProblem_MODE_ALREADY_USED": {
         "message": "The VTOL switch controls $1 itself: delete its ranges."
     },
+    "auxiliaryVtolProblem_CHANNEL_USED_BY_MODE": {
+        "message": "$1 already uses the channel of the VTOL switch: choose another channel, or move $1."
+    },
     "logicWizardOwner_modes_vtolSwitch": {
         "message": "Modes tab: VTOL switch"
     },

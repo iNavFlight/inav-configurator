@@ -137,7 +137,7 @@ function switchProblems() {
     return [
         ...(modesAnd ? [{ code: 'MODES_AND' }] : []),
         ...(helperChannel(current.channel, { conditions, ranges, rules, current: null, ...radio }) === null ? [{ code: 'NO_FREE_CHANNEL' }] : []),
-        ...vtolSwitchProblems({ conditions, ranges, maxRanges }),
+        ...vtolSwitchProblems({ conditions, ranges, maxRanges, current }),
     ];
 }
 

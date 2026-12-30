@@ -1949,6 +1949,9 @@
     "auxiliaryVtolProblem_MODE_ALREADY_USED": {
         "message": "Der VTOL-Schalter steuert $1 selbst: dessen Bereiche löschen."
     },
+    "auxiliaryVtolProblem_CHANNEL_USED_BY_MODE": {
+        "message": "$1 nutzt den Kanal des VTOL-Schalters schon: anderen Kanal wählen oder $1 verschieben."
+    },
     "logicWizardOwner_modes_vtolSwitch": {
         "message": "Modes-Tab: VTOL-Schalter"
     },

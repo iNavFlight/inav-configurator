@@ -167,9 +167,15 @@ function wantedSwitch() {
 }
 
 async function write(wanted, others) {
-    const changed = !sameSwitch(wanted, current);
     const paused = interval.pause('global_data_refresh'); // would reload the tab while the profiles are read
+    let changed = false;
     try {
+        // A switch to plan goes against what the FC holds now, not the conditions the tab read when it opened
+        if (!sameSwitch(wanted, current)) {
+            conditions = await readConditions();
+            current = readVtolSwitch(conditions, await readRanges());
+        }
+        changed = !sameSwitch(wanted, current);
         if (changed && wanted) {
             await mspCall(MSPCodes.MSP2_INAV_SERVO_MIXER);
             await mspCall(MSPCodes.MSP_ADJUSTMENT_RANGES);
@@ -196,10 +202,6 @@ async function save(others, ...given) {
     saving = true;
     GUI.connect_lock = true; // no tab change, no disconnect
     try {
-        if (given.length) {
-            conditions = await readConditions();
-            current = readVtolSwitch(conditions, await readRanges());
-        }
         await write(wanted, others);
         return null;
     } catch (e) {
@@ -213,7 +215,9 @@ async function save(others, ...given) {
 
 // Texts of the problems applyVtolSwitch() refuses with
 function problemTexts(problems) {
-    const params = ({ needed, free, id }) => [needed ?? FC.AUX_CONFIG[FC.AUX_CONFIG_IDS.indexOf(id)] ?? '', free ?? ''];
+    // a mode this configurator does not know by its id
+    const mode = (id) => (id === undefined ? '' : FC.AUX_CONFIG[FC.AUX_CONFIG_IDS.indexOf(id)] ?? `ID ${id}`);
+    const params = ({ needed, free, id }) => [needed ?? mode(id), free ?? ''];
     return [...new Set(problems.map((p) => i18n.getMessage(`auxiliaryVtolProblem_${p.code}`, params(p))))];
 }
 

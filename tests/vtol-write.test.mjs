@@ -195,6 +195,25 @@ test('apply keeps the VTOL switch the FC had, and makes none up without one', as
     assert.equal(bare.rom.mixers[1].settings.platform_type, 3, 'the profiles are written all the same');
 });
 
+test('apply writes the switch anew on its channel and slots, also where another mode or a condition of the user\'s uses them', async () => {
+    const slotsAfter = async (more) => {
+        const fc = new Fc((ram) => { usedFc(ram); more(ram); });
+        await wizard(fc, runOf(plane));
+        return { fc, own: readVtolSwitch(fc.rom.conditions, fc.rom.ranges) };
+    };
+    const { own: plain } = await slotsAfter(() => {});
+    const angle = range(1, 4, 1700, 2100);   // CH 9, the channel of the switch
+    const { fc, own } = await slotsAfter((ram) => {
+        ram.ranges[RANGES - 1] = angle;
+        // active while a slot of the old switch is that the new one takes again
+        const shared = readVtolSwitch(ram.conditions, ram.ranges).slots.find((i) => plain.slots.includes(i));
+        assert.ok(shared >= 0);
+        ram.conditions[41] = { ...EMPTY_LOGIC_CONDITION, enabled: 1, activatorId: shared, operation: 1, operandAType: 1, operandAValue: 7, operandBValue: 1600 };
+    });
+    assert.deepEqual([own.channel, own.slots], [9, plain.slots]);
+    assert.ok(fc.rom.ranges.some((r) => JSON.stringify(r) === JSON.stringify(angle)), 'the other mode stays');
+});
+
 test('a profile switch of the user\'s own (Modes tab) survives apply, also when apply fails', async () => {
     const fc = new Fc(handMade);
     await wizard(fc, runOf(plane));
@@ -1078,12 +1097,18 @@ test('checks: what each surface does in both profiles', () => {
 
 test('what would keep the switch from being written is known before the run', () => {
     const { conditions } = new Fc().ram;
-    const state = { conditions, ranges: [range(0, 0, 1700, 2100)], maxRanges: RANGES };
+    // its channel (CH 9: aux 4) may serve another mode too, as writeFinalVtol() keeps it
+    const state = { conditions, ranges: [range(0, 4, 1700, 2100)], maxRanges: RANGES, current: { channel: 9, slots: [] } };
     assert.deepEqual(vtolSwitchProblems(state), []);
     const full = Array.from({ length: RANGES }, () => range(0, 0, 1700, 2100));
     assert.deepEqual(vtolSwitchProblems({ ...state, ranges: full }).map((p) => p.code), ['NO_FREE_MODE_RANGES']);
     for (let i = 0; i < 50; i++) conditions[i].enabled = 1;
     assert.deepEqual(vtolSwitchProblems(state).map((p) => [p.code, p.needed, p.free]), [['NO_FREE_LOGIC_CONDITIONS', 15, 14]]);
+    // 15 free, one of them a slot of the switch (cleared before the run) that a condition of the user's refers to
+    conditions[49].enabled = 0;
+    conditions[0].activatorId = 63;
+    assert.deepEqual(vtolSwitchProblems(state).map((p) => p.free), [14]);
+    assert.deepEqual(vtolSwitchProblems({ ...state, current: { channel: 9, slots: [63] } }), [], 'the slot stays the switch\'s');
 });
 
 // The number of motors is the board's (TARGET_MOTOR_COUNT, mixer.h:24-28)

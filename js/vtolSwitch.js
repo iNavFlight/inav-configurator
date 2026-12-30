@@ -34,7 +34,7 @@
  * both until the conditions have seen the switch leave.
  */
 
-import { LC, SW_LIMITS, logicCondition, operand, isFreeLogicCondition, sameLogicCondition, rcChannelsInRules,
+import { LC, SW_LIMITS, logicCondition, operand, isFreeLogicCondition, linkedLogicConditions, sameLogicCondition, rcChannelsInRules,
     EMPTY_LOGIC_CONDITION, PLATFORM } from './servoWizardGenerator.js';
 import { sameLogicCondition as sameWithFlags } from './servoWizardSession.js';
 
@@ -195,11 +195,14 @@ function matchSlots(conditions, holdState, base) {
  *             channels from 1, helper from helperChannel(); null removes the switch
  * conditions: all slots of the FC; ranges: FC.MODE_RANGES without empty ones
  * current:    readVtolSwitch() of both
+ * kept:       without current, a switch that is written anew (js/vtolWrite.js writeFinalVtol): its
+ *             slots and its channel stay its own
+ * rules:      servo rules [{ rate, condition }]; an empty slot they or other conditions refer to is not free
  * maxRanges:  ranges the FC can hold
  * Returns { conditions: [{ index, ... }] to write, ranges: the complete new list,
  * problems: [{ code, ... }] }; with problems nothing to write.
  */
-function planVtolSwitch(wanted, { conditions, ranges, current, maxRanges }) {
+function planVtolSwitch(wanted, { conditions, ranges, current, maxRanges, rules = [], kept = current }) {
     const own = current ? modeRanges(current) : [];
     const others = ranges.filter((r) => !own.some((o) => sameRange(o, r)));
     const cleared = (slots) => slots.map((index) => ({ index, ...EMPTY_LOGIC_CONDITION }));
@@ -208,13 +211,18 @@ function planVtolSwitch(wanted, { conditions, ranges, current, maxRanges }) {
     const s = { ...DEFAULTS, ...wanted };
     const count = s.controller ? CONTROLLER_COUNT : TIMED_COUNT;
     const usable = new Set(current?.slots);
-    const slots = conditions.map((c, i) => (usable.has(i) || isFreeLogicCondition(c) ? i : -1)).filter((i) => i >= 0).slice(0, count);
+    const linked = linkedLogicConditions(conditions.map((c, i) => (usable.has(i) ? null : c)), rules);
+    kept?.slots.forEach((i) => linked.delete(i));
+    const slots = conditions.map((c, i) => (usable.has(i) || (isFreeLogicCondition(c) && !linked.has(i)) ? i : -1)).filter((i) => i >= 0).slice(0, count);
     const mine = modeRanges(s);
     const problems = [];
     if (slots.length < count) problems.push({ code: 'NO_FREE_LOGIC_CONDITIONS', needed: count, free: slots.length });
     if (others.length + mine.length > maxRanges) problems.push({ code: 'NO_FREE_MODE_RANGES', needed: mine.length, free: maxRanges - others.length });
     // any other range of these modes could change the profile behind the switch
     others.filter(changesProfile).forEach((r) => problems.push({ code: 'MODE_ALREADY_USED', id: r.id }));
+    // another mode on its channel would switch with it. A switch that keeps its channel may share it, as set up before
+    others.filter((r) => kept?.channel !== s.channel && !changesProfile(r) && isUsedRange(r) && r.auxChannelIndex === s.channel - SW_LIMITS.RC_CHANNEL_MIN)
+        .forEach((r) => problems.push({ code: 'CHANNEL_USED_BY_MODE', id: r.id }));
     if (problems.length) return { conditions: [], ranges, problems };
 
     return {
@@ -292,8 +300,8 @@ async function writeConditions(list, io) {
 /*
  * Writes all mode ranges with the switch (wanted: { channel, low, high }, a switch as of
  * readVtolSwitch() to write again, or null) and saves.
- * state: { conditions, ranges, current } as read from the FC, others: the ranges of all other
- * modes to save, maxRanges, profile: the active mixer profile from 0, and what helperChannel needs.
+ * state: { conditions, ranges, current } as read from the FC, kept (planVtolSwitch), others: the ranges
+ * of all other modes to save, maxRanges, profile: the active mixer profile from 0, and what helperChannel needs.
  * io: isArmed(), selectProfile(index), readProfiles() -> { mixer } (active one from 0),
  * getSetting(name) -> number or undefined, setSetting(name, value), readConditions(),
  * writeConditions(list), writeRanges(used) -> all slots, rejects if they differ afterwards, save().
@@ -320,11 +328,13 @@ async function applyVtolSwitch(wanted, state, io) {
         await io.writeRanges(plan.ranges);
         await io.save();
     };
-    const plan = (s) => planVtolSwitch(s, { conditions, ranges: others, current, maxRanges });
+    const plan = (s) => planVtolSwitch(s, { conditions, ranges: others, current, maxRanges, rules: state.rules, kept: state.kept });
 
     try {
         if (sameSwitch(wanted, current)) {
-            await write({ conditions: [], ranges: [...others, ...(current ? modeRanges(current) : [])], problems: [] });
+            // a switch of the user's own for the profile modes besides this one: never both
+            const problems = current ? others.filter(changesProfile).map((r) => ({ code: 'MODE_ALREADY_USED', id: r.id })) : [];
+            await write({ conditions: [], ranges: [...others, ...(current ? modeRanges(current) : [])], problems });
             return;
         }
         if (await io.isArmed()) throw refuse([{ code: 'ARMED' }]);

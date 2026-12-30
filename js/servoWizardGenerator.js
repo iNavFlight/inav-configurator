@@ -1837,6 +1837,7 @@ export {
     planLogicConditions,
     isSpoilerCondition,
     lcLinks,
+    linkedLogicConditions,
     logicRoleMatches,
     logicCondition,
     operand,

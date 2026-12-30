@@ -170,6 +170,29 @@ test('reads back what it wrote, changes it in place and removes it without a tra
     }
 });
 
+test('an empty slot something refers to is not free: a condition or servo rule of the user would act on the switch', () => {
+    for (const controller of [true, false]) {
+        const fc = emptyFc();
+        fc.conditions[3] = { ...EMPTY_LOGIC_CONDITION, enabled: 1, operation: 1, activatorId: 0 };            // active while LC 0
+        fc.conditions[4] = { ...EMPTY_LOGIC_CONDITION, enabled: 1, operation: 7, operandAType: 4, operandAValue: 1 }; // AND LC 1
+        const rules = [{ input: 0, rate: 100, condition: 2 }, { input: 0, rate: 0, condition: 5 }];          // a rule without rate refers to nothing
+        const plan = planVtolSwitch({ ...SWITCH, controller }, { ...fc, rules });
+        const slots = plan.conditions.map((c) => c.index);
+        assert.deepEqual([0, 1, 2, 3, 4].filter((i) => slots.includes(i)), [], String(controller));
+        assert.equal(slots.includes(5), true);
+        // the switch itself refers to its own slots: changing it keeps them
+        const set = write(fc, plan);
+        const current = readVtolSwitch(set.conditions, set.ranges);
+        const again = planVtolSwitch({ ...SWITCH, channel: 9, controller }, { ...set, current, rules });
+        assert.deepEqual(again.conditions.map((c) => c.index).sort((x, y) => x - y), [...slots].sort((x, y) => x - y));
+    }
+    // not enough without them
+    const few = emptyFc();
+    few.conditions = few.conditions.slice(0, 16);
+    few.conditions[15] = { ...EMPTY_LOGIC_CONDITION, enabled: 1, operation: 1, activatorId: 0 };
+    assert.deepEqual(planVtolSwitch({ ...SWITCH, controller: false }, few).problems.map((p) => p.code), ['NO_FREE_LOGIC_CONDITIONS']);
+});
+
 test('a switch changed elsewhere is not taken for ours', () => {
     const fc = emptyFc();
     const set = write(fc, planVtolSwitch({ ...SWITCH, controller: false }, fc));
@@ -187,6 +210,25 @@ test('refuses what would collide', () => {
     assert.deepEqual(plan({}, { ranges: range(BOX.MIXER_PROFILE_2, 2) }), ['MODE_ALREADY_USED']);
     assert.deepEqual(plan({}, { maxRanges: 3 }), ['NO_FREE_MODE_RANGES']);
     assert.deepEqual(plan({}, { conditions: emptyFc().conditions.slice(0, 14) }), ['NO_FREE_LOGIC_CONDITIONS']);
+    // another mode on the channel of the switch (8: aux 3) would switch with it; the profile modes say so already
+    assert.deepEqual(plan({}, { ranges: [...range(BOX.ANGLE, 3), ...range(0, 3)] }), ['CHANNEL_USED_BY_MODE', 'CHANNEL_USED_BY_MODE']);
+    assert.deepEqual(plan({}, { ranges: range(BOX.MIXER_TRANSITION, 3) }), ['MODE_ALREADY_USED']);
+    assert.deepEqual(plan({}, { ranges: range(BOX.ANGLE, 2) }), []);
+    assert.deepEqual(plan({}, { ranges: [{ id: BOX.ANGLE, auxChannelIndex: 3, range: { start: 900, end: 900 } }] }), [], 'an empty range');
+});
+
+test('a switch written anew keeps a channel it shares and its slots, a new one gets neither (js/vtolWrite.js writeFinalVtol)', () => {
+    const angle = { id: BOX.ANGLE, auxChannelIndex: SWITCH.channel - 5, range: { start: 1700, end: 2100 } };
+    const plan = (kept) => planVtolSwitch({ ...SWITCH, controller: true }, { ...emptyFc(), ranges: [angle], current: null, kept }).problems.map((p) => p.code);
+    assert.deepEqual(plan({ channel: SWITCH.channel, slots: [] }), []);
+    assert.deepEqual(plan({ channel: 9, slots: [] }), ['CHANNEL_USED_BY_MODE']);
+    assert.deepEqual(plan(undefined), ['CHANNEL_USED_BY_MODE']);
+    // the old switch is cleared before; a condition of the user's still refers to its slot 2
+    const conditions = emptyFc().conditions;
+    conditions[40] = { ...EMPTY_LOGIC_CONDITION, enabled: 1, activatorId: 2, operation: 1, operandAType: 1, operandAValue: 7, operandBValue: 1600 };
+    const slots = (kept) => planVtolSwitch({ ...SWITCH, controller: true }, { ...emptyFc(), conditions, current: null, kept }).conditions.map((c) => c.index);
+    assert.ok(slots({ channel: SWITCH.channel, slots: [0, 1, 2, 3, 4] }).includes(2), 'its own slot');
+    assert.ok(!slots(undefined).includes(2), 'a new switch: not a slot something refers to');
 });
 
 // FC for applyVtolSwitch: profiles with their settings, a global setting only with the controller
@@ -305,6 +347,13 @@ for (const [title, wanted, options] of [
     });
 }
 
+test('apply: the switch unchanged, but a range of the user for a profile mode beside it: refused, nothing written', async () => {
+    const { now, io, state } = fakeFc({ before: { ...SWITCH, controller: true } });
+    const before = structuredClone(now);
+    await assert.rejects(applyVtolSwitch(WANTED, { ...state, others: MANUAL }, io), (e) => e.problems?.[0].code === 'MODE_ALREADY_USED');
+    assert.deepEqual(now, before);
+});
+
 test('apply: a changed switch keeps variant and times and never selects a profile', async () => {
     const { now, io, state } = fakeFc({ before: { ...SWITCH, controller: false, toFixedWing: 8000, toHover: 1500 } });
     await applyVtolSwitch({ ...WANTED, channel: 9 }, state, io);
@@ -405,36 +454,98 @@ test('mode ranges: read back after writing, in the Modes tab too', async () => {
 
 test('Modes tab: a save that does not change the switch reads nothing more than the ranges', async () => {
     const own = { channel: 8, low: 1300, high: 1700 };
-    const save = async (wanted) => {
+    const save = async (wanted, readConditions = async (calls) => calls.push('conditions')) => {
         const calls = [];
         const rules = { get: () => [], getInactive: () => [] };
-        await cut(read('tabs/vtolSwitch.js'), 'async function write(', { current: own, conditions: [], sameSwitch, vtolSwitchIo: {}, readVtolSwitch: () => own,
-            interval: { pause: () => true, resume: () => calls.push('resume') }, MSPCodes: { MSP2_INAV_SERVO_MIXER: 'rules', MSP_ADJUSTMENT_RANGES: 'adjustments' },
+        const done = cut(read('tabs/vtolSwitch.js'), 'async function write(', { current: own, conditions: [], sameSwitch, vtolSwitchIo: {}, readVtolSwitch: () => own,
+            interval: { pause: () => calls.push('pause') > 0, resume: () => calls.push('resume') }, MSPCodes: { MSP2_INAV_SERVO_MIXER: 'rules', MSP_ADJUSTMENT_RANGES: 'adjustments' },
             FC: { MODE_RANGES: [], CONFIG: {}, RC: {}, MISC: {}, SERVO_RULES: rules }, mspCall: async (code) => calls.push(code),
-            applyVtolSwitch: async () => calls.push('apply'), readConditions: async () => calls.push('conditions') })(wanted, []);
+            applyVtolSwitch: async () => calls.push('apply'), readConditions: () => readConditions(calls), readRanges: async () => calls.push('ranges') })(wanted, []);
+        await done.catch((e) => calls.push(e.message));
         return calls;
     };
-    assert.deepEqual(await save({ ...own }), ['apply', 'resume']);
-    assert.deepEqual(await save({ ...own, low: 1250 }), ['rules', 'adjustments', 'apply', 'conditions', 'resume']);
-    assert.deepEqual(await save(null), ['apply', 'conditions', 'resume']);
+    assert.deepEqual(await save({ ...own }), ['pause', 'apply', 'resume']);
+    // a switch to plan: against what the FC holds now, read while the status poll waits (it would reload the tab)
+    assert.deepEqual(await save({ ...own, low: 1250 }), ['pause', 'conditions', 'ranges', 'rules', 'adjustments', 'apply', 'conditions', 'resume']);
+    assert.deepEqual(await save(null), ['pause', 'conditions', 'ranges', 'apply', 'conditions', 'resume']);
+    const deaf = async () => { throw new Error('no answer'); };
+    assert.deepEqual(await save(null, deaf), ['pause', 'resume', 'no answer'], 'a read that fails: the poll goes on');
 });
 
-test('Modes tab: a wizard saves its switch against what the FC holds now, the tab the one in its boxes', async () => {
+test('Modes tab: a wizard saves its switch, the tab the one in its boxes', async () => {
     const boxes = { channel: 8, low: 1300, high: 1700 };
     const save = async (...given) => {
         const calls = [];
         const result = await cut(read('tabs/vtolSwitch.js'), 'async function save(', {
-            wantedSwitch: () => boxes, SW_LIMITS: { RC_CHANNEL_MIN: 5 }, GUI: {}, i18n: { getMessage: (key) => key }, reasonText: () => '',
-            conditions: [], current: null, saving: false,
-            readConditions: async () => calls.push('conditions'), readRanges: async () => calls.push('ranges'), readVtolSwitch: () => null,
-            write: async (wanted, others) => calls.push(['write', wanted, others]) })(['others'], ...given);
+            wantedSwitch: () => boxes, SW_LIMITS: { RC_CHANNEL_MIN: 5 }, GUI: {}, i18n: { getMessage: (key) => key }, reasonText: () => '', saving: false,
+            write: async (wanted, others) => calls.push(['write', wanted, others]) })([], ...given);
         return { result, calls };
     };
-    assert.deepEqual(await save(), { result: null, calls: [['write', boxes, ['others']]] });
+    assert.deepEqual(await save(), { result: null, calls: [['write', boxes, []]] });
     const wizard = { channel: 6, low: 1250, high: 1750 };
-    assert.deepEqual(await save(wizard), { result: null, calls: ['conditions', 'ranges', ['write', wizard, ['others']]] });
-    assert.deepEqual((await save(null)).calls.at(-1), ['write', null, ['others']]);   // removes the switch
+    assert.deepEqual(await save(wizard), { result: null, calls: [['write', wizard, []]] });
+    assert.deepEqual((await save(null)).calls.at(-1), ['write', null, []]);   // removes the switch
     assert.deepEqual(await save({ channel: NaN }), { result: 'auxiliaryVtolProblem_NO_CHANNEL', calls: [] });
+});
+
+// save() and write() of the Modes tab on the module state they share, with the real applyVtolSwitch against
+// fakeFc(): conditions and current as the tab read them, boxes() what its boxes say
+function modesTab({ now, io }, conditions, boxes) {
+    const src = read('tabs/vtolSwitch.js');
+    const body = (start) => src.slice(src.indexOf(start), src.indexOf('\n}', src.indexOf(start)) + 2);
+    // the FC answers with all its slots
+    const padded = () => [...now.ranges, ...Array.from({ length: 40 - now.ranges.length }, () => ({ id: 0, auxChannelIndex: 0, range: { start: 900, end: 900 } }))]
+        .map((r) => structuredClone(r));
+    const FC = { MODE_RANGES: padded(), CONFIG: { mixer_profile: 0 }, RC: { active_channels: 16 }, MISC: { rssi_channel: 0 }, ADJUSTMENT_RANGES: [],
+        SERVO_RULES: { get: () => [], getInactive: () => [] } };
+    const env = { FC, padded, io, boxes, sameSwitch, readVtolSwitch, applyVtolSwitch, SW_LIMITS: { RC_CHANNEL_MIN: 5 }, GUI: {},
+        i18n: { getMessage: (key) => key }, reasonText: (e) => (e.problems ? e.problems.map((p) => p.code).join(' ') : e.message), mspCall: async () => {},
+        MSPCodes: {}, interval: { pause: () => false, resume: () => {} }, console: { error: () => {} } };
+    return new Function(...Object.keys(env), 'first', `let conditions = first, current = readVtolSwitch(first, FC.MODE_RANGES), saving;
+        const vtolSwitchIo = io, wantedSwitch = boxes;
+        const readConditions = () => io.readConditions();
+        const readRanges = async () => (FC.MODE_RANGES = padded());
+        ${body('async function write(')}
+        ${body('async function save(')}
+        return save;`)(...Object.values(env), conditions);
+}
+
+test('Modes tab: conditions written since the tab read them are not planned over, also after a save that was refused', async () => {
+    const fc = fakeFc(TILTS);
+    const save = modesTab(fc, fc.now.conditions.map((c) => ({ ...c })), () => box);
+    // written to the FC after the tab read its list
+    const others = [0, 1].map((index) => ({ ...EMPTY_LOGIC_CONDITION, enabled: 1, operation: 38, operandAValue: 13, operandBValue: 1000 + index }));
+    others.forEach((c, index) => { fc.now.conditions[index] = c; });
+    let box = { channel: NaN, low: 1300, high: 1700 };   // no channel picked yet
+    assert.equal(await save([]), 'auxiliaryVtolProblem_NO_CHANNEL');
+    box = { ...box, channel: 9 };
+    assert.equal(await save([]), null);
+    assert.deepEqual(fc.now.conditions.slice(0, 2), others, 'the other conditions stay');
+    const found = readVtolSwitch(fc.now.saved.conditions, fc.now.saved.ranges);
+    assert.deepEqual([found.channel, found.slots.includes(0) || found.slots.includes(1)], [9, false]);
+});
+
+test('Modes tab: a switch that shares its channel with another mode, as set up before, can still change its limits', async () => {
+    const fc = fakeFc({ ...TILTS, before: { ...SWITCH, controller: true } });
+    const angle = { id: BOX.ANGLE, auxChannelIndex: SWITCH.channel - 5, range: { start: 1700, end: 2100 } };
+    fc.now.ranges = [...fc.now.ranges, angle];
+    let box = { channel: SWITCH.channel, low: 1250, high: 1700 };
+    const save = modesTab(fc, fc.now.conditions.map((c) => ({ ...c })), () => box);
+    assert.equal(await save([angle]), null);
+    const found = readVtolSwitch(fc.now.saved.conditions, fc.now.saved.ranges);
+    assert.deepEqual([found.channel, found.low, fc.now.saved.ranges.some((r) => r.id === BOX.ANGLE && r.auxChannelIndex === angle.auxChannelIndex)], [SWITCH.channel, 1250, true]);
+    box = { ...box, channel: 9 };
+    fc.now.ranges = [...fc.now.ranges.filter((r) => r !== angle), { ...angle, auxChannelIndex: 4 }];
+    const before = structuredClone(fc.now.saved);
+    assert.deepEqual(await save([{ ...angle, auxChannelIndex: 4 }]), 'auxiliaryVtolNotSaved\n\nCHANNEL_USED_BY_MODE', 'moved onto another mode');
+    assert.deepEqual(fc.now.saved, before, 'nothing saved');
+});
+
+test('Modes tab: a problem names the mode, by its id where this configurator does not know it', () => {
+    const FC = { AUX_CONFIG: ['ARM', 'ANGLE'], AUX_CONFIG_IDS: [0, 1] };
+    const texts = cut(read('tabs/vtolSwitch.js'), 'function problemTexts(', { FC, i18n: { getMessage: (key, [mode, free]) => `${key}:${mode}:${free}` } });
+    assert.deepEqual(texts([{ code: 'CHANNEL_USED_BY_MODE', id: 1 }, { code: 'CHANNEL_USED_BY_MODE', id: 77 }, { code: 'NO_FREE_LOGIC_CONDITIONS', needed: 15, free: 14 }]),
+        ['auxiliaryVtolProblem_CHANNEL_USED_BY_MODE:ANGLE:', 'auxiliaryVtolProblem_CHANNEL_USED_BY_MODE:ID 77:', 'auxiliaryVtolProblem_NO_FREE_LOGIC_CONDITIONS:15:14']);
 });
 
 test('Modes tab: the switch only on a VTOL, the profile modes only where the FC uses them', () => {

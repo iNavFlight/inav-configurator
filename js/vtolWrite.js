@@ -360,7 +360,7 @@ async function writeFinalVtol({ backup, profiles, servoConfigs, conditions, kind
         // without a switch of ours applyVtolSwitch only writes these ranges and saves
         const wanted = current ? others : [...others, ...own];
         await applyVtolSwitch(current, {
-            conditions: await io.readConditions(), current: null, others: wanted, ranges: wanted, maxRanges: (await io.readRanges()).length,
+            conditions: await io.readConditions(), current: null, kept: current, others: wanted, ranges: wanted, maxRanges: (await io.readRanges()).length,
             profile: AIRPLANE, rules: profiles.flatMap((p) => p.servoRules), ...radio,
         }, io);
         if (!sameSwitch(readVtolSwitch(await io.readConditions(), (await io.readRanges()).filter(isUsedRange)), current)) throw differs('modes');
@@ -407,10 +407,12 @@ async function reorderVtolMotors({ assignment, expected, keep }, io) {
 /*
  * What keeps the VTOL switch from being written, before the run starts: [{ code, ... }] as
  * applyVtolSwitch() refuses it. The variant that needs most counts.
- * conditions, ranges: as they will be, without a switch (withoutSwitch)
+ * conditions, ranges: as they will be, without a switch (withoutSwitch); current: the switch
+ * (readVtolSwitch), written anew on its channel and slots. The run's servo rules refer only to its
+ * own conditions.
  */
-function vtolSwitchProblems({ conditions, ranges, maxRanges }) {
-    return planVtolSwitch({ channel: 5, helper: 16, controller: false }, { conditions, ranges, current: null, maxRanges }).problems;
+function vtolSwitchProblems({ conditions, ranges, maxRanges, current }) {
+    return planVtolSwitch({ channel: current.channel, helper: 16, controller: false }, { conditions, ranges, current: null, kept: current, maxRanges }).problems;
 }
 
 /* ---------------------------------------------------------------- MSP */

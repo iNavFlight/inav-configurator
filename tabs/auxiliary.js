@@ -369,7 +369,7 @@ auxiliaryTab.initialize = function (callback) {
                 } else {
                     GUI.log(i18n.getMessage('auxiliaryEepromSaved'));
                 }
-            });
+            }).catch(console.error);
         });
 
 
