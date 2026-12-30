@@ -28,7 +28,7 @@ const radioYml = (transmitter, change = {}, board = BOARDS[transmitter]) => `boa
     + TEMPLATES[transmitter].inventory.filter((e) => TYPES[e.type]).map((e) => `   ${e.name}:\n      type: ${change[e.name] || TYPES[e.type]}\n`).join('')
     + (KNOB_SETUP[transmitter] || '');
 
-const COMMON = { servoChannels: [], conditionChannels: [], triggerChannels: [], rcMap: [0, 1, 3, 2], linkChannels: 12 };
+const COMMON = { servoChannels: [], conditionChannels: [], rcMap: [0, 1, 3, 2], linkChannels: 12 };
 const presetWizard = (preset, options = {}) => (transmitter) => {
     const { edgetx } = presetModel({ ...COMMON, ...options, transmitter, preset });
     return { transmitter, yaml: edgetx.yaml, ranges: edgetx.fcRanges, hasErrors: edgetx.hasErrors };
@@ -543,9 +543,6 @@ describe('knobs and sliders', () => {
         assert.deepEqual(servo({ 8: 'P1' }, [8], { linkChannels: 16, ranges: [range(BEEPER, 8, 900, 1100)] }), [{}, [['KNOB_STEPS', 'S1', null, [BEEPER], 8, null], ['SERVO_CHANNEL', null, null, [], 8, null]]]);
         assert.deepEqual(servo({ 14: 'P1' }, [14]), [{}, []]);
         assert.deepEqual(servo({ 14: 'P1' }, [14], { linkChannels: 16 }), [{ S1: { channel: 14 } }, []]);
-        assert.deepEqual(servo({ 8: 'P1' }, null), [{}, [['SERVO_UNREAD', null, null, [], null, null]]]);
-        // every channel that is fed has a mode: no knob can be missing
-        assert.deepEqual(servo({ 8: 'SB' }, null, { ranges: [down(BEEPER, 8)] }), [{}, []]);
     });
     test('a switch on a servo channel, a channel a logic condition reads: kept without a mode, else lost and said', () => {
         const condition = { enabled: 1, activatorId: -1, operation: 2, operandAType: 1, operandAValue: 10, operandBType: 0, operandBValue: 1700, flags: 0 };
@@ -668,7 +665,7 @@ test('every code has its text, and no text is left over', () => {
     const source = readFileSync(new URL('../js/radioWizardLoad.js', import.meta.url), 'utf8');
     const quoted = [...source.matchAll(/'([A-Z][A-Z_]+)'/g)].map((m) => m[1]);
     const skipped = ['CORE_NONE', 'CORE_ALWAYS', 'CORE_COMBINED', 'CORE_OPEN', 'COMBINED', 'ALWAYS', 'NEVER', 'CHANNEL', 'POSITION', 'SWITCH_TYPE',
-        'NOT_IN_WIZARD', 'MODE_UNKNOWN', 'KNOB_STEPS', 'KNOB_STEPS_FRSKY', 'KNOB_MODE', 'KNOB_MULTI', 'KNOB_TRAVEL', 'IDLE_CHANNEL', 'IDLE_REVERSED', 'SERVO_CHANNEL', 'LOGIC_CHANNEL', 'SERVO_UNREAD', 'CHECK', 'PRESET_MISSING', 'PRESET_EXTRA'];
+        'NOT_IN_WIZARD', 'MODE_UNKNOWN', 'KNOB_STEPS', 'KNOB_STEPS_FRSKY', 'KNOB_MODE', 'KNOB_MULTI', 'KNOB_TRAVEL', 'IDLE_CHANNEL', 'IDLE_REVERSED', 'SERVO_CHANNEL', 'LOGIC_CHANNEL', 'CHECK', 'PRESET_MISSING', 'PRESET_EXTRA'];
     const blocked = ['FC_UNREAD', 'NO_MODES', 'RADIO_UNREADABLE', 'MODEL_UNREADABLE', 'NO_TEMPLATE', 'MODEL_NOT_EVALUABLE', 'CHECK_FAILED'];
     const other = ['OR', 'PULSE', 'RANGE_LOGIC', 'TEMPLATE_TYPE', 'TOO_COMPLEX', 'CORE_', 'CUSTOM_SWITCH', 'RADIO_UNREADABLE', 'MODEL_UNREADABLE', 'MODEL_NOT_EVALUABLE'];
     assert.deepEqual(quoted.filter((code) => !skipped.concat(blocked, other).includes(code)), []);

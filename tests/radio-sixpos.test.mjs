@@ -19,7 +19,7 @@ import { stageCells } from './helpers/stageCells.mjs';
 const { ARM, ANGLE, MANUAL, NAV_RTH, NAV_ALTHOLD, BEEPER, BLACKBOX, OSD_ALT_1, OSD_ALT_2, OSD_ALT_3, TURN_ASSIST } = BOX;
 const EDGES = [900, 1100, 1325, 1500, 1675, 1900, 2100];
 const TYPES = { '2pos': '2POS', '3pos': '3POS', momentary: 'TOGGLE' };
-const COMMON = { transmitter: 'horus', servoChannels: [], conditionChannels: [], triggerChannels: [], rcMap: [0, 1, 3, 2], linkChannels: 12 };
+const COMMON = { transmitter: 'horus', servoChannels: [], conditionChannels: [], rcMap: [0, 1, 3, 2], linkChannels: 12 };
 
 const radioYml = ({ board = 'x10', type = 'multipos_switch', mid = 773 } = {}) => `board: ${board}\n${mid === null ? '' : `calib:\n   P2:\n      mid: ${mid}\n      spanNeg: 5388\n      spanPos: 9758\n`}`
     + `potsConfig:\n   P2:\n      type: ${type}\nswitchConfig:\n${TEMPLATES.horus.inventory.filter((e) => TYPES[e.type]).map((e) => `   ${e.name}:\n      type: ${TYPES[e.type]}\n`).join('')}`;

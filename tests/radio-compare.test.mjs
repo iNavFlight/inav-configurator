@@ -28,7 +28,7 @@ const radioYml = (transmitter, change = {}, board = BOARDS[transmitter]) => `boa
     + TEMPLATES[transmitter].inventory.filter((e) => TYPES[e.type])
         .map((e) => `   ${e.name}:\n      type: ${change[e.name] || TYPES[e.type]}\n      name: ""\n`).join('');
 
-const COMMON = { servoChannels: [], conditionChannels: [], triggerChannels: [], rcMap: [0, 1, 3, 2], linkChannels: 12 };
+const COMMON = { servoChannels: [], conditionChannels: [], rcMap: [0, 1, 3, 2], linkChannels: 12 };
 function wizardModel(transmitter, { preset = null, stage = 'mission', knobs = {} } = {}) {
     const options = { ...COMMON, transmitter, knobs };
     const { view, edgetx } = preset ? presetModel({ ...options, preset }) : assignmentModel({ ...options, stage });

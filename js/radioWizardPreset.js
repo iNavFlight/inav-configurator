@@ -152,10 +152,3 @@ export function servoRuleRcChannels(rules) {
     });
     return [...out].sort((a, b) => a - b);
 }
-
-// Channels both a mode range and a servo function use: a mode switch would move that surface.
-// ranges: [{ channel }], reserved: channel numbers. Ascending, without duplicates.
-export function servoChannelConflicts(ranges, reserved) {
-    const taken = new Set(reserved || []);
-    return [...new Set((ranges || []).map((r) => r.channel).filter((ch) => taken.has(ch)))].sort((a, b) => a - b);
-}

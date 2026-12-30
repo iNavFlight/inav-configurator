@@ -26,7 +26,7 @@ import { tabSource as source, evaluate } from './helpers/tabSource.mjs';
 
 registerRowTemplates();
 const { ARM, BEEPER, OSD_ALT_1, NAV_RTH } = BOX;
-const COMMON = { servoChannels: [], conditionChannels: [], triggerChannels: [], rcMap: [0, 1, 3, 2], linkChannels: 12 };
+const COMMON = { servoChannels: [], conditionChannels: [], rcMap: [0, 1, 3, 2], linkChannels: 12 };
 const errors = (findings) => findings.filter((f) => f.level === 'error').map((f) => f.code);
 
 // The proposal's ARM cells set free

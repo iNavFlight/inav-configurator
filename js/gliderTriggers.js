@@ -106,27 +106,28 @@ function usedOperands(c) {
 
 const overridesChannel = (c) => c.operation === RC_CHANNEL_OVERRIDE && c.operandAType === LC_OPERAND.VALUE;
 
-// RC channels the enabled conditions depend on or take over, whoever wrote them, ascending.
+// RC channels the enabled conditions depend on or take over (override), whoever wrote them: [{ index, channel, override }].
 // conditions: all slots as for readTriggers(). An operand the operation does not use is ignored: the
 // Programming tab does not show it, so a leftover there could not be found.
-export function logicConditionRcChannels(conditions) {
-    const out = new Set();
-    conditions.filter((c) => c.enabled).forEach((c) => {
-        usedOperands(c).filter(([type]) => type === LC_OPERAND.RC_CHANNEL).forEach(([, channel]) => out.add(channel));
-        if (overridesChannel(c)) out.add(c.operandAValue);
-    });
-    return [...out].sort((a, b) => a - b);
+export function logicConditionChannelUses(conditions) {
+    return conditions.flatMap((c, index) => (c.enabled ? usedOperands(c).filter(([type]) => type === LC_OPERAND.RC_CHANNEL)
+        .map(([, channel]) => ({ index, channel, override: false }))
+        .concat(overridesChannel(c) ? { index, channel: c.operandAValue, override: true } : []) : []));
 }
 
-// Those of them that belong to Camber and Butterfly (the role conditions and every condition they
-// depend on, also when changed in the Programming tab) or are taken over by an override.
+// Those channels, ascending
+export function logicConditionRcChannels(conditions) {
+    return [...new Set(logicConditionChannelUses(conditions).map((use) => use.channel))].sort((a, b) => a - b);
+}
+
+// Those of them that belong to Camber and Butterfly (the role conditions and those they are made of, also when
+// changed in the Programming tab; not their activator, which only switches them on) or are taken over by an override.
 export function triggerRcChannels(conditions, roles) {
     const triggers = new Set();
     const add = (i) => {
         const c = conditions[i];
         if (!c || !c.enabled || triggers.has(c)) return;
         triggers.add(c);
-        add(c.activatorId);
         usedOperands(c).filter(([type]) => type === LC_OPERAND.LC).forEach(([, index]) => add(index));
     };
     Object.values(roles || {}).forEach(add);

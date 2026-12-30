@@ -3091,14 +3091,38 @@
     "auxiliaryRadioWizardRangeLogicUnread": {
         "message": "$1: several switch positions or channels turn this on. Whether the flight controller accepts that is not read yet (mode_range_logic_operator). If this stays, reconnect."
     },
-    "auxiliaryRadioWizardServoChannel": {
-        "message": "CH$1 also moves a servo: the mode switch would move that surface."
-    },
     "auxiliaryRadioWizardServoRulesUnread": {
-        "message": "The servo mixer rules could not be read, so the model cannot keep their channels free."
+        "message": "The servo mixer rules, logic conditions, adjustment ranges, RSSI channel or channel settings of the flight controller are not read, so the model cannot keep their channels free. If this stays, open this tab again."
+    },
+    "auxiliaryRadioWizardUser_servo": {
+        "message": "servo mixer rule"
+    },
+    "auxiliaryRadioWizardUser_condition": {
+        "message": "logic condition $1"
+    },
+    "auxiliaryRadioWizardUser_override": {
+        "message": "logic condition $1 (Override RC Channel)"
+    },
+    "auxiliaryRadioWizardUser_rssi": {
+        "message": "RSSI channel (Receiver tab)"
+    },
+    "auxiliaryRadioWizardUser_adjustment": {
+        "message": "adjustment range $1"
+    },
+    "auxiliaryRadioWizardUser_mode": {
+        "message": "mode $1"
+    },
+    "auxiliaryRadioWizardUser_setting": {
+        "message": "setting $1"
+    },
+    "auxiliaryRadioWizardChannelShared": {
+        "message": "CH$1 ($2) is also used by: $3."
+    },
+    "auxiliaryRadioWizardChannelSkipped": {
+        "message": "CH$1 is left free, it is already used by: $2."
     },
     "auxiliaryRadioWizardCoreChannelReserved": {
-        "message": "CH$1 ($2) belongs to the fixed core (ARM, stabilisation, RTH), but the Servo Wizard uses it. The core does not move: put that servo function on another channel."
+        "message": "CH$1 ($2) cannot move in this model, but $3 already uses it. Put $3 on another channel."
     },
     "auxiliaryRadioWizardRcMapDefault": {
         "message": "Stick order of the flight controller unknown; the model uses $1."
@@ -3473,7 +3497,7 @@
         "message": "Gimbal roll"
     },
     "auxiliaryRadioWizardKnob_CORE_CHANNEL": {
-        "message": "CH$1 moves a servo, but it belongs to the fixed core (ARM, stabilisation, RTH). No knob or slider can feed it."
+        "message": "CH$1 moves a servo, but CH5 - CH7 are kept for ARM, stabilisation and RTH. No knob or slider can feed it."
     },
     "auxiliaryRadioWizardKnob_HIGH_CHANNEL": {
         "message": "CH$1 moves a servo, but the radio model ends at CH$2. No knob or slider can feed it."
@@ -3493,11 +3517,8 @@
     "auxiliaryRadioWizardKnob_CHANNEL_TAKEN": {
         "message": "$1: CH$2 already has another source (switch, knob or slider)."
     },
-    "auxiliaryRadioWizardKnob_CONDITION_READS": {
-        "message": "$1: CH$2 already belongs to Camber, Butterfly or an Override RC Channel logic condition."
-    },
-    "auxiliaryRadioWizardKnob_CONDITION_SHARED": {
-        "message": "$1: a logic condition in the Programming tab also reads CH$2."
+    "auxiliaryRadioWizardKnob_CHANNEL_RESERVED": {
+        "message": "$1: CH$2 is already used by: $3."
     },
     "auxiliaryRadioWizardKnob_NO_FREE_CHANNEL": {
         "message": "$1: no free channel for its steps, CH$2 - CH$3 are in use."
@@ -3557,7 +3578,7 @@
         "message": "$1 would switch $2, stored on CH$3 of the flight controller. This tab does not show that mode, so it stays there."
     },
     "auxiliaryRadioWizardStoredOutdated": {
-        "message": "The modes stored on the flight controller do not match this model: switches, knobs and sliders would trigger other modes than shown here. Save the settings to the flight controller first."
+        "message": "The modes or adjustment ranges stored on the flight controller do not match this model: switches, knobs and sliders would do something else than shown here. Save the settings to the flight controller first."
     },
     "auxiliaryRadioWizardSaveRefused": {
         "message": "The mode ranges were not saved: the flight controller refused them. Disarm and press Save again."
@@ -3665,7 +3686,7 @@
         "message": "Automatic (none without a mode)"
     },
     "auxiliaryRadioWizardControlChannel_servo": {
-        "message": "$1 (Servo Wizard)"
+        "message": "$1 (used by: $2)"
     },
     "auxiliaryRadioWizardControlChannel_pinned": {
         "message": "$1 (other switch)"
@@ -3753,9 +3774,6 @@
     },
     "auxiliaryRadioWizardAdjustFailed_unconfirmed": {
         "message": "The flight controller did not confirm the adjustment ranges (connection lost?). Reconnect and check them in the Adjustments tab before flying."
-    },
-    "auxiliaryRadioWizardAdjust_UNREAD": {
-        "message": "The adjustment ranges of the flight controller are not read yet. The in-flight tuning needs five of them."
     },
     "auxiliaryRadioWizardAdjust_CHANNEL_USED": {
         "message": "Adjustment range $1 of the flight controller already uses CH$2, a channel of the in-flight tuning. Change or remove it in the Adjustments tab."
@@ -3961,9 +3979,6 @@
     "auxiliaryRadioLoadSkipped_LOGIC_CHANNEL": {
         "message": "CH$3 is read by a logic condition; the wizard's model will not move it the way this model does."
     },
-    "auxiliaryRadioLoadSkipped_SERVO_UNREAD": {
-        "message": "The servo mixer rules are not read, so knobs and sliders that move a servo were not looked at."
-    },
     "auxiliaryRadioLoadSkipped_CHECK": {
         "message": "$1 $2: left out, the check against the model did not agree."
     },
@@ -3974,7 +3989,7 @@
         "message": "$1 on $2: the wizard's ready-made model does not have it there."
     },
     "auxiliaryRadioLoadBlocked_FC_UNREAD": {
-        "message": "Modes, stick order or logic conditions of the flight controller are not read yet, or a save was not confirmed."
+        "message": "Modes, stick order, logic conditions, servo mixer rules, adjustment ranges, RSSI channel or channel settings of the flight controller are not read yet, or a save was not confirmed. If this stays, open this tab again."
     },
     "auxiliaryRadioLoadBlocked_NO_MODES": {
         "message": "The flight controller has no modes saved."

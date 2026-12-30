@@ -57,7 +57,7 @@ function savedRadio(draft, radios = [], now = 1000) {
     return saveRadio(radios, draft, plan);
 }
 
-const FC_INPUT = { servoChannels: [], conditionChannels: [], triggerChannels: [], reservedChannels: [], linkChannels: 12 };
+const FC_INPUT = { servoChannels: [], conditionChannels: [], reservedChannels: [], linkChannels: 12 };
 
 describe('making, editing, saving and removing a radio', () => {
     test('elements from the bar get EdgeTX-like names; moved, renamed (the core follows), removed', () => {

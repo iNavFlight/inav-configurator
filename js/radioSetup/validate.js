@@ -11,6 +11,7 @@ import {
 } from './ranges.js';
 import { buildModeRanges, cellModes, armPlace, armCountText } from './radioSetup.js';
 import { TUNE_MODES } from './edgetxBasics.js';
+import { reservedUsers, softOnly } from './reserved.js';
 
 const CORE_MODE_IDS = Object.freeze([BOX.ARM, BOX.NAV_RTH, BOX.ANGLE, BOX.MANUAL]);
 
@@ -151,7 +152,7 @@ export function validateStage(template, profile, stage, overrides = {}, layout =
         out.push({ level: 'warn', code: 'NO_RTH', text: 'No switch position carries NAV RTH: the model can only return home through the failsafe' });
     }
 
-    // The pilot's own channels (layout.pins): one channel per switch (a button pair shares one), none of the Servo Wizard
+    // The pilot's own channels (layout.pins): one channel per switch (a button pair shares one), none that something else uses
     const pins = (layout && layout.pins) || {};
     const owners = new Map();
     Object.keys(built.channels).forEach((sw) => {
@@ -166,9 +167,14 @@ export function validateStage(template, profile, stage, overrides = {}, layout =
         if (!Number.isInteger(pins[sw])) return;
         // Without a mode the switch may feed a servo rule or logic condition; that is what such a channel is for
         if (!(cells[sw] || []).some((cell) => cell)) {
-            out.push({ level: 'info', code: 'CHANNEL_WITHOUT_MODE', text: `${sw} sends CH${pins[sw]} without a mode on it` });
-        } else if (built.channels[sw] === pins[sw] && ((layout && layout.avoid) || []).includes(pins[sw])) {
-            out.push({ level: 'error', code: 'CHANNEL_RESERVED', text: `CH${pins[sw]} (${sw}) is read by a servo rule, a glider trigger or a logic condition` });
+            const user = reservedUsers(layout.reserved, pins[sw]);
+            out.push({ level: 'info', code: 'CHANNEL_WITHOUT_MODE', text: `${sw} sends CH${pins[sw]} without a mode on it${user ? `, for: ${user}` : ''}` });
+        } else if (built.channels[sw] === pins[sw] && ((layout && layout.avoid) || []).includes(pins[sw]) && !softOnly(layout.reserved, pins[sw])) {
+            const user = reservedUsers(layout.reserved, pins[sw]) || 'a servo rule or a logic condition';
+            out.push({
+                level: 'error', code: 'CHANNEL_RESERVED', text: `${sw}: CH${pins[sw]} is already used by ${user}`,
+                i18n: { key: 'auxiliaryRadioWizardKnob_CHANNEL_RESERVED', params: [sw, String(pins[sw]), user] },
+            });
         }
         if (pins[sw] < FIRST_AUX_CHANNEL || pins[sw] > RC_CHANNEL_COUNT) {
             out.push({ level: 'error', code: 'BAD_CHANNEL', text: `${sw} is set to CH${pins[sw]}, outside CH${FIRST_AUX_CHANNEL}-CH${RC_CHANNEL_COUNT}` });

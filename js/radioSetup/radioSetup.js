@@ -161,10 +161,11 @@ function switchHasMode(cells, sw, except = null) {
 // when nothing of its role is left). After them every other switch that carries a mode in ANY stage of the profile (or in
 // the overrides), in template inventory order - so a switch keeps its channel when the stage changes and the radio's
 // mixer never has to move.
-// layout (null = as above): { stage, avoid, pins }, the Custom model (radioWizardKnobs.js assignmentModel) and the knobs of
+// layout (null = as above): { stage, avoid, blocked, pins }, the Custom model (radioWizardKnobs.js assignmentModel) and the knobs of
 // a preset (knobs.js knobLayout). Channels are short, so only switches that carry a mode in that stage (with the overrides)
 // get one, in inventory order; they leave the channels in avoid free (those a servo, a glider trigger or a logic condition
-// reads). The core switches do not give way to avoid (radioWizardKnobs.js reports the clash).
+// reads). The stabilisation and RTH switches give way only to the channels in blocked (reserved.js blockedChannels()), ARM to
+// none: ExpressLRS wants it on CH5 (radioWizardKnobs.js reports the clash). layout.reserved: who has them, for the findings.
 // pins: { [switch]: channel }, the pilot's own channel of a switch (Custom model): a switch with a channel takes
 // its pin, every other one the lowest channel from CH5 on that no pin and (for a switch outside the core) no avoid takes,
 // so the others move around a pin without gaps. A pin gives a switch without a mode its channel as well: the radio sends the
@@ -183,7 +184,8 @@ export function channelMap(template, profile, overrides = {}, layout = null) {
     // ARM on a button pair: both buttons share the ARM channel (the arm lock's, edgetxBasics.js), the first one
     // stands for it in the order
     const pair = roles.pair || [];
-    const core = [roles.stepped ? ARM_CHANNEL_KEY : roles.arm, roles.stab, roles.rth].filter(Boolean);
+    const arm = roles.stepped ? ARM_CHANNEL_KEY : roles.arm;
+    const core = [arm, roles.stab, roles.rth].filter(Boolean);
     core.forEach(add);
 
     const used = new Set();
@@ -197,12 +199,16 @@ export function channelMap(template, profile, overrides = {}, layout = null) {
     const pinned = new Set(order.map(pinOf).filter((ch) => ch !== null));
     const map = {};
     let next = FIRST_AUX_CHANNEL;
+    const taken = (sw) => {
+        if (!layout || sw === arm) return [];
+        return (core.includes(sw) ? layout.blocked : layout.avoid) || [];
+    };
     order.forEach((sw) => {
         if (pinOf(sw) !== null) {
             map[sw] = pinOf(sw);
             return;
         }
-        while (pinned.has(next) || (layout && !core.includes(sw) && (layout.avoid || []).includes(next))) next++;
+        while (pinned.has(next) || taken(sw).includes(next)) next++;
         map[sw] = next++;
     });
     pair.forEach((sw) => { map[sw] = map[roles.arm]; });

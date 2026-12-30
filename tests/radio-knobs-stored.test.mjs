@@ -14,7 +14,7 @@ import { runFcApply } from '../js/radioWizardApply.js';
 import { planApply } from '../js/radioWizardPanel.js';
 import { logicConditionRcChannels, triggerRcChannels, readTriggers, runTriggerSave, withTimeout } from '../js/gliderTriggers.js';
 import { readPerFc, writePerFc } from '../js/fcIdentity.js';
-import { tab, tabSource, evaluate } from './helpers/tabSource.mjs';
+import { tab, tabSource, tabBlock as block, evaluate } from './helpers/tabSource.mjs';
 
 const { OSD_ALT_1, OSD_ALT_2, BEEPER } = BOX;
 const STEPS = { steps: [OSD_ALT_1, null, OSD_ALT_2] };
@@ -553,8 +553,7 @@ describe('channels of logic conditions have their source already', () => {
     const roles = { camberSpeed: 0, camberThermal: 1, butterfly: 2 };
     const butterfly = (more) => condition(2, [1, 11], [0, 1666], more);
 
-    const channelsOf = (glider) => tabFunction('radioWizardConditionChannels', { glider, logicConditionRcChannels, triggerRcChannels, FIRST_AUX_CHANNEL: 5 }, ['gliderChannelNumber'])();
-    const conditionChannels = (glider) => channelsOf(glider).conditionChannels;
+    const conditionChannels = (glider) => tabFunction('radioWizardConditionChannels', { glider, logicConditionRcChannels, FIRST_AUX_CHANNEL: 5 }, ['gliderChannelNumber'])();
 
     test('every enabled condition counts, used operands only', () => {
         assert.deepEqual(logicConditionRcChannels(slots()), []);
@@ -593,40 +592,35 @@ describe('channels of logic conditions have their source already', () => {
 
     test('proportional knob: a foreign condition only warns, Camber, Butterfly and overrides lock', () => {
         [own, preset].forEach((make) => {
-            const run = (more) => {
-                const model = make({ knobs: { LS: { channel: 9 } }, servoChannels: [9], conditionChannels: [9], ...more });
+            const run = (soft) => {
+                const model = make({ knobs: { LS: { channel: 9 } }, servoChannels: [9], conditionChannels: [9], reservedChannels: [9, { channel: 9, user: 'X', soft }] });
                 const listed = model.edgetx.fcRanges ? model.edgetx : model.view;
-                const found = listed.findings.filter((f) => f.level === 'error' || f.code.startsWith('CONDITION')).map((f) => [f.level, f.code, ...f.i18n.params]);
+                const found = listed.findings.filter((f) => f.level === 'error' || f.code.startsWith('CHANNEL')).map((f) => [f.level, f.code, ...f.i18n.params]);
                 return [found, model.edgetx.ok, plan(listed).ok];
             };
-            const locked = [[['error', 'CONDITION_READS', 'LS', '9']], false, false];
-            assert.deepEqual(run({ triggerChannels: [] }), [[['warn', 'CONDITION_SHARED', 'LS', '9']], true, true]);
-            assert.deepEqual(run({ triggerChannels: [9] }), locked);
-            assert.deepEqual(run({}), locked);      // not told apart
+            assert.deepEqual(run(true), [[['warn', 'CHANNEL_SHARED', '9', 'LS', 'X']], true, true]);
+            assert.deepEqual(run(false), [[['error', 'CHANNEL_RESERVED', 'LS', '9', 'X']], false, false]);
         });
         // Steps still leave the channel alone
-        assert.equal(own({ knobs: { S1: STEPS }, conditionChannels: [8, 9], triggerChannels: [] }).view.knobs[0].channel, 10);
+        assert.equal(own({ knobs: { S1: STEPS }, conditionChannels: [8, 9] }).view.knobs[0].channel, 10);
     });
 
     test('which channels lock', () => {
         const foreign = condition(2, [1, 9], [0, 1500]);
-        const none = { camber: -1, butterfly: -1 };
-        const locking = (conditions, r = roles, channel = none) => channelsOf({ loading: false, conditions, roles: r, channel }).triggerChannels;
-        assert.deepEqual(locking(slots(...camber(), butterfly(), foreign)), [10, 11]);
-        assert.deepEqual(locking(slots(...camber(), butterfly({ flags: 1 }), foreign)), [10, 11]);        // changed in the Programming tab
+        const locking = triggerRcChannels;
+        assert.deepEqual(locking(slots(...camber(), butterfly(), foreign), roles), [10, 11]);
+        assert.deepEqual(locking(slots(...camber(), butterfly({ flags: 1 }), foreign), roles), [10, 11]);        // changed in the Programming tab
         assert.deepEqual(locking(slots(...camber(), butterfly(), foreign), null), []);
-        assert.deepEqual(locking(slots(...camber(), butterfly()), roles, { camber: 7, butterfly: 6 }), [10, 11, 12]);
         // Butterfly between two limits: AND of the helpers 4 and 5; the operand B of High (6) is not used
         const and = condition(7, [4, 4], [4, 5]);
-        assert.deepEqual(locking(slots(...camber(), and, foreign, condition(2, [1, 12], [0, 1300]), condition(3, [1, 12], [0, 1700]))), [10, 12]);
-        assert.deepEqual(locking(slots(...camber(), condition(6, [1, 11], [4, 3]), foreign)), [10, 11]);
-        assert.deepEqual(locking(slots(...camber(), butterfly({ activatorId: 3 }), foreign)), [9, 10, 11]);
-        assert.deepEqual(locking(slots(...camber(), { ...condition(7, [4, 3], [4, 3]), enabled: 0 }, foreign)), [10]);
+        assert.deepEqual(locking(slots(...camber(), and, foreign, condition(2, [1, 12], [0, 1300]), condition(3, [1, 12], [0, 1700])), roles), [10, 12]);
+        assert.deepEqual(locking(slots(...camber(), condition(6, [1, 11], [4, 3]), foreign), roles), [10, 11]);
+        assert.deepEqual(locking(slots(...camber(), butterfly({ activatorId: 3 }), foreign), roles), [10, 11]);   // only switched on by it
+        assert.deepEqual(locking(slots(...camber(), { ...condition(7, [4, 3], [4, 3]), enabled: 0 }, foreign), roles), [10]);
         // Override of CH16 with the value of CH14; a disabled one
         assert.deepEqual(locking(slots(foreign, condition(38, [0, 16], [1, 14]), { ...condition(38, [0, 15], [0, 1500]), enabled: 0 }), null), [16]);
         // Conditions that hang on each other do not loop
         assert.deepEqual(locking(slots(condition(7, [4, 1], [4, 1]), condition(7, [4, 0], [1, 13])), { butterfly: 0 }), [13]);
-        assert.deepEqual(channelsOf({ loading: true, conditions: slots(), roles, channel: none }), { conditionChannels: null, triggerChannels: null });
     });
 
     test('tab: opening it on another FC forgets the channels of the one before, with and without roles', () => {
@@ -663,20 +657,77 @@ describe('the servo rules of the FC: one read per opening of the tab', () => {
         let reads = 0;
         const answers = [];
         const mspHelper = { loadServoMixRules: (done) => { reads++; answers.push(done); } };
-        const { read, reopen } = tabFunctions(['readServoMixRules'], { mspHelper }, 'let servoRulesRead = null;',
+        const { read, reopen } = tabFunctions(['mspAccepted', 'readServoMixRules'], { mspHelper }, 'let servoRulesRead = null;',
             '{ read: readServoMixRules, reopen: () => { servoRulesRead = null; } }');
         const got = [];
         read(() => got.push('wizard'));
         read(() => got.push('flaps'));
         assert.equal(reads, 1);
-        answers[0]();
+        answers[0]({ unsupported: false });
         await new Promise((resolve) => { setTimeout(resolve, 0); });
         assert.deepEqual(got, ['wizard', 'flaps']);
         read(() => got.push('later'));
         await new Promise((resolve) => { setTimeout(resolve, 0); });
         assert.deepEqual([reads, got.at(-1)], [1, 'later']);
         reopen();
-        read(() => {});
+        // no answer, or an error: the rules stay unread
+        read(() => got.push('unread'));
         assert.equal(reads, 2);
+        answers[1](false);
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        assert.equal(got.at(-1), 'later');
+    });
+});
+
+describe('the RSSI channel and the adjustment ranges of the FC: only an answer counts as read', () => {
+    const FC = { CONFIG: {}, MISC: { rssi_channel: 9 }, ADJUSTMENT_RANGES: Array.from({ length: 20 }, () => ({ auxChannelIndex: 0, range: { start: 900, end: 900 } })) };
+    const run = async (response) => {
+        let shown = 0;
+        const scope = {
+            FC, MAX_ADJUSTMENT_RANGES: 20, MSPCodes: {}, MSP: { send_message: (...args) => args[3](response) },
+            mspHelper: { loadMiscV2: (done) => done(response) }, renderRadioWizard: () => { shown++; },
+        };
+        const tab = tabFunctions(['mspAccepted', 'readRadioWizardAdjustments', 'loadRadioWizardRssiChannel'], scope, 'let radioWizardRssiChannel = null;',
+            '{ adjustments: readRadioWizardAdjustments, rssi: () => { loadRadioWizardRssiChannel(); return radioWizardRssiChannel; } }');
+        return [tab.rssi(), shown, (await tab.adjustments())?.length ?? null];
+    };
+    test('no answer and an error leave them unread', async () => {
+        assert.deepEqual([await run({ unsupported: 0 }), await run(false), await run({ unsupported: 1 })], [[9, 1, 20], [null, 0, null], [null, 0, null]]);
+    });
+});
+
+describe('the settings of the FC with an RC channel', () => {
+    // settings.yaml: fw_auto_speed_channel 4 (the throttle) and gimbal_*_channel 0 (none) are the defaults
+    const DEFAULTS = { fw_auto_speed_channel: 4, gimbal_pan_channel: 0, gimbal_tilt_channel: 0, gimbal_roll_channel: 0 };
+    const run = async (values, other = false) => {
+        const FC = { CONFIG: {} };
+        const failed = [];
+        const scope = {
+            FC, FIRST_AUX_CHANNEL: 5, renderRadioWizard: () => {}, console: { error: (err) => failed.push(err.message) },
+            mspHelper: { getSetting: async (name) => {
+                if (values[name] instanceof Error) throw values[name];
+                return name in values ? { setting: {}, value: values[name] } : null;   // null: not in this firmware
+            } },
+        };
+        const tab = evaluate(['let radioWizardSettingChannels = null;', block(/^const CHANNEL_SETTINGS = .*$/m), tabSource('loadRadioWizardSettingChannels')], scope,
+            '{ load: loadRadioWizardSettingChannels, now: () => radioWizardSettingChannels }');
+        tab.load();
+        if (other) FC.CONFIG = {};
+        await new Promise((resolve) => { setImmediate(resolve); });
+        return [tab.now(), failed];
+    };
+    test('in use from CH5 on; the defaults and a firmware without them use none', async () => {
+        assert.deepEqual(await run(DEFAULTS), [[], []]);
+        assert.deepEqual(await run({}), [[], []]);
+        assert.deepEqual(await run({ ...DEFAULTS, fw_auto_speed_channel: 5, gimbal_tilt_channel: 12 }),
+            [[{ name: 'fw_auto_speed_channel', channel: 5 }, { name: 'gimbal_tilt_channel', channel: 12 }], []]);
+    });
+    test('read with every opening of the tab, unread until then', () => {
+        const init = tabSource('initRadioWizard');
+        assert.ok(init.includes('radioWizardSettingChannels = null;') && init.includes('loadRadioWizardSettingChannels();'));
+    });
+    test('no answer: unread and said; an answer of another FC does not count', async () => {
+        assert.deepEqual(await run({ ...DEFAULTS, gimbal_roll_channel: new Error('no answer') }), [null, ['no answer']]);
+        assert.deepEqual(await run(DEFAULTS, true), [null, []]);
     });
 });

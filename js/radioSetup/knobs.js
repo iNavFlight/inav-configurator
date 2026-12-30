@@ -42,6 +42,7 @@ import { FIRST_AUX_CHANNEL, RC_CHANNEL_COUNT } from './ranges.js';
 import { cellModes } from './radioSetup.js';
 import { armTuneFindings } from './validate.js';
 import { ELRS_SWITCH_LAST_CHANNEL } from './elrs.js';
+import { reservedEntries, hardEntries, reservedUsers } from './reserved.js';
 import { LEVEL_WEIGHTS, LEVEL_EDGES, checkLevelMargins } from './presets.js';
 
 // Template element -> EdgeTX mix source, per board (see above).
@@ -160,16 +161,16 @@ const finding = (level, code, text, ...params) => ({ level, code, text, i18n: { 
 //   servoChannels:     RC channels the FC's servo rules read; null = not read
 //   conditionChannels: RC channels the FC's logic conditions read (Camber and Butterfly among them);
 //                      null = not read
-//   triggerChannels:   those of them where a proportional knob is an error: Camber, Butterfly, Override
-//                      RC Channel (null = all). Any other condition reading along is only a warning.
 //   takenChannels:     RC channels of the model's switches and of ARM
+//   reservedChannels:  the RC channels something else uses (reserved.js); a proportional knob may share one only with
+//                      servo rules and soft users
 // An ARM step is empty on the knob's own channel: ARM and its range come from buildModeRanges() / generatePresetModel().
 // Returns
 //   knobs    one entry per knob: { name, type, entry (or null), channel (null = not mixed), edges }
 //   ranges   mode ranges in the shape of buildModeRanges().ranges
 //   mixes    input of the model generators: { name, channel, source, weights?, thresholds?, ranges? }
 //   findings { level, code, text, i18n }; an error means: nothing may be applied or written
-export function planKnobs({ template, knobs = {}, servoChannels = null, conditionChannels = null, triggerChannels = null, takenChannels = [] }) {
+export function planKnobs({ template, knobs = {}, servoChannels = null, conditionChannels = null, takenChannels = [], reservedChannels = [] }) {
     const clean = sanitizeKnobs(template, knobs);
     const findings = [];
     const ranges = [];
@@ -177,6 +178,8 @@ export function planKnobs({ template, knobs = {}, servoChannels = null, conditio
     const elements = templateKnobs(template);
     const wanting = elements.filter((e) => wantsChannel(clean[e.name], servoChannels));
     const channelOf = {};
+    const reserved = reservedEntries(reservedChannels);
+    const others = hardEntries(reserved).filter((entry) => !entry.servo);
 
     (servoChannels || []).filter((ch) => !isKnobChannel(ch)).forEach((ch) => {
         findings.push(ch < FIRST_KNOB_CHANNEL
@@ -205,10 +208,9 @@ export function planKnobs({ template, knobs = {}, servoChannels = null, conditio
         if (users.has(channel)) {
             findings.push(finding('error', 'CHANNEL_TAKEN', `${e.name}: CH${channel} already has another source (switch, knob or slider)`, e.name, channel));
         }
-        if ((triggerChannels || conditionChannels || []).includes(channel)) {
-            findings.push(finding('error', 'CONDITION_READS', `${e.name}: CH${channel} already belongs to Camber, Butterfly or Override RC Channel`, e.name, channel));
-        } else if ((conditionChannels || []).includes(channel)) {
-            findings.push(finding('warn', 'CONDITION_SHARED', `${e.name}: a logic condition also reads CH${channel}`, e.name, channel));
+        if (others.some((entry) => entry.channel === channel)) {
+            const user = reservedUsers(others, channel);
+            findings.push(finding('error', 'CHANNEL_RESERVED', `${e.name}: CH${channel} is already used by ${user}`, e.name, channel, user));
         }
         users.add(channel);
         channelOf[e.name] = channel;
@@ -218,8 +220,8 @@ export function planKnobs({ template, knobs = {}, servoChannels = null, conditio
         }
     });
 
-    // Steps: lowest free channel behind the core that no switch, servo rule, logic condition or other knob uses.
-    const busy = new Set([...users, ...(servoChannels || []), ...(conditionChannels || [])]);
+    // Steps: lowest free channel from CH8 on that no switch, other knob or anything else on the FC uses.
+    const busy = new Set([...users, ...(servoChannels || []), ...(conditionChannels || []), ...reserved.map((entry) => entry.channel)]);
     wanting.filter((e) => clean[e.name].steps).forEach((e) => {
         const steps = clean[e.name].steps.map((id) => (id === BOX.ARM ? null : id));
         let channel = FIRST_KNOB_CHANNEL;

@@ -144,7 +144,7 @@ const DEFAULTS = Object.keys(TEMPLATE_RADIO_BOARDS).flatMap((tpl) => {
     const free = Object.fromEntries((pair || [armSwitch]).map((name) => [name, Object.fromEntries(cells[name].map((_, i) => [i, null]))]));
     const knob = template.inventory.find((e) => ['knob', 'slider', 'pot'].includes(e.type));
     const onStep = assignmentModel({
-        servoChannels: [], conditionChannels: [], triggerChannels: [], rcMap: [0, 1, 3, 2], linkChannels: 12, transmitter: tpl, overrides: free,
+        servoChannels: [], conditionChannels: [], rcMap: [0, 1, 3, 2], linkChannels: 12, transmitter: tpl, overrides: free,
         knobs: { [knob.name]: { steps: [null, null, BOX.ARM] } },
     }).edgetx.yaml;
     return [

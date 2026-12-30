@@ -9,17 +9,18 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import MSPCodes from '../js/msp/MSPCodes.js';
 import {
-    BOX, MODES, planAdjustments, planOsdLayouts, OSD_NONE, OSD_SCREENS, decodeOsdLayoutCounts, decodeOsdLayout, PROFILES, platformProfile, wizardPlatform, offeredVariants, PRESETS, TEMPLATES, armKnobs,
+    BOX, MODES, planAdjustments, adjustmentsWritten, tuningRanges, otherAdjustmentChannels, dependsOnChannel, planOsdLayouts, OSD_NONE, OSD_SCREENS, decodeOsdLayoutCounts, decodeOsdLayout, PROFILES, platformProfile, wizardPlatform, offeredVariants, PRESETS, TEMPLATES, armKnobs,
 } from '../js/radioSetup/index.js';
 import { encodeLayoutItem } from '../js/osdLayouts.js';
 import { radioModelBoard } from '../js/radioSetup/radios.js';
 import { planApply, rcMapToString } from '../js/radioWizardPanel.js';
 import { assignmentModel, presetModel, checkStoredRanges } from '../js/radioWizardKnobs.js';
-import { presetUsedSwitches, servoChannelConflicts } from '../js/radioWizardPreset.js';
+import { presetUsedSwitches } from '../js/radioWizardPreset.js';
 import { wizardModelPreset } from '../js/radioWizard.js';
 import {
     customModelName, customNameText, setCustomName, linkCustoms, RADIO_WIZARD_NAMES_STORE_KEY, aircraftNames, withAircraftNames, withoutSuggestedName,
 } from '../js/radioWizardCustom.js';
+import { logicConditionChannelUses, logicConditionRcChannels, triggerRcChannels } from '../js/gliderTriggers.js';
 import { readPerFc, writePerFc } from '../js/fcIdentity.js';
 import { presetChangesOf, presetEditVerdict, presetToCustom, withPresetChanges, editKey, armOnSlowElement, armNoticeDue } from '../js/radioWizardEdit.js';
 import { normalizeWizardSetup } from '../js/radioWizardPanel.js';
@@ -384,15 +385,22 @@ describe('the OSD layouts ALT 1-3 of a preset', () => {
 
 describe('what the dialogs and the locks say about the model', () => {
     const { BEEPER, NAV_RTH, FAILSAFE, FLAPERON } = BOX;
-    const compute = ({ model = 'assignment', overrides = {}, knobs = {}, servo = [], conditions = [], logic = 'OR', aux = 12, known = MODES.map((m) => m.id), name = '', presetName = '', arming = null, adjustments = null, osd = null, video = null, connected = false }) => evaluate(
-        [block(/^const RADIO_WIZARD_FILE_FINDINGS = .*$/m), ...['radioWizardCompute', 'radioWizardAssignment', 'radioWizardModelInput', 'radioWizardPresetModel', 'radioWizardReservedChannels', 'radioWizardServoConflictFindings', 'radioWizardFindingText', 'radioWizardFindingTexts', 'radioWizardOsdPlan', 'radioWizardOsdVideo', 'radioWizardPlatform', 'radioWizardProfile', 'radioWizardOfferedIds', 'radioWizardEthosModel'].map(source)],
+    // what the FC has: all adjustment ranges free, conditions that read the channels (RC channel > 1500)
+    const FREE_RANGE = { slotIndex: 0, auxChannelIndex: 0, range: { start: 900, end: 900 }, adjustmentFunction: 0, auxSwitchChannelIndex: 0 };
+    const adjustmentList = (...used) => used.concat(new Array(20 - used.length).fill(FREE_RANGE));
+    const reading = (channel) => ({ enabled: 1, activatorId: -1, operation: 2, operandAType: 1, operandAValue: channel, operandBType: 0, operandBValue: 1500, flags: 0 });
+    const compute = ({ model = 'assignment', overrides = {}, knobs = {}, servo = [], conditions = [], logic = 'OR', aux = 12, known = MODES.map((m) => m.id), name = '', presetName = '', arming = null, adjustments = adjustmentList(), osd = null, video = null, connected = false,
+        triggers = {}, roles = null, rssi = 0, settings = [], ranges = [], stored = [], pins = {}, loading = false, link = 12 }) => evaluate(
+        [block(/^const RADIO_WIZARD_FILE_FINDINGS = .*$/m), ...['radioWizardCompute', 'radioWizardAssignment', 'radioWizardModelInput', 'radioWizardPresetModel', 'radioWizardReservedChannels', 'radioWizardConditionChannels', 'gliderChannelNumber', 'radioWizardFindingText', 'radioWizardFindingTexts', 'radioWizardOsdPlan', 'radioWizardOsdVideo', 'radioWizardPlatform', 'radioWizardProfile', 'radioWizardOfferedIds', 'radioWizardEthosModel'].map(source)],
         {
-            radioWizardTemplateId: () => 'horus', radioWizardTab: { knownIds: known, auxChannelCount: aux }, FC: { AUX_CONFIG_IDS: known, MIXER_CONFIG: { platformType: 1 }, MODE_RANGES: [], RC_MAP: [0, 1, 3, 2], CONFIG: { name: 'Test' } },
-            wizardModelPreset, radioWizardModel: model, checkStoredRanges, radioWizardStoredRanges: [], planApply, assignmentModel, presetModel, presetUsedSwitches,
-            radioWizardKnobs: { horus: knobs }, radioWizardSetup: { overrides: { horus: overrides }, names: { horus: name }, saved: { horus: null }, presetNames: { horus: presetName }, presetSaved: { horus: null } },
+            radioWizardTemplateId: () => 'horus', radioWizardTab: { knownIds: known, auxChannelCount: aux }, FC: { AUX_CONFIG_IDS: known, MIXER_CONFIG: { platformType: 1 }, MODE_RANGES: ranges.concat(ranges.length ? new Array(40 - ranges.length).fill({ id: 0, auxChannelIndex: 0, range: { start: 900, end: 900 } }) : []), RC_MAP: [0, 1, 3, 2], CONFIG: { name: 'Test' } },
+            wizardModelPreset, radioWizardModel: model, checkStoredRanges, radioWizardStoredRanges: stored, planApply, assignmentModel, presetModel, presetUsedSwitches,
+            radioWizardKnobs: { horus: knobs }, radioWizardSetup: { overrides: { horus: overrides }, channels: { horus: pins }, names: { horus: name }, saved: { horus: null }, presetNames: { horus: presetName }, presetSaved: { horus: null } },
             radioWizardState: { voice: false, transmitter: 'horus' }, radioWizardCustoms: { horus: [] }, customModelName, radioModelBoard, presetChangesOf,
-            radioWizardServoChannels: servo, radioWizardKnobServoChannels: servo, radioWizardConditionChannels: () => ({ conditionChannels: conditions, triggerChannels: [] }),
-            radioWizardKnobFunctions: {}, radioWizardLink: { id: 12 }, radioWizardRangeLogic: logic, glider: {}, servoChannelConflicts, FIRST_AUX_CHANNEL: 5,
+            radioWizardKnobServoChannels: servo, radioWizardRssiChannel: rssi, radioWizardSettingChannels: settings, adjustmentsWritten, otherAdjustmentChannels, dependsOnChannel, logicConditionChannelUses, logicConditionRcChannels, triggerRcChannels,
+            glider: { loading, conditions: conditions && conditions.map((c) => (typeof c === 'number' ? reading(c) : c)), roles, channel: { camber: -1, butterfly: -1, ...triggers } },
+            gliderLabel: (trigger) => text(trigger === 'camber' ? 'auxiliaryGliderCamber' : 'auxiliaryGliderButterfly'), radioWizardModeName: (id) => `box ${id}`,
+            radioWizardKnobFunctions: {}, radioWizardLink: { id: link }, radioWizardRangeLogic: logic, FIRST_AUX_CHANNEL: 5,
             radioWizardPlainMessage: text, i18n: { getMessage: text }, planAdjustments, radioWizardArming: arming, radioWizardAdjustments: adjustments,
             planOsdLayouts, radioWizardOsd: osd, radioWizardVideo: video,
             // the core proposal of the FC's platform: without FC the fixed-wing proposal
@@ -400,6 +408,7 @@ describe('what the dialogs and the locks say about the model', () => {
         },
         '(() => { const c = radioWizardCompute(); return { ...c, texts: radioWizardFindingTexts(c.radioFindings, false), errors: radioWizardFindingTexts(c.radioFindings, true) }; })()');
     const codes = (findings) => [...new Set(findings.map((f) => f.code))].sort();
+    const coreError = (channel, name, user) => text('auxiliaryRadioWizardLevel_error') + ': ' + text('auxiliaryRadioWizardCoreChannelReserved', [channel, name, user]);
 
     test('launch mode and servo trim always on (no box on the FC): the preset leaves them out, nothing to warn about', () => {
         const known = MODES.map((m) => m.id).filter((id) => ![BOX.NAV_LAUNCH, BOX.SERVO_AUTOTRIM].includes(id));
@@ -413,7 +422,7 @@ describe('what the dialogs and the locks say about the model', () => {
     test('warnings about the model stand in the dialogs for the radio and the file too, each text once', () => {
         // SH: momentary; S1 feeds CH9, which nothing reads; LS feeds CH8, which a servo and a condition read
         const own = compute({ overrides: { SH: { 1: FAILSAFE } }, knobs: { S1: { channel: 9 }, LS: { channel: 8 } }, servo: [8], conditions: [8] });
-        ['NOT_READ', 'NEEDS_LATCHING', 'CONDITION_SHARED', 'ELRS_HYBRID'].forEach((code) => {
+        ['NOT_READ', 'NEEDS_LATCHING', 'CHANNEL_SHARED', 'ELRS_HYBRID'].forEach((code) => {
             assert.equal(codes(own.radioFindings).includes(code), true, code);
             assert.equal(codes(own.fcFindings).includes(code), true, code);
         });
@@ -422,21 +431,178 @@ describe('what the dialogs and the locks say about the model', () => {
     });
 
     test('the Custom model after the Servo Wizard: switches give way, the core locks, unread rules lock', () => {
-        // SB (CH8 without servos) moves to CH9 when a servo reads CH8; no warning, nothing locked
+        // SB (CH8 without servos) moves to CH9 when a servo reads CH8; nothing locked
         const plain = compute({ overrides: { SB: { 0: BEEPER } } });
         const moved = compute({ overrides: { SB: { 0: BEEPER } }, servo: [8] });
         const sb = (c) => c.view.rows.find((row) => row.sw === 'SB').channel;
-        assert.deepEqual([sb(plain), sb(moved), moved.plan.ok, moved.edgetx.ok, codes(moved.radioFindings).includes('SERVO_CHANNEL')], [8, 9, true, true, false]);
-        // CH7 (SD, RTH) moves a servo: the core stays, the FC, the radio and the file are locked, said once
-        const core = compute({ servo: [7] });
-        const error = text('auxiliaryRadioWizardLevel_error') + ': ' + text('auxiliaryRadioWizardCoreChannelReserved', ['7', 'SD']);
-        assert.deepEqual([core.plan.ok, core.edgetx.ok, core.errors, core.view.rows.find((row) => row.sw === 'SD').channel], [false, false, [error], 7]);
+        assert.deepEqual([sb(plain), sb(moved), moved.plan.ok, moved.edgetx.ok], [8, 9, true, true]);
+        // CH7 (SD, RTH) moves a servo: RTH gives way
+        const rth = compute({ servo: [7] });
+        assert.deepEqual([rth.plan.ok, rth.edgetx.ok, rth.errors, rth.view.rows.find((row) => row.sw === 'SD').channel], [true, true, [], 8]);
+        // CH5 (SF, ARM) does: ARM stays, the FC, the radio and the file are locked, said once
+        const core = compute({ servo: [5] });
+        assert.deepEqual([core.plan.ok, core.edgetx.ok, core.errors, core.view.rows.find((row) => row.sw === 'SF').channel],
+            [false, false, [coreError('5', 'SF', text('auxiliaryRadioWizardUser_servo'))], 5]);
         // Servo rules not read: locked like a preset, one text also with a knob that wants a channel
         const unread = compute({ servo: null, knobs: { S1: { channel: 9 } } });
         const unreadText = text('auxiliaryRadioWizardLevel_error') + ': ' + text('auxiliaryRadioWizardServoRulesUnread');
         assert.deepEqual([unread.plan.ok, unread.edgetx.ok, unread.errors], [false, false, [unreadText]]);
         const presetUnread = compute({ model: 'flightNav', servo: null });
         assert.deepEqual([presetUnread.edgetx.ok, presetUnread.errors], [false, [unreadText]]);
+    });
+
+    // Everything on the FC that can have a channel, on CH ch: what the tab is given and who the finding names
+    const range = (id, ch, start = 1500, end = 2100) => ({ id, auxChannelIndex: ch - 5, range: { start, end } });
+    const adjustment = (activation, value) => ({ ...FREE_RANGE, auxChannelIndex: activation - 5, range: { start: 1500, end: 2100 }, adjustmentFunction: 14, auxSwitchChannelIndex: value - 5 });
+    const override = (ch) => ({ enabled: 1, activatorId: -1, operation: 38, operandAType: 0, operandAValue: ch, operandBType: 0, operandBValue: 2000, flags: 0 });
+    const USERS = {
+        servo: [(ch) => ({ servo: [ch] }), 'servo mixer rule'],
+        camber: [(ch) => ({ triggers: { camber: ch - 5 } }), 'Camber'],
+        butterfly: [(ch) => ({ triggers: { butterfly: ch - 5 } }), 'Butterfly'],
+        override: [(ch) => ({ conditions: [reading(16), override(ch)] }), 'logic condition 1 (Override RC Channel)'],
+        rssi: [(ch) => ({ rssi: ch }), 'RSSI channel (Receiver tab)'],
+        activation: [(ch) => ({ adjustments: adjustmentList(FREE_RANGE, adjustment(ch, 16)) }), 'adjustment range 2'],
+        value: [(ch) => ({ adjustments: adjustmentList(FREE_RANGE, adjustment(16, ch)) }), 'adjustment range 2'],
+        setting: [(ch) => ({ settings: [{ name: 'gimbal_pan_channel', channel: ch }] }), 'setting gimbal_pan_channel'],
+        // Camber as changed in the Programming tab: the boxes cannot show it, the condition still holds the channel
+        trigger: [(ch) => ({ conditions: [reading(ch)], roles: { camberSpeed: 0 } }), 'logic condition 0'],
+    };
+    const SOFT = {
+        condition: [(ch) => ({ conditions: [reading(ch)] }), 'logic condition 0'],
+        mode: [(ch) => ({ ranges: [range(999, ch)] }), 'mode box 999'],
+    };
+    const shared = (channel, names, user) => `${text('auxiliaryRadioWizardLevel_warn')}: ${text('auxiliaryRadioWizardChannelShared', [channel, names, user])}`;
+    const skipped = (channel, user) => `${text('auxiliaryRadioWizardLevel_info')}: ${text('auxiliaryRadioWizardChannelSkipped', [channel, user])}`;
+    const notes = (c) => c.texts.filter((line) => / is (also used by|left free)/.test(line));
+    const channelOf = (c, sw) => c.view.rows.find((row) => row.sw === sw).channel;
+
+    test('every user of a channel is known and named: ARM and the core of a preset lock, RTH and stabilisation give way', () => {
+        Object.entries(USERS).forEach(([kind, [on, user]]) => {
+            const lock = (options, error) => {
+                const c = compute(options);
+                assert.deepEqual([c.plan.ok, c.plan.ranges, c.edgetx.ok, c.errors], [false, [], false, [error]], kind);
+            };
+            lock(on(5), coreError('5', 'SF', user));
+            lock({ model: 'flightNav', ...on(5) }, coreError('5', 'ARM', user));
+            lock({ model: 'flightNav', ...on(6) }, coreError('6', 'MODE', user));
+            const rth = compute(on(7));
+            assert.deepEqual([rth.plan.ok, rth.edgetx.ok, channelOf(rth, 'SA'), channelOf(rth, 'SD'), notes(rth)], [true, true, 6, 8, [skipped('7', user)]], kind);
+            assert.deepEqual([channelOf(compute(on(6)), 'SA'), channelOf(compute(on(6)), 'SD')], [7, 8], kind);
+            assert.ok(!compute({ model: 'flightNav', ...on(8) }).plan.ranges.some((r) => r.auxChannelIndex === 3), kind);
+            // a channel the pilot chose himself: said with the user, not moved
+            const pinned = compute({ pins: { SD: 9 }, ...on(9) });
+            assert.equal(channelOf(pinned, 'SD'), 9, kind);
+            assert.equal(pinned.errors.length, 1, kind);
+            assert.ok(pinned.errors[0].includes(user) && !pinned.plan.ok && !pinned.edgetx.ok, `${kind}: ${pinned.errors[0]}`);
+        });
+    });
+
+    test('a proportional knob shares its channel with servo rules only', () => {
+        const knobs = { LS: { channel: 9 } };
+        assert.deepEqual([compute({ knobs, servo: [9] }).errors, compute({ knobs, servo: [9], conditions: [9] }).errors], [[], []]);
+        ['rssi', 'activation', 'value', 'camber', 'override', 'setting', 'trigger'].forEach((kind) => {
+            const c = compute({ knobs, ...USERS[kind][0](9), servo: [9] });
+            assert.deepEqual([c.errors.length, c.plan.ok, c.edgetx.ok], [1, false, false], kind);
+        });
+        assert.deepEqual(compute({ knobs, servo: [9], rssi: 9 }).errors,
+            [text('auxiliaryRadioWizardLevel_error') + ': ' + text('auxiliaryRadioWizardKnob_CHANNEL_RESERVED', ['LS', '9', USERS.rssi[1]])]);
+        // steps go to the next free channel
+        const steps = compute({ knobs: { LS: { steps: [BEEPER, null] } }, rssi: 8 });
+        assert.deepEqual([steps.errors, steps.view.knobs.find((k) => k.sw === 'LS').channel], [[], 9]);
+    });
+
+    test('a soft user moves the switches outside the core of a Custom model, nothing else; said once either way', () => {
+        const sb = { overrides: { SB: { 0: BEEPER } } };
+        const plain = compute(sb);
+        assert.deepEqual(notes(plain), []);
+        Object.entries(SOFT).forEach(([kind, [on, user]]) => {
+            [[5, 'SF'], [6, 'SA'], [7, 'SD']].forEach(([ch, sw]) => {
+                const core = compute({ ...sb, ...on(ch) });
+                assert.deepEqual([core.errors, core.edgetx.yaml, core.plan.wanted, notes(core)], [[], plain.edgetx.yaml, plain.plan.wanted, [shared(String(ch), sw, user)]], `${kind} ${ch}`);
+            });
+            const eight = compute({ ...sb, ...on(8) });
+            assert.deepEqual([eight.errors, channelOf(eight, 'SB'), notes(eight)], [[], 9, [skipped('8', user)]], kind);
+            assert.deepEqual(notes(compute({ ...sb, ...on(12) })), [], `${kind}: a channel the model does not get to`);
+        });
+    });
+
+    test('a soft user moves and locks nothing in a preset, also on a link with 8 channels', () => {
+        // Flight & Navigation on the Horus: ARM on SF, the modes on SA, SB, SD and SE, functions on SB and SH, OSD layouts on S1
+        const names = { 5: 'SF', 6: 'SA, SB, SD, SE', 7: 'SB, SH', 8: 'S1' };
+        const plain = compute({ model: 'flightNav', link: 8 });
+        assert.ok(plain.edgetx.ok && plain.plan.ok);
+        Object.entries(SOFT).forEach(([kind, [on, user]]) => Object.entries(names).forEach(([ch, sws]) => {
+            const c = compute({ model: 'flightNav', link: 8, ...on(Number(ch)) });
+            assert.deepEqual([c.errors, c.edgetx.ok, c.plan.ok, c.edgetx.yaml, c.plan.wanted], [[], true, true, plain.edgetx.yaml, plain.plan.wanted], `${kind} ${ch}`);
+            assert.deepEqual(notes(c).map((line) => line.replace(/\(.*?\)/, '')), [shared(ch, '', user).replace('()', '')], kind);
+            sws.split(', ').forEach((sw) => assert.ok(notes(c)[0].includes(sw), `${ch} ${sw}: ${notes(c)[0]}`));
+        }));
+    });
+
+    test('a preset saved, then the launch mode on for good or the GPS off: the hidden range is its own, nothing locks', () => {
+        const all = MODES.map((m) => m.id);
+        [['maidenTuning', [BOX.NAV_LAUNCH]], ['flightNav', [BOX.NAV_RTH, BOX.NAV_POSHOLD, BOX.NAV_LAUNCH, BOX.NAV_CRUISE, BOX.NAV_WP]]].forEach(([model, hidden]) => {
+            const saved = compute({ model, link: 16 });
+            const stored = saved.plan.ranges.filter((r) => hidden.includes(r.id));
+            assert.ok(saved.plan.ok && stored.length > 0, model);
+            const known = all.filter((id) => !hidden.includes(id));
+            const after = compute({ model, known, link: 16, connected: true, ranges: saved.plan.ranges });
+            assert.deepEqual([after.errors, after.plan.ok, after.edgetx.ok], [[], true, true], model);
+            [...new Set(stored.map((r) => String(r.auxChannelIndex + 5)))].forEach((ch) => assert.equal(notes(after).filter((line) => line.includes(`CH${ch} `)).length, 1, `${model} CH${ch}`));
+        });
+    });
+
+    test('the radio model needs a save first while the tuning ranges of an earlier preset are still on the FC', () => {
+        const left = adjustmentList(...tuningRanges(8, 9, 0));
+        // the modes are on the FC already, so only the adjustment ranges can make it outdated
+        const outdated = (model, adjustments) => compute({ model, link: 16, adjustments, stored: compute({ model, link: 16 }).plan.ranges }).outdated;
+        assert.deepEqual([outdated('assignment', adjustmentList()), outdated('assignment', left)], [false, true]);
+        // no room for the tuning ranges: nothing to write, but the FC does not match the model either
+        assert.equal(outdated('maidenTuning', new Array(20).fill(adjustment(16, 16))), true);
+        const maiden = compute({ model: 'maidenTuning', link: 16 });
+        const own = adjustmentList();
+        maiden.adjust.writes.forEach(({ index, ...write }) => { own[index] = write; });
+        assert.deepEqual([outdated('maidenTuning', adjustmentList()), outdated('maidenTuning', own)], [true, false]);
+    });
+
+    test('the conditions of Camber: named by the box while it shows the channel, by themselves when it does not', () => {
+        const roles = { camberSpeed: 0 };
+        const rth = (triggers) => notes(compute({ conditions: [reading(7), reading(7)], roles, triggers }));
+        assert.deepEqual([rth({ camber: 2 }), rth({})], [[skipped('7', 'Camber, logic condition 0, logic condition 1')], [skipped('7', 'logic condition 0, logic condition 1')]]);
+        // chosen in the box, not saved yet: both channels
+        const moved = compute({ conditions: [reading(6)], roles, triggers: { camber: 2 } });
+        assert.deepEqual([channelOf(moved, 'SA'), channelOf(moved, 'SD')], [8, 9]);
+        const core = compute({ conditions: [reading(5)], roles, triggers: { camber: 0 } });
+        assert.deepEqual(core.errors, [coreError('5', 'SF', 'Camber')]);
+    });
+
+    test('not read: nothing applied or written, said once, whatever is missing', () => {
+        const unreadText = text('auxiliaryRadioWizardLevel_error') + ': ' + text('auxiliaryRadioWizardServoRulesUnread');
+        [{ servo: null }, { conditions: null }, { loading: true }, { rssi: null }, { settings: null }, { adjustments: null }].forEach((missing) => ['assignment', 'flightNav', 'maidenTuning'].forEach((model) => {
+            const c = compute({ model, knobs: { S2: { steps: [BEEPER, null] } }, ...missing });
+            const errors = c.fcFindings.concat(c.radioFindings).filter((f) => f.level === 'error').map((f) => f.code);
+            assert.deepEqual([c.plan.ok, c.plan.ranges, c.edgetx.ok, c.errors, [...new Set(errors)]], [false, [], false, [unreadText], ['SERVO_RULES_UNREAD']], `${model} ${JSON.stringify(missing)}`);
+        }));
+    });
+
+    test('nothing reserves against itself: after a save the same setup gets the same channels', () => {
+        const known = MODES.map((m) => m.id);
+        const setup = { overrides: { SB: { 0: BEEPER } }, knobs: { S2: { steps: [BEEPER, null] } }, rssi: 12, servo: [8], link: 16 };
+        ['assignment', 'maidenTuning', 'flightNav'].forEach((model) => {
+            const first = compute({ ...setup, model, known });
+            assert.ok(first.plan.ok && first.adjust.ok && first.edgetx.ok, `${model}: ${first.errors}`);
+            // as the FC has it afterwards: the ranges and the adjustment ranges written
+            const adjustments = adjustmentList();
+            first.adjust.writes.forEach(({ index, ...write }) => { adjustments[index] = write; });
+            const second = compute({ ...setup, model, known, ranges: first.plan.ranges, adjustments });
+            assert.deepEqual([second.plan.ranges, second.edgetx.yaml, second.adjust.writes], [first.plan.ranges, first.edgetx.yaml, first.adjust.writes], model);
+        });
+        // the tuning of an earlier preset is set free by the Custom model: its channels are not kept free either
+        const tuned = compute({ overrides: { SB: { 0: BEEPER } }, adjustments: adjustmentList(...tuningRanges(8, 9, 0)) });
+        assert.deepEqual([channelOf(tuned, 'SB'), tuned.adjust.cleared], [8, [0, 1, 2, 3, 4]]);
+        // a disabled range, an empty mode range and one that is always on use nothing
+        const unused = compute({ overrides: { SB: { 0: BEEPER } }, ranges: [range(999, 8, 900, 900), range(998, 8, 900, 2100)], adjustments: adjustmentList({ ...adjustment(8, 8), adjustmentFunction: 0 }) });
+        assert.equal(channelOf(unused, 'SB'), 8);
     });
 
     test('without a name the suggestion goes into the radio file: craft name, after the prefix of the preset', () => {
@@ -466,7 +632,6 @@ describe('what the dialogs and the locks say about the model', () => {
         // It never puts a switch on a servo channel: the ones from CH8 on give way, its core does not and locks
         const core = compute({ model: 'flightNav', servo: [6] });
         assert.deepEqual([core.errors.length, core.plan.ok, core.edgetx.ok], [1, false, false]);
-        assert.equal(codes(compute({ model: 'flightNav', servo: [8] }).radioFindings).includes('SERVO_CHANNEL'), false);
     });
 
     test('the OSD layouts ALT 1-3: a preset gets them planned, the Custom model never, also with OSD ALT modes on its switches', () => {
@@ -555,7 +720,7 @@ test('Load from Radio: every preset as this FC has it first, then for the other 
     const has = (ids) => [BOX.NAV_LAUNCH, BOX.SERVO_AUTOTRIM].map((id) => ids.includes(id)).join();
     const candidates = evaluate([source('radioWizardLoadInput')], {
         radioWizardStoredRanges: [], rcMapToString, FC: { RC_MAP: [0, 1, 3, 2] }, radioWizardRangeLogic: 'OR', glider: { loading: false, conditions: [] },
-        radioWizardLink: { id: 12 }, radioWizardKnobServoChannels: [], isCustomRadio: () => false, radioWizardState: { transmitter: 'horus' }, radioWizardProfile: null,
+        radioWizardLink: { id: 12 }, radioWizardKnobServoChannels: [], radioWizardReservedChannels: () => [], isCustomRadio: () => false, radioWizardState: { transmitter: 'horus' }, radioWizardProfile: null,
         radioWizardOfferedIds: () => offered, offeredVariants, PRESETS, presetChangesOf: () => ({}), radioWizardAssignment: () => ({}), radioWizardCustoms: {},
         radioWizardModelInput: () => ({}), radioWizardKnobs: {}, TEMPLATES, armKnobs,
         radioWizardPresetModel: (preset, input) => ({ edgetx: { yaml: `${preset} ${has(input.knownIds)}`, channels: has(input.knownIds) } }),

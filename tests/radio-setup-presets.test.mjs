@@ -1277,7 +1277,7 @@ describe('a preset with the pilot\'s switch changes', () => {
 // it. Left out of (2): ARM (the lock's memory, shown on its switch or button pair; radio-basics / radio-arm-pair), ANGLE
 // (the mode channel's ANGLE level under CRUISE / RTH, the fallback lines, by design) and the OSD layouts (on the knob S1).
 describe('preset view = preset file, every radio and preset', () => {
-    const COMMON_VIEW = { servoChannels: [], conditionChannels: [], triggerChannels: [], linkChannels: 16 };
+    const COMMON_VIEW = { servoChannels: [], conditionChannels: [], linkChannels: 16 };
     const EXEMPT = new Set([BOX.ARM, BOX.ANGLE, ...PRESET_OSD_IDS]);
     for (const tpl of Object.keys(TEMPLATES)) {
         for (const preset of Object.keys(PRESET_STAGE)) {
@@ -1335,7 +1335,7 @@ describe('preset view = preset file, every radio and preset', () => {
 // value, so a radio written before the setting was changed still fits the new ranges and the other way round.
 describe('NAV LAUNCH and SERVO AUTOTRIM left out when the FC does not offer them', () => {
     const { NAV_LAUNCH, SERVO_AUTOTRIM, NAV_COURSE_HOLD, ANGLE } = BOX;
-    const INPUT = { servoChannels: [], conditionChannels: [], triggerChannels: [], linkChannels: 16, voice: 'en' };
+    const INPUT = { servoChannels: [], conditionChannels: [], linkChannels: 16, voice: 'en' };
     const ALL = Object.values(BOX);
     const model = (transmitter, preset, missing, more = {}) => presetModel({
         ...INPUT, transmitter, preset, knownIds: ALL.filter((id) => !missing.includes(id)), ...more,

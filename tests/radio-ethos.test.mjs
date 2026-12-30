@@ -29,7 +29,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
     RADIOS, ETHOS_RADIOS, TEMPLATES, PROFILES, BOX, MODES, isEthosRadio, radioById, radioForBoard, radioTemplateId, radioModelBoard,
-    registerRowTemplates, unregisterRowTemplates, templateWithoutPresets, normalizeKnobs, planAdjustments, planOsdLayouts, platformProfile,
+    registerRowTemplates, unregisterRowTemplates, templateWithoutPresets, normalizeKnobs, planAdjustments, adjustmentsWritten, otherAdjustmentChannels, dependsOnChannel, planOsdLayouts, platformProfile,
     wizardPlatform, PRESETS, DEFAULT_RCMAP, ethosRowTargets, ethosModel,
 } from '../js/radioSetup/index.js';
 import { rcMapToString } from '../js/radioWizardPanel.js';
@@ -39,9 +39,10 @@ import { normalizeWizardState } from '../js/radioWizard.js';
 import { wizardModelPreset } from '../js/radioWizard.js';
 import { normalizeWizardSetup, planApply } from '../js/radioWizardPanel.js';
 import { assignmentModel, presetModel, checkStoredRanges } from '../js/radioWizardKnobs.js';
-import { presetUsedSwitches, servoChannelConflicts } from '../js/radioWizardPreset.js';
+import { presetUsedSwitches } from '../js/radioWizardPreset.js';
 import { normalizeCustomModels, linkCustoms, customModelName, modelChoices, saveCustom, customNameText, lostChanges } from '../js/radioWizardCustom.js';
 import { presetChangesOf } from '../js/radioWizardEdit.js';
+import { logicConditionChannelUses, triggerRcChannels } from '../js/gliderTriggers.js';
 import {
     MODEL_FILE_FORMAT, MODEL_FILE_VERSION, modelFileData, serializeModelFile, parseModelFile, resolveModelFile, applyModelFile, readModelFile,
 } from '../js/radioWizardFile.js';
@@ -56,7 +57,7 @@ const messages = JSON.parse(read('locale/en/messages.json'));
 const text = (key, params = []) => params.reduce((t, p, i) => t.replaceAll(`$${i + 1}`, p), messages[key]?.message ?? `no text ${key}`);
 
 const IDS = ['x18', 'x20pro', 'x20proaw', 'x20', 'x20r', 'xe', 'twxlite', 'x14', 'kavan_v15', 'kavan_v20'];
-const FC_INPUT = { servoChannels: [], conditionChannels: [], triggerChannels: [], reservedChannels: [], linkChannels: 12 };
+const FC_INPUT = { servoChannels: [], conditionChannels: [], reservedChannels: [], linkChannels: 12 };
 const inventory = (id) => TEMPLATES[id].inventory.filter((e) => e.type !== 'trim').map((e) => `${e.name}:${e.type}`);
 const state = (more = {}) => ({
     transmitter: 'horus', model: 'assignment', ...more,
@@ -407,7 +408,7 @@ describe('tab: the actions with an Ethos row', () => {
     test('the FC plan of an Ethos row as of any row; its Ethos model for the row\'s first target, sticks in the FC\'s order', () => {
         const compute = (transmitter, rcMap = [0, 1, 3, 2]) => evaluate(
             [block(/^const RADIO_WIZARD_FILE_FINDINGS = .*$/m), ...['radioWizardEthosShown', 'radioWizardCompute', 'radioWizardAssignment', 'radioWizardModelInput',
-                'radioWizardPresetModel', 'radioWizardReservedChannels', 'radioWizardServoConflictFindings', 'radioWizardOsdPlan', 'radioWizardOsdVideo',
+                'radioWizardPresetModel', 'radioWizardReservedChannels', 'gliderChannelNumber', 'radioWizardOsdPlan', 'radioWizardOsdVideo',
                 'radioWizardPlatform', 'radioWizardProfile', 'radioWizardOfferedIds', 'radioWizardEthosModel'].map(source)],
             {
                 isEthosRadio, ethosRowTargets, ethosModel, TEMPLATES, rcMapToString, DEFAULT_RCMAP,
@@ -415,10 +416,10 @@ describe('tab: the actions with an Ethos row', () => {
                 FC: { MODE_RANGES: [], RC_MAP: rcMap, CONFIG: { name: 'Test' } }, wizardModelPreset, radioWizardModel: 'assignment', checkStoredRanges,
                 radioWizardStoredRanges: [], planApply, assignmentModel, presetModel, presetUsedSwitches, radioWizardKnobs: normalizeKnobs({}),
                 radioWizardSetup: normalizeWizardSetup({}), radioWizardState: { voice: false, transmitter }, radioWizardCustoms: normalizeCustomModels({}),
-                customModelName, radioModelBoard, presetChangesOf, radioWizardServoChannels: [], radioWizardKnobServoChannels: [],
-                radioWizardConditionChannels: () => ({ conditionChannels: [], triggerChannels: [] }), radioWizardKnobFunctions: {}, radioWizardLink: { id: 12 },
-                radioWizardRangeLogic: 'OR', glider: {}, servoChannelConflicts, FIRST_AUX_CHANNEL: 5, radioWizardPlainMessage: (k) => k,
-                planAdjustments, radioWizardArming: null, radioWizardAdjustments: null, planOsdLayouts, radioWizardOsd: null, radioWizardVideo: null,
+                customModelName, radioModelBoard, presetChangesOf, radioWizardKnobServoChannels: [], radioWizardRssiChannel: 0, radioWizardSettingChannels: [], triggerRcChannels, adjustmentsWritten,
+                radioWizardConditionChannels: () => [], radioWizardKnobFunctions: {}, radioWizardLink: { id: 12 },
+                radioWizardRangeLogic: 'OR', glider: { conditions: [], channel: {} }, logicConditionChannelUses, otherAdjustmentChannels, dependsOnChannel, gliderLabel: (k) => k, FIRST_AUX_CHANNEL: 5, radioWizardPlainMessage: (k) => k,
+                planAdjustments, radioWizardArming: null, radioWizardAdjustments: [], planOsdLayouts, radioWizardOsd: null, radioWizardVideo: null,
                 CONFIGURATOR: { connectionValid: false }, PROFILES, platformProfile, wizardPlatform,
             },
             'radioWizardCompute()');

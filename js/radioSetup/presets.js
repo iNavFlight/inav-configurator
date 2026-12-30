@@ -37,7 +37,7 @@
 // INAV's own priority decides against the navigation mode of the other channel (RTH and MANUAL beat WP / POSHOLD /
 // CRUISE, navigation.c:6233-6249; a navigation mode blocks arming, so it cannot start together with LAUNCH).
 // Further channels (navigation modes that do not fit CH6, tuning, OSD, functions) take the lowest free channels from
-// CH7 on that are not reserved by the Servo Wizard.
+// CH7 on that no hard user has (reservedChannels).
 //
 // Levels: at most 6 per channel, the 6 bins of ExpressLRS "Hybrid" 3-bit switch channels
 // (elrs.js). The weights put every level in the middle of a bin, so the receiver outputs one of
@@ -62,6 +62,7 @@ import {
     customSwitchesLines, knobMixes, modelBoard, edgetxSwitchPosition, armStep, MAX_LOGICAL_SWITCHES,
 } from './edgetxModel.js';
 import { EOL, INDENT } from './edgetxRead.js';
+import { coreReservedFinding, blockedChannels } from './reserved.js';
 import { basics, timersLines, flightModeLines, switchWarningLines, basicsSchemaBlocks } from './edgetxBasics.js';
 import { ELRS_MODES, ELRS_SWITCH_LAST_CHANNEL, levelMicros } from './elrs.js';
 // knobs.js imports this file as well; both only use the other's exports inside functions
@@ -180,7 +181,7 @@ export const PRESET_SCHEMA_KEYS = Object.freeze({
 // (array sizes x10:918, 923, 924).
 const MAX_MIXES = 64;
 const MAX_CUSTOM_FUNCTIONS = 64;
-const FIRST_FREE_CHANNEL = 7;
+export const FIRST_FREE_CHANNEL = 7;
 
 // --- preset definitions ---------------------------------------------------------------------------
 // Derived by hand from the stages in profiles.js (Maiden & Tuning = 'proving', Flight & Navigation =
@@ -830,7 +831,8 @@ function withoutModes({ defs, cells }, ids) {
 // generatePresetModel({ template, preset, reservedChannels?, modelName?, voice?, rcmap?, existingFiles? })
 //   template:         TEMPLATES entry with PRESET_DEFS
 //   preset:           'maidenTuning' | 'flightNav'
-//   reservedChannels: RC channel numbers (1-based) of the Servo Wizard; never used. CH1-4 are ignored
+//   reservedChannels: the RC channels something else uses (reserved.js); those of a hard user are never used, the soft
+//                     ones do not count here. CH1-4 are ignored
 //                     (sticks); CH5-6 reserved = error (fixed core); the others from CH7 on.
 //   modelName:        header name (craft name), default 'INAV'
 //   voice:            id of the voice (voices.js) that announces the flight modes, false = no announcements
@@ -901,16 +903,14 @@ export function generatePresetModel({
     const rthCore = profile.core.RTH;
 
     // --- channel allocation ---
-    const reserved = new Set(reservedChannels.map(Number).filter((c) => Number.isInteger(c) && c > 4));
-    channelDefs.filter((c) => c.channel).forEach((c) => {
-        if (reserved.has(c.channel)) {
-            findings.push(error('CORE_CHANNEL_RESERVED', `CH${c.channel} (${c.name}) is part of the fixed core but reserved by the Servo Wizard`));
-        }
+    const blocked = blockedChannels(reservedChannels);
+    channelDefs.filter((c) => c.channel && blocked.includes(c.channel)).forEach((c) => {
+        findings.push(coreReservedFinding(reservedChannels, c.channel, c.name));
     });
     let next = FIRST_FREE_CHANNEL;
     const placed = channelDefs.map((c) => {
         if (c.channel) return { ...c };
-        while (reserved.has(next)) next++;
+        while (blocked.includes(next)) next++;
         const channel = next <= RC_CHANNEL_COUNT ? next : null;
         next++;
         if (channel === null) {

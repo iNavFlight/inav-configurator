@@ -61,9 +61,9 @@ describe('which ranges are written', () => {
 });
 
 describe('when nothing may be written', () => {
-    test('not read', () => {
+    test('not read (the model says so, radio-wizard-tab.test.mjs)', () => {
         const plan = planAdjustments({ current: null, tuning: TUNING });
-        assert.deepEqual([plan.ok, plan.writes, codes(plan)], [false, [], [['UNREAD', 'error', []]]]);
+        assert.deepEqual([plan.ok, plan.writes, codes(plan)], [false, [], []]);
     });
     test('no space: 16 ranges in use, 4 free', () => {
         const busy = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [i, range(i % 4 === 3 ? 2 : 0, 0, 900, 1300, 22, 1)]));

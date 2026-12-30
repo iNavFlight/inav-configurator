@@ -234,11 +234,15 @@ describe('the Custom model takes its channels after the Servo Wizard', () => {
         assert.deepEqual([switchChannels(knob.view), knobChannels(knob.view)], [{ ...CORE, SB: 9, SC: 10, SE: 11, SH: 12 }, { S1: 13 }]);
     });
 
-    test('a servo on a core channel: error, nothing applied or written, the core does not move', () => {
-        const model = own({ overrides: beeperOnSb, servoChannels: [6], reservedChannels: [6] });
+    test('a servo on a core channel: ARM stays and is an error, nothing applied or written; stabilisation and RTH give way', () => {
+        const model = own({ overrides: beeperOnSb, servoChannels: [5], reservedChannels: [5] });
         locked(model);
-        assert.deepEqual(model.view.findings.filter((f) => f.level === 'error').map((f) => [f.code, ...f.i18n.params]), [['CORE_CHANNEL_RESERVED', '6', 'SA']]);
+        assert.deepEqual(model.view.findings.filter((f) => f.level === 'error').map((f) => [f.code, ...f.i18n.params]), [['CORE_CHANNEL_RESERVED', '5', 'SF', 'a servo rule']]);
         assert.deepEqual(switchChannels(model.view), PLAIN);
+        const moved = (reservedChannels) => own({ overrides: beeperOnSb, reservedChannels });
+        assert.deepEqual(switchChannels(moved([6]).view), { SF: 5, SA: 7, SD: 8, SB: 9 });
+        assert.deepEqual(switchChannels(moved([7]).view), { SF: 5, SA: 6, SD: 8, SB: 9 });
+        assert.deepEqual([moved([7]).edgetx.ok, apply(moved([7]).view).ok, fcChannel(moved([7]).view, BOX.NAV_RTH)], [true, true, [8]]);
     });
 
     test('servo rules not read: locked like a preset, said once', () => {
@@ -509,8 +513,8 @@ describe('one source per channel', () => {
             const two = make({ knobs: { LS: { channel: 9 }, RS: { channel: 9 } }, servoChannels: [9], reservedChannels: [9] });
             assert.deepEqual(codes(two.edgetx.fcRanges ? two.edgetx : two.view, 'error'), ['CHANNEL_TAKEN']);
             locked(two);
-            const trigger = make({ knobs: { LS: { channel: 9 } }, servoChannels: [9], conditionChannels: [9], reservedChannels: [9] });
-            assert.deepEqual(codes(trigger.edgetx.fcRanges ? trigger.edgetx : trigger.view, 'error'), ['CONDITION_READS']);
+            const trigger = make({ knobs: { LS: { channel: 9 } }, servoChannels: [9], conditionChannels: [9], reservedChannels: [{ channel: 9, user: 'Camber' }] });
+            assert.deepEqual(codes(trigger.edgetx.fcRanges ? trigger.edgetx : trigger.view, 'error'), ['CHANNEL_RESERVED']);
             locked(trigger);
         });
     });
@@ -634,7 +638,7 @@ describe('choices', () => {
         const messages = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
         const source = readFileSync(new URL('../js/radioSetup/knobs.js', import.meta.url), 'utf8');
         const used = [...source.matchAll(/finding\('\w+', '(\w+)'/g)].map((m) => `Knob_${m[1]}`);
-        assert.equal(used.length, 11);
+        assert.equal(used.length, 10);
         used.concat(SERVO_FUNCTIONS.map((f) => `KnobFunction_${f}`), 'KnobSteps').forEach((key) => assert.ok(messages[`auxiliaryRadioWizard${key}`]?.message, key));
     });
 });

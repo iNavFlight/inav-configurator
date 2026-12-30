@@ -30,6 +30,7 @@ import {
     customRadioStoreValue, transcribeRows, registerRowTemplates, templateForCard, templateWithoutPresets, moveRadioElement, PRESETS,
     FIRST_AUX_CHANNEL, ETHOS_RADIOS, isEthosRadio, DEFAULT_RCMAP,
     ETHOS_RELEASE, ETHOS_MIN_FIRMWARE, ethosRowTargets, ethosModel, nextEthosModelFile, offeredVariants, armKnobs,
+    adjustmentsWritten, otherAdjustmentChannels, reservedUsers, dependsOnChannel,
 } from './../js/radioSetup/index.js';
 import {
     AVATAR_POSITIONS_STORE_KEY, normalizeAvatarPositions, positionsOf, setElementPlace, movablePositions, withMovablePositions,
@@ -42,7 +43,7 @@ import { parseRadioYaml, compareRadioWithTemplate, sdWritePlan, modelPlacement }
 import {
     RADIO_WIZARD_SETUP_STORE_KEY, normalizeWizardSetup, setCellOverride, decodeCell, planApply, rcMapToString, presetsOffered, channelChoices,
 } from './../js/radioWizardPanel';
-import { presetUsedSwitches, servoRuleRcChannels, servoChannelConflicts, chainLines } from './../js/radioWizardPreset';
+import { presetUsedSwitches, servoRuleRcChannels, chainLines } from './../js/radioWizardPreset';
 import {
     RADIO_WIZARD_KNOBS_STORE_KEY, assignmentModel, presetModel, knobChoices, setKnob, setKnobStep, encodeKnob,
     servoPlanFunctions, RADIO_WIZARD_LINK_STORE_KEY, checkStoredRanges,
@@ -75,7 +76,7 @@ import {
     SERVO_WIZARD_BUILDS_KEY, MAX_LOGIC_CONDITIONS, TRIGGER_MIN, TRIGGER_MAX, TRIGGER_STEP, CAMBER_MIN_GAP,
     BUTTERFLY_MIN_WIDTH, rolesFromBuild, readTriggers, camberZone, butterflyActive, camberDisplay,
     validateTriggers, planTriggerWrites, sameReading, encodeLogicConditionWrite, runTriggerSave, withTimeout,
-    CAMBER_BOXES, CAMBER_BOX_HANDLES, camberBoxRanges, moveCamberLimit, liveState, logicConditionRcChannels, triggerRcChannels,
+    CAMBER_BOXES, CAMBER_BOX_HANDLES, camberBoxRanges, moveCamberLimit, liveState, logicConditionRcChannels, logicConditionChannelUses, triggerRcChannels,
 } from './../js/gliderTriggers';
 
 
@@ -712,6 +713,10 @@ let radioWizardArming = null;
 // The FC's adjustment ranges (FC.ADJUSTMENT_RANGES) as read with this opening of the tab, all of them; null = not
 // read. The in-flight tuning of Maiden & Tuning writes five of them (js/radioSetup/adjustments.js).
 let radioWizardAdjustments = null;
+// FC.MISC.rssi_channel as read with this opening of the tab (0 = none), null = not read
+let radioWizardRssiChannel = null;
+// [{ name, channel }] of the CHANNEL_SETTINGS in use, read the same way, null = not read
+let radioWizardSettingChannels = null;
 // The FC's OSD layouts as read with this opening of the tab: { layoutCount, itemCount, layouts }, OSD_NONE when it has
 // no OSD, null = not read. A preset fills ALT 1-3 while they are empty (js/radioSetup/osdScreens.js).
 let radioWizardOsd = null;
@@ -968,27 +973,28 @@ function sizeAcroDisplay() {
 }
 
 // tab: { addRangeToMode, knownIds (box ids with a row), auxChannelCount } from process_html().
-// RC channels of the FC's servo mixer rules, null until they are read (a preset then stays locked)
-let radioWizardServoChannels = null;
-// The same for the knobs and sliders, with the rules of the other mixer profile (VTOL), and what the
-// Servo Wizard calls these channels
+// RC channels of the FC's servo mixer rules, with those of the other mixer profile (VTOL), null until they are read
+// (nothing is applied or written then), and what the Servo Wizard calls these channels
 let radioWizardKnobServoChannels = null;
 let radioWizardKnobFunctions = {};
 
 // The FC's servo mixer rules, read (only read) once per opening of the tab for the radio wizard and the glider boxes;
-// done runs when they are in FC.SERVO_RULES
+// done runs when they are in FC.SERVO_RULES, not when the FC did not answer
 let servoRulesRead = null;
 function readServoMixRules(done) {
     if (!servoRulesRead) {
         servoRulesRead = new Promise(function (resolve) {
-            mspHelper.loadServoMixRules(resolve);
+            mspHelper.loadServoMixRules(function (response) { resolve(mspAccepted(response)); });
         });
     }
-    servoRulesRead.then(done);
+    servoRulesRead.then(function (read) {
+        if (read) {
+            done();
+        }
+    });
 }
 
 function loadRadioWizardServoChannels() {
-    radioWizardServoChannels = null;
     radioWizardKnobServoChannels = null;
     radioWizardKnobFunctions = {};
     readServoMixRules(function () {
@@ -996,7 +1002,6 @@ function loadRadioWizardServoChannels() {
             return { used: rule.isUsed(), target: Number(rule.getTarget()), input: Number(rule.getInput()) };
         };
         const rules = FC.SERVO_RULES.get().map(plain);
-        radioWizardServoChannels = servoRuleRcChannels(rules);
         radioWizardKnobServoChannels = servoRuleRcChannels(rules.concat(FC.SERVO_RULES.getInactive().map(plain)));
         radioWizardKnobFunctions = servoPlanFunctions(readPerFc(store, SERVO_WIZARD_BUILDS_KEY, FC), rules.filter(function (rule) { return rule.used; }));
         renderRadioWizard();
@@ -1007,30 +1012,43 @@ function loadRadioWizardServoChannels() {
 // Camber and Butterfly boxes but not saved yet; null while the conditions are not read
 function radioWizardConditionChannels() {
     if (glider.loading || !glider.conditions) {
-        return { conditionChannels: null, triggerChannels: null };
+        return null;
     }
     const chosen = Object.values(glider.channel).map(gliderChannelNumber).filter(function (ch) { return ch !== null; });
-    return {
-        conditionChannels: [...new Set(logicConditionRcChannels(glider.conditions).concat(chosen))],
-        triggerChannels: [...new Set(triggerRcChannels(glider.conditions, glider.roles).concat(chosen))],
-    };
+    return [...new Set(logicConditionRcChannels(glider.conditions).concat(chosen))];
 }
 
-// Servo rule channels plus the Camber / Butterfly trigger channels (logic conditions, no servo rule)
+// The RC channels something the wizard does not manage uses (js/radioSetup/reserved.js: [{ channel, user, servo?, soft? }]),
+// null while the FC has not told all of it. The models keep off them; a further source is one more entry of this list.
+// Not in it: mode ranges and adjustment ranges the wizard replaces when it saves.
 function radioWizardReservedChannels() {
-    const triggers = glider.channel ? [glider.channel.camber, glider.channel.butterfly]
-        .filter(function (aux) { return aux >= 0; })
-        .map(function (aux) { return aux + FIRST_AUX_CHANNEL; }) : [];
-    return (radioWizardServoChannels || []).concat(triggers);
-}
-
-function radioWizardServoConflictFindings(ranges) {
-    return servoChannelConflicts(ranges, radioWizardReservedChannels()).map(function (ch) {
-        return {
-            level: 'warn', code: 'SERVO_CHANNEL', text: 'CH' + ch + ' also moves a servo',
-            i18n: { key: 'auxiliaryRadioWizardServoChannel', params: [String(ch)] },
-        };
-    });
+    if (radioWizardKnobServoChannels === null || glider.loading || !glider.conditions || radioWizardRssiChannel === null || radioWizardSettingChannels === null
+        || radioWizardAdjustments === null) {
+        return null;
+    }
+    const user = function (key, param) {
+        return radioWizardPlainMessage('auxiliaryRadioWizardUser_' + key, param === undefined ? [] : [String(param)]);
+    };
+    const uses = logicConditionChannelUses(glider.conditions);
+    const chosen = ['camber', 'butterfly'].map(function (trigger) { return { channel: gliderChannelNumber(glider.channel[trigger]), user: gliderLabel(trigger) }; });
+    // A condition of Camber or Butterfly holds its channel as well when the boxes cannot show it (changed in the
+    // Programming tab) or show another one that is not saved yet
+    const named = chosen.concat(uses.filter(function (use) { return use.override; })).map(function (entry) { return entry.channel; });
+    const triggers = triggerRcChannels(glider.conditions, glider.roles).filter(function (channel) { return !named.includes(channel); });
+    return [
+        ...radioWizardKnobServoChannels.map(function (channel) { return { channel: channel, user: user('servo'), servo: true }; }),
+        ...chosen,
+        ...uses.map(function ({ index, channel, override }) {
+            return { channel: channel, user: user(override ? 'override' : 'condition', index), soft: !override && !triggers.includes(channel) };
+        }),
+        { channel: radioWizardRssiChannel, user: user('rssi') },
+        ...radioWizardSettingChannels.map(function ({ name, channel }) { return { channel: channel, user: user('setting', name) }; }),
+        ...otherAdjustmentChannels(radioWizardAdjustments).map(function ({ index, channel }) { return { channel: channel, user: user('adjustment', index + 1) }; }),
+        // Modes without a row in this tab: its save keeps their ranges. Soft: the box may only be hidden for now, and the range
+        // may be the preset's own (NAV LAUNCH while the launch mode is on for good)
+        ...FC.MODE_RANGES.filter(function (range) { return dependsOnChannel(range.range) && !radioWizardTab.knownIds.includes(range.id); })
+            .map(function (range) { return { channel: range.auxChannelIndex + FIRST_AUX_CHANNEL, user: user('mode', radioWizardModeName(range.id)), soft: true }; }),
+    ].filter(function (entry) { return entry.channel; });
 }
 
 // Stored per FC; without its unique ID kept for this connection. Never the value of another FC.
@@ -1290,6 +1308,8 @@ function initRadioWizard(tab) {
     radioWizardRangeLogic = null;
     radioWizardArming = null;
     radioWizardAdjustments = null;
+    radioWizardRssiChannel = null;
+    radioWizardSettingChannels = null;
     radioWizardOsd = null;
     let fcDataLoaded = false;
 
@@ -1477,6 +1497,8 @@ function initRadioWizard(tab) {
             loadRadioWizardRangeLogic();
             loadRadioWizardArming();
             loadRadioWizardAdjustments();
+            loadRadioWizardRssiChannel();
+            loadRadioWizardSettingChannels();
             loadRadioWizardOsd();
         }
     };
@@ -1739,10 +1761,10 @@ function radioWizardFindingTexts(findings, errors) {
 //   view:          what the drawing and the table show; edgetx: the radio model; plan: the FC's ranges
 //   fcFindings:    findings for the flight controller; radioFindings: for the radio and the file, also
 //                  against the ranges the FC has stored and what locks them (checkStoredRanges). Those of
-//                  the model and its servo channels are in both.
+//                  the model are in both.
 //   adjust:        planAdjustments() of the in-flight tuning (js/radioSetup/adjustments.js)
 //   osd:           planOsdLayouts() of the OSD layouts ALT 1-3 (js/radioSetup/osdScreens.js), null = Custom model
-//   outdated:     the FC has stored other ranges than these
+//   outdated:     the FC has stored other mode or adjustment ranges than these
 //   usedSwitches:  switches the model uses; preset: key of the preset, null = Custom model
 // One source for the FC ranges and the radio file, so the two can never come from different models.
 function radioWizardCompute(cardFiles) {
@@ -1758,11 +1780,10 @@ function radioWizardCompute(cardFiles) {
         rangeLogic: radioWizardRangeLogic,
     };
     const preset = wizardModelPreset(radioWizardModel);
-    const result = function (view, edgetx, modelFindings, ranges, plan, usedSwitches) {
+    const result = function (view, edgetx, modelFindings, plan, usedSwitches) {
         const checked = checkStoredRanges({
             edgetx: edgetx, plan: plan, storedRanges: radioWizardStoredRanges, knownIds: radioWizardTab.knownIds, knobs: view.knobs,
         });
-        const servoFindings = radioWizardServoConflictFindings(ranges);
         // The in-flight tuning of a preset; without it an earlier set of the wizard is set free (its channels now
         // carry something else)
         const adjust = planAdjustments({ current: radioWizardAdjustments, tuning: edgetx.tuning || null });
@@ -1778,9 +1799,9 @@ function radioWizardCompute(cardFiles) {
             plan: plan,
             adjust: adjust,
             osd: osd,
-            fcFindings: modelFindings.filter(function (f) { return !RADIO_WIZARD_FILE_FINDINGS.includes(f.code); }).concat(servoFindings, plan.findings, adjust.findings, osd ? osd.findings : []),
-            radioFindings: [...new Set(modelFindings.concat(edgetx.findings, ethos ? ethos.findings : []))].filter(function (f) { return f.code !== 'MODULE_NOT_SET'; }).concat(servoFindings, checked.findings),
-            outdated: checked.outdated,
+            fcFindings: modelFindings.filter(function (f) { return !RADIO_WIZARD_FILE_FINDINGS.includes(f.code); }).concat(plan.findings, adjust.findings, osd ? osd.findings : []),
+            radioFindings: [...new Set(modelFindings.concat(edgetx.findings, ethos ? ethos.findings : []))].filter(function (f) { return f.code !== 'MODULE_NOT_SET'; }).concat(checked.findings),
+            outdated: checked.outdated || !adjust.ok || !adjustmentsWritten(adjust.writes, radioWizardAdjustments || []),
             usedSwitches: usedSwitches,
             preset: preset,
         };
@@ -1790,16 +1811,16 @@ function radioWizardCompute(cardFiles) {
         const { view, edgetx } = radioWizardPresetModel(preset, {
             ...shared, modelName: customModelName(radioWizardAssignment()) || shared.modelName, changes: presetChangesOf(radioWizardAssignment(), tx, preset),
         });
-        return result(view, edgetx, edgetx.findings, edgetx.ranges, planApply({ view: edgetx, ...applyInput }), presetUsedSwitches(tx, edgetx.channels));
+        return result(view, edgetx, edgetx.findings, planApply({ view: edgetx, ...applyInput }), presetUsedSwitches(tx, edgetx.channels));
     }
-    // The switches take the channels the Servo Wizard leaves free; servo rules not read: locked like a preset
+    // The switches take the channels everything else leaves free; not read: locked like a preset
     // profile: the core proposal for the FC's platform; pins: the pilot's own channels of switches
     const { view, edgetx } = assignmentModel({
         overrides: radioWizardSetup.overrides[tx] || {}, ...shared, modelName: customModelName(radioWizardAssignment()) || shared.modelName,
-        reservedChannels: radioWizardServoChannels === null ? null : radioWizardReservedChannels(),
+        reservedChannels: radioWizardReservedChannels(),
         profile: radioWizardProfile(tx), pins: (radioWizardSetup.channels || {})[tx] || {},
     });
-    return result(view, edgetx, view.findings, view.ranges, planApply({ view: view, ...applyInput }),
+    return result(view, edgetx, view.findings, planApply({ view: view, ...applyInput }),
         view.rows.filter(function (row) { return row.channel; }).map(function (row) { return row.sw; }));
 }
 
@@ -1828,7 +1849,7 @@ const RADIO_WIZARD_FILE_FINDINGS = ['MODULE_NOT_SET', 'VOICE_NO_FILE'];
 // What every model of a transmitter needs from the FC and the options
 function radioWizardModelInput(templateId) {
     return {
-        transmitter: templateId, servoChannels: radioWizardKnobServoChannels, ...radioWizardConditionChannels(),
+        transmitter: templateId, servoChannels: radioWizardKnobServoChannels, conditionChannels: radioWizardConditionChannels(),
         functions: radioWizardKnobFunctions, linkChannels: radioWizardLink.id, rcMap: FC.RC_MAP,
         // Model name on the radio = craft name of the FC (MSP_NAME), like the Servo Wizard's start dialog sets it;
         // a model with a name takes that one (radioWizardCompute()).
@@ -1840,19 +1861,9 @@ function radioWizardModelInput(templateId) {
 }
 
 function radioWizardPresetModel(preset, input) {
-    const { view, edgetx } = presetModel({
+    return presetModel({
         preset: preset, reservedChannels: radioWizardReservedChannels(), voice: radioWizardState.voice, arming: radioWizardArming, knownIds: radioWizardOfferedIds(), ...input,
     });
-    if (radioWizardServoChannels === null) {
-        // Servo rules not read: a preset could take a servo channel, so nothing may be written yet.
-        edgetx.ok = false;
-        edgetx.hasErrors = true;
-        edgetx.findings = edgetx.findings.filter(function (f) { return f.code !== 'SERVO_RULES_UNREAD'; }).concat({
-            level: 'error', code: 'SERVO_RULES_UNREAD', text: 'Servo mixer rules not read',
-            i18n: { key: 'auxiliaryRadioWizardServoRulesUnread' },
-        });
-    }
-    return { view: view, edgetx: edgetx };
 }
 
 // planOsdLayouts() for the modes of this plan, with the layouts read from the FC (current: another answer of it).
@@ -2470,7 +2481,7 @@ async function openRadioWizardControl(sw) {
             addRow(symbols[cell.pos], cell.label, $choice).attr('data-pos', cell.pos);
         });
         // The channel, also of a switch without a mode: the pilot's own in a Custom model (automatic by default), read-only
-        // in a preset, whose channel layout is the point of it (the head above says it). Channels of the Servo Wizard and
+        // in a preset, whose channel layout is the point of it (the head above says it). Channels something else uses and
         // those given to another switch are shown but not offered; a switch without a mode may feed the first ones.
         if (!wizardModelPreset(radioWizardModel)) {
             const tx = radioWizardTemplateId();
@@ -2478,12 +2489,12 @@ async function openRadioWizardControl(sw) {
             const $channel = $('<select>').attr('aria-label', sw + ' ' + i18n.getMessage('auxiliaryRadioWizardControlChannel'));
             const partner = (element.positions || []).map(function (p) { return p.pair; }).find(Boolean);
             // the channels the switches leave free, as radioWizardKnobs.js assignmentModel() takes them (avoid)
-            const input = radioWizardModelInput(tx);
-            const avoid = (input.servoChannels || []).concat(input.conditionChannels || [], radioWizardReservedChannels());
+            const reserved = radioWizardReservedChannels() || [];
+            const avoid = reserved.map(function (entry) { return entry.channel; });
             channelChoices({ sw: sw, pins: pins, avoid: avoid, lastChannel: linkOf(radioWizardLink.id).channels, pair: partner ? [sw, partner] : null }).forEach(function (choice) {
                 const text = choice.channel === null
                     ? radioWizardPlainMessage(control.idle ? 'auxiliaryRadioWizardControlChannelNone' : 'auxiliaryRadioWizardControlChannelAuto', ['CH' + control.channel])
-                    : (choice.reason ? radioWizardPlainMessage('auxiliaryRadioWizardControlChannel_' + choice.reason, ['CH' + choice.channel]) : 'CH' + choice.channel);
+                    : (choice.reason ? radioWizardPlainMessage('auxiliaryRadioWizardControlChannel_' + choice.reason, ['CH' + choice.channel, reservedUsers(reserved, choice.channel)]) : 'CH' + choice.channel);
                 $channel.append($('<option>').val(choice.value).text(text).prop('disabled', choice.reason !== null && choice.channel !== control.pin && !(choice.reason === 'servo' && control.idle)));
             });
             $channel.val(control.pin === null ? '' : String(control.pin)).on('change', function () { channel = $(this).val(); });
@@ -3520,8 +3531,8 @@ function loadRadioWizardArming() {
 // The FC's adjustment ranges, for the in-flight tuning of a preset; only read. Taken only when all of them came.
 function readRadioWizardAdjustments() {
     return new Promise(function (resolve) {
-        MSP.send_message(MSPCodes.MSP_ADJUSTMENT_RANGES, false, false, function () {
-            const list = FC.ADJUSTMENT_RANGES;
+        MSP.send_message(MSPCodes.MSP_ADJUSTMENT_RANGES, false, false, function (response) {
+            const list = mspAccepted(response) ? FC.ADJUSTMENT_RANGES : null;
             resolve(Array.isArray(list) && list.length === MAX_ADJUSTMENT_RANGES ? list.map(function (r) { return { ...r, range: { ...r.range } }; }) : null);
         });
     });
@@ -3535,6 +3546,37 @@ function loadRadioWizardAdjustments() {
         }
         radioWizardAdjustments = list;
         renderRadioWizard();
+    });
+}
+
+// The channel the receiver's RSSI is on, for radioWizardReservedChannels(); only read
+function loadRadioWizardRssiChannel() {
+    const fc = FC.CONFIG;
+    mspHelper.loadMiscV2(function (response) {
+        if (fc !== FC.CONFIG || !mspAccepted(response)) {
+            return;
+        }
+        radioWizardRssiChannel = FC.MISC.rssi_channel;
+        renderRadioWizard();
+    });
+}
+
+// Settings with an RC channel, counted from 1 (settings.yaml; navigation_fixedwing.c, gimbal_serial.c): Auto Speed on a stick
+// (the throttle by default) and gimbal channel 0 use none here
+const CHANNEL_SETTINGS = ['fw_auto_speed_channel', 'gimbal_pan_channel', 'gimbal_tilt_channel', 'gimbal_roll_channel'];
+
+// For radioWizardReservedChannels(); only read. A setting this firmware does not have (getSetting() gives null) uses none
+function loadRadioWizardSettingChannels() {
+    const fc = FC.CONFIG;
+    Promise.all(CHANNEL_SETTINGS.map(function (name) { return mspHelper.getSetting(name); })).then(function (results) {
+        if (fc !== FC.CONFIG) {
+            return;
+        }
+        radioWizardSettingChannels = results.map(function (result, i) { return { name: CHANNEL_SETTINGS[i], channel: result ? result.value : 0 }; })
+            .filter(function (setting) { return setting.channel >= FIRST_AUX_CHANNEL; });
+        renderRadioWizard();
+    }).catch(function (err) {
+        console.error(err);
     });
 }
 
@@ -3635,7 +3677,7 @@ async function loadRadioWizardFromRadio(title) {
         // Also with every render: what the FC still had to say may have come in
         const draw = function () {
             const input = chosen.text === null ? null : radioWizardLoadInput(chosen.text, info.radioYml);
-            const key = JSON.stringify([input, chosen.code, radioWizardServoChannels, radioWizardState.transmitter]);
+            const key = JSON.stringify([input, chosen.code, radioWizardState.transmitter]);
             if (key === drawn) {
                 return;
             }
@@ -3695,6 +3737,7 @@ function radioWizardLoadInput(modelText, radioText) {
         },
         linkChannels: radioWizardLink.id,
         servoChannels: radioWizardKnobServoChannels,
+        reservedChannels: radioWizardReservedChannels(),
         // The radio of the pilot's own shown first, when the card is of its board (it has no presets, loadRadioModel())
         templateId: isCustomRadio(radioWizardState.transmitter) ? radioWizardState.transmitter : null,
         // The core proposal of the Custom model for this FC's platform, as the wizard shows it

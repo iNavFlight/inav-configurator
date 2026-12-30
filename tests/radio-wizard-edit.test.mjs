@@ -326,7 +326,7 @@ describe('a loaded model', () => {
 // What the tab does with a switch change on a preset (takeRadioWizardPresetEdit, tabs/auxiliary.js): the findings of the
 // preset model before and after
 describe('a switch change on a preset: taken, refused or the way to Custom', () => {
-    const COMMON = { servoChannels: [], conditionChannels: [], triggerChannels: [], linkChannels: 12 };
+    const COMMON = { servoChannels: [], conditionChannels: [], linkChannels: 12 };
     const findings = (preset, changes, more = {}) => presetModel({ ...COMMON, ...more, transmitter: 'horus', preset, changes }).edgetx.findings;
     const verdict = (preset, changes, more = {}) => presetEditVerdict(findings(preset, {}, more), findings(preset, changes, more));
 

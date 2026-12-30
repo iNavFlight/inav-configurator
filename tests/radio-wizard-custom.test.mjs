@@ -51,7 +51,7 @@ const withGlider = (more = {}) => state({
     knobs: { horus: GLIDER.knobs },
     ...more,
 });
-const COMMON = { servoChannels: [], conditionChannels: [], triggerChannels: [], linkChannels: 12 };
+const COMMON = { servoChannels: [], conditionChannels: [], linkChannels: 12 };
 
 describe('the suggested name: craft name and preset', () => {
     const DNA = '3D BLACKBOX DNA';
@@ -565,7 +565,7 @@ describe('preset models', () => {
 
     test('a saved preset model makes exactly what the preset makes with these knobs, under its name', () => {
         const chosen = chooseModel(withGlider({ customs: all }), 'saved:Zephyr').state;
-        const shared = { ...COMMON, transmitter: 'horus', servoChannels: [], conditionChannels: [], triggerChannels: [] };
+        const shared = { ...COMMON, transmitter: 'horus', servoChannels: [], conditionChannels: [] };
         // As the tab builds it (radioWizardCompute): the model choice, the knobs of the template, the name
         const fromState = presetModel({ ...shared, preset: wizardPreset(chosen.model), knobs: chosen.knobs.horus, modelName: customModelName(chosen) || 'Craft' });
         // By hand: Maiden & Tuning, S2 with OSD ALT 2 on its first step, named Zephyr

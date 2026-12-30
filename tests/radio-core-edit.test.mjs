@@ -17,7 +17,7 @@ import { evaluate, tabSource } from './helpers/tabSource.mjs';
 import { loadRealMspStack } from './helpers/realMspStack.mjs';
 import { openControl, applyControl, reverseValues, presetEditVerdict, modeGroups, hasVtolMode, vtolOffered, vtolValues } from '../js/radioWizardEdit.js';
 
-const COMMON = { servoChannels: [], conditionChannels: [], triggerChannels: [], linkChannels: 12 };
+const COMMON = { servoChannels: [], conditionChannels: [], linkChannels: 12 };
 const custom = (overrides, more = {}) => assignmentModel({ ...COMMON, transmitter: 'horus', overrides, ...more });
 const errors = (findings) => findings.filter((f) => f.level === 'error').map((f) => f.code);
 const codes = (findings) => findings.map((f) => f.code);

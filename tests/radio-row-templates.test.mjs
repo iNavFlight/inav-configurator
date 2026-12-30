@@ -46,7 +46,7 @@ import { modelFileData, serializeModelFile, parseModelFile } from '../js/radioWi
 import { tab as tabSource, tabSource as tabFunction, evaluate as evaluateParts } from './helpers/tabSource.mjs';
 
 const CRLF = '\r\n';
-const FC_INPUT = { servoChannels: [], conditionChannels: [], triggerChannels: [], reservedChannels: [], linkChannels: 12 };
+const FC_INPUT = { servoChannels: [], conditionChannels: [], reservedChannels: [], linkChannels: 12 };
 const TRIMS = ['T1:trim', 'T2:trim', 'T3:trim', 'T4:trim'];
 const inventory = (id) => TEMPLATES[id].inventory.map((e) => `${e.name}:${e.type}${e.edgetxSource ? `<${e.edgetxSource}` : ''}`);
 const close = (a, b) => Math.abs(a - b) < 1e-9;

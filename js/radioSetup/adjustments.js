@@ -18,6 +18,7 @@
 //     auxSwitchChannelIndex] (fc_msp.c:891-901, 2316-2334); the Configurator: js/msp/MSPHelper.js:927-945, 3033-3066.
 
 import { LEVEL_EDGES } from './presets.js';
+import { dependsOnChannel } from './reserved.js';
 import { FIRST_AUX_CHANNEL, CHANNEL_RANGE_MIN, CHANNEL_RANGE_STEP_WIDTH } from './ranges.js';
 
 // adjustmentFunction_e (rc_adjustments.h:27-90)
@@ -66,20 +67,27 @@ function ownSet(current) {
     return null;
 }
 
+// The channels of every other range that is in use: [{ index, channel }], the one that activates it (unless it is always
+// on) and the one that steps it
+export function otherAdjustmentChannels(current) {
+    const own = ownSet(current) || [];
+    return current.flatMap((r, index) => (own.includes(index) || isFreeRange(r) ? []
+        : [...(dependsOnChannel(r.range) ? [r.auxChannelIndex] : []), r.auxSwitchChannelIndex].map((aux) => ({ index, channel: aux + FIRST_AUX_CHANNEL }))));
+}
+
 // planAdjustments({ current, tuning })
 //   current: FC.ADJUSTMENT_RANGES as read ([{ slotIndex, auxChannelIndex, range, adjustmentFunction,
 //            auxSwitchChannelIndex }] by index), null = not read
 //   tuning:  { selectChannel, valueChannel } (RC channels of Adj P and Adj V), null = the model has no tuning
 // Returns { ok, writes: [{ index, ...range }], ranges: the five wanted (empty without tuning), cleared: indices of an
 // earlier set of the wizard that a model without tuning sets free, findings }. Ranges of anything else are never
-// written. Without tuning nothing is needed: an unread list then only means nothing is cleared.
+// written. Without tuning nothing is needed: an unread list then only means nothing is cleared; with tuning it is not ok,
+// and the model says so (radioWizardKnobs.js SERVO_RULES_UNREAD).
 export function planAdjustments({ current, tuning }) {
     const findings = [];
     const none = (ok) => ({ ok, writes: [], ranges: [], cleared: [], findings });
     if (!Array.isArray(current)) {
-        if (!tuning) return none(true);
-        findings.push(error('UNREAD', 'The adjustment ranges of the flight controller are not read'));
-        return none(false);
+        return none(!tuning);
     }
     const own = ownSet(current) || [];
     if (!tuning) {

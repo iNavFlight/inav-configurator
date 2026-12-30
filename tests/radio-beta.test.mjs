@@ -216,7 +216,7 @@ describe('SD card check of the beta transmitters', () => {
 });
 
 describe('loaded from the card', () => {
-    const COMMON = { servoChannels: [], conditionChannels: [], triggerChannels: [], rcMap: [0, 1, 3, 2], linkChannels: 12 };
+    const COMMON = { servoChannels: [], conditionChannels: [], rcMap: [0, 1, 3, 2], linkChannels: 12 };
     const presets = (board) => PRESETS.map((preset) => ({ preset, wizard: (transmitter) => {
         const { edgetx } = presetModel({ ...COMMON, transmitter, preset, board });
         return { transmitter, yaml: edgetx.yaml, ranges: edgetx.fcRanges, hasErrors: edgetx.hasErrors };

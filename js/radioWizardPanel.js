@@ -399,7 +399,7 @@ function finishExport(result, rcmap, extra = []) {
 // Channel-saving preset model ('maidenTuning' | 'flightNav') for a transmitter: EdgeTX text plus the
 // mode ranges that belong to it. The result has the view fields planApply() reads (fcRanges,
 // hasErrors), so both models take the same way to the FC. ok = the file may be written.
-//   reservedChannels: RC channels of the Servo Wizard (radioPlan().rcChannels), never used.
+//   reservedChannels: the RC channels something else uses (js/radioSetup/reserved.js), never used.
 //   voice:            id of the voice that announces the flight modes (js/radioSetup/voices.js), false = none.
 //   rcMap, existingFiles, modelName: as for edgetxExport().
 //   knobs, knobArm:   assigned knobs and sliders and their ARM steps, as for generatePresetModel().
@@ -438,7 +438,7 @@ export function presetExport({
 
 // --- the pilot's own channel of a switch (Custom model) ----------------------------------------------------------------
 // Stored channels of one transmitter: { <switch>: channel }, switches of the template with a channel CH5..CH16; anything
-// else is dropped (automatic). Whether the channel clashes with the Servo Wizard or another switch is a check
+// else is dropped (automatic). Whether something else or another switch uses the channel is a check
 // (validate.js CHANNEL_RESERVED / CHANNEL_TAKEN), no refusal here.
 export function sanitizeChannelPins(template, raw) {
     const out = {};
@@ -462,8 +462,8 @@ export function setChannelPin(template, pins, sw, channel) {
 }
 
 // The channel dropdown of a switch in the dialog: [{ value, channel, reason }] for CH5 up to the last channel of the link
-// (lastChannel), value '' = automatic. reason null = free to choose; 'servo' = a servo rule, glider trigger or logic
-// condition reads it (avoid), 'pinned' = the pilot gave it to another switch: shown, but not offered (disabled). A channel
+// (lastChannel), value '' = automatic. reason null = free to choose; 'servo' = a servo rule or
+// something else on the FC uses it (avoid), 'pinned' = the pilot gave it to another switch: shown, but not offered (disabled). A channel
 // an automatic switch holds is offered: that switch moves on (channelMap()).
 export function channelChoices({ sw, pins = {}, avoid = [], lastChannel = RC_CHANNEL_COUNT, pair = null }) {
     const last = Math.min(RC_CHANNEL_COUNT, Number.isInteger(lastChannel) ? lastChannel : RC_CHANNEL_COUNT);

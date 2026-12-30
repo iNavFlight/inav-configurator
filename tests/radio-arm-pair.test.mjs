@@ -281,7 +281,7 @@ describe('ARM only on the pair', () => {
 // --- evaluation, compare, load ------------------------------------------------------------------------------------------
 const TYPES = { '2pos': '2POS', '3pos': '3POS', momentary: 'TOGGLE' };
 const radioYml = () => 'board: gx12\nswitchConfig: \n' + TEMPLATES.gx12.inventory.filter((e) => TYPES[e.type]).map((e) => `   ${e.name}:\n      type: ${TYPES[e.type]}\n`).join('');
-const COMMON = { servoChannels: [], conditionChannels: [], triggerChannels: [], linkChannels: 12 };
+const COMMON = { servoChannels: [], conditionChannels: [], linkChannels: 12 };
 const wizard = (preset) => (transmitter) => {
     const { edgetx } = presetModel({ ...COMMON, transmitter, preset });
     return { transmitter, yaml: edgetx.yaml, ranges: edgetx.fcRanges, hasErrors: edgetx.hasErrors, channels: edgetx.channels, chain: edgetx.chain };
