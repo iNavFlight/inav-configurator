@@ -58,14 +58,14 @@ const BOX_ARM = 0;
 
 const SW_LIMITS = {
     MAX_SERVOS: 18,          // MAX_SUPPORTED_SERVOS, src/main/flight/servos.h:23
-    MAX_RULES: 36,           // MAX_SERVO_RULES per mixer profile, servos.h:150, mixer_profile.h:35
+    MAX_RULES: 36,           // per mixer profile, where the FC does not say (FC.SERVO_RULES.getServoRulesCount())
     SBUS_PROPORTIONAL: 16,   // channels 0..15; 16 and 17 are digital (on/off), io/servo_sbus.c:93-114
     RC_CHANNEL_MIN: 5,
     RC_CHANNEL_MAX: 24,      // INPUT_RC_CH24 = 49
 };
 
-// Starting weights. Elevator butterfly compensation and the exact throws are
-// tuned per model later; these only have to point the right way.
+// Starting weights. The exact throws are tuned per model later; these only have to
+// point the right way. The tail gets nothing for butterfly (keepCompensation).
 const SW_WEIGHTS = {
     SNAP_FLAP: 30,           // flaps follow the elevator: stick back = flaps down (snap flaps)
     // Butterfly brake as MAX rules while its trigger is on: the same throws as the
@@ -74,8 +74,6 @@ const SW_WEIGHTS = {
     AILERON_BUTTERFLY: 0.32, // x segment factor, ailerons up
     CAMBER_SPEED: 10,        // MAX while the camber switch is high (speed): flaps a little up
     CAMBER_THERMAL: -20,     // MAX while it is low (thermal): flaps a little down
-    ELEVATOR_BUTTERFLY: -4,  // placeholder, to be flown out on the real model
-    VTAIL_BUTTERFLY: -2,     // placeholder, to be flown out on the real model
     ELEVON: 0.5,             // x segment factor, for roll and for pitch (js/model.js presets 8, 27: 50/50)
 };
 
@@ -484,7 +482,8 @@ function wingSurfaces(b, switches) {
 const rudderSurface = () => ({ id: 'rudder', role: 'rudder', kind: 'side',
     rules: [{ input: SW_INPUT.STABILIZED_YAW, weight: -100 }], avatar: { zone: 'fin' } });
 
-function tailSurfaces(b, switches) {
+// The tail has no butterfly rule: how much elevator the brake needs is flown out on the model
+function tailSurfaces(b) {
     if (b.tail === TAIL.VTAIL) {
         return ['L', 'R'].map((side) => {
             // pitch down: both panels down; yaw right: right panel down, left up (seen from behind)
@@ -492,15 +491,13 @@ function tailSurfaces(b, switches) {
                 { input: SW_INPUT.STABILIZED_PITCH, weight: -50 },
                 { input: SW_INPUT.STABILIZED_YAW, weight: side === 'R' ? 50 : -50 },
             ];
-            if (b.butterfly) rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.VTAIL_BUTTERFLY, ...switches.butterfly });
             return { id: `vtail${side}`, role: 'vtail', kind: 'flap', side, rules, avatar: { zone: 'tail' } };
         });
     }
     // Flying wing with rudder (js/model.js presets 35, 36): one servo, after the elevons
     if (isFlyingWing(b.tail)) return b.tail === TAIL.WING_RUDDER ? [rudderSurface()] : [];
-    const rules = [{ input: SW_INPUT.STABILIZED_PITCH, weight: -100 }];
-    if (b.butterfly) rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.ELEVATOR_BUTTERFLY, ...switches.butterfly });
-    const elevator = { id: 'elevator', role: 'elevator', kind: 'flap', rules, avatar: { zone: 'tail' } };
+    const elevator = { id: 'elevator', role: 'elevator', kind: 'flap', rules: [{ input: SW_INPUT.STABILIZED_PITCH, weight: -100 }],
+        avatar: { zone: 'tail' } };
     // NO_RUDDER: fin without rudder (js/model.js preset 30)
     return b.tail === TAIL.NO_RUDDER ? [elevator] : [elevator, rudderSurface()];
 }
@@ -541,7 +538,7 @@ function buildSurfaces(build) {
     // switch inputs of the camber and butterfly triggers (the checks set them; on the FC the
     // rules' conditions are the logic conditions of wizardLogicConditions)
     const switches = switchRules(b);
-    const surfaces = [...wingSurfaces(b, switches), ...tailSurfaces(b, switches), ...optionSurfaces(b)]
+    const surfaces = [...wingSurfaces(b, switches), ...tailSurfaces(b), ...optionSurfaces(b)]
         .map((s) => ({ side: null, segment: null, signVerified: true, ...s }));
     return { build: b, surfaces };
 }
@@ -572,7 +569,7 @@ function channelProblems(b, modeRanges) {
     // Option channels that also switch a mode. A gear switch on the ARM channel
     // would arm the motor: error. Any other mode: warning, it may be intended (e.g. FLAPERON).
     const modeSeen = {};
-    modeRanges.forEach((m) => {
+    (modeRanges || []).forEach((m) => {
         const list = used[m.channel];
         const key = `${m.channel}/${m.permanentId}`;
         if (!list || modeSeen[key]) return;
@@ -581,15 +578,18 @@ function channelProblems(b, modeRanges) {
         problems.push({ code: arms ? 'CHANNEL_ARMS' : 'CHANNEL_USED_BY_MODE', severity: arms ? 'error' : 'warning',
             channel: m.channel, mode: m.name, functions: list });
     });
+    // not read is not "none": which modes these channels switch is then unknown
+    const functions = Object.values(used).flat();
+    if (modeRanges === null && functions.length) problems.push({ code: 'MODE_RANGES_UNKNOWN', severity: 'error', functions });
     return problems;
 }
 
 // More rules than a mixer profile holds: the problem with what would save rules
-function ruleLimitProblem(b, ruleCount) {
-    const p = { code: 'TOO_MANY_RULES', severity: 'error', count: ruleCount, limit: SW_LIMITS.MAX_RULES, suggestions: [] };
+function ruleLimitProblem(b, ruleCount, maxRules) {
+    const p = { code: 'TOO_MANY_RULES', severity: 'error', count: ruleCount, limit: maxRules, suggestions: [] };
     if (b.differential === DIFFERENTIAL.RULES && b.ailerons > 0) {
         const saved = 2 * b.ailerons;
-        p.suggestions.push({ code: 'USE_ENDPOINT_DIFFERENTIAL', saves: saved, fits: ruleCount - saved <= SW_LIMITS.MAX_RULES });
+        p.suggestions.push({ code: 'USE_ENDPOINT_DIFFERENTIAL', saves: saved, fits: ruleCount - saved <= maxRules });
     }
     if (b.gimbal.axes > 0) p.suggestions.push({ code: 'GIMBAL_OFF_FC', saves: b.gimbal.axes });
     return p;
@@ -607,8 +607,9 @@ function outputBudget(servoCount, servoOutputs, sbus) {
  * Full generation with limit check.
  * opts.servoOutputs: PWM outputs available for servos (from MSP2_INAV_OUTPUT_MAPPING),
  *                    undefined = not known yet, no output check
+ * opts.maxRules:     servo rules a mixer profile of the FC holds, undefined = SW_LIMITS.MAX_RULES
  * opts.sbus:         SBUS servo output allowed (servo_protocol SBUS_PWM)
- * opts.modeRanges:   used mode ranges [{ channel (RC channel 5..), permanentId, name }]
+ * opts.modeRanges:   used mode ranges [{ channel (RC channel 5..), permanentId, name }], null = could not be read
  * opts.throttleIdle: setting throttle_idle in percent, undefined = not known
  * opts.surfaces, ruleCount: surfaces to use instead of the build's own, and the rules of the
  *                    mixer profile that has most (VTOL, js/vtolBuild.js)
@@ -620,12 +621,13 @@ function generate(build, opts = {}) {
     const surfaces = opts.surfaces ?? own;
     const servoCount = surfaces.length;
     const ruleCount = opts.ruleCount ?? surfaces.reduce((n, s) => n + s.rules.length, 0);
-    const problems = channelProblems(b, opts.modeRanges || []);
+    const problems = channelProblems(b, opts.modeRanges);
 
     if (servoCount > SW_LIMITS.MAX_SERVOS) {
         problems.push({ code: 'TOO_MANY_SERVOS', severity: 'error', count: servoCount, limit: SW_LIMITS.MAX_SERVOS });
     }
-    if (ruleCount > SW_LIMITS.MAX_RULES) problems.push(ruleLimitProblem(b, ruleCount));
+    const maxRules = opts.maxRules ?? SW_LIMITS.MAX_RULES;
+    if (ruleCount > maxRules) problems.push(ruleLimitProblem(b, ruleCount, maxRules));
 
     const outputs = outputBudget(servoCount, opts.servoOutputs, opts.sbus);
     if (outputs.missing > 0) {
@@ -799,31 +801,24 @@ function motorRulesFor(build, sign = 1) {
     return [{ throttle: 1, roll: 0, pitch: 0, yaw: 0 }];
 }
 
-// Motor rules of two or more motors that steer like twins: yaw both ways in any order (the
-// wizard never turns round what the pilot did not touch), or no yaw at all (0 stays 0)
-function twinRulesFit(rules) {
-    const yaws = rules.map((r) => r.yaw);
-    return rules.length >= 2 && (yaws.every((y) => y === 0) || (yaws.some((y) => y > 0) && yaws.some((y) => y < 0)));
-}
+// Yaw both ways in any order: the sides of the motors as the mixer gives them. Two or more motor
+// rules without that (no yaw, one motor only, all the same sign) do not tell which motor is on which
+// side: the wizard leaves them alone, a guess would steer against the rudder with motor 1 on the right
+const twinSidesKnown = (rules) => rules.some((r) => r.yaw > 0) && rules.some((r) => r.yaw < 0);
 
 // Differential thrust of such rules, %: the outer motors' yaw weight
 const diffThrustOf = (rules) => Math.round(100 * Math.max(...rules.map((r) => Math.abs(r.yaw))));
 
-// Three or more motors without any yaw: which side each one is on is not known, so no
-// differential thrust can be set (the yaw weights in the mixer must give the sides)
-const twinSidesUnknown = (rules) => rules.length > 2 && rules.every((r) => r.yaw === 0);
-
 /*
  * Such rules set to a differential thrust of `percent`: the outer motors get it, the others the
- * same share of it as before (a middle motor stays at 0). Two motors without yaw get it as the
- * presets, motor 1 with `sign`; more motors without yaw stay as they are (twinSidesUnknown).
+ * same share of it as before (a middle motor stays at 0). Rules whose sides
+ * are not known stay as they are (twinSidesKnown).
  * 3 decimals, as the configurator reads them (MotorMixRule.fromMsp).
  */
-function withDiffThrust(rules, percent, sign = 1) {
+function withDiffThrust(rules, percent) {
+    if (!twinSidesKnown(rules)) return rules;
     const outer = Math.max(...rules.map((r) => Math.abs(r.yaw)));
-    if (outer === 0 && rules.length > 2) return rules;
-    const yaw = (r, i) => (outer > 0 ? r.yaw * percent / 100 / outer : [sign, -sign][i] * percent / 100);
-    return rules.map((r, i) => ({ ...r, yaw: Math.round(yaw(r, i) * 1000) / 1000 || 0 }));
+    return rules.map((r) => ({ ...r, yaw: Math.round(r.yaw * percent / 100 / outer * 1000) / 1000 || 0 }));
 }
 
 /*
@@ -834,10 +829,10 @@ function withDiffThrust(rules, percent, sign = 1) {
 function diffThrustFor(build, before) {
     const b = normalizeBuild(build);
     const base = usedMotorRules(before);
-    const fit = twinRulesFit(base);
-    if (fit && twinSidesUnknown(base)) return { percent: 0, locked: true };
+    const twin = base.length >= 2;
+    if (twin && !twinSidesKnown(base)) return { percent: 0, locked: true };
     if (b.diffThrust !== null) return { percent: b.diffThrust, locked: false };
-    return { percent: fit ? diffThrustOf(base) : defaultDiffThrust(b), locked: false };
+    return { percent: twin ? diffThrustOf(base) : defaultDiffThrust(b), locked: false };
 }
 
 // Motor rules as the configurator reads them back: 3 decimals (MotorMixRule.fromMsp).
@@ -861,8 +856,8 @@ const usedMotorRules = (rules) => {
  * What the wizard does with the motor rules of the current mixer profile.
  * current: the FC's motor rules of this profile [{ throttle, roll, pitch, yaw }] (used ones first).
  * Rules that already fit the build are kept, so a tuned mix survives a second run:
- * one motor for a one-motor build; for TWIN two or more motors that steer like twins
- * (twinRulesFit), set to the build's differential thrust once the pilot set one.
+ * one motor for a one-motor build; for TWIN two or more motors, set to the build's
+ * differential thrust once the pilot set one, if their sides are known (twinSidesKnown).
  * Nothing already on the FC is written again.
  * sign: -1 with motor_direction_inverted (motorRulesFor). before: the motor rules before the run
  * (backup); twins keep their sides and ratio from them (diffThrustFor), unless the motor step found
@@ -877,8 +872,9 @@ function planMotorRules(build, current, sign = 1, before = current) {
     const want = motorRulesFor(b, sign);
     let rules = want;
     if (!rules || (rules.length === 1 && now.length === 1)) rules = now;
-    else if (rules.length === 2 && twinRulesFit(base)) {
-        rules = b.diffThrust === null ? base : withDiffThrust(base, b.diffThrust, sign);
+    else if (rules.length === 2 && base.length >= 2) {
+        rules = b.diffThrust === null ? base : withDiffThrust(base, b.diffThrust);
+        // only rules whose sides are known (twinSidesKnown) are swapped, never a guess
         const swapped = b.motorOrder && rules.length === 2 && rules[0].yaw * rules[1].yaw < 0 && Math.sign(rules[0].yaw) !== Math.sign(want[0].yaw);
         if (swapped) rules = [rules[1], rules[0]];
     }
@@ -1081,7 +1077,7 @@ function servoEndpoints({ a, surface, cfg }, build, previous, kept) {
 // of a rule that only acts in a switch position (conditions[when], -1 = always); whenInput:
 // the input outside whose middle it rests
 function mixerRule(target, r, conditions) {
-    const rule = { target, input: r.input, rate: r.weight, speed: 0, condition: -1 };
+    const rule = { target, input: r.input, rate: r.weight, speed: r.speed || 0, condition: -1 };
     if (r.when) {
         rule.condition = (conditions || {})[r.when] ?? -1;
         rule.whenInput = r.whenInput;
@@ -1089,6 +1085,69 @@ function mixerRule(target, r, conditions) {
     }
     if (r.unlessInput !== undefined) rule.unlessInput = r.unlessInput;
     return rule;
+}
+
+/*
+ * Elevator or V-tail in the butterfly brake: the wizard writes no rule for it, a compensation
+ * the pilot flew out and entered on the Mixer tab stays. Looked at are the FC's rules before
+ * the run on the servos that were elevator or V-tail in the last run (before.servos), and on
+ * those it does not name but this run identifies as such; all but the stick's (roll, pitch, yaw).
+ *   butterfly rule: input MAX, and its condition tests on the FC what this run's butterfly
+ *     condition tests (testsTrigger); the slot number alone says nothing, the slot may be empty
+ *     or reused
+ *   default: the share earlier versions of the wizard wrote (OLD_COMPENSATION), exactly
+ * Only defaults: dropped. Else the butterfly rules are what the pilot flies with, a default
+ * beside them included (one V-tail side tuned, the other not): all are kept, with rate and
+ * speed, on the butterfly condition of this run, or none. None when one of the servos is no
+ * longer the same kind of tail servo, when its rate would mean something else (sameSense), or
+ * without room for them. All that is not taken over is lost, to be told before Apply.
+ * room: rules left in the mixer profile. before: buildMixer's opts.before.
+ * Returns { kept, dropped, lost }: rules of the FC.
+ */
+const OLD_COMPENSATION = { elevator: -4, vtail: -2 };
+const PITCH_INPUTS = [SW_INPUT.STABILIZED_PITCH, SW_INPUT.STABILIZED_PITCH_PLUS, SW_INPUT.STABILIZED_PITCH_MINUS];
+const ROLL_INPUTS = [SW_INPUT.STABILIZED_ROLL, SW_INPUT.STABILIZED_ROLL_PLUS, SW_INPUT.STABILIZED_ROLL_MINUS];
+const STICK_INPUTS = [...PITCH_INPUTS, ...ROLL_INPUTS, SW_INPUT.STABILIZED_YAW, SW_INPUT.STABILIZED_YAW_PLUS, SW_INPUT.STABILIZED_YAW_MINUS];
+
+// 'elevator' or 'vtail' for the surface ids elevator, vtailL, vtailR
+const tailRole = (id) => Object.keys(OLD_COMPENSATION).find((role) => id?.startsWith(role));
+// The wizard's rule that never moves a servo (provisionalMixer, buildMixer)
+const isPlaceholder = (r) => r.input === SW_INPUT.FEATURE_FLAPS && r.rate === 1;
+
+// Does condition c of the FC (conditions, before the run) act when the run's butterfly condition
+// `trigger` does? The same operation and operands; the activator the same, none or a failsafe
+// gate (an older setup gets the gate with this run), not one of the pilot's own.
+function testsTrigger(c, trigger, conditions) {
+    if (!c || !trigger || !sameLogicCondition({ ...c, activatorId: trigger.activatorId }, trigger)) return false;
+    return c.activatorId === trigger.activatorId || c.activatorId === -1 || isFailsafeGate(conditions[c.activatorId]);
+}
+
+/*
+ * Does a rate on this servo mean the same after the run? With a pitch rule signed as the
+ * wizard's (negative) compensation and pitch keep their relation, whichever way the servo turns
+ * (a reversed linkage turns both). named: the last run knows it as a tail servo; else a servo
+ * that also follows roll may be an elevon.
+ */
+function sameSense(target, rules, named) {
+    const rates = (inputs) => rules.filter((r) => r.target === target && r.rate && inputs.includes(r.input)).map((r) => r.rate);
+    return rates(PITCH_INPUTS).some((rate) => rate < 0) && (named || !rates(ROLL_INPUTS).length);
+}
+
+function keepCompensation(identified, rules, before, room) {
+    if (!before) return { kept: [], dropped: [], lost: [] };
+    const now = new Map(identified.map((x) => [x.index, x.surface.id]));
+    const last = new Map(Object.entries(before.servos || {}).map(([id, index]) => [index, id]));
+    const was = (r) => tailRole(last.get(r.target) ?? now.get(r.target));
+    const found = rules.filter((r) => was(r) && r.rate && !STICK_INPUTS.includes(r.input) && !isPlaceholder(r));
+    const butterfly = (r) => r.input === SW_INPUT.MAX && testsTrigger(before.conditions[r.condition], before.trigger, before.conditions);
+    // the slot of the last run is enough to tell an old default (butterfly off by now)
+    const byDefault = (r) => r.input === SW_INPUT.MAX && r.rate === OLD_COMPENSATION[was(r)] && (butterfly(r) || r.condition === before.role);
+    const same = (r) => tailRole(now.get(r.target)) === was(r) && sameSense(r.target, rules, last.has(r.target));
+    const tuned = found.some((r) => butterfly(r) && !byDefault(r));
+    const dropped = tuned ? [] : found.filter(byDefault);
+    const own = tuned ? found.filter(butterfly) : [];
+    const kept = own.length <= room && own.every(same) ? own : [];
+    return { kept, dropped, lost: found.filter((r) => !dropped.includes(r) && !kept.includes(r)) };
 }
 
 /*
@@ -1102,9 +1161,16 @@ function mixerRule(target, r, conditions) {
  *                    (camber and butterfly positions of the Throws Wizard, keptPosition)
  * opts.conditions:   logic condition index per rule condition, { camberMid, camberSpeed,
  *                    camberThermal } (planLogicConditions)
+ * opts.before:       for the pilot's butterfly compensation (keepCompensation): { conditions:
+ *                    the FC's logic conditions before the run by index, trigger: this run's
+ *                    butterfly condition or undefined, role: index of the last run's, servos:
+ *                    servo number by surface of the last run }; default: nothing is kept or told
+ * opts.maxRules:     as for generate(), the room for that compensation
  * Returns { rules: [{ target, input, rate, speed, condition, whenInput?, whenSign? }],
  *           servos: [{ index, min, max, middle, rate, source: { min, max } }], problems,
- *           throws: opts.throws as it is after this run (throwsAfterRun) }.
+ *           throws: opts.throws as it is after this run (throwsAfterRun),
+ *           build, surfaces: of generated, with the kept compensation (for controlChecks),
+ *           compensation: keepCompensation() }.
  * Nothing is returned if the identification has errors.
  */
 function buildMixer(generated, assignment, opts = {}) {
@@ -1121,6 +1187,16 @@ function buildMixer(generated, assignment, opts = {}) {
     const kept = segmentsWithThrows(identified, opts.throws, generated.build);
     const servos = identified.map((x) => ({ index: x.index, middle: x.cfg.middle, rate: 100 * x.a.measured,
         ...servoEndpoints(x, generated.build, opts.previous?.[x.index], kept) }));
+    // rules the surfaces need, one more to keep the lowest servo (below)
+    const needed = identified.reduce((n, x) => n + x.surface.rules.length, 0)
+        + (identified.some((x) => x.index === firstServo && x.surface.rules.length) ? 0 : 1);
+    const compensation = keepCompensation(identified, opts.rules || [], opts.before, (opts.maxRules ?? SW_LIMITS.MAX_RULES) - needed);
+    identified.forEach((x) => {
+        const own = compensation.kept.filter((r) => r.target === x.index).map((r) => ({ input: SW_INPUT.MAX, weight: r.rate, speed: r.speed,
+            ...switchRules(generated.build).butterfly }));
+        if (own.length) x.surface = { ...x.surface, rules: [...x.surface.rules, ...own] };
+    });
+    const surfaces = generated.surfaces.map((s) => identified.find((x) => x.surface.id === s.id).surface);
     const positions = {};
     const rules = identified.flatMap((x, k) => x.surface.rules.map((r) => {
         const rule = mixerRule(x.index, r, opts.conditions);
@@ -1140,7 +1216,7 @@ function buildMixer(generated, assignment, opts = {}) {
     if (rules.length && !rules.some((r) => r.target === firstServo)) {
         rules.unshift({ target: firstServo, input: SW_INPUT.FEATURE_FLAPS, rate: 1, speed: 0, condition: -1, placeholder: true });
     }
-    return { rules, servos, problems, throws: throwsAfterRun(opts.throws, identified, positions) };
+    return { rules, servos, problems, throws: throwsAfterRun(opts.throws, identified, positions), build: generated.build, surfaces, compensation };
 }
 
 /*
@@ -1152,8 +1228,8 @@ function buildMixer(generated, assignment, opts = {}) {
  *   skipped:     the skipped ids that are surfaces of the build, in build order
  *   functions:   RC channel functions still needed (radioChannelPlan: keys of build.channels
  *                and free<n>); a channel only a skipped element read is left out
- *   lcBuild:     the build for planLogicConditions: camber, butterfly, camber middle and motor
- *                lock only while a remaining element needs them
+ *   lcBuild:     the build for planLogicConditions: camber, butterfly, camber middle, motor
+ *                lock and spoilers only while a remaining element needs them
  *   primaryMissing: skipped primary control surfaces (the model cannot be controlled without)
  */
 const PRIMARY_ROLES = ['aileron', 'elevator', 'rudder', 'elevon', 'vtail'];
@@ -1178,9 +1254,16 @@ function skipElements(generated, skipped) {
     };
     const functions = [...Object.keys(b.channels).filter((k) => needs[k] !== false),
         ...b.free.map((f, i) => `free${i + 1}`).filter(has)];
+    // Does the spoiler channel also switch a mode (or may it) or move something else that is left?
+    // Butterfly and camber do not count: in failsafe they are off and neutral, whatever the channel says.
+    const moves = (f) => functions.includes(f) && !['spoiler', 'butterfly', 'camber'].includes(f);
+    const spoilerShared = generated.problems.some((p) => p.functions?.includes('spoiler')
+        && (['CHANNEL_USED_BY_MODE', 'CHANNEL_ARMS', 'MODE_RANGES_UNKNOWN'].includes(p.code)
+            || (p.code === 'CHANNEL_SHARED' && p.functions.some(moves))));
     const lcBuild = { ...b, camberFlaps: b.camberFlaps && camber, flaperons: b.flaperons && camber,
         butterfly: b.butterfly && needs.butterfly, fullSpanAilerons: b.fullSpanAilerons && whens.has('camberMid'),
-        snapFlaps: b.snapFlaps && whens.has('camberMid'), motorLock: b.motorLock && needs.mast };
+        snapFlaps: b.snapFlaps && whens.has('camberMid'), motorLock: b.motorLock && needs.mast,
+        spoilers: needs.spoiler ? b.spoilers : SPOILER.NONE, spoilerShared };
     return { ...generated, surfaces, ruleCount: surfaces.reduce((n, s) => n + s.rules.length, 0), skipped: left.map((s) => s.id),
         functions, lcBuild, primaryMissing: left.filter((s) => PRIMARY_ROLES.includes(s.role)).map((s) => s.id) };
 }
@@ -1221,13 +1304,14 @@ const LC = {
     OP_STICKY: 13,              // true from operand A on until B (logic_condition.c:166-178)
     OP_MUL: 16,
     OP_OVERRIDE_THROTTLE: 29,
-    OP_RC_CHANNEL_OVERRIDE: 38, // operand A: 1-based channel, B: us (logic_condition.c:438-444)
+    OP_OVERRIDE_RC_CHANNEL: 38, // channel A (1-based) reads as B us while it is on (logic_condition.c:438-443, rx.c:685-692)
     OP_DELAY: 48,
     OPERAND_VALUE: 0,
     OPERAND_RC_CHANNEL: 1,      // 1-based channel number, logic_condition.c:1117-1121
     OPERAND_FLIGHT: 2,
     OPERAND_LC: 4,
     FLIGHT_IS_ARMED: 17,
+    FLIGHT_IS_FAILSAFE: 24,     // 1 while the failsafe phase is not idle, logic_condition.h:136, logic_condition.c:916-917
     FLIGHT_ACTIVE_MIXER_PROFILE: 38,
 };
 
@@ -1237,8 +1321,11 @@ function isFreeLogicCondition(c) {
     return !c.enabled && !c.operation && !c.operandAValue && !c.operandBValue;
 }
 
+// Both operands of condition c as [type, value]
+const operandsOf = (c) => [[c.operandAType, c.operandAValue], [c.operandBType, c.operandBValue]];
+
 // The slots condition c refers to: its activator and its LC operands
-const lcLinks = (c) => [c.activatorId, ...[[c.operandAType, c.operandAValue], [c.operandBType, c.operandBValue]]
+const lcLinks = (c) => [c.activatorId, ...operandsOf(c)
     .filter(([type]) => type === LC.OPERAND_LC).map(([, value]) => value)].filter((i) => Number.isInteger(i) && i >= 0);
 
 // Slots something refers to: an enabled condition or a servo rule (its condition). Not free even
@@ -1278,18 +1365,38 @@ function linkedLogicConditions(conditions, rules = []) {
  *   notButterfly = NOT(butterfly); speed / thermal / mid = AND(role, notButterfly)
  * Logic conditions run in index order (logic_condition.c:1187-1188); a reference to a later
  * one is one cycle late, which does not matter for a switch.
+ * RC failsafe (AUX channels hold their last value, rx.c:504-510): butterfly off, camber
+ * neutral. camberSpeed, camberThermal and butterfly have the failsafe gate NOT(FLIGHT
+ * IS_FAILSAFE) as activator (FAILSAFE_GATE), so it holds from Apply on: the
+ * previous roles' gate (prevGate), else a new one after the other slots, in none that anything
+ * refers to (referred, the wizard's own old slots included), first in the list (written before
+ * the roles). It is not stored: the roles' activator names it; it is
+ * never cleared (what else reads it is not known).
  *
- * fixed: role -> index of a role condition kept from the last run (planLogicConditions):
- * not taken anew and not written (the Modes tab may have set it).
+ * Spoilers go in during RC failsafe, else pulled ones would stay out:
+ *   A: FLIGHT IS_FAILSAFE EQUAL 1
+ *   B: OVERRIDE RC CHANNEL(spoiler channel, 1000), active on A
+ * The channel then reads as with the lever at "retracted", so the servos go to that endpoint,
+ * whatever their direction, endpoints and rule weights; the spoiler rules stay as they are and no
+ * rule is needed. Only while the channel does nothing else (planSpoilerSlots): the override would
+ * move that too. The gate cannot switch B (it is 0 in failsafe). retract: write the two;
+ * spoilerSlots: [A, B] already on the FC; B then keeps its value, else both get slots after the
+ * gate, by the same rule.
+ *
+ * fixed: role -> index of a role condition kept from the last run (planLogicConditions): not
+ * taken anew; its content stays as on the FC (it may have been changed since), written only to
+ * get the gate (activator -1). A kept role on another activator (the user's) stays as it is.
  * Returns { conditions: [{ index, ...fields, role? }], roles: { camberSpeed?, camberThermal?,
  * camberMid?, butterfly? }, ruleConditions: { camberSpeed?, camberThermal?, camberMid?,
  * butterfly? } (the condition of the rules of each role, helpers where butterfly comes first),
- * keep: [index] (fixed roles, not to write), problems }.
+ * keep: [index] (fixed roles and spoiler conditions already there, not to write), ungated: [index]
+ * (kept roles on the user's activator, not off in failsafe), problems }.
  */
 const CAMBER_SPEED_US = 1666;
 const CAMBER_THERMAL_US = 1333;
 const BUTTERFLY_ON_US = 1666;
 const CAMBER_ROLES = ['camberSpeed', 'camberThermal', 'camberMid'];
+const GATED_ROLES = ['camberSpeed', 'camberThermal', 'butterfly'];
 
 // Roles a build needs: the camber three with any camber switch (camber flaps or flaperons)
 const wantedLogicRoles = (b) => [...(hasCamberSwitch(b) ? CAMBER_ROLES : []), ...(b.butterfly ? ['butterfly'] : [])];
@@ -1327,7 +1434,28 @@ const ROLE_CONDITION = {
     butterfly: (b) => [LC.OP_GREATER_THAN, operand.channel(b.channels.butterfly), operand.value(BUTTERFLY_ON_US)],
 };
 
-function wizardLogicConditions(build, existing, fixed = {}, linked = linkedLogicConditions(existing)) {
+const SPOILER_RETRACTED_US = 1000;
+
+// Condition A of the spoilers, 1 during the failsafe
+const SPOILER_FAILSAFE = Object.freeze({ enabled: 1, activatorId: -1, operation: LC.OP_EQUAL, operandAType: LC.OPERAND_FLIGHT,
+    operandAValue: LC.FLIGHT_IS_FAILSAFE, operandBType: LC.OPERAND_VALUE, operandBValue: 1, flags: 0 });
+const isSpoilerFailsafe = (c) => sameLogicCondition(c, SPOILER_FAILSAFE) && !c.flags;
+// c is A or B, as the wizard stores them
+const isSpoilerCondition = (c) => isSpoilerFailsafe(c) || c.operation === LC.OP_OVERRIDE_RC_CHANNEL;
+
+// Is c an override of that channel, switched on or not?
+const overridesChannel = (c, channel) => c.operation === LC.OP_OVERRIDE_RC_CHANNEL && c.operandAType === LC.OPERAND_VALUE && c.operandAValue === channel;
+
+// Does slot i retract the spoilers on that channel in failsafe? The value on the retracted side
+// is free (the pilot may have set another one).
+function retractsSpoilers(conditions, i, channel) {
+    const c = conditions[i];
+    return !!c && !!c.enabled && !c.flags && overridesChannel(c, channel)
+        && c.operandBType === LC.OPERAND_VALUE && c.operandBValue < 1500 && isSpoilerFailsafe(conditions[c.activatorId]);
+}
+
+function wizardLogicConditions(build, existing, fixed = {}, linked = linkedLogicConditions(existing),
+    { prevGate, referred = linked, retract = false, spoilerSlots } = {}) {
     const b = normalizeBuild(build);
     const camber = hasCamberSwitch(b);
     // full span / snap rules carry when 'camberMid' whenever there is a camber switch
@@ -1337,18 +1465,37 @@ function wizardLogicConditions(build, existing, fixed = {}, linked = linkedLogic
     // butterfly before camber: one helper per camber role with rules, plus notButterfly
     const helperRoles = camber && b.butterfly ? CAMBER_ROLES.filter((r) => mid || r !== 'camberMid') : [];
     const keepRoles = wantRoles.filter((r) => fixed[r] !== undefined && r !== 'camberMid');
+    // failsafe gate: for the new gated roles and the kept ones still without activator
+    const toGate = wantRoles.filter((r) => GATED_ROLES.includes(r) && (fixed[r] === undefined || existing[fixed[r]].activatorId === -1));
+    const newGate = toGate.length > 0 && prevGate === undefined;
+    // kept roles on an activator of the user's: left alone, not off in failsafe (told on Apply)
+    const ungated = keepRoles.filter((r) => GATED_ROLES.includes(r) && !toGate.includes(r)
+        && !isFailsafeGate(existing[existing[fixed[r]].activatorId])).map((r) => fixed[r]);
     const needed = (b.motorLock ? MOTOR_LOCK.COUNT : 0) + wantRoles.filter((r) => fixed[r] === undefined).length
         + (helperRoles.length ? helperRoles.length + 1 : 0);
     const reserved = new Set([...Object.values(fixed), ...linked]);
     const free = [];
     existing.forEach((c, i) => { if (free.length < needed && !reserved.has(i) && isFreeLogicCondition(c)) free.push(i); });
-    if (free.length < needed) {
-        return { conditions: [], roles: {}, ruleConditions: {}, keep: [], problems: [{ code: 'NO_FREE_LOGIC_CONDITIONS', severity: 'error', needed, free: free.length }] };
+    // a new gate and the spoilers' two after those, never in a slot anything refers to (the gate
+    // is true outside failsafe)
+    const extraNeeded = (newGate ? 1 : 0) + (retract && !spoilerSlots ? 2 : 0);
+    const extra = [];
+    existing.forEach((c, i) => {
+        if (extra.length < extraNeeded && !reserved.has(i) && !referred.has(i) && !free.includes(i) && isFreeLogicCondition(c)) extra.push(i);
+    });
+    if (free.length < needed || extra.length < extraNeeded) {
+        const problem = { code: 'NO_FREE_LOGIC_CONDITIONS', severity: 'error', needed: needed + extraNeeded, free: free.length + extra.length };
+        return { conditions: [], roles: {}, ruleConditions: {}, keep: [], problems: [problem] };
     }
+    const gate = newGate ? extra.shift() : prevGate;
     const conditions = b.motorLock ? motorLockConditions(free.splice(0, MOTOR_LOCK.COUNT), b.channels.mast) : [];
     const roles = {};
     wantRoles.forEach((role) => { roles[role] = fixed[role] !== undefined ? fixed[role] : free.shift(); });
-    conditions.push(...wantRoles.map((role) => logicCondition(roles[role], -1, ...ROLE_CONDITION[role](b, roles), role)));
+    conditions.push(...wantRoles.map((role) => {
+        const i = roles[role];
+        if (!keepRoles.includes(role)) return logicCondition(i, toGate.includes(role) ? gate : -1, ...ROLE_CONDITION[role](b, roles), role);
+        return { ...existing[i], index: i, activatorId: toGate.includes(role) ? gate : existing[i].activatorId, role };
+    }));
     const ruleConditions = { ...roles };
     if (helperRoles.length) {
         const not = free.shift();
@@ -1359,7 +1506,17 @@ function wizardLogicConditions(build, existing, fixed = {}, linked = linkedLogic
         }
     }
     if (!mid) delete ruleConditions.camberMid;
-    return { conditions, roles, ruleConditions, keep: keepRoles.map((r) => roles[r]), problems: [] };
+    if (newGate) conditions.unshift({ index: gate, ...FAILSAFE_GATE });
+    const keep = keepRoles.filter((r) => !toGate.includes(r)).map((r) => roles[r]);
+    if (retract) {
+        const [a, i] = spoilerSlots || extra;
+        const retracted = spoilerSlots ? existing[i].operandBValue : SPOILER_RETRACTED_US;
+        const pair = [{ index: a, ...SPOILER_FAILSAFE },
+            logicCondition(i, a, LC.OP_OVERRIDE_RC_CHANNEL, operand.value(b.channels.spoiler), operand.value(retracted))];
+        conditions.push(...pair);
+        keep.push(...pair.filter((c) => sameLogicCondition(existing[c.index], c)).map((c) => c.index));
+    }
+    return { conditions, roles, ruleConditions, keep, ungated, problems: [] };
 }
 
 const EMPTY_LOGIC_CONDITION = { enabled: 0, activatorId: -1, operation: 0, operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 };
@@ -1370,10 +1527,16 @@ function sameLogicCondition(a, b) {
         && a.operandBType === b.operandBType && a.operandBValue === b.operandBValue;
 }
 
+// The failsafe gate NOT(FLIGHT IS_FAILSAFE), 1 while there is no failsafe,
+// flags included
+const FAILSAFE_GATE = Object.freeze({ enabled: 1, activatorId: -1, operation: LC.OP_NOT, operandAType: LC.OPERAND_FLIGHT,
+    operandAValue: LC.FLIGHT_IS_FAILSAFE, operandBType: LC.OPERAND_VALUE, operandBValue: 0, flags: 0 });
+const isFailsafeGate = (c) => sameLogicCondition(c, FAILSAFE_GATE) && c.flags === 0;
+
 /*
  * Is c (a slot on the FC) still the role condition role, in a form the wizard or the Modes tab
  * writes? roles: all role indexes { camberSpeed?, camberThermal?, camberMid?, butterfly? }.
- * Activator and flags are free (the Modes tab may gate the roles on NOT(FLIGHT IS_FAILSAFE)).
+ * Activator and flags are free (the roles hang on the failsafe gate, or on the user's activator).
  *   camberSpeed / camberThermal / butterfly: GREATER_THAN (2) or LOWER_THAN (3) of an RC
  *     channel (operand type 1) against a value (type 0)
  *   butterfly also: AND (7) of two other conditions (type 4), the Modes tab's helpers of a
@@ -1413,22 +1576,35 @@ function logicRoleMatches(role, c, roles) {
  * needed (roles the build dropped included) are free for the new conditions, and cleared when
  * none of them takes the slot. If one slot no longer matches, the whole set counts as
  * foreign: new slots, nothing cleared, so slots the user changed since are never touched.
+ * The spoilers' two are looked at apart from that set (planSpoilerSlots).
  * Returns { conditions (to write), all (every condition of the wizard now, for the store),
- * roles, ruleConditions, clears, problems }; clears are EMPTY conditions with an index.
+ * roles, ruleConditions, clears, ungated, spoilerShared (planSpoilerSlots), overrides, spoilerOverrides,
+ * readers, problems };
+ * clears are EMPTY conditions with an index. For the page to tell, never touched: overrides, those
+ * of a channel of the build that are not the wizard's (the user's, or left from a run the store
+ * does not know any more; switched off ones only on the spoiler channel, where they keep the
+ * wizard from writing its own); spoilerOverrides, those of them that keep the spoilers from
+ * retracting in failsafe (instead of the wizard's own override, or run after it); readers, the
+ * conditions that see the spoiler channel retracted in failsafe: the user's, and role conditions on his activator (not off or neutral then).
+ * build: with spoilerShared from skipElements().lcBuild.
  * otherRules: servo rules of the other mixer profile, which stay. Empty slots they or a condition
  * refer to are not taken, except the wizard's own previous slots: what refers to those finds its
- * condition there again.
+ * condition there again. spoilerServos: servo numbers of the spoilers, undefined = not known yet.
  */
-function planLogicConditions(build, existing, previous, otherRules = []) {
+function planLogicConditions(build, existing, previous, otherRules = [], spoilerServos = undefined) {
     const prev = Array.isArray(previous) ? { lc: previous, roles: {} } : (previous || { lc: [], roles: {} });
-    const prevLc = prev.lc || [];
     const prevRoles = prev.roles || {};
+    const roleSlots = new Set(Object.values(prevRoles));
+    const isSpoilers = (p) => !roleSlots.has(p.index) && isSpoilerCondition(p);
+    const prevLc = (prev.lc || []).filter((p) => !isSpoilers(p));
+    const b = normalizeBuild(build);
+    const spoilers = planSpoilerSlots(b, existing, (prev.lc || []).filter(isSpoilers), otherRules, spoilerServos);
     const roleAt = new Map(Object.entries(prevRoles).map(([role, i]) => [i, role]));
     const prevValid = prevLc.length > 0 && roleAt.size === Object.keys(prevRoles).length
         && Object.entries(prevRoles).every(([role, i]) => logicRoleMatches(role, existing[i], prevRoles))
         && prevLc.every((p) => roleAt.has(p.index) || sameLogicCondition(existing[p.index], p));
     // roles the build still wants keep their slot and content; every other previous slot is free
-    const want = new Set(wantedLogicRoles(normalizeBuild(build)));
+    const want = new Set(wantedLogicRoles(b));
     const fixed = {};
     Object.entries(prevRoles).forEach(([role, i]) => { if (want.has(role)) fixed[role] = i; });
     const keptSlots = new Set(Object.values(fixed));
@@ -1437,21 +1613,71 @@ function planLogicConditions(build, existing, previous, otherRules = []) {
         prevLc.forEach((p) => { if (!keptSlots.has(p.index)) ex[p.index] = { ...EMPTY_LOGIC_CONDITION }; });
         roleAt.forEach((role, i) => { if (!keptSlots.has(i)) ex[i] = { ...EMPTY_LOGIC_CONDITION }; });
     }
+    spoilers.freed.forEach((i) => { ex[i] = { ...EMPTY_LOGIC_CONDITION }; });
     const prevSlots = new Set([...prevLc.map((p) => p.index), ...roleAt.keys()]);
-    const linked = linkedLogicConditions(ex, otherRules);
+    const referred = linkedLogicConditions(ex, otherRules);
+    const linked = new Set(referred);
     if (prevValid) prevSlots.forEach((i) => linked.delete(i));
-    const r = wizardLogicConditions(build, ex, prevValid ? fixed : {}, linked);
+    const prevGate = prevValid ? [...roleAt.keys()].map((i) => existing[i].activatorId).find((a) => isFailsafeGate(existing[a])) : undefined;
+    const r = wizardLogicConditions(build, ex, prevValid ? fixed : {}, linked, { prevGate, referred, retract: spoilers.retract, spoilerSlots: spoilers.slots });
     if (r.problems.length) return { conditions: [], all: [], roles: {}, ruleConditions: {}, clears: [], problems: r.problems };
     const used = new Set(r.conditions.map((c) => c.index));
     // a previous slot is cleared only when no condition of this run takes it
-    const clears = prevValid
-        ? [...prevSlots].filter((i) => !used.has(i)).sort((a, b) => a - b).map((i) => ({ index: i, ...EMPTY_LOGIC_CONDITION }))
-        : [];
-    // kept role conditions stay as the FC has them (the Modes tab's channel and thresholds)
+    const clears = [...(prevValid ? prevSlots : []), ...spoilers.freed].filter((i) => !used.has(i)).sort((a, b) => a - b)
+        .map((i) => ({ index: i, ...EMPTY_LOGIC_CONDITION }));
+    // kept role conditions come as the FC has them (channel and thresholds may have been changed since)
     const keep = new Set(r.keep);
-    const all = r.conditions.map((c) => (keep.has(c.index) ? { ...existing[c.index], index: c.index, role: c.role } : c));
-    return { conditions: r.conditions.filter((c) => !keep.has(c.index)), all, roles: r.roles, ruleConditions: r.ruleConditions,
-        clears, problems: [] };
+    // what is left on the FC beside the wizard's; the two conditions of a butterfly range
+    // are off in failsafe with the role
+    const wizards = r.conditions.filter((c) => !r.ungated.includes(c.index));
+    const range = wizards.filter((c) => c.role === 'butterfly').flatMap(lcLinks);
+    const mine = new Set([...wizards.map((c) => c.index), ...range]);
+    const others = (test) => ex.flatMap((c, i) => (!mine.has(i) && test(c) ? [i] : []));
+    const { spoiler } = b.channels;
+    const channels = [...Object.values(b.channels), ...b.free.map((f) => f.channel)];
+    const overrides = others((c) => (c.enabled && channels.some((ch) => overridesChannel(c, ch))) || overridesChannel(c, spoiler));
+    // conditions run in index order and the last override wins (logic_condition.c:438-443, :1187-1189)
+    const wizardsOverride = r.conditions.find((c) => overridesChannel(c, spoiler))?.index;
+    const spoilerOverrides = b.spoilers === SPOILER.NONE || spoilers.shared ? [] : overrides.filter((i) => overridesChannel(ex[i], spoiler)
+        && (wizardsOverride === undefined || (ex[i].enabled && i > wizardsOverride)));
+    const readers = others((c) => spoilers.retract && c.enabled && operandsOf(c).some(([type, v]) => type === LC.OPERAND_RC_CHANNEL && v === spoiler));
+    // stored: every condition but the gate
+    return { conditions: r.conditions.filter((c) => !keep.has(c.index)), all: r.conditions.filter((c) => !isFailsafeGate(c)),
+        roles: r.roles, ruleConditions: r.ruleConditions, clears, ungated: r.ungated, spoilerShared: spoilers.shared, overrides, spoilerOverrides, readers, problems: [] };
+}
+
+// Does the other mixer profile (its rules) use the channel for anything but the spoilers? A copy of
+// this profile moves the same servos with it, retracted at the same end (positive rate).
+const usedInOtherProfile = (channel, rules, spoilerServos) => rules.some((r) => r.rate && inputRcChannel(r.input) === channel
+    && !(spoilerServos.includes(r.target) && r.rate > 0));
+
+/*
+ * The spoilers' two conditions for this run. stored: those of the last run.
+ * Returns { retract: the wizard has the two on the FC, slots: [A, B] to use again (undefined: new
+ * ones), freed: the last run's slots no longer needed, shared: the channel does something else
+ * too, so the spoilers do not retract }.
+ * Used again: the last run's while still in their form (the retracted value may differ), also
+ * when the channel moved; else a pair on the FC that retracts this channel already, so there is
+ * never a second one. Any other override of this channel (the last run's B changed by the user,
+ * switched off or not) is the user's: left alone, and no pair is written beside it.
+ * A is freed only while nothing but B refers to it, switched off conditions included.
+ */
+function planSpoilerSlots(b, existing, stored, otherRules, spoilerServos) {
+    const channel = b.channels.spoiler;
+    const wanted = b.spoilers !== SPOILER.NONE;
+    const shared = wanted && (!!b.spoilerShared || (!!spoilerServos && usedInOtherProfile(channel, otherRules, spoilerServos)));
+    const a = stored.find(isSpoilerFailsafe);
+    const o = stored.find((p) => p.operation === LC.OP_OVERRIDE_RC_CHANNEL);
+    const ours = !!a && !!o && retractsSpoilers(existing, o.index, o.operandAValue) && existing[o.index].activatorId === a.index;
+    const loose = !!a && isSpoilerFailsafe(existing[a.index]) && !otherRules.some((r) => r.rate && r.condition === a.index)
+        && !existing.some((c, i) => !(ours && i === o.index) && lcLinks(c).includes(a.index));
+    const freed = [...(loose ? [a.index] : []), ...(ours ? [o.index] : [])];
+    const found = ours ? o.index : existing.findIndex((c, i) => retractsSpoilers(existing, i, channel));
+    const there = found >= 0 && existing[found].operandAValue === channel;
+    if (!wanted || shared || (!there && existing.some((c) => overridesChannel(c, channel)))) return { retract: false, freed, shared };
+    if (found < 0) return { retract: true, freed, shared };
+    const slots = [existing[found].activatorId, found];
+    return { retract: true, slots, freed: freed.filter((i) => !slots.includes(i)), shared };
 }
 
 /*
@@ -1498,7 +1724,7 @@ function rcChannelsInRules(rules, logicConditions) {
         const c = logicConditions && index >= 0 ? logicConditions[index] : null;
         if (!c || !c.enabled || seen.has(index)) return;
         seen.add(index);
-        for (const [type, value] of [[c.operandAType, c.operandAValue], [c.operandBType, c.operandBValue]]) {
+        for (const [type, value] of operandsOf(c)) {
             if (type === LC.OPERAND_RC_CHANNEL && value >= 5) channels.add(value);
             if (type === LC.OPERAND_LC) fromCondition(value);
         }
@@ -1609,11 +1835,13 @@ export {
     AUTO_CHANNEL_START,
     wizardLogicConditions,
     planLogicConditions,
+    isSpoilerCondition,
     lcLinks,
     logicRoleMatches,
     logicCondition,
     operand,
     isFreeLogicCondition,
+    isPlaceholder,
     sameLogicCondition,
     EMPTY_LOGIC_CONDITION,
     isTwin,

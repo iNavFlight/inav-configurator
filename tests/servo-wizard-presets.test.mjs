@@ -217,12 +217,13 @@ describe('motor rules', () => {
         assert.deepEqual(planMotorRules({ tail: 'none', drive: 'twin' }, []), { rules: [m(1, 0, 0, 0.1), m(1, 0, 0, -0.1)], write: true, slots: 2 });
     });
 
-    test('tuned twin rules that steer both ways are kept in any order; one-way ones are replaced', () => {
+    test('tuned twin rules that steer both ways are kept in any order; one-way ones stay too', () => {
         const tuned = [m(1, 0, 0, 0.2), m(1, 0, 0, -0.2)];
         assert.deepEqual(planMotorRules({ drive: 'twin' }, tuned), { rules: tuned, write: false, slots: 0 });
         const reversed = [m(1, 0, 0, -0.3), m(1, 0, 0, 0.3)];
         assert.deepEqual(planMotorRules({ drive: 'twin' }, reversed), { rules: reversed, write: false, slots: 0 });
-        assert.deepEqual(planMotorRules({ drive: 'twin' }, [m(1, 0, 0, 0.3), m(1, 0, 0, 0.3)]).rules, [m(1, 0, 0, 0.3), m(1, 0, 0, -0.3)]);
+        const oneWay = [m(1, 0, 0, 0.3), m(1, 0, 0, 0.3)];
+        assert.deepEqual(planMotorRules({ drive: 'twin' }, oneWay), { rules: oneWay, write: false, slots: 0 });
     });
 
     test('back to one motor: slot 2 is written unused; no drive leaves the motor rules alone', () => {
@@ -482,12 +483,9 @@ describe('enums', () => {
 });
 
 describe('texts after the W5 SITL run', () => {
-    const page = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
     const en = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
-    test('butterfly compensation note only with butterfly', () => {
+    test('the general Apply note says nothing about butterfly', () => {
         assert.doesNotMatch(en.servoWizardApplyNote.message, /[Bb]utterfly/);
-        // butterfly of the run: not when every surface with a butterfly rule was skipped
-        assert.match(page, /runGen\(\)\.lcBuild\.butterfly \? ` \$\{t\('servoWizardApplyNoteButterfly'\)\}`/);
     });
     test('provisional mixer warning does not assume a single motor', () => {
         assert.doesNotMatch(en.servoWizardSafetyProvisional.message, /the motor does/);

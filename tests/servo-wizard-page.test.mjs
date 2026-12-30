@@ -108,13 +108,14 @@ describe('CLI lines', () => {
         const g = G.generate(build);
         const assignment = g.surfaces.map((s, i) => ({ surface: s.id, measured: i % 2 ? -1 : 1 }));
         const empty = Array.from({ length: 64 }, () => ({ ...G.EMPTY_LOGIC_CONDITION }));
-        const lc = G.wizardLogicConditions(build, empty);
+        const lc = G.planLogicConditions(build, empty, null);
         const m = G.buildMixer(g, assignment, { conditions: lc.ruleConditions });
         assert.equal(m.problems.length, 0);
         const lines = [...U.smixLines(m.rules), ...U.servoLines(m.servos), ...U.logicLines(lc.conditions)];
         assert.equal(lines.filter((l) => l.startsWith('smix ') && l !== 'smix reset').length, g.ruleCount);
-        // motor lock 4, roles 4 (camber speed / thermal / neutral, butterfly), helpers 4 (butterfly before camber)
-        assert.equal(lines.filter((l) => l.startsWith('logic ')).length, 12);
+        // motor lock 4, roles 4 (camber speed / thermal / neutral, butterfly), helpers 4 (butterfly before camber),
+        // failsafe gate 1, spoilers in at failsafe 2
+        assert.equal(lines.filter((l) => l.startsWith('logic ')).length, 15);
         // the flap roll rules (2 flaps) carry the neutral condition as the last smix field
         assert.equal(lines.filter((l) => l.startsWith('smix ') && l.endsWith(` ${lc.ruleConditions.camberMid}`)).length, 2);
         lines.filter((l) => l.startsWith('smix')).forEach(cliAcceptsSmix);
@@ -373,10 +374,9 @@ describe('nothing held or half written reaches the EEPROM', () => {
         assert.match(tab, /function runApplied\([^)]*\) \{[^\n]*\n    W\.applied = true;\n[\s\S]*?    clearRun\(\);\n/);
         assert.match(apply, /try \{\s*await applyTuning\(kind\);\s*\} catch \(e\) \{/);
         const tuning = tab.slice(tab.indexOf('function applyTuning(kind) {'), tab.indexOf('async function writeLogicConditionSlots'));
-        assert.match(tuning, /return manualMode\.without\(async \(\) => \{/);
-        assert.match(tuning, /if \(await fcIo\.isArmed\(\)\) throw[\s\S]*?const currentProfile = FC\.CONFIG\.profile;/);
+        assert.match(tuning, /return manualMode\.without\(\(\) => withPollPaused\(async \(\) => \{/);
+        assert.match(tuning, /if \(await fcIo\.isArmed\(\)\) throw[\s\S]*?currentProfile: FC\.CONFIG\.profile,/);
         assert.match(tuning, /selectProfile: \(i\) => mspCall\(MSPCodes\.MSP_SELECT_SETTING, \[i\]\)/);
-        assert.match(tuning, /interval\.pause\('global_data_refresh'\)[\s\S]*?finally \{\s*if \(paused\) interval\.resume\('global_data_refresh'\);/);
         assert.ok(tuning.indexOf('applyFixedWingTuning(') < tuning.indexOf('await mspCall(MSPCodes.MSP_EEPROM_WRITE)'));
     });
 
@@ -443,11 +443,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
         assert.match(src, /Object\.keys\(entry\?\.result\?\.servos \?\? \{\}\)\.length \? this\.previewBuild\(\) : null;/);
         assert.doesNotMatch(src, /result\.deflectionRef|ref:/);
         assert.match(block(tab, '    previewBuild() {'), /return wizardPreview\(\{ entry: savedEntry\(\)/);
-        const ui = readFileSync(new URL('../js/servoWizardUi.js', import.meta.url), 'utf8');
-        const preview = ui.slice(ui.indexOf('function wizardPreview('), ui.indexOf('async function leaveSequence('));
-        assert.match(preview, /\.map\(\(r\) => \[r\.target, r\.input\]\);/);
-        assert.match(preview, /entry\.result\.rules\.map\(\(\[target, input\]\) => \[target, input\]\);/);
-        assert.doesNotMatch(preview, /rate/);
+        // what wizardPreview compares: tests/mixer-preview-3d.test.mjs
     });
 
     test('a recorded slot or servo holds the connection and the profile selects; a recorded slot is read back and adopted', () => {

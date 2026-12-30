@@ -7,20 +7,12 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { cut, read } from './helpers/cut.mjs';
 import { leavePlan } from '../js/servoWizardUi.js';
 
-const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-const throwsTab = readFileSync(new URL('../tabs/servoDeflections.js', import.meta.url), 'utf8');
-// start: the line the function begins with; it ends at the first line that is only "}" (or "};")
-function cut(source, start, env, end = '\n}') {
-    const from = source.indexOf(start);
-    assert.ok(from >= 0, start);
-    const name = start.match(/(?:function|const) ([\w$]+)/)[1];
-    const body = source.slice(from, source.indexOf(end, from) + end.length);
-    return new Function(...Object.keys(env), `${body}; return ${name};`)(...Object.values(env));
-}
-const t = (key) => key;
+const tab = read('tabs/servoWizard.js');
+const throwsTab = read('tabs/servoDeflections.js');
+const t= (key) => key;
 
 describe('1: saving, then the reboot', () => {
     function setup(rebootDue) {
@@ -65,7 +57,7 @@ describe('1: saving, then the reboot', () => {
     });
 
     test('the mixer tab\'s cleanup leaves only the open reboot dialog: the second cleanup (connection closed) no longer takes it away', () => {
-        const mixer = readFileSync(new URL('../tabs/mixer.js', import.meta.url), 'utf8');
+        const mixer = read('tabs/mixer.js');
         assert.match(mixer, /\$\('\.jBox-wrapper'\)\.not\(':visible:has\(#modal-reconnect\)'\)\.remove\(\);/);
         assert.doesNotMatch(tab, /cleanUpOnce|active_tab/, 'the tab\'s cleanup is never replaced');
     });
@@ -74,11 +66,19 @@ describe('1: saving, then the reboot', () => {
         const withTimeout = cut(tab, 'function withTimeout(promise, ms, name) {', {});
         const asked = [];
         const applyTuning = cut(tab, 'function applyTuning(kind) {', {
-            manualMode: { without: (fn) => fn() }, fcIo: { isArmed: async () => false }, FC: { CONFIG: { profile: 0 } }, interval: { pause: () => false, resume() {} },
+            manualMode: { without: (fn) => fn() }, fcIo: { isArmed: async () => false }, FC: { CONFIG: { profile: 0 } }, withPollPaused: (fn) => fn(),
             applyFixedWingTuning: (io) => io.setSetting('fw_p_roll', 20), mspHelper: { setSetting: (n) => { asked.push(n); return new Promise(() => {}); } },
             withTimeout, MSP_TIMEOUT_MS: 20, servoWizard: {}, mspCall: async () => {}, MSPCodes: {}, tuningLog: () => [], GUI: { log() {} }, t });
         await assert.rejects(applyTuning('tail'), /No answer to fw_p_roll/);
         assert.deepEqual(asked, ['fw_p_roll']);
+    });
+
+    test('a setting read without an answer: the error names the setting', async () => {
+        const source = tab.slice(tab.indexOf('async getSetting(name) {'));
+        const { getSetting } = new Function('mspHelper', 'withTimeout', 'MSP_TIMEOUT_MS', `return { ${source.slice(0, source.indexOf('\n        },') + 10)} };`)(
+            { getSetting: async (name) => { if (name === 'fw_p_roll') throw new TypeError('null'); return { value: 7 }; } }, (promise) => promise, 20);
+        await assert.rejects(getSetting('fw_p_roll'), /^Error: No answer to fw_p_roll$/);
+        assert.equal(await getSetting('fw_i_roll'), 7);
     });
 
     test('write, apply and an abort that reboots go through it, an abort without a reboot and the rest do not', () => {
@@ -98,7 +98,8 @@ describe('2: Throws Wizard, a button per value', () => {
     function row({ unlocked = null, working = false } = {}) {
         const D = { unlocked, working };
         const isUnlocked = (index, field) => D.unlocked?.index === index && D.unlocked.field === field;
-        return cut(throwsTab, 'const valueRow = ', { D, isUnlocked, t, positionRow: cut(throwsTab, 'function positionRow(', {}) }, ';\n')({ index: 3 }, { id: 'up', field: 'max' });
+        const positionRow = cut(throwsTab, 'function positionRow(', { servoWizard: { helpIcon: () => '' } });
+        return cut(throwsTab, 'const valueRow = ', { D, isUnlocked, t, ROW_HELP: {}, positionRow }, ';\n')({ index: 3 }, { id: 'up', field: 'max' });
     }
     const inputs = (html) => html.match(/<input [^>]*>/g);
 
@@ -146,8 +147,9 @@ describe('3: check page, the switch next to its button', () => {
         const checks = [{ id: 'rollRight' }, { id: 'rollLeft' }, { id: 'pitchDown' }];
         const W = { checks: {}, ctrl: null, pose: null, working: false, lc: null, mixer: null, motorPlan: null, driveOffset: 100, ...w };
         const checkTable = cut(tab, 'const checkTable = (rows) =>', {}, '</table>`;');
-        const env = { W, t, checkTable, isPosed: () => !!W.pose && W.pose.posed, controlChecks: () => checks, runGen: () => ({ lcBuild: {} }), manualMode: { isOff: () => false },
-            warningP: (s) => s, noteP: (s) => s, twinWarning: () => '', button: (a, l, c, d) => `[${a}${d ? ' off' : ''}]`, cliBlock: () => '' };
+        const env = { W, t, checkTable, isPosed: () => !!W.pose && W.pose.posed, runChecks: () => checks, runGen: () => ({ lcBuild: {} }), manualMode: { isOff: () => false },
+            warningP: (s) => s, noteP: (s) => s, twinWarning: () => '', button: (a, l, c, d) => `[${a}${d ? ' off' : ''}]`,
+            redoButton: () => '[redo]', abortButton: () => '[abort]', cliBlock: () => '' };
         env.checkRows = cut(tab, 'const checkRows = ', env, '\n});');
         const html = cut(tab, 'function contentControl() {', env)();
         const rows = [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => m[1]);
@@ -181,8 +183,8 @@ describe('3: check page, the switch next to its button', () => {
         const W = { checks: {}, ctrl: null, reached: null, pose, working: false, lc: null, mixer: null, motorPlan: null, driveOffset: 100 };
         const showCheck = cut(tab, 'async function showCheck(id) {', { W, t, runChecks: () => checks });
         const checkTable = cut(tab, 'const checkTable = (rows) =>', {}, '</table>`;');
-        const env = { W, t, checkTable, isPosed: () => !!W.pose && W.pose.posed, controlChecks: () => checks, runGen: () => ({ lcBuild: {} }),
-            manualMode: { isOff: () => false }, warningP: (s) => s, noteP: (s) => s, twinWarning: () => '', button: () => '', cliBlock: () => '' };
+        const env = { W, t, checkTable, isPosed: () => !!W.pose && W.pose.posed, runChecks: () => checks, runGen: () => ({ lcBuild: {} }),
+            manualMode: { isOff: () => false }, warningP: (s) => s, noteP: (s) => s, twinWarning: () => '', button: () => '', redoButton: () => '', abortButton: () => '', cliBlock: () => '' };
         env.checkRows = cut(tab, 'const checkRows = ', env, '\n});');
         const html = () => cut(tab, 'function contentControl() {', env)();
         const free = () => [...html().matchAll(/data-ok="(\w+)"([^>]*)>/g)].filter((m) => !/ disabled/.test(m[2])).map((m) => m[1]);

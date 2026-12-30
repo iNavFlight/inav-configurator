@@ -59,6 +59,7 @@ const D = {
     watchdog: null,
     watchBusy: false,
     viewer: null,
+    tips: null,         // jBox tooltips of the help icons
     ctx: null,
 };
 
@@ -78,17 +79,23 @@ const valueOf = (index, field) => (isPosition(field)
     ? positionAt(D.edited[index], D.outputs[index][field], D.positions[index][field]).us : D.edited[index][field]);
 const changedPositions = () => changedRules(D.positions, D.edited, D.outputs);
 
+// Help of a value: neutral point, camber or butterfly position; the others are endpoints
+const ROW_HELP = { neutral: 'servoDeflectionsNeutralHelp', camberSpeed: 'servoDeflectionsCamberHelp',
+    camberThermal: 'servoDeflectionsCamberHelp', butterfly: 'servoDeflectionsButterflyHelp' };
+
 // A value: its button takes the servo there and frees the slider, a second click locks it again
 const valueRow = ({ index }, { id, field }) => positionRow({ label: t('servoDeflectionsFn_' + id), open: isUnlocked(index, field), disabled: D.working,
-    value: `data-servo="${index}" data-field="${field}"`, set: `data-set-servo="${index}" data-set-field="${field}"` });
+    value: `data-servo="${index}" data-field="${field}"`, set: `data-set-servo="${index}" data-set-field="${field}"`,
+    help: t(ROW_HELP[id] || 'servoDeflectionsEndHelp') });
 
 // Button, slider and number of one position in us; value, set: data attributes of the inputs and of the button
-function positionRow({ label, open, disabled, value, set }) {
+function positionRow({ label, open, disabled, value, set, help }) {
     const input = `${value} aria-label="${label}" ${open && !disabled ? '' : 'disabled'}`;
     return `<div class="servo-deflections-fn ${open ? 'is-selected' : ''}">
       <a class="modal__button ${open ? 'modal__button--main' : ''} ${disabled ? 'is-disabled' : ''}" ${set}>${label}</a>
       <input type="range" class="servo-deflections-slider" step="1" ${input}>
-      <input type="number" class="servo-deflections-value" min="500" max="2500" step="1" ${input}>
+      <div class="servo-wizard-outputs"><input type="number" class="servo-deflections-value" min="500" max="2500" step="1" ${input}>
+        ${servoWizard.helpIcon(help)}</div>
     </div>`;
 }
 
@@ -117,6 +124,11 @@ function box(title, body) {
 
 const errorHtml = () => (D.error ? `<p class="servo-wizard-error">${esc(D.error)}</p>` : '');
 
+function disposeTips() {
+    if (D.tips) D.tips.destroy();
+    D.tips = null;
+}
+
 function render() {
     const $v = $view();
     if (!D.shown || !$v.length) return;
@@ -138,7 +150,9 @@ function render() {
           <a class="modal__button modal__button--main" data-action="save">${t('servoDeflectionsSave')}</a>
         </div>
         <p class="servo-wizard-note">${t('servoDeflectionsSaveNote')}</p>`);
+    disposeTips();
     $boxes.html(html);
+    D.tips = servoWizard.attachTips($boxes);
     D.boxes.forEach((b) => updateBox(b));
     updateModel();
 }
@@ -378,6 +392,7 @@ function hide() {
     stopWatchdog();
     if (D.viewer) D.viewer.dispose();
     D.viewer = null;
+    disposeTips();
     $view().addClass('is-hidden').removeClass('is-working');
     $view().find('.servo-wizard-stage').empty();
     $('.tab-mixer').removeClass('servo-wizard-active');

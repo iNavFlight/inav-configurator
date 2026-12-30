@@ -8060,7 +8060,7 @@
         "message": "Servo Wizard"
     },
     "servoWizardOpenHint": {
-        "message": "Identify every servo and its direction by clicking on the model. Writes the servo mixer and servo reversing."
+        "message": "Finds out which servo moves which surface and in which direction. You click the surface that moves. The wizard then replaces the servo mixer, servo directions and aileron endpoints. If needed it also writes motor rules and switch functions. The final throws are set in the Throws Wizard. It does not set up your radio."
     },
     "servoWizardOpen": {
         "message": "Open servo wizard"
@@ -8117,10 +8117,10 @@
         "message": "Butterfly brake"
     },
     "servoWizardButterflyHelp": {
-        "message": "Butterfly brake: flaps down, ailerons up, for steep and slow landing approaches. How butterfly is switched is still open (radio wizard / Modes tab). The elevator compensation is a placeholder; it has to be flown out on the model."
+        "message": "Butterfly brake for steep, slow landing approaches: flaps go down, ailerons go up. It is fully on or fully off. It is on above 1666 µs on its own RC channel. The nose can go up or down. So use it the first time high up and only in a stabilised mode such as ANGLE: the flight controller then corrects with the elevator. For MANUAL, read from the log how much elevator it used, and add that in the Mixer tab. In failsafe it switches off by itself."
     },
     "servoWizardCamberFlapsHelp": {
-        "message": "The flaps change the camber of the wing on a 3-position switch with its own RC channel: up = speed (flaps a little up), neutral = normal, down = thermal (flaps a little down)."
+        "message": "Moves the camber flaps to one of three fixed positions with a switch on its own RC channel. High channel value is speed: camber flaps slightly up. Middle is neutral. Low is thermal: camber flaps slightly down. The wizard does not correct the elevator, so the nose may rise or drop when you switch. Set the exact positions in the Throws Wizard."
     },
     "servoWizardSnapFlaps": {
         "message": "Snap flaps"
@@ -8206,6 +8206,18 @@
     "servoDeflectionsFn_butterfly": {
         "message": "Butterfly brake"
     },
+    "servoDeflectionsNeutralHelp": {
+        "message": "Where the surface stands when the sticks are centred. Use this for small corrections until the surface is in line with the wing or tail. If it is far off, correct the linkage first. This does not change how far the surface may move: the end positions stay where they are."
+    },
+    "servoDeflectionsEndHelp": {
+        "message": "The furthest this servo may go in this direction. The flight controller never moves it past this point, whatever stick, stabilisation or butterfly asks for. Set it so that nothing binds or hits a stop. It is not a dual rate and it does not change the other side. Measure left and right so that both match."
+    },
+    "servoDeflectionsCamberHelp": {
+        "message": "Where the flap or aileron stands while the camber switch is on speed or thermal and the sticks are centred. It never passes the end positions, so set those first. It does not change the neutral position. The position is used only after you press Save."
+    },
+    "servoDeflectionsButterflyHelp": {
+        "message": "Where the surface stands while the butterfly brake is on. Flaps should go down, ailerons up. Leave the ailerons enough travel to roll: at the end position they cannot move further that way. This does not set the elevator correction: change that in the Mixer tab. The position is used only after you press Save."
+    },
     "servoDeflectionsNoOutput": {
         "message": "The flight controller did not report the servo positions; nothing is held."
     },
@@ -8231,7 +8243,7 @@
         "message": "No free mode slot: the flight controller stays in its default mode (not MANUAL) while the wizard is open; full throws only with MANUAL on the radio."
     },
     "logicFreeSlots": {
-        "message": "Free logic conditions: $1 of $2. The servo wizard and the Modes tab hold $3 (locked here; the triggers are set in the Modes tab)."
+        "message": "Free logic conditions: $1 of $2. The servo wizard holds $3 (locked here; it asks for the RC channel of each switch)."
     },
     "logicWizardOwner_camberSpeed": {
         "message": "Servo wizard: camber speed (trigger)"
@@ -8282,16 +8294,73 @@
         "message": "Modes tab: butterfly range (high)"
     },
     "logicWizardOwner_modes_failsafeGate": {
-        "message": "Modes tab: failsafe (butterfly off, camber neutral)"
+        "message": "Servo wizard: failsafe (butterfly off, camber neutral)"
+    },
+    "logicWizardOwner_spoilerFailsafe": {
+        "message": "Servo wizard: failsafe (spoilers in)"
     },
     "servoWizardFlaperons": {
         "message": "Flaperons"
     },
     "servoWizardFlaperonsHelp": {
-        "message": "The ailerons are also mixed as flaps, besides their aileron function: they take the camber positions speed (a little up) and thermal (a little down) on the camber switch, also without flaps. With dedicated flaps this mix is less needed, but it stays available for your own setups. Not with one servo for both ailerons (both sides must move the same way)."
+        "message": "The ailerons also move like flaps: both slightly up for speed, both slightly down for thermal. They still roll the airplane as before. The camber switch selects the position. This also works on a wing without flaps. It is not a brake: for that use butterfly. It is not possible when one servo drives both ailerons."
     },
     "servoWizardFreeHelp": {
-        "message": "Your own servos, e.g. tow release or lights: each name gets one servo that follows its RC channel 1:1 (channel set below)."
+        "message": "For servos the wizard does not know, for example a tow release or lights. Type a name for each, separated by commas. Each name appears as its own symbol behind the tail. When the wizard moves that servo, click its symbol, so it is found like all the others. Afterwards the servo directly follows the RC channel you choose below. In failsafe it stays where it is, unless your receiver sends its own values."
+    },
+    "servoWizardAileronsHelp": {
+        "message": "How many separately driven aileron sections each wing has. Every section gets its own servo, so 2 means four aileron servos in total. \"1 servo for both ailerons\" is for airplanes where one servo moves both sides; differential and flaperons are then not possible. Choose 0 for a model without ailerons. Flaps are not counted here."
+    },
+    "servoWizardAileronFactorsHelp": {
+        "message": "How far each aileron section moves compared with the full throw. The first field is the outermost section. On ailerons it always has 100 %, and sections further in never move more than the one outside them. This only sets the ratio between the sections. It does not set the throw itself: use the Throws Wizard for that."
+    },
+    "servoWizardFullSpanFactorHelp": {
+        "message": "How far the flaps move along with the ailerons when you roll, compared with the full aileron throw. It cannot be more than the innermost aileron section. It does not change how far the flaps move for speed, thermal or butterfly. If you do not want the flaps to roll at all, switch off \"Full span ailerons\"."
+    },
+    "servoWizardDifferentialHelp": {
+        "message": "Makes ailerons move less down than up, which keeps the nose from swinging the wrong way in turns. \"By mixer rules\" reduces only the roll movement and is the normal choice. \"By servo endpoints\" needs fewer rules, but limits every downward movement of the aileron, also as flaperon. The wizard starts with 60 % down throw. \"None\" moves both sides equally."
+    },
+    "servoWizardFlapsHelp": {
+        "message": "How many flaps each wing has, inside of the ailerons. Every flap gets its own servo. With flaps you can also choose butterfly, camber, snap flaps and full span ailerons below. This does not switch anything yet: choose the functions below, each switch gets its RC channel there. Choose 0 if your wing has only ailerons."
+    },
+    "servoWizardSpoilersHelp": {
+        "message": "Adds spoilers on top of the wing, or one in the middle, on their own RC channel: a slider moves them step by step, a switch in or out. They do not steer. The wizard adds no elevator, because the nose can go up or down. So use them the first time high up and only in a stabilised mode such as ANGLE: the flight controller then corrects with the elevator. For MANUAL, read from the log how much elevator it used, and add that in the Mixer tab. In failsafe they retract by themselves. After the failsafe they follow the lever again."
+    },
+    "servoWizardDriveHelp": {
+        "message": "Tells the wizard where the motors sit. With two wing motors it can add differential thrust. With a retractable mast or EDF it adds a servo that moves the drive in and out. It does not change the ESC settings or the direction a motor turns. If the number of motors changes, the motor rules are written again."
+    },
+    "servoWizardGearHelp": {
+        "message": "Adds one servo output for a retractable landing gear on its own RC channel. High channel value is extended, low is retracted. The gear moves only when you use the switch: it does not extend by itself before landing or in failsafe. Several retracts must share this one output."
+    },
+    "servoWizardGimbalHelp": {
+        "message": "Adds servo outputs for a camera mount: 1 axis is tilt, 2 axes add a second one, 3 axes are tilt, pan and roll. Every axis takes one servo output. \"Goggle control\" uses no servo output: it is for a gimbal on a serial port."
+    },
+    "servoWizardGimbalSourceHelp": {
+        "message": "What moves the camera. \"Head tracker\": the goggles send your head movement over the video link, and the video transmitter passes it to the flight controller by wire. This works with Walksnail Avatar, whatever radio you use. DJI Goggles 3 and N3 with the O4 need a firmware that supports them. \"RC channels\": your radio sends it, by hand or from a head tracker connected to the radio by cable, Bluetooth or ExpressLRS backpack, as with HDZero and analog goggles. \"Attitude\" keeps tilt and roll level while CAMSTAB is on. The wizard does not set up the head tracker or CAMSTAB."
+    },
+    "servoWizardChannelHelp": {
+        "message": "The RC channel that controls this function. Put the matching switch, knob or slider on this channel in your radio. The wizard does not do that for you. Keep channels 5 to 7 free for arming, stabilisation and return to home. Never use the arming channel here."
+    },
+    "servoWizardSafetyPropHelp": {
+        "message": "Confirms that you have taken all propellers off. The wizard cannot check this. This part of the wizard moves only servos, but the motors still follow the throttle once the flight controller is armed."
+    },
+    "servoWizardSafetyEndStopsHelp": {
+        "message": "Spoilers, landing gear, mast and your own servos may have an end stop close to the middle. The wizard moves each of them a little to both sides. It does not know the end stops, so a blocked servo can overheat or break something. Unhook the linkage if you are not sure. Electronic retracts may move all the way."
+    },
+    "servoWizardNothingMovedHelp": {
+        "message": "Use this if no surface moved. The wizard notes this output as unused and goes on with the next one. It does not look for the reason: check plug, power and output if a servo should have moved. If a surface is still missing at the end, you cannot continue until it is found or skipped."
+    },
+    "servoWizardAgainHelp": {
+        "message": "Moves the same servo to its middle and then once more, so you can look again. It does not delete your answer and does not go to another servo."
+    },
+    "servoWizardEmergencyStopHelp": {
+        "message": "Stops the servo and ends the whole run. The wizard then puts back the mixer and settings from before. What you have identified so far is lost. If the connection is gone, STOP cannot reach the flight controller: disconnect the battery."
+    },
+    "servoWizardRedoHelp": {
+        "message": "Starts the search again with the first servo. All surfaces and directions you clicked are cleared. Your choices on the Build page stay, and nothing is saved to the flight controller."
+    },
+    "servoWizardAbortRestoreHelp": {
+        "message": "Ends the wizard and puts back the mixer, servo settings and switch functions from before this run. It uses a backup on this computer. On another computer it cannot restore anything. Changes you made after this run started may be lost. Do not fly if the wizard reports that restoring failed."
     },
     "fixedWingTuningApplied": {
         "message": "Flight values for $1 set (only values still at the other kind's default): $2"
@@ -8414,16 +8483,16 @@
         "message": "Motor lock while the mast is in"
     },
     "servoWizardMotorLockNote": {
-        "message": "Uses 4 logic conditions: throttle is held at idle until the mast channel has been above 1700 us for 2 s. Limitation: this holds throttle at idle, it cannot stop the motor. Set throttle_idle = 0, then idle means motor off; otherwise the motor turns at idle while the mast is in (with the stick low it stops, except in failsafe and autonomous modes)."
+        "message": "Holds the throttle at idle until the mast has been extended for 2 seconds. It does not switch the motor off: at idle it may still turn. Set throttle_idle to 0 so that idle means motor off. It checks only the switch, not whether the mast is really out. Uses 4 logic conditions."
     },
     "servoWizardDiffThrust": {
         "message": "Differential thrust"
     },
     "servoWizardDiffThrustHelp": {
-        "message": "Yaw weight of the motor rules (30 % = 0.3), 0 = off. Without propellers, armed, in MANUAL: right rudder must speed up the left motor. With three or more motors, 0 % loses the motors' sides and the slider stays locked."
+        "message": "How strongly the wing motors help to steer. Right rudder makes the left motor faster and the right one slower. At part throttle and full rudder the inner motor can drop to idle. 0 % switches this off, and after Apply the mixer no longer knows the motors' sides: this slider then stays locked until you enter yaw values in the Mixer tab. With the throttle closed it does nothing. Check the direction without propellers."
     },
     "servoWizardDiffThrustLocked": {
-        "message": "Three or more motors without yaw weights: the yaw values in the Mixer tab must give the sides of the motors first."
+        "message": "The slider is locked because the wizard does not know which motor is on which side. Enter the yaw values in the Mixer tab first, one for the left and one for the right motor: opposite signs, with normal motor direction positive for the left motor, and choose Save and Reboot. Then open the wizard again: it takes the sides from them."
     },
     "servoWizardResult": {
         "message": "Result"
@@ -8451,9 +8520,6 @@
     },
     "servoWizardGimbalGoggles": {
         "message": "goggle control (no servo output)"
-    },
-    "servoWizardGimbalGogglesNote": {
-        "message": "The gimbal takes no servo output of the flight controller. In INAV this is the serial gimbal on a UART (Walksnail GM series); head tracking from Walksnail goggles reaches it over the VTX. Set it up in the Ports and Configuration tabs. INAV has no head tracker input for DJI goggles."
     },
     "servoWizardGimbalSource": {
         "message": "Gimbal driven by"
@@ -8539,6 +8605,9 @@
     "servoWizardProblem_CHANNEL_USED_BY_MODE": {
         "message": "RC channel $1 also switches the mode $2. Switching $3 changes that mode too. Choose another channel unless this is intended."
     },
+    "servoWizardProblem_MODE_RANGES_UNKNOWN": {
+        "message": "The modes of the flight controller could not be read: it is not known whether the channels of $3 also switch a mode. Reconnect to read them again."
+    },
     "servoWizardProblem_MOTOR_LOCK_IDLE": {
         "message": "throttle_idle is $1 %. The motor lock holds idle, and in failsafe or autonomous modes the motor is not stopped with the stick low: a retracted prop would turn at $1 %. Set throttle_idle = 0 for a mast or retractable EDF."
     },
@@ -8555,7 +8624,7 @@
         "message": "Internal error: invalid mixer rule."
     },
     "servoWizardProblem_NO_FREE_LOGIC_CONDITIONS": {
-        "message": "The wizard needs $1 free logic conditions (motor lock, camber switch positions), only $2 are free."
+        "message": "The wizard needs $1 free logic conditions (motor lock, camber and butterfly switch positions, failsafe), only $2 are free."
     },
     "servoWizardProblem_DUPLICATE_SURFACE": {
         "message": "$1 was clicked for more than one servo."
@@ -8876,13 +8945,22 @@
         "message": "$1 servos, $2 mixer rules, $3 logic conditions. Apply writes them to EEPROM and reboots the flight controller."
     },
     "servoWizardApplyLogic": {
-        "message": "Logic conditions used by the wizard (motor lock, camber switch positions): $1"
+        "message": "Logic conditions used by the wizard (motor lock, camber and butterfly switch positions, failsafe: butterfly off, camber neutral, spoilers in): $1"
     },
     "servoWizardApplyNote": {
         "message": "Fine tuning afterwards: throws (endpoints) in the Throws Wizard, weights on the Mixer tab."
     },
-    "servoWizardApplyNoteButterfly": {
-        "message": "Butterfly elevator compensation is a placeholder; it has to be flown out on the model."
+    "servoWizardApplyCompensationDropped": {
+        "message": "The elevator share for butterfly that an earlier run of the wizard set as default is removed."
+    },
+    "servoWizardApplyCompensationLost": {
+        "message": "These mixer rules of the elevator or V-tail are not taken over: $1. Write them down if you need them on the Mixer tab. Check servo, direction and logic condition before you set them again."
+    },
+    "servoWizardApplyRulesLost": {
+        "message": "Apply replaces the servo mixer. These rules are not written again: $1. The wizard has its own rules for the servos you identified, so add back only rules you made yourself. Check servo, direction and logic condition first."
+    },
+    "servoWizardApplyButterflyNeutral": {
+        "message": "Butterfly leaves the elevator / V-tail neutral. A compensation for MANUAL goes on the Mixer tab: input Fixed Value, logic condition $1."
     },
     "servoWizardApply": {
         "message": "Apply, save and reboot"
@@ -8937,6 +9015,21 @@
     },
     "servoWizardApplyLogicCleared": {
         "message": "Logic conditions of the previous wizard run cleared: $1"
+    },
+    "servoWizardApplyLogicNoFailsafe": {
+        "message": "Logic conditions $1 (camber / butterfly) have an activator of your own and stay as they are: they are not switched off in failsafe."
+    },
+    "servoWizardApplySpoilerShared": {
+        "message": "The spoilers do not retract in failsafe: CH$1 is, or may be, used for something else too (another function, a mode, the other mixer profile), which would change with it. Give the spoilers a channel of their own."
+    },
+    "servoWizardApplySpoilerOverride": {
+        "message": "The spoilers do not retract in failsafe: your own logic conditions $2 override their channel CH$1 and stay as they are."
+    },
+    "servoWizardApplyOverrides": {
+        "message": "Logic conditions $1 override channels of this build and stay as they are: check that they are wanted, also in failsafe."
+    },
+    "servoWizardApplySpoilerReaders": {
+        "message": "Logic conditions $1 read the spoiler channel CH$2: in failsafe they see it at \"retracted\"."
     },
     "servoWizardSafetyProvisional": {
         "message": "The provisional mixer is saved on the flight controller: no surface follows the sticks, also after a power cycle; motors still follow the throttle. \"Abort and restore\" brings your previous mixer back. If the connection drops, reconnect: the wizard offers to continue or restore."

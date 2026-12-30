@@ -81,7 +81,7 @@ const STATE = {
 const DEFAULTS = { low: 1300, high: 1700, toFixedWing: 5000, toHover: 2000 };
 
 const overrideChannel = (index, activator, channel, value) =>
-    logicCondition(index, activator, LC.OP_RC_CHANNEL_OVERRIDE, operand.value(channel), operand.value(value));
+    logicCondition(index, activator, LC.OP_OVERRIDE_RC_CHANNEL, operand.value(channel), operand.value(value));
 
 // Switch at or above a zone limit, as the mode ranges (start <= us < end)
 const above = (index, activator, s, limit) =>
@@ -151,7 +151,7 @@ const sameRange = (a, b) => a.id === b.id && a.auxChannelIndex === b.auxChannelI
  * Returns the settings of planVtolSwitch and { slots }.
  */
 function readVtolSwitch(conditions, ranges) {
-    const isOverride = (c, value) => c.enabled && c.operation === LC.OP_RC_CHANNEL_OVERRIDE && c.operandBValue === value;
+    const isOverride = (c, value) => c.enabled && c.operation === LC.OP_OVERRIDE_RC_CHANNEL && c.operandBValue === value;
     for (let last = 0; last < conditions.length; last++) {
         if (!isOverride(conditions[last], STATE.HOLD.value)) continue;
         const hold = conditions[conditions[last].activatorId];
@@ -168,7 +168,7 @@ function readVtolSwitch(conditions, ranges) {
 
 // Follows the references between the conditions back from the HOLD override
 function matchSlots(conditions, holdState, base) {
-    const override = (state) => conditions.findIndex((c) => c.enabled && c.operation === LC.OP_RC_CHANNEL_OVERRIDE
+    const override = (state) => conditions.findIndex((c) => c.enabled && c.operation === LC.OP_OVERRIDE_RC_CHANNEL
         && c.operandAValue === base.helper && c.operandBValue === state);
     const at = (i) => conditions[i] ?? {};
     const hold = at(holdState).activatorId;
@@ -228,7 +228,7 @@ function planVtolSwitch(wanted, { conditions, ranges, current, maxRanges }) {
 function freeChannels({ channelCount, conditions, ranges, current, rules, adjustments, rssi }) {
     const used = new Set([rssi, ...ranges.map((r) => r.auxChannelIndex + SW_LIMITS.RC_CHANNEL_MIN), ...rcChannelsInRules(rules)]);
     conditions.filter((c, i) => c.enabled && !current?.slots.includes(i)).forEach((c) => {
-        if (c.operandAType === LC.OPERAND_RC_CHANNEL || c.operation === LC.OP_RC_CHANNEL_OVERRIDE) used.add(c.operandAValue);
+        if (c.operandAType === LC.OPERAND_RC_CHANNEL || c.operation === LC.OP_OVERRIDE_RC_CHANNEL) used.add(c.operandAValue);
         if (c.operandBType === LC.OPERAND_RC_CHANNEL) used.add(c.operandBValue);
     });
     adjustments.filter(isUsedRange)

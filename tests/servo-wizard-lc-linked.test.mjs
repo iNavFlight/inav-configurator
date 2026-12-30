@@ -85,7 +85,7 @@ describe('slots something refers to', () => {
 
     test('the tab gives the planner the other profile\'s servo rules', () => {
         const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-        const from = tab.indexOf('function planFinal() {');
-        assert.match(tab.slice(from, tab.indexOf('\n}', from)), /planLogicConditions\([^;]*W\.otherRules\)/s);
+        const from = tab.indexOf('function planLogic(');
+        assert.match(tab.slice(from, tab.indexOf('\n}', from)), /planLogicConditions\([^;]*W\.otherRules, spoilerServos\)/s);
     });
 });

@@ -731,16 +731,25 @@ function gimbalParts(mount, gimbals) {
     }));
 }
 
-// Free channels: a servo with a horn each, in a row below the model
+// Free channels: a servo with a horn each (size: its side length), in rows of `perRow` centred on
+// `row`; sweep: how far the outer ones are ahead of the middle, as a share of their distance to it.
+// The label is below its servo on the screen, where it does not hide it, and the next row below
+// that: aft (for the view from above) and down (for the low ones from behind).
 const freeSurface = (servo) => ({ id: `servo${servo}`, role: 'free', kind: 'free', servo });
-function freeParts(surfaces, row) {
+function freeParts(surfaces, row, { size = 0.04, pitch = 0.07, perRow = surfaces.length, sweep = 0 } = {}) {
+    const scaled = (v) => mul(v, size);
+    const below = (aft, down) => scaled([0, -down, aft]);
     return surfaces.map((s, i) => {
-        const at = add(row, [(i - (surfaces.length - 1) / 2) * 0.07, 0, 0]);
-        const hornOrigin = add(at, [0, 0.012, 0]);
-        const horn = box(add(hornOrigin, [0.012, 0.002, 0]), [0.03, 0.003, 0.008], 'part');
-        return surfacePart(s, { meshes: [box(at, [0.04, 0.02, 0.04], 'dark')], color: COLORS.free,
+        const line = Math.floor(i / perRow);
+        const inLine = Math.min(perRow, surfaces.length - line * perRow);
+        const x = (i % perRow - (inLine - 1) / 2) * pitch;
+        const at = add(row, add([x, 0, -sweep * Math.abs(x)], below(line * 2, line * 1.8)));
+        const hornOrigin = add(at, scaled([0, 0.3, 0]));
+        const horn = box(add(hornOrigin, scaled([0.3, 0.05, 0])), scaled([0.75, 0.075, 0.2]), 'part');
+        // the grey of the motor labels: a name in white is hard to read on the lighter COLORS.free
+        return surfacePart(s, { meshes: [box(at, scaled([1, 0.5, 1]), 'dark')], color: COLORS.motor,
             joints: [{ origin: hornOrigin, axis: [0, 1, 0], range: [-45, 45], neutral: 0, sign: 1, meshes: [horn] }],
-            labelAt: add(at, [0, 0.04, 0]) });
+            labelAt: add(at, below(1.2, 0.7)) });
     });
 }
 
@@ -891,6 +900,20 @@ const STAND_VIEW = [0.9, 0.8, 1.3];
 const XWING_ELEVON_SPAN = [0.12, 0.95];
 
 /*
+ * Free channels of an airplane: behind the tail, clear of the airframe and the propellers in the
+ * views of the servo wizard page. Size and distance follow the wing, which sets how large the model
+ * is drawn. With a tail the outer ones are beside it, in the space behind the wing: the model is
+ * hardly drawn smaller for them.
+ */
+function airplaneFreeParts(g, surfaces) {
+    const tipX = g.wing.at('R', 1).te[0];
+    const defs = [g.wing, g.winglet, g.stab, g.vtail, g.fin].filter(Boolean);
+    const aft = Math.max(g.tailEnd[2], ...defs.flatMap((d) => [0, 1].map((s) => d.at('R', s).te[2])));
+    return freeParts(surfaces, [0, g.bottomY, aft + 0.15 * tipX],
+        { size: 0.12 * tipX, pitch: 0.55 * tipX, perRow: 3, sweep: g.stab || g.vtail ? 0.8 : 0 });
+}
+
+/*
  * Fixed-wing airframe from a surface list.
  * spec: { style, vtail (V-tail instead of stabiliser and fin), surfaces: [s], motors: [{ index, place, side, spin? }],
  *         vtol?: { motors (vtolMotors), tilts (motor tilt surfaces), order (motor id per output) } }
@@ -933,7 +956,7 @@ function buildAirplane({ style, vtail, surfaces, motors, vtol }) {
     if (gear) out.parts.push(gearPart(g.gearAt, gear));
     const [mast] = byRole('motorMast', 'edfMast');
     if (mast) out.parts.push(...mastParts(g, mast, style));
-    out.parts.push(...gimbalParts(g.gimbalAt, byRole('gimbal')), ...freeParts(byRole('free'), [0, g.bottomY - 0.12, 0.0]));
+    out.parts.push(...gimbalParts(g.gimbalAt, byRole('gimbal')), ...airplaneFreeParts(g, byRole('free')));
 
     // mount: where an FC would sit, above the wing root at mid chord
     return { ...out, mount: [0, 0, g.wing.root[2] + g.wing.rootChord / 2] };

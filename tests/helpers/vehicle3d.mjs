@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-/** Labels need a canvas in the browser; in Node a 1x1 texture stands in. */
-export const stubTexture = () => new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+/** Labels need a canvas in the browser; in Node a 2x1 texture stands in, the shape of a servo number. */
+export const stubTexture = () => new THREE.DataTexture(new Uint8Array(8).fill(255), 2, 1);
 
 export const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 

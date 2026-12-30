@@ -218,7 +218,7 @@ test('continued or restored: the page says what becomes of the modes and logic c
         warningP: (x) => `${x} `, rebootHtml: () => 'reboot', profileLines: () => [], provisionalProfiles: () => [], forThisFc: (p) => p }, ';\n')();
     assert.equal(reboot(null), 'reboot', 'a new run: the backup is taken now, nothing is lost');
     assert.equal(reboot(NONE), 'servoWizardVtolContinued reboot');
-    const interrupted = (vtol) => cut(wizard, 'function contentInterrupted() {', { t, isVtol: () => vtol, noteP: (x) => x, button: () => '' })();
+    const interrupted = (vtol) => cut(wizard, 'function contentInterrupted() {', { t, isVtol: () => vtol, noteP: (x) => x, button: () => '', abortButton: () => '' })();
     assert.match(interrupted(true), /servoWizardVtolRestoreModes/);
     assert.doesNotMatch(interrupted(false), /servoWizardVtolRestoreModes/);
 });
@@ -439,8 +439,8 @@ test('the next run plans from the servo rules of the airplane profile: positions
     const wizard = read('tabs/servoWizard.js');
     const seen = [];
     const run = (backup, vtol) => cutLoose(wizard, 'function planFinal() {', { W: { backup: { servoConfig: [], logicConditions: [], ...backup }, assignment: [], gen: { servoCount: 0 }, lcTouched: [], vtol: {} },
-        savedEntry: () => null, runGen: () => ({}), lastLogic: () => [], logicBeforeRun: () => [], readLogicConditionsPlain: () => [], logicRestoreWrites: () => [],
-        planLogicConditions: () => ({ conditions: [], clears: [], ruleConditions: {} }), isVtol: () => vtol,
+        savedEntry: () => null, FC: { SERVO_RULES: { getServoRulesCount: () => 72 } }, runGen: () => ({ surfaces: [] }), endStopServos: () => [], FIRST_SERVO: 1, logicBeforeRun: () => [], readLogicConditionsPlain: () => [], logicRestoreWrites: () => [],
+        planLogic: () => ({ conditions: [], clears: [], all: [], ruleConditions: {} }), isVtol: () => vtol,
         vtolMixers: (rg, a, opts) => { seen.push(opts.rules); return [{}, {}]; }, buildMixer: (rg, a, opts) => { seen.push(opts.rules); return {}; } })();
     run({ profiles: [{ servoRules: ['airplane'] }, { servoRules: ['hover'] }] }, true);
     run({ servoRules: ['plain'] }, false);

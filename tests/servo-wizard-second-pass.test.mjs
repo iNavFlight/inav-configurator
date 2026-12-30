@@ -22,7 +22,7 @@ function cut(start, end) {
     return tab.slice(from, tab.indexOf(end, from) + end.length);
 }
 const SOURCE = [
-    ...['function lastLogic() {', 'function planFinal() {', 'function requireLogicConditions() {', 'function takeFinal() {', 'function skipServoPages() {', 'function refusePlanErrors() {', 'async function identifyAgain() {', 'function startBuildRun() {', 'async function endSession() {', 'function runApplied(', 'async function writeLogicConditionSlots(', 'async function writeFinalToRam() {',
+    ...['function lastLogic() {', 'function planLogic(', 'function planFinal() {', 'function requireLogicConditions() {', 'function takeFinal() {', 'function skipServoPages() {', 'function refusePlanErrors() {', 'async function identifyAgain() {', 'function startBuildRun() {', 'async function endSession() {', 'function runApplied(', 'async function writeLogicConditionSlots(', 'async function writeFinalToRam() {',
         'async function writeRunServoConfigs() {', 'async function unskip(', 'async function nextPosition() {',
         'async function open(', 'function rememberThrows(', 'async function restoreDeflectionBackup(', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
     ...['const runGen = ', 'const runChecks = ', 'const runServoConfigs = ', 'const buildIndexes = '].map((s) => cut(s, ';\n')),
@@ -49,7 +49,7 @@ function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key =
     const noop = async () => {};
     const call = (name) => async () => { fc.calls.push(name); };
     // the motor step (tabs/servoWizardMotors.js) is not part of these runs
-    const env = { ...G, ...S, W, isVtol: () => false, hasMotorStep: () => false, FIRST_SERVO: 1, FC: { SERVO_CONFIG: copy(fc.servo), MIXER_CONFIG: {} }, MSPCodes: {},
+    const env = { ...G, ...S, W, isVtol: () => false, hasMotorStep: () => false, FIRST_SERVO: 1, FC: { SERVO_CONFIG: copy(fc.servo), MIXER_CONFIG: {}, SERVO_RULES: { getServoRulesCount: () => 36 } }, MSPCodes: {},
         mspHelper: { logicConditionsComplete: () => true }, GUI: { log: (m) => fc.log.push(m) }, t: (k) => k, errorText: String, logError: (e) => { throw e; },
         savedEntry: () => db.entry, saveBuild: (b, r) => { db.entry = copy({ build: b, result: r || db.entry.result }); },
         // the page's copy of the logic conditions: as loaded before the run, until reload()
@@ -160,7 +160,10 @@ describe('identify again: refused, or nothing identified', () => {
         await w.pass(four);
         w.W.checks = { rollRight: true };
         w.fc.armed = true;
+        const { pose } = w.W;
+        assert.ok(pose);
         await assert.rejects(w.page.ACTIONS.redo(), /servoWizardArmed/);
+        assert.equal(w.W.pose, pose, 'the checks can still be shown');
         assert.deepEqual([w.W.page, w.W.assignment, w.W.checks], ['control', four, { rollRight: true }]);
     });
 
@@ -339,6 +342,89 @@ describe('throws set in the Throws Wizard survive the next run', () => {
         assert.equal(w.db.entry.result.throws, undefined);
         assert.deepEqual(w.fc.servo, loaded);
         assert.deepEqual(w.fc.log, ['servoDeflectionsRestored']);
+    });
+});
+
+// Generator rules: tests/servo-wizard-compensation.test.mjs. Here the page: what it hands over
+// (rules and logic conditions from before the run, the stored result), and what ends on the FC.
+describe('the pilot\'s butterfly compensation on the elevator, through the page', () => {
+    const build = { ailerons: 1, flaps: 1 };
+    const answers = ['flap1L', 'aileron1L', 'flap1R', 'aileron1R', 'elevator', 'rudder'].map((id) => ans(id));
+    // the FC after a first run, plus the rule entered on the Mixer tab; elevator = servo 5.
+    // next: what the build of the next run has otherwise
+    async function flown(rate, change = () => {}, { build: own = {}, next = {} } = {}) {
+        const first = wizard({ ...build, ...own });
+        await first.pass(answers);
+        await first.apply();
+        const { lcRules } = first.db.entry.result;
+        const rules = [...first.fc.rules, { target: 5, input: G.SW_INPUT.MAX, rate, speed: 0, condition: lcRules.butterfly }];
+        const lcs = first.fc.eeprom.lc;
+        change(lcs, lcRules);
+        return wizard({ ...build, ...own, ...next }, { rules, lcs, servos: first.fc.eeprom.servo, result: first.db.entry.result });
+    }
+    const onElevator = (w) => w.fc.rules.filter((r) => r.target === 5 && r.input === G.SW_INPUT.MAX).map((r) => [r.rate, r.condition]);
+
+    test('a first run writes none', async () => {
+        const w = wizard(build);
+        await w.pass(answers);
+        assert.deepEqual([onElevator(w), w.W.mixer.compensation], [[], { kept: [], dropped: [], lost: [] }]);
+    });
+
+    test('tuned: kept through "identify again" and Apply, once; the stored rules are those of the FC', async () => {
+        const w = await flown(-7);
+        await w.pass(answers);
+        await w.pass(answers);
+        await w.apply();
+        assert.deepEqual(onElevator(w), [[-7, w.db.entry.result.lcRules.butterfly]]);
+        assert.deepEqual(w.db.entry.result.rules, w.fc.rules.map((r) => [r.target, r.input, r.rate]));
+        assert.equal(w.db.entry.result.rules.length, 17, 'flaps 2 x 4, ailerons 2 x 3, elevator 1 + 1, rudder 1');
+    });
+
+    test('old default: gone from the FC, told on Apply', async () => {
+        const w = await flown(-4);
+        await w.pass(answers);
+        assert.deepEqual([onElevator(w), w.W.mixer.compensation.dropped.map((r) => [r.target, r.rate])], [[], [[5, -4]]]);
+    });
+
+    test('old default, and the next run without butterfly: known by the stored slot, not reported as the pilot\'s', async () => {
+        const w = await flown(-4, () => {}, { next: { butterfly: false } });
+        await w.pass(answers);
+        const { kept, dropped, lost } = w.W.mixer.compensation;
+        assert.deepEqual([kept, dropped.map((r) => r.target), lost], [[], [5], []]);
+    });
+
+    test('wings skipped in the first pass (butterfly slot cleared on the FC), then taken back: kept, by the FC from before the run', async () => {
+        const w = await flown(-7);
+        const wing = ['flap1L', 'aileron1L', 'flap1R', 'aileron1R'];
+        await w.pass([null, null, null, null, ...answers.slice(4)], wing);
+        assert.deepEqual(onElevator(w), []);
+        w.reload();
+        await w.pass(answers);
+        assert.deepEqual(onElevator(w).map(([rate]) => rate), [-7]);
+    });
+
+    test('elevator and a flap that follows it swapped since: by the stored run the pilot\'s rate is reported, not the wizard\'s flap rule', async () => {
+        const w = await flown(-7, () => {}, { build: { camberFlaps: false, snapFlaps: true, fullSpanAilerons: false } });
+        const swapped = answers.map((a, i) => ({ 0: answers[4], 4: answers[0] }[i] || a));
+        await w.pass(swapped);
+        assert.deepEqual(w.W.mixer.compensation.lost.map((r) => [r.target, r.rate]), [[5, -7]]);
+    });
+
+    test('butterfly slot used for something else since: told, also after "identify again"', async () => {
+        const w = await flown(-7, (lcs, { butterfly }) => { lcs[butterfly] = lcOf({ enabled: 1, operation: 29, operandAValue: 1200 }); });
+        await w.pass(answers);
+        await w.pass(answers);
+        assert.deepEqual([onElevator(w), w.W.mixer.compensation.lost.map((r) => [r.target, r.rate])], [[], [[5, -7]]]);
+    });
+
+    test('the checks count with the kept rule: the elevator goes down with the brake', async () => {
+        const w = await flown(-7);
+        await w.pass(answers);
+        const runChecks = new Function('controlChecks', 'W', 'isVtol', `${cut('const runChecks = ', ';\n')}return runChecks;`)(G.controlChecks, w.W, () => false);
+        assert.equal(runChecks().find((c) => c.id === 'butterfly').expected.elevator, -1);
+        // a skipped element is in no check
+        await w.pass([...answers.slice(0, 5), null], ['rudder']);
+        assert.deepEqual(runChecks().map((c) => c.id), ['rollRight', 'rollLeft', 'pitchDown', 'butterfly', 'camberSpeed', 'camberThermal']);
     });
 });
 
@@ -619,5 +705,52 @@ describe('armed flight controller', () => {
         manual.offTicks = 5;
         manual.reset();
         assert.equal(manual.isOff(), false, 'a new tab load starts from zero');
+    });
+});
+
+// tests/servo-wizard-lost-rules.test.mjs has the comparison itself; here the page: rules before
+// the run, the stored result and the final mixer
+describe('the pilot\'s own servo rules, through the page', () => {
+    const build = { ailerons: 1, flaps: 1 };
+    const answers = ['flap1L', 'aileron1L', 'flap1R', 'aileron1R', 'elevator', 'rudder'].map((id) => ans(id));
+    const { MAX } = G.SW_INPUT;
+    // the FC after a first run plus rules from the Mixer tab, elevator = servo 5
+    async function second(own = () => [], tuned = (rule) => rule) {
+        const first = wizard(build);
+        await first.pass(answers);
+        await first.apply();
+        const { result } = first.db.entry;
+        return wizard(build, { rules: [...first.fc.rules.map(tuned), ...own(result.lcRules)], lcs: first.fc.eeprom.lc, servos: first.fc.eeprom.servo, result });
+    }
+    const named = (w) => w.W.lostRules.map((r) => [r.target, r.input, r.rate, r.condition]);
+    const free = { target: 10, input: 18, rate: 50, speed: 0, condition: -1 };
+    const onOwnCondition = { target: 1, input: MAX, rate: -30, speed: 0, condition: 40 };
+
+    test('two of them beside the wizard\'s rules: named, also after "identify again"', async () => {
+        const w = await second(() => [free, onOwnCondition]);
+        await w.pass(answers);
+        assert.deepEqual(named(w), [[10, 18, 50, -1], [1, MAX, -30, 40]]);
+        await w.pass(answers);
+        assert.deepEqual(named(w), [[10, 18, 50, -1], [1, MAX, -30, 40]]);
+    });
+
+    test('a wizard\'s rule tuned on the Mixer tab since is one of the last run: not named', async () => {
+        const w = await second(() => [free], (r) => (r.target === 5 ? { ...r, rate: r.rate - 7 } : r));
+        await w.pass(answers);
+        assert.deepEqual(named(w), [[10, 18, 50, -1]]);
+    });
+
+    test('a clean second run names nothing', async () => {
+        const w = await second();
+        await w.pass(answers);
+        assert.deepEqual(named(w), []);
+    });
+
+    test('elevator compensation: the old default, a tuned one and one that is lost have their own notes', async () => {
+        for (const [rate, condition, list] of [[-4, null, 'dropped'], [-7, null, 'kept'], [-7, 40, 'lost']]) {
+            const w = await second(({ butterfly }) => [{ target: 5, input: MAX, rate, speed: 0, condition: condition ?? butterfly }, free]);
+            await w.pass(answers);
+            assert.deepEqual([w.W.mixer.compensation[list].length, named(w)], [1, [[10, 18, 50, -1]]], list);
+        }
     });
 });

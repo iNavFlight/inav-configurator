@@ -63,7 +63,7 @@ const jBoxStubUrl = dataModule(`
 
 const realServoMixRuleUrl = realModuleUrl('js/servoMixRule.js');
 const realServoMixerRuleCollectionUrl = rewriteAndWrite('js/servoMixerRuleCollection.js', [
-    [/^import ServoMixRule from '\.\/servoMixRule';$/m, `import ServoMixRule from '${realServoMixRuleUrl}';`, "import ServoMixRule"],
+    [/^import ServoMixRule from '\.\/servoMixRule\.js';$/m, `import ServoMixRule from '${realServoMixRuleUrl}';`, "import ServoMixRule"],
 ], 'servoMixerRuleCollection-generated');
 
 const realMspHelperUrl = loadMspHelper({
@@ -208,4 +208,16 @@ test('completeRequest: normal reply (unsupported=0) gives callback error === fal
     const response = replyHandler(0);
     assert.notEqual(response, null, 'callback must fire');
     assert.strictEqual(response.error, false);
+});
+
+test('MSP2_INAV_MIXER: byte 9 is the rule count of a profile; without it two rules per servo', () => {
+    const count = (...more) => {
+        const bytes = Uint8Array.from([0, 0, 0, 1, 0, 0, 0, 1, 18, ...more]);
+        FC.MIXER_CONFIG = {};
+        FC.MOTOR_RULES = { setMotorCount() {} };
+        FC.SERVO_RULES = new ServoMixerRuleCollection();
+        mspHelper.handleResponse({ code: MSPCodes.MSP2_INAV_MIXER, unsupported: 0, message_buffer: bytes.buffer, message_length_expected: bytes.length, callbacks: [] });
+        return FC.SERVO_RULES.getServoRulesCount();
+    };
+    assert.deepEqual([count(72), count(42), count()], [72, 42, 36]);
 });

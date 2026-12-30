@@ -19,10 +19,11 @@ const VENTUS = { ailerons: 3, flaps: 1, butterfly: true, camberFlaps: true, full
 const empty = () => Array.from({ length: 64 }, () => ({ enabled: 0, activatorId: -1, operation: 0,
     operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 }));
 
-// the FC holding exactly what the wizard wrote
-function onFc(result) {
+// The FC after Apply of storedResult(): what the wizard writes, the failsafe gate included,
+// which the store leaves out (the roles' activator names it)
+function onFc() {
     const fc = empty();
-    result.lc.forEach((c) => { fc[c.index] = { ...c }; });
+    planLogicConditions(VENTUS, empty(), null).conditions.forEach((c) => { fc[c.index] = { ...c }; });
     return fc;
 }
 
@@ -32,24 +33,26 @@ function storedResult() {
 }
 
 describe('which slots are the wizard\'s', () => {
-    test('motor lock, the four roles and the helpers, each with its kind', () => {
+    test('motor lock, the four roles, the helpers and the failsafe gate, each with its kind', () => {
         const result = storedResult();
-        const fc = onFc(result);
+        const fc = onFc();
         const o = lcOwners(result, (i) => fc[i]);
         assert.deepEqual([...o.entries()].map(([i, v]) => [i, v.kind, v.role || '']), [
             [0, 'motorLock', ''], [1, 'motorLock', ''], [2, 'motorLock', ''], [3, 'motorLock', ''],
             [4, 'role', 'camberSpeed'], [5, 'role', 'camberThermal'], [6, 'role', 'camberMid'], [7, 'role', 'butterfly'],
             [8, 'helper', 'notButterfly'], [9, 'helper', 'camberSpeed'], [10, 'helper', 'camberThermal'], [11, 'helper', 'camberMid'],
+            [13, 'spoilerFailsafe', ''], [14, 'spoilerFailsafe', ''],
+            [12, 'modes', 'failsafeGate'],
         ]);
     });
 
     test('only slots in use on the FC count; no stored result, none', () => {
         const result = storedResult();
-        const fc = onFc(result);
+        const fc = onFc();
         fc[7] = { ...fc[7], enabled: 0 };
         const o = lcOwners(result, (i) => fc[i]);
         assert.equal(o.has(7), false);
-        assert.equal(o.size, 11);
+        assert.equal(o.size, 14, 'the gate still behind the camber roles');
         assert.equal(lcOwners(null, () => ({ enabled: 1 })).size, 0);
         assert.equal(lcOwners({ build: {} }, () => ({ enabled: 1 })).size, 0);
     });
@@ -76,7 +79,7 @@ describe('the Modes tab\'s helpers of a butterfly range in the middle (from the 
         fc[7] = { ...fc[7], operation: 7, operandAType: 4, operandAValue: 20, operandBType: 4, operandBValue: 21 };
         const o = lcOwners(result, (i) => fc[i]);
         assert.deepEqual([o.get(20), o.get(21)], [{ kind: 'modes', role: 'butterflyLow' }, { kind: 'modes', role: 'butterflyHigh' }]);
-        assert.equal(o.size, 14);
+        assert.equal(o.size, 16);
         // released again (the role back to one comparison): no longer protected
         fc[7] = { ...fc[7], operation: 2, operandAType: 1, operandAValue: 13, operandBType: 0, operandBValue: 1666 };
         assert.equal(lcOwners(result, (i) => fc[i]).has(20), false);
@@ -173,7 +176,7 @@ describe('stale store: the user\'s conditions are never claimed', () => {
 
     test('a motor lock condition the user changed is no longer the wizard\'s; the unchanged ones are', () => {
         const result = storedResult();
-        const fc = onFc(result);
+        const fc = onFc();
         fc[1] = { ...fc[1], operandBValue: 3000 };   // delay changed
         const o = lcOwners(result, (i) => fc[i]);
         assert.deepEqual([0, 1, 2, 3].map((i) => o.has(i)), [true, false, true, true]);
@@ -181,7 +184,7 @@ describe('stale store: the user\'s conditions are never claimed', () => {
 
     test('camberMid: NOR of the two camber roles in either order; NOR of anything else is not the role', () => {
         const result = storedResult();
-        const fc = onFc(result);
+        const fc = onFc();
         fc[6] = lc(11, 4, 5, 4, 4);
         assert.deepEqual(lcOwners(result, (i) => fc[i]).get(6), { kind: 'role', role: 'camberMid' });
         fc[6] = lc(11, 4, 4, 4, 20);
@@ -190,7 +193,7 @@ describe('stale store: the user\'s conditions are never claimed', () => {
 
     test('the Modes tab\'s helpers and gate count only behind a role the FC still holds', () => {
         const result = storedResult();
-        const fc = onFc(result);
+        const fc = onFc();
         fc[20] = lc(2, 1, 13, 0, 1400);
         fc[21] = lc(3, 1, 13, 0, 1600);
         fc[30] = lc(12, 2, 24);                      // NOT(FLIGHT IS_FAILSAFE)
@@ -204,7 +207,7 @@ describe('stale store: the user\'s conditions are never claimed', () => {
 
     test('every form the Modes tab writes is a role (radio-setup js/gliderTriggers.js)', () => {
         const result = storedResult();
-        const fc = onFc(result);
+        const fc = onFc();
         fc[30] = lc(12, 2, 24);
         fc[4] = lc(2, 1, 12, 0, 1750, 30);           // speed: RC12 > 1750, gated
         fc[5] = lc(3, 1, 12, 0, 1250, 30);           // thermal: RC12 < 1250, gated
@@ -222,7 +225,7 @@ describe('JavaScript Programming tab: conditions linked to the wizard\'s', () =>
 
     test('activator or LC operand on a wizard slot, or a wizard slot\'s activator outside: linked', () => {
         const result = storedResult();
-        const fc = onFc(result);
+        const fc = onFc();
         fc[40] = lc(29, 0, 1200, 0, 0, 7);           // OVERRIDE_THROTTLE while butterfly
         fc[41] = lc(2, 4, 6, 0, 0);                  // LC 6 (camberMid) > 0
         fc[42] = lc(2, 1, 9, 0, 1500);               // unrelated
@@ -236,7 +239,7 @@ describe('JavaScript Programming tab: conditions linked to the wizard\'s', () =>
 
     test('the wizard\'s and the Modes tab\'s own links are not; no owners, nothing linked', () => {
         const result = storedResult();
-        const fc = onFc(result);
+        const fc = onFc();
         fc[20] = lc(2, 1, 13, 0, 1400);
         fc[21] = lc(3, 1, 13, 0, 1600);
         fc[30] = lc(12, 2, 24);
@@ -248,7 +251,7 @@ describe('JavaScript Programming tab: conditions linked to the wizard\'s', () =>
     });
 
     test('why: without the activator slot the decompiler gives an orphaned action, saved always active', () => {
-        const fc = onFc(storedResult());
+        const fc = onFc();
         fc[40] = lc(29, 0, 1200, 0, 0, 7);
         const owned = new Set(lcOwners(storedResult(), (i) => fc[i]).keys());
         const script = fc.map((c, index) => ({ ...c, index })).filter((c) => !owned.has(c.index));

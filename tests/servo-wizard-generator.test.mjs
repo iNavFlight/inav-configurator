@@ -20,6 +20,7 @@ import {
     wizardLogicConditions, LC, MOTOR_LOCK, planLogicConditions,
 } from '../js/servoWizardGenerator.js';
 import { poseTargets } from '../js/servoWizardSession.js';
+import { lcOwners } from '../js/servoWizardLcOwners.js';
 
 // Example: 5 m Ventus 3. Per wing 3 aileron segments, 1 flap, 1 spoiler,
 // T-tail, retractable EDF, retractable gear, gimbal off the FC.
@@ -54,12 +55,16 @@ function randomWiring(surfaces, rand) {
 // As the firmware: a rule whose logic condition is false gets input 0 (servos.c:821-823);
 // LOW / MID / HIGH test the RC channel against 1333 / 1666 us (logic_condition.c:130-140),
 // the channel at 1500 + 500 x its input; input MAX is a constant 500 (servos.c:694).
-// operands logic_condition.c:1117-1134, operations :122-164; RC channel at 1500 + 500 x input
+// operands logic_condition.c:1117-1134, operations :122-164; RC channel at 1500 + 500 x input.
+// A false activator gives 0 (logic_condition.c:569-598); flight operand 24 is IS_FAILSAFE
+// (logic_condition.h:136), inputs.failsafe here.
 function lcValue(byIndex, i, inputs) {
     const c = byIndex[i];
     if (!c) throw new Error(`condition ${i} missing`);
+    if (c.activatorId >= 0 && !lcValue(byIndex, c.activatorId, inputs)) return false;
     const operand = (type, value) => (type === LC.OPERAND_RC_CHANNEL ? 1500 + 500 * (inputs[rcChannelInput(value)] || 0)
-        : type === LC.OPERAND_LC ? (lcValue(byIndex, value, inputs) ? 1 : 0) : value);
+        : type === LC.OPERAND_LC ? (lcValue(byIndex, value, inputs) ? 1 : 0)
+            : type === 2 && value === 24 ? (inputs.failsafe ? 1 : 0) : value);
     const a = operand(c.operandAType, c.operandAValue);
     const b = operand(c.operandBType, c.operandBValue);
     switch (c.operation) {
@@ -115,10 +120,10 @@ describe('input numbers match the firmware (servos.h:27-86)', () => {
 });
 
 describe('Ventus 3 example', () => {
-    test('14 servos, 31 rules, 12 PWM + 2 SBUS', () => {
+    test('14 servos, 32 rules, 12 PWM + 2 SBUS', () => {
         const g = generate(VENTUS, { servoOutputs: 12, sbus: true });
         assert.equal(g.servoCount, 14);
-        assert.equal(g.ruleCount, 33);
+        assert.equal(g.ruleCount, 32);
         assert.deepEqual(g.outputs, { pwm: 12, sbus: 2, missing: 0 });
         assert.equal(g.ok, true, JSON.stringify(g.problems));
     });
@@ -132,26 +137,32 @@ describe('Ventus 3 example', () => {
     });
 
     // By hand: ailerons 3 x 2 sides x (up, down, butterfly) = 18, flaps 2 x (butterfly, camber
-    // speed, camber thermal) = 6, spoilers 2, elevator 2 (pitch, butterfly), rudder 1, gear 1,
-    // EDF 1 = 31; full span ailerons +1 roll rule per flap, snap flaps +1 pitch rule per flap
+    // speed, camber thermal) = 6, spoilers 2, elevator 1 (pitch), rudder 1, gear 1,
+    // EDF 1 = 30; full span ailerons +1 roll rule per flap, snap flaps +1 pitch rule per flap
     test('full span ailerons and snap flaps: one rule each per flap', () => {
-        assert.equal(generate({ ...VENTUS, fullSpanAilerons: false }).ruleCount, 31);
-        assert.equal(generate(VENTUS).ruleCount, 33);
-        assert.equal(generate({ ...VENTUS, snapFlaps: true }).ruleCount, 35);
+        assert.equal(generate({ ...VENTUS, fullSpanAilerons: false }).ruleCount, 30);
+        assert.equal(generate(VENTUS).ruleCount, 32);
+        assert.equal(generate({ ...VENTUS, snapFlaps: true }).ruleCount, 34);
     });
 
-    test('4 aileron segments and snap flaps: 39 rules, over the limit, endpoint differential suggested and fits', () => {
+    test('4 aileron segments and snap flaps: 40 rules, over the limit, endpoint differential suggested and fits', () => {
         const big = { ...VENTUS, ailerons: 4, aileronFactors: [40, 60, 80, 100], snapFlaps: true };
         const g = generate(big);
-        assert.equal(g.ruleCount, 41); // 35 + 1 segment x 2 sides x 3
+        assert.equal(g.ruleCount, 40); // 34 + 1 segment x 2 sides x 3
         assert.equal(g.ok, false);
         const p = g.problems.find((x) => x.code === 'TOO_MANY_RULES');
         assert.equal(p.limit, SW_LIMITS.MAX_RULES);
         const s = p.suggestions.find((x) => x.code === 'USE_ENDPOINT_DIFFERENTIAL');
         assert.equal(s.fits, true);
         const g2 = generate({ ...big, differential: DIFFERENTIAL.ENDPOINTS });
-        assert.equal(g2.ruleCount, 33); // 41 - one rule per aileron servo (8)
+        assert.equal(g2.ruleCount, 32); // 40 - one rule per aileron servo (8)
         assert.equal(g2.ok, true);
+    });
+
+    test('the rule count of the FC is the limit: 40 rules fit on 40, 42 and 72, 36 without a count', () => {
+        const big = { ...VENTUS, ailerons: 4, aileronFactors: [40, 60, 80, 100], snapFlaps: true };
+        const limit = (maxRules) => generate(big, { maxRules }).problems.find((x) => x.code === 'TOO_MANY_RULES')?.limit;
+        assert.deepEqual([undefined, 39, 40, 42, 72].map(limit), [36, 39, undefined, undefined, undefined]);
     });
 
     test('plus 3-axis gimbal and 2 free channels: 19 servos, too many', () => {
@@ -188,7 +199,7 @@ describe('the four glider types', () => {
         const g = generate({ ailerons: 1, flaps: 1, butterfly: true });
         // MAX rules on the butterfly trigger (own channel), no FEATURE FLAPS (butterfly is not flaperon)
         const ids = g.surfaces.filter((s) => s.rules.some((r) => r.input === SW_INPUT.MAX && r.when === 'butterfly')).map((s) => s.id);
-        assert.deepEqual(ids.sort(), ['aileron1L', 'aileron1R', 'elevator', 'flap1L', 'flap1R']);
+        assert.deepEqual(ids.sort(), ['aileron1L', 'aileron1R', 'flap1L', 'flap1R']);
         assert.ok(g.surfaces.every((s) => s.rules.every((r) => r.input !== SW_INPUT.FEATURE_FLAPS)));
         assert.equal(g.build.channels.butterfly, 9); // after the camber channel (8)
     });
@@ -446,7 +457,7 @@ describe('firmware constraints', () => {
         const a = g.surfaces.map((s) => ({ surface: s.id, measured: 1 }));
         const m = buildMixer(g, a);
         assert.deepEqual(m.servos.map((s) => s.index), Array.from({ length: 14 }, (_, i) => i + 1));
-        assert.equal(m.rules.length, 33);
+        assert.equal(m.rules.length, 32);
     });
 
     test('SBUS: servo positions 17 and 18 are on/off only', () => {
@@ -516,7 +527,9 @@ describe('avatar data', () => {
 });
 
 // Motor lock alone: no condition for the camber middle (full span ailerons and snap flaps off)
-const LOCK = { ...VENTUS, fullSpanAilerons: false, camberFlaps: false, butterfly: false };
+// Without the spoilers, which add two conditions of their own (servo-wizard-spoiler-failsafe.test.mjs)
+const NO_SPOILERS = { ...VENTUS, spoilers: SPOILER.NONE };
+const LOCK = { ...NO_SPOILERS, fullSpanAilerons: false, camberFlaps: false, butterfly: false };
 
 describe('motor lock for mast and retractable EDF (logic conditions)', () => {
     const empty = () => Array.from({ length: 64 }, () => ({ enabled: 0, activatorId: -1, operation: 0,
@@ -655,9 +668,9 @@ describe('logic conditions with roles (camber, butterfly)', () => {
         assert.deepEqual(noBf.ruleConditions, { camberSpeed: 0, camberThermal: 1, camberMid: 2 });
         const plain = wizardLogicConditions({ ...VENTUS, motorLock: false, butterfly: false, fullSpanAilerons: false }, empty());
         assert.deepEqual(plain.ruleConditions, { camberSpeed: 0, camberThermal: 1 });
-        assert.deepEqual(wizardLogicConditions({ ...VENTUS, motorLock: false, butterfly: false, camberFlaps: false }, empty()).conditions, []);
-        const bfOnly = wizardLogicConditions({ ...VENTUS, motorLock: false, camberFlaps: false }, empty());
-        assert.deepEqual([bfOnly.roles, bfOnly.ruleConditions, bfOnly.conditions.length], [{ butterfly: 0 }, { butterfly: 0 }, 1]);
+        assert.deepEqual(wizardLogicConditions({ ...NO_SPOILERS, motorLock: false, butterfly: false, camberFlaps: false }, empty()).conditions, []);
+        const bfOnly = wizardLogicConditions({ ...NO_SPOILERS, motorLock: false, camberFlaps: false }, empty());
+        assert.deepEqual([bfOnly.roles, bfOnly.ruleConditions, bfOnly.conditions.length], [{ butterfly: 0 }, { butterfly: 0 }, 2], 'role and failsafe gate');
     });
 
     test('buildMixer: each flap rule on the condition of its role', () => {
@@ -813,7 +826,7 @@ describe('previous run: role slots checked by form', () => {
     const writeTo = (fc, conds) => conds.forEach((c) => { fc[c.index] = { ...c }; });
     const lc = (op, aType, aValue, bType = 0, bValue = 0, activatorId = -1) => ({ enabled: 1, activatorId, operation: op,
         operandAType: aType, operandAValue: aValue, operandBType: bType, operandBValue: bValue, flags: 0 });
-    const CAMBER = { ...VENTUS, butterfly: false, motorLock: false };
+    const CAMBER = { ...NO_SPOILERS, butterfly: false, motorLock: false };
 
     test('stale store, roles only, the user\'s conditions in the slots: left alone, new slots', () => {
         const first = planLogicConditions(CAMBER, empty(), null);
@@ -824,7 +837,7 @@ describe('previous run: role slots checked by form', () => {
         fc[2] = lc(12, 4, 0);                         // NOT(LC 0)
         const second = planLogicConditions(CAMBER, fc, { lc: first.all, roles: first.roles });
         assert.deepEqual(second.roles, { camberSpeed: 3, camberThermal: 4, camberMid: 5 });
-        assert.deepEqual(second.conditions.map((c) => c.index).sort((a, b) => a - b), [3, 4, 5]);
+        assert.deepEqual(second.conditions.map((c) => c.index).sort((a, b) => a - b), [3, 4, 5, 6], 'roles and failsafe gate');
         assert.deepEqual(second.clears, []);
     });
 
@@ -847,7 +860,8 @@ describe('previous run: role slots checked by form', () => {
         assert.deepEqual(planLogicConditions(CAMBER, fc, prev).roles, first.roles);
         fc[2] = lc(7, 4, 0, 4, 1);                    // AND(speed, thermal): not the role
         const third = planLogicConditions(CAMBER, fc, prev);
-        assert.deepEqual([third.roles, third.clears], [{ camberSpeed: 3, camberThermal: 4, camberMid: 5 }, []]);
+        // slot 3: the first run's failsafe gate, still in use by its roles
+        assert.deepEqual([third.roles, third.clears], [{ camberSpeed: 4, camberThermal: 5, camberMid: 6 }, []]);
     });
 
     test('the Modes tab\'s forms stay roles: gated comparisons, butterfly below a threshold', () => {
@@ -866,12 +880,12 @@ describe('previous run: role slots checked by form', () => {
 
     test('slots of a dropped role are free again: an almost full FC still fits', () => {
         // first: roles 0-3, NOT(butterfly) 4, AND speed 5, AND thermal 6 (no neutral rules)
-        const FIRST = { ...VENTUS, motorLock: false, fullSpanAilerons: false };
+        const FIRST = { ...NO_SPOILERS, motorLock: false, fullSpanAilerons: false };
         const fc = empty();
         const first = planLogicConditions(FIRST, fc, null);
         assert.deepEqual([first.roles, first.all.length], [{ camberSpeed: 0, camberThermal: 1, camberMid: 2, butterfly: 3 }, 7]);
         writeTo(fc, first.conditions);
-        for (let i = 7; i < 64; i++) fc[i] = lc(2, 1, 9, 0, 1000 + i);   // the user's
+        for (let i = 8; i < 64; i++) fc[i] = lc(2, 1, 9, 0, 1000 + i);   // the user's (7: the failsafe gate)
         // second: butterfly off, motor lock on: 4 slots needed, free are 3 (butterfly) and 4-6
         const second = planLogicConditions({ ...FIRST, butterfly: false, motorLock: true }, fc, { lc: first.all, roles: first.roles });
         assert.deepEqual(second.problems, []);
@@ -881,5 +895,181 @@ describe('previous run: role slots checked by form', () => {
         assert.deepEqual([at[3].operation, at[4].operation, at[5].operation, at[6].operation, at[6].activatorId],
             [LC.OP_GREATER_THAN, LC.OP_DELAY, LC.OP_NOT, LC.OP_OVERRIDE_THROTTLE, 5]);
         assert.deepEqual(second.clears, [], 'slot 3 taken by the motor lock, not cleared');
+    });
+});
+
+// RC failsafe holds the last channel values (rx.c:505): with the butterfly switch on the brake
+// would stay out through the failsafe RTH. camberSpeed, camberThermal and butterfly hang on one
+// gate NOT(FLIGHT IS_FAILSAFE) as activator, right from Apply: in failsafe butterfly is off and the NOR camberMid is true (neutral).
+describe('RC failsafe: the role conditions on the failsafe gate', () => {
+    const EMPTY = { enabled: 0, activatorId: -1, operation: 0, operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 };
+    const empty = () => Array.from({ length: 64 }, () => ({ ...EMPTY }));
+    const writeTo = (fc, conds) => conds.forEach(({ index, role, ...c }) => { fc[index] = { ...c }; });
+    const apply = (fc, plan) => writeTo(fc, [...plan.conditions, ...plan.clears]);
+    const lc = (op, aType, aValue, bType = 0, bValue = 0, activatorId = -1) => ({ enabled: 1, activatorId, operation: op,
+        operandAType: aType, operandAValue: aValue, operandBType: bType, operandBValue: bValue, flags: 0 });
+    const isGate = (c) => !!c && c.enabled === 1 && c.activatorId === -1 && c.operation === 12 && c.operandAType === 2
+        && c.operandAValue === 24 && c.operandBType === 0 && c.operandBValue === 0 && c.flags === 0;
+    const fields = (c) => [c.operation, c.operandAType, c.operandAValue, c.operandBType, c.operandBValue];
+    const previous = (plan) => ({ lc: plan.all, roles: plan.roles });
+    const CAMBER = { ...NO_SPOILERS, butterfly: false, motorLock: false };
+    const BUTTERFLY = { ...NO_SPOILERS, camberFlaps: false, motorLock: false };
+    // the FC after a first run, then turned into what an older wizard left: no gate, roles on -1
+    const olderSetup = () => {
+        const fc = empty();
+        const first = planLogicConditions(VENTUS, fc, null);
+        apply(fc, first);
+        fc[12] = { ...EMPTY };
+        [4, 5, 7].forEach((i) => { fc[i] = { ...fc[i], activatorId: -1 }; });
+        return { fc, first };
+    };
+
+    test('first run: one gate after the helpers, written before the roles; camberMid and helpers stay ungated', () => {
+        const r = planLogicConditions(VENTUS, empty(), null);
+        assert.deepEqual(r.problems, []);
+        // motor lock 0-3, roles 4-7, helpers 8-11, the gate in the next free slot
+        assert.equal(r.conditions[0].index, 12, 'written first');
+        assert.ok(isGate(r.conditions[0]));
+        const act = Object.fromEntries(r.conditions.map((c) => [c.index, c.activatorId]));
+        assert.deepEqual([act[4], act[5], act[7]], [12, 12, 12]);
+        assert.deepEqual([act[6], act[8], act[9], act[10], act[11]], [-1, -1, -1, -1, -1]);
+        assert.equal(Object.values(r.roles).includes(12), false, 'the gate is no role');
+        assert.equal(r.all.some((c) => c.index === 12), false, 'known by the roles\' activator, not stored');
+        for (const build of [CAMBER, BUTTERFLY]) {
+            const p = planLogicConditions(build, empty(), null);
+            const gate = p.conditions[0];
+            assert.ok(isGate(gate), 'camber or butterfly alone: gate too');
+            assert.ok(p.conditions.filter((c) => c.role && c.role !== 'camberMid').every((c) => c.activatorId === gate.index));
+        }
+        const none = planLogicConditions({ ...VENTUS, butterfly: false, camberFlaps: false }, empty(), null);
+        assert.equal(none.conditions.some(isGate), false, 'no role, no gate');
+    });
+
+    test('failsafe with the switches held: butterfly off, flaps neutral; link back: the switches count again', () => {
+        for (const build of [VENTUS, CAMBER, BUTTERFLY]) {
+            const r = planLogicConditions(build, empty(), null);
+            const byIndex = Object.fromEntries(r.conditions.map((c) => [c.index, c]));
+            const ch = normalizeBuild(build).channels;
+            const state = (camber, butterfly, failsafe) => Object.fromEntries(Object.entries(r.ruleConditions).map(([role, i]) =>
+                [role, lcValue(byIndex, i, { [rcChannelInput(ch.camber)]: camber, [rcChannelInput(ch.butterfly)]: butterfly, failsafe })]));
+            const has = (role) => r.ruleConditions[role] !== undefined;
+            for (const camber of [-1, 0, 1]) {
+                const fs = state(camber, 1, true);
+                assert.equal(Object.values(fs).filter(Boolean).length, has('camberMid') ? 1 : 0, `${camber}: only neutral`);
+                if (has('camberMid')) assert.equal(fs.camberMid, true);
+            }
+            if (has('butterfly')) assert.equal(state(0, 1, false).butterfly, true, 'butterfly back');
+            if (has('camberSpeed')) {
+                assert.equal(state(1, -1, false).camberSpeed, true, 'speed back');
+                assert.equal(state(-1, -1, false).camberThermal, true, 'thermal back');
+            }
+        }
+    });
+
+    test('second run: the gate stays, no second one, the gated roles are not written again', () => {
+        const fc = empty();
+        const first = planLogicConditions(VENTUS, fc, null);
+        apply(fc, first);
+        const second = planLogicConditions(VENTUS, fc, previous(first));
+        assert.deepEqual(second.problems, []);
+        assert.equal(second.conditions.some((c) => [4, 5, 7, 12].includes(c.index)), false);
+        assert.deepEqual(second.clears, []);
+        apply(fc, second);
+        assert.equal(fc.filter(isGate).length, 1);
+        assert.deepEqual([fc[4], fc[5], fc[7]].map((c) => c.activatorId), [12, 12, 12]);
+        const third = planLogicConditions(VENTUS, fc, previous(second));
+        assert.deepEqual([third.roles, third.conditions.some(isGate)], [first.roles, false]);
+    });
+
+    test('an older setup without gate gets it on the next run; channel and thresholds changed since stay', () => {
+        const { fc, first } = olderSetup();
+        fc[4] = { ...fc[4], operandAValue: 12, operandBValue: 1750 };
+        fc[5] = { ...fc[5], operandAValue: 12, operandBValue: 1250 };
+        const second = planLogicConditions(VENTUS, fc, previous(first));
+        assert.deepEqual(second.problems, []);
+        assert.ok(isGate(second.conditions[0]), 'gate first');
+        assert.equal(second.conditions[0].index, 12);
+        apply(fc, second);
+        assert.deepEqual([fc[4], fc[5], fc[7]].map((c) => c.activatorId), [12, 12, 12]);
+        assert.deepEqual(fields(fc[4]), [2, 1, 12, 0, 1750]);
+        assert.deepEqual(fields(fc[5]), [3, 1, 12, 0, 1250]);
+        assert.equal(second.all.find((c) => c.index === 4).activatorId, 12, 'stored as written');
+        assert.equal(fc.filter(isGate).length, 1);
+    });
+
+    test('a gate added to an older setup since is taken over: no second gate', () => {
+        const { fc, first } = olderSetup();
+        // the gate in a free slot, the three roles on it
+        const gate = 30;
+        fc[gate] = lc(12, 2, 24);
+        [4, 5, 7].forEach((i) => { fc[i] = { ...fc[i], activatorId: gate }; });
+        const second = planLogicConditions(VENTUS, fc, previous(first));
+        assert.equal(second.conditions.some((c) => isGate(c) || [4, 5, 7].includes(c.index)), false);
+        apply(fc, second);
+        assert.equal(fc.filter(isGate).length, 1);
+        assert.deepEqual([fc[4], fc[5], fc[7]].map((c) => c.activatorId), [gate, gate, gate]);
+    });
+
+    test('a role on the user\'s own activator is left as it is', () => {
+        const { fc, first } = olderSetup();
+        fc[40] = lc(2, 2, 1, 0, 100);                // the user's: FLIGHT home distance > 100
+        fc[7] = { ...fc[7], activatorId: 40 };
+        const second = planLogicConditions(VENTUS, fc, previous(first));
+        assert.equal(second.conditions.some((c) => c.index === 7), false, 'butterfly not written');
+        assert.deepEqual(second.ungated, [7], 'told on Apply: not off in failsafe');
+        apply(fc, second);
+        assert.deepEqual([fc[4].activatorId, fc[5].activatorId, fc[7].activatorId], [12, 12, 40]);
+        [4, 5].forEach((i) => { fc[i] = { ...fc[i], activatorId: 40 }; });
+        fc[12] = { ...EMPTY };
+        const third = planLogicConditions(VENTUS, fc, previous(second));
+        assert.equal(third.conditions.some(isGate), false, 'no role left to gate: no gate');
+        assert.deepEqual([third.ungated, planLogicConditions(VENTUS, empty(), null).ungated], [[4, 5, 7], []]);
+    });
+
+    test('a new gate never takes a former wizard slot something still refers to (it is true outside failsafe)', () => {
+        for (const [build, slot] of [[{ ...VENTUS, butterfly: false }, 7], [{ ...VENTUS, motorLock: false }, 8]]) {
+            const { fc, first } = olderSetup();
+            fc[40] = lc(29, 0, 1200, 0, 0, slot);     // the user's override on the butterfly role / NOT(butterfly)
+            const p = planLogicConditions(build, fc, previous(first));
+            assert.deepEqual(p.problems, []);
+            assert.notEqual(p.conditions.find(isGate).index, slot);
+        }
+    });
+
+    test('one slot more: the gate counts towards the free slots, and never takes a slot something refers to', () => {
+        const fc = empty();
+        for (let i = 3; i < 64; i++) fc[i] = lc(2, 1, 9, 0, 1000 + i);   // the user's; free 0-2
+        const p = planLogicConditions(CAMBER, fc, null);
+        assert.deepEqual(p.problems.map((x) => [x.code, x.needed, x.free]), [['NO_FREE_LOGIC_CONDITIONS', 4, 3]]);
+        const fc2 = empty();
+        fc2[40] = lc(29, 0, 1200, 0, 0, 3);          // the user's override, activator: empty slot 3
+        const q = planLogicConditions(CAMBER, fc2, null);
+        assert.equal(q.conditions.find(isGate).index, 4);
+    });
+
+    test('the gate is never cleared; the previous roles\' gate serves other roles too', () => {
+        const fc = empty();
+        const first = planLogicConditions(VENTUS, fc, null);
+        apply(fc, first);
+        const off = planLogicConditions({ ...VENTUS, butterfly: false, camberFlaps: false }, fc, previous(first));
+        assert.equal(off.clears.some((c) => c.index === 12), false, 'other readers (OSD, PIDs) are not known');
+        // butterfly only (role 0, gate 1), then camber only: the gate is taken again, an almost full FC fits
+        const bf = empty();
+        const one = planLogicConditions(BUTTERFLY, bf, null);
+        apply(bf, one);
+        assert.deepEqual([one.roles, bf.findIndex(isGate)], [{ butterfly: 0 }, 1]);
+        for (let i = 4; i < 64; i++) bf[i] = lc(2, 1, 9, 0, 1000 + i);   // the user's; free 2, 3 and the role's 0
+        const two = planLogicConditions(CAMBER, bf, previous(one));
+        assert.deepEqual(two.problems, []);
+        apply(bf, two);
+        assert.deepEqual([bf.filter(isGate).length, bf[two.roles.camberSpeed].activatorId, bf[two.roles.camberThermal].activatorId], [1, 1, 1]);
+    });
+
+    test('the Programming tab locks the wizard\'s gate as the failsafe gate', () => {
+        const fc = empty();
+        const first = planLogicConditions(VENTUS, fc, null);
+        apply(fc, first);
+        const owners = lcOwners({ lc: first.all, lcRoles: first.roles, lcRules: first.ruleConditions }, (i) => fc[i]);
+        assert.deepEqual(owners.get(12), { kind: 'modes', role: 'failsafeGate' });
     });
 });

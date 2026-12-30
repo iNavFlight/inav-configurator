@@ -23,7 +23,7 @@ test('a tilt position: the first click takes the servo there and frees its slide
     env.isUnlocked = cut(page, 'const isUnlocked = ', env, ';\n');
     env.targetOf = cut(page, 'const targetOf = ', env, ';\n');
     env.unlockTilt = cut(page, 'function unlockTilt(next) {', env);
-    env.positionRow = cut(read('tabs/servoDeflections.js'), 'function positionRow(', {});
+    env.positionRow = cut(read('tabs/servoDeflections.js'), 'function positionRow(', { servoWizard: { helpIcon: () => '' } });
     const row = cut(page, 'const tiltRow = ', env, ';\n');
     const handlers = {};
     cutLoose(page, 'function bindVtol($view) {', env)({ on: (event, selector, fn) => { handlers[`${event} ${selector}`] = fn; } });

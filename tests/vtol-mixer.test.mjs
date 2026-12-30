@@ -70,7 +70,7 @@ test('what a layout cannot do is refused', () => {
         butterfly: true, camberFlaps: true, fullSpanAilerons: true, snapFlaps: true });
     full.vtol.motors = { rearL: { prop: 'pusher', tilt: 'backward' }, rearR: { prop: 'pusher', tilt: 'backward' } };
     const g = generateBuild(full);
-    assert.deepEqual([g.ok, g.problems.map((p) => [p.code, p.count])], [false, [['TOO_MANY_RULES', 42]]]); // 34 in the airplane, 42 in hover
+    assert.deepEqual([g.ok, g.problems.map((p) => [p.code, p.count])], [false, [['TOO_MANY_RULES', 41]]]); // 41 in the airplane, 25 in hover
 });
 
 /*

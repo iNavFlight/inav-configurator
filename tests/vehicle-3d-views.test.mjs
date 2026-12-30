@@ -92,7 +92,9 @@ describe('vehicle 3D views', () => {
 
     test('labels: 20 px high on any canvas, sprite follows the decluttered rectangle', () => {
         const model = createVehicleModel(describeBuild(BUILDS.full[0]), { labelTexture: stubTexture });
-        for (const [w, h] of FORMATS) {
+        // on the small canvas the labels do not all fit at their parts
+        const small = [400, 300];
+        for (const [w, h] of [...FORMATS, small]) {
             const camera = new THREE.PerspectiveCamera(40, w / h, 0.01, 100);
             model.frame(camera);
             const rects = model.updateLabels(camera, w, h);
@@ -106,7 +108,7 @@ describe('vehicle 3D views', () => {
             }
             const leaders = model.object.getObjectByName('leaders');
             const moved = rects.filter((r) => Math.abs(r.x - r.ax) > r.w / 2 + 2 || Math.abs(r.y - r.ay) > r.h / 2 + 2).length;
-            assert.ok(moved > 0, 'this build needs decluttering');
+            if (w === small[0]) assert.ok(moved > 0, 'this build needs decluttering');
             assert.equal(leaders.geometry.attributes.position.count, 2 * moved, 'one leader line per moved label');
         }
     });
