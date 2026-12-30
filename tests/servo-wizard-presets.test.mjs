@@ -327,7 +327,7 @@ describe('page wiring of the motor rules (tabs/servoWizard.js)', () => {
 
     test('restore: backup motor rules written, read back and compared', () => {
         const r = fn('restoreBackupToFc');
-        assert.match(r, /const motorWrites = motorsTouched \? motorRestoreWrites\(b\.motorRules, W\.motorSlots\) : \[\];\s*if \(motorsTouched\) await writeMotorRules\(motorWrites\);/);
+        assert.match(r, /const motorWrites = W\.motorSlots > 0 && Array\.isArray\(b\.motorRules\) \? motorRestoreWrites\(b\.motorRules, W\.motorSlots\) : \[\];\s*await writeMotorRules\(motorWrites\);/);
         assert.match(r, /await requirePlanned\(\{ mixer: mixerSettings, servoRules: [^\n]*, motorWrites \}\);\s*const readBack = /);
         assert.match(r, /restoreMismatches\(b, readBack, W\.lcTouched, W\.motorSlots > 0\)/);
         assert.match(fn('saveRun'), /motorSlots: W\.motorSlots/);

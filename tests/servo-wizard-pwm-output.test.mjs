@@ -55,7 +55,7 @@ function wizard({ features = TELEMETRY | AUTOTRIM, pwmOutput = false, sitl = fal
     const feature = (code) => code === MSPCodes.MSP_FEATURE || code === MSPCodes.MSP_SET_FEATURE;
     const noop = async () => {};
     const env = {
-        ...G, ...S, W, FC, MSPCodes, BitHelper, WIZARD_HAS_FLAPS: true, t: (k) => k, esc: String, helpIcon: (h) => (h ? `<tip ${h}>` : ''),
+        ...G, ...S, W, FC, MSPCodes, BitHelper, WIZARD_HAS_FLAPS: true, t: (k) => k, plain: (k) => k, esc: String, helpIcon: (h) => (h ? `<tip ${h}>` : ''),
         // as MSPHelper.crunch(MSP_SET_FEATURE): FC.FEATURES as U32 little endian (MSPHelper.js:2031-2035)
         mspHelper: { crunch: () => [0, 1, 2, 3].map((i) => BitHelper.specificByte(FC.FEATURES, i)) },
         mspCall: async (code, data) => {
@@ -80,7 +80,7 @@ function wizard({ features = TELEMETRY | AUTOTRIM, pwmOutput = false, sitl = fal
         saveBuild: () => {}, clearRun: () => { fc.runs.push({ cleared: true }); }, hideView: () => {}, GUI: { log: () => {} },
         writeServoConfigs: noop, writeLogicConditionSlots: noop, backupSlots: () => [],
     };
-    for (const name of ['setMixerConfigForBuild', 'saveMixerConfig', 'sendServoRules', 'stopWatchdog', 'loadLogicConditions']) env[name] = noop;
+    for (const name of ['setMixerConfigForBuild', 'saveMixerConfig', 'writeMotorRules', 'sendServoRules', 'stopWatchdog', 'loadLogicConditions']) env[name] = noop;
     const page = new Function(...Object.keys(env), `${SOURCE}\nreturn { ACTIONS, outputRow, safetyComplete, abortAndRestore, preflightProblems };`)(...Object.values(env));
     const featureWrites = () => fc.calls.filter((c) => c === MSPCodes.MSP_SET_FEATURE).length;
     return { W, FC, fc, page, featureWrites };

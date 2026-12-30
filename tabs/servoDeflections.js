@@ -221,7 +221,8 @@ async function holdUnlocked() {
 
 // A servo could not be released: said on the page
 function releaseFailed(e) {
-    D.error = t('servoDeflectionsReleaseFailed', [errorText(e)]);
+    // errorHtml escapes it
+    D.error = t('servoDeflectionsReleaseFailed', { 1: errorText(e), interpolation: { escapeValue: false } });
     render();
 }
 
@@ -322,16 +323,18 @@ function save() {
             await holder().releaseNow().catch(logError);
             // the reload shows the FC as it is now (load clears the error, so it comes after)
             if (!D.closing) await load();
-            D.error = errorText(e);
-            // a flip of the profile switch reloads the tab after this (GUI.updateProfileChange): the page is gone then
-            GUI.log(D.error);
             throw e; // mixed profiles: told in a dialog before the reload (writing)
-        } finally {
-            D.working = false;
-            D.saving = null;
-            render();
         }
-    }).catch(logError);
+    }).catch((e) => {
+        logError(e);
+        D.error = errorText(e);
+        // a flip of the profile switch reloads the tab after this (GUI.updateProfileChange): the page is gone then
+        GUI.log(esc(D.error));
+    }).finally(() => { // not before writing has read what the save left
+        D.working = false;
+        D.saving = null;
+        render();
+    });
     return D.saving;
 }
 

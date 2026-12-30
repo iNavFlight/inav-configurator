@@ -169,6 +169,9 @@ function t(key, params) {
     return m === false ? key : m;
 }
 
+// For the text of an Error: the inserted values as they are, the page and the log escape them
+const plain = (key, params) => t(key, { ...['', ...params], interpolation: { escapeValue: false } });
+
 function esc(text) {
     return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -711,11 +714,11 @@ function functionName(f) {
 }
 
 // HTML: i18next escapes the inserted values (escapeValue is on), so the result is not escaped again
-function problemText(p) {
+function problemText(p, text = t) {
     const key = 'servoWizardProblem_' + p.code;
     const list = p.positions || p.servos || (p.functions || []).map(functionName);
     const params = [p.count ?? p.missing ?? p.channel ?? p.needed ?? '', p.limit ?? p.free ?? p.mode ?? '', list.join(', ')];
-    return t(key, params);
+    return text(key, params);
 }
 
 function surfaceName(s) {
@@ -872,7 +875,8 @@ async function readProfiles(run = W.mixerProfile) {
     if (!sameMixerFields(mixer, mixerFields(FC.MIXER_CONFIG))) return null;
     if (await fcIo.mixerProfile() !== profile || profile !== (run ?? profile)) return null;
     if (!servos.own || !motors.own) throw new Error(t('servoWizardProblem_MOTOR_RULES_UNKNOWN'));
-    takeMotorMixer(motorAnswer);
+    // with the other profile active (mixedLeft) the page keeps the motor rules of its own
+    if (profile === (W.mixerProfile ?? profile)) takeMotorMixer(motorAnswer);
     return { profile, own: { mixer, servoRules: servos.own, motorRules: motors.own }, other: { servoRules: servos.other, motorRules: motors.other } };
 }
 
@@ -977,7 +981,7 @@ async function requirePlanned(planned) {
 // Before a run goes on: one of an earlier version may have started with rules that are refused now
 function requireMotorRules() {
     const [problem] = motorProblems();
-    if (problem) throw new Error(problemText(problem));
+    if (problem) throw new Error(problemText(problem, plain));
 }
 
 // Motors in the other mixer profile too: the motor rules of this one stay as they are, a differential
@@ -1548,7 +1552,7 @@ function takeFinal() {
     const { lc, lcWrites, mixer } = planFinal();
     Object.assign(W, { lc, lcWrites });
     const problem = lc.problems[0] ?? mixer.problems.find((p) => p.severity === 'error');
-    if (problem) throw new Error(problemText(problem));
+    if (problem) throw new Error(problemText(problem, plain));
     W.mixer = mixer;
     const { kept, dropped, lost } = mixer.compensation;
     W.lostRules = lostServoRules(W.backup.servoRules, mixer.rules, savedEntry()?.result, [...kept, ...dropped, ...lost]);
@@ -1585,7 +1589,7 @@ function contentReview() {
     const primaryNote = rg.primaryMissing.length
         ? warningP(t('servoWizardSkippedPrimary', [rg.primaryMissing.map((id) => surfaceName(byId[id])).join(', ')])) : '';
     const nothingLeft = !rg.surfaces.length;
-    const names = (p) => esc(p.surface ? surfaceName(byId[p.surface] || { role: 'free', name: p.surface }) : `#${p.position + 1}`);
+    const names = (p) => (p.surface ? surfaceName(byId[p.surface] || { role: 'free', name: p.surface }) : `#${p.position + 1}`);
     const planned = errors.length ? null : plannedMixer();
     let verdict = `<p class="servo-wizard-ok">${t('servoWizardReviewOk')}</p>`;
     if (errors.length) {
@@ -1688,7 +1692,7 @@ function contentInterrupted() {
     const freed = abortFrees();
     const [refused] = W.backup ? motorProblems() : [];
     return `<p>${t(W.stopped ? 'servoWizardStopped' : 'servoWizardInterrupted')} ${t('servoWizardContinueOverwrites')}</p>
-    ${refused ? errorP(t('servoWizardContinueRefused', [problemText(refused)])) : ''}
+    ${refused ? errorP(t('servoWizardContinueRefused', [problemText(refused, plain)])) : ''}
     ${freed ? warningP(freedText(freed)) + propRow() : ''}
     ${restoresOldMotors() ? warningP(t('servoWizardMotorSlotsCheck')) : ''}
     <div class="servo-wizard-buttons">
@@ -1735,7 +1739,8 @@ function box(step, body, title = boxTitle(step)) {
     </div>`;
 }
 
-const errorHtml = () => (W.error ? errorP(esc(W.error)) : '');
+// W.error is HTML: t() has escaped the inserted text
+const errorHtml = () => (W.error ? errorP(W.error) : '');
 
 function leaveState() {
     return { busy: W.busy, applied: W.applied, sessionActive: !!(W.session && W.session.pending), ramDirty: W.ramDirty };
@@ -2301,7 +2306,7 @@ const ACTIONS = {
         const other = await readBeforeRun();
         // after the read: the checks see what the backup takes
         const problems = preflightProblems();
-        if (problems.length) throw new Error(problemText(problems[0]));
+        if (problems.length) throw new Error(problemText(problems[0], plain));
         saveBuild(W.build);
         W.backup = makeBackup({ ...currentFcPlain(), other });
         const saved = readServoRulesPlain();
@@ -2357,7 +2362,7 @@ const ACTIONS = {
             // EEPROM was written is unknown, so the run stays marked as saved. What stays all the
             // same is told: after a flip of the switch only a power cycle takes it out (mixedProfiles).
             const left = await restoreBackupToFc().then(() => null, (r) => r);
-            throw left && !e.mixed && errorText(left) !== errorText(e) ? new Error(`${errorText(e)} ${errorText(left)}`) : e;
+            throw left && !e.mixed && errorText(left) !== errorText(e) ? Object.assign(new Error(`${errorText(e)} ${errorText(left)}`), { mixed: left.mixed }) : e;
         }
         W.ramDirty = false; // RAM equals the saved provisional mixer, the reboot follows
         rebootFc();
@@ -2591,7 +2596,7 @@ async function writeFinalToRam() {
     const mixerSettings = await saveMixerConfig();
     putServoRules(W.mixer.rules);
     W.finalMotors = W.motorPlan && W.motorPlan.write ? motorPlanWrites(W.motorPlan) : [];
-    if (W.finalMotors.length) await writeMotorRules(W.finalMotors);
+    await writeMotorRules(W.finalMotors);
     await sendServoRules();
     // nothing is checked on servos whose rules are in the other profile; "Apply" compares once more
     await requirePlanned({ mixer: mixerSettings, servoRules: W.mixer.rules, motorWrites: W.finalMotors });
@@ -2623,9 +2628,8 @@ async function restoreBackupToFc() {
     const mixerSettings = await saveMixerConfig();
     // Motor rules only if the run wrote some; a backup from before motor rules were part
     // of the run has none and is never written back
-    const motorsTouched = W.motorSlots > 0 && Array.isArray(b.motorRules);
-    const motorWrites = motorsTouched ? motorRestoreWrites(b.motorRules, W.motorSlots) : [];
-    if (motorsTouched) await writeMotorRules(motorWrites);
+    const motorWrites = W.motorSlots > 0 && Array.isArray(b.motorRules) ? motorRestoreWrites(b.motorRules, W.motorSlots) : [];
+    await writeMotorRules(motorWrites);
     await sendServoRules();
     // the same for both profiles, right in any case
     await writeServoConfigs(b.servoConfig);
@@ -2861,11 +2865,30 @@ async function withPollPaused(fn) {
     }
 }
 
+// After another error of a write: the one to show if the switch moved as well and something landed in the
+// other mixer profile, whichever is active now, else null. After a boot a difference is the pilot's change
+async function mixedLeft() {
+    const mark = W.backup?.other && W.lastWrite;
+    // a session writes no mixer, and its watchdog waits for this
+    if (W.session?.active || (!throwsBefore && !mark)) return null;
+    const clock = { at: Date.now(), uptime: await readUptime() };
+    const mixed = await throwsLeft(clock);
+    if (mixed && !mixed.ownOnly) return mixed;
+    const now = mark && !bootedAfter(mark, clock) && await readBesidePage(null);
+    if (!now) return null;
+    const switched = now.profile === otherProfile();
+    const parts = profileMismatches(switched ? { other: now.own } : now, null, W.backup.other);
+    // MSP shows the mixer settings of the active profile only: not in the run's own, or seen in the other one
+    if (mark.mixerOpen && now.other.servoRules.length && switched === sameMixerFields(now.own.mixer, mark.mixerOpen)) parts.unshift({ part: 'mixer', other: true });
+    return parts.length ? runMixed(parts) : null;
+}
+
 /*
  * fn writes the mixer or takes it back: no reload of the tab before it is through, neither by the
- * status poll nor by its own status reads (GUI.updateProfileChange). Mixed profiles are told in a
- * dialog before that, for the Mixer tab loaded then could save them. At the end the profiles are
- * again those the tab was loaded with, so the next status sees the change and reloads it.
+ * status poll nor by its own status reads (GUI.updateProfileChange). Mixed profiles, also those that
+ * another error left behind (mixedLeft), are told in a dialog before that, for the Mixer tab loaded
+ * then could save them. At the end the profiles are again those the tab was loaded with, so the next
+ * status sees the change and reloads it.
  */
 function writing(fn) {
     return withPollPaused(async () => {
@@ -2875,8 +2898,11 @@ function writing(fn) {
         try {
             return await fn();
         } catch (e) {
-            if (e.mixed) await dialog.alert(errorText(e));
-            throw e;
+            const left = e.mixed ? null : await mixedLeft().catch(() => null);
+            if (left) left.message += ` ${errorText(e)}`;
+            const error = left ?? e;
+            if (error.mixed) await dialog.alert(errorText(error));
+            throw error;
         } finally {
             GUI.profile_change_held = false;
             Object.assign(config, { profile, battery_profile, mixer_profile });
@@ -2930,7 +2956,7 @@ async function open(page) {
         W.loading = true;
         try {
             // leftovers of an interrupted session first, so no held config becomes the backup
-            if (!(await W.recovery)) throw new Error(t('servoWizardRecoveryFailed', [recoveryError]));
+            if (!(await W.recovery)) throw new Error(plain('servoWizardRecoveryFailed', [recoveryError]));
             await loadState();
             W.gen = generateForFc(W.build);
             // a run that cannot go on: only "abort" is left
@@ -2990,10 +3016,12 @@ async function mixedByThrows() {
     return null;
 }
 
+const throwsLeft = async (clock) => (throwsBefore?.fc === fcKey() && !bootedAfter(throwsBefore, clock) ? mixedByThrows() : null);
+
 // Nothing mixed is left from a save before (also asked by a new run, readBeforeRun). If only the active
 // profile differs (a restore that did not get through), no switch did it: told once to open the page again
 async function refuseMixedThrows(clock) {
-    const mixed = throwsBefore && throwsBefore.fc === fcKey() && !bootedAfter(throwsBefore, clock) && await mixedByThrows();
+    const mixed = await throwsLeft(clock);
     if (mixed && !mixed.ownOnly) throw mixed;
     throwsBefore = null;
     if (mixed) throw switchedInThrows();
@@ -3173,7 +3201,7 @@ const servoWizard = {
         manualOff: () => manualMode.isOff(),
         // rejects if leftovers of an interrupted session could not be undone
         async recovered() {
-            if (!(await W.recovery)) throw new Error(t('servoWizardRecoveryFailed', [recoveryError]));
+            if (!(await W.recovery)) throw new Error(plain('servoWizardRecoveryFailed', [recoveryError]));
         },
         readServoConfig: () => fcIo.readServoConfig(),
         readServoRules: () => fcIo.readServoRules(),
