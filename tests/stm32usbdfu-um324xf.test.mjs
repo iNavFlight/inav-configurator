@@ -80,7 +80,7 @@ const dfuModuleUrl = rewriteAndWrite('js/protocols/stm32usbdfu.js', [
     ],
 ], 'stm32usbdfu-generated');
 
-const { STM32DFU_protocol } = await import(dfuModuleUrl);
+const { STM32DFU_protocol, parseSectorRun } = await import(dfuModuleUrl);
 
 const STATE = { dfuIDLE: 2, dfuDNBUSY: 4, dfuDNLOAD_IDLE: 5, dfuUPLOAD_IDLE: 9, dfuERROR: 10 };
 const REQ = { DNLOAD: 1, UPLOAD: 2, GETSTATUS: 3, CLRSTATUS: 4, ABORT: 6 };
@@ -111,6 +111,7 @@ const LAYOUTS = [
             '@Unique ID        /0x04008048/01*016Ba',
         ],
         altMemories: [[0], [1], [], [], [], []],
+        optionBytesAltSwitches: [],
         switchesForQspi: true,
     },
     {
@@ -120,6 +121,7 @@ const LAYOUTS = [
             '@Option Bytes /0x5200201C/01*128 e',
         ],
         altMemories: [[0, 1, 2], [2]],
+        optionBytesAltSwitches: [1, 0],
         switchesForQspi: false,
     },
 ];
@@ -137,13 +139,14 @@ function encodeUtf16StringDescriptor(str) {
     return bytes;
 }
 
-function buildConfigDescriptor(altCount, transferSize) {
+function buildConfigDescriptor(altCount, transferSize, altNumbers = null) {
     // 9-byte config header + N * 9-byte DFU interface descriptors + 9-byte DFU functional descriptor
     const totalLength = 9 + altCount * 9 + 9;
     const buf = new Uint8Array(totalLength);
     buf.set([9, 0x02, totalLength & 0xff, (totalLength >> 8) & 0xff, 1, 1, 0, 0x80, 50], 0);
-    for (let alt = 0; alt < altCount; alt++) {
-        buf.set([9, 0x04, 0, alt, 0, 0xfe, 0x01, 0x02, alt + 1], 9 + alt * 9);
+    for (let idx = 0; idx < altCount; idx++) {
+        const bAlternateSetting = Array.isArray(altNumbers) ? altNumbers[idx] : idx;
+        buf.set([9, 0x04, 0, bAlternateSetting, 0, 0xfe, 0x01, 0x02, idx + 1], 9 + idx * 9);
     }
     const fnOffset = 9 + altCount * 9;
     buf.set([9, 0x21, 0x0b, 0xff, 0x00, transferSize & 0xff, (transferSize >> 8) & 0xff, 0x1a, 0x01], fnOffset);
@@ -167,10 +170,11 @@ class FakeUm324xfWebUsbDevice {
         this.pending = null;
         this.left = false;
         this.leftAlt = -1;
+        this.leftAddress = -1;
         this.memory = new Map();
         this.erased = [];
         this.altSwitches = [];
-        this._configBlob = buildConfigDescriptor(layout.descriptors.length, TRANSFER_SIZE);
+        this._configBlob = buildConfigDescriptor(layout.descriptors.length, TRANSFER_SIZE, layout.altNumbers);
 
         if (!canSwitchAlt) {
             this.selectAlternateInterface = undefined;
@@ -190,8 +194,12 @@ class FakeUm324xfWebUsbDevice {
     }
 
     memoryInAlt(address) {
-        return this.layout.altMemories[this.alt].find((idx) => {
-            const m = MEMORIES[idx];
+        const slot = Array.isArray(this.layout.altNumbers)
+            ? this.layout.altNumbers.indexOf(this.alt)
+            : this.alt;
+        const allowed = slot >= 0 ? (this.layout.altMemories[slot] || []) : [];
+        return allowed.find((idx) => {
+            const m = (this.layout.memories || MEMORIES)[idx];
             return address >= m.start && address < m.start + m.size;
         });
     }
@@ -226,6 +234,7 @@ class FakeUm324xfWebUsbDevice {
             if (bytes.length === 0) {
                 this.left = true;
                 this.leftAlt = this.alt;
+                this.leftAddress = this.pointer;
             } else {
                 this._download(setup.value, bytes);
             }
@@ -257,7 +266,7 @@ class FakeUm324xfWebUsbDevice {
             }
             this.pointer = address;
             if (bytes[0] === 0x41) {
-                const pageSize = MEMORIES[memory].page;
+                const pageSize = (this.layout.memories || MEMORIES)[memory].page;
                 const start = address - (address % pageSize);
                 this.erased.push({ memory, address: start });
                 for (let a = start; a < start + pageSize; a++) {
@@ -409,9 +418,14 @@ for (const layout of LAYOUTS) {
                 { memory: 1, address: QSPI_BASE },
                 { memory: 1, address: QSPI_BASE + 0x1000 },
             ]);
-            assert.equal(device.altSwitches.length > 0, layout.switchesForQspi);
+            if (layout.switchesForQspi) {
+                assert.ok(device.altSwitches.length > layout.optionBytesAltSwitches.length);
+            } else {
+                assert.deepEqual(device.altSwitches, layout.optionBytesAltSwitches);
+            }
             assert.equal(device.left, true);
             assert.equal(device.leftAlt, 0);
+            assert.equal(device.leftAddress, FLASH_BASE);
         });
 
         test('accepts a >512 KiB combined internal + QSPI image within the 1024 KiB dual-flash budget', async () => {
@@ -443,12 +457,12 @@ for (const layout of LAYOUTS) {
             ]);
         });
 
-        test('does not switch alternate setting for internal-flash-only images', async () => {
+        test('does not switch to QSPI alternate setting for internal-flash-only images', async () => {
             const device = new FakeUm324xfWebUsbDevice(layout);
             await runDfuSession(device, makeHex([block(FLASH_BASE, 4096, 5)]));
 
             assert.equal(stubs.flasher.messages.at(-1)?.msg, 'stm32ProgrammingSuccessful');
-            assert.deepEqual(device.altSwitches, []);
+            assert.deepEqual(device.altSwitches, layout.optionBytesAltSwitches);
         });
 
         test('refuses a hex containing addresses outside every writable flash before erasing', async () => {
@@ -457,6 +471,7 @@ for (const layout of LAYOUTS) {
 
             assert.ok(stubs.flasher.messages.some((m) => m.msg === 'dfu_hex_address_errors'));
             assert.deepEqual(device.erased, []);
+            assert.equal(device.left, false, 'must keep device in DFU mode on address validation failure');
         });
     });
 }
@@ -470,6 +485,116 @@ describe('UM324xF DFU edge cases & Intel HEX integration', () => {
 
         assert.ok(stubs.flasher.messages.some((m) => m.msg === 'dfu_hex_alt_switch_unsupported'));
         assert.deepEqual(device.erased, []);
+        assert.equal(device.left, false, 'must keep device in DFU mode when alt switching is unavailable');
+    });
+
+    test('selects isolated option-bytes alternate setting before read-protection check', async () => {
+        const isolatedObLayout = {
+            name: 'isolated option bytes on alt 2',
+            descriptors: [
+                '@Internal Flash   /0x08000000/64*008Kg',
+                '@QSPI Flash       /0x38000000/128*004Kg',
+                '@Option Bytes     /0x5200201C/01*128 e',
+            ],
+            // alt 0 reaches ONLY internal Flash, alt 1 ONLY QSPI, alt 2 ONLY option bytes
+            altMemories: [[0], [1], [2]],
+            switchesForQspi: true,
+        };
+        const device = new FakeUm324xfWebUsbDevice(isolatedObLayout);
+        const internal = block(FLASH_BASE, 2048, 7);
+        const qspi = block(QSPI_BASE, 2048, 9);
+
+        await runDfuSession(device, makeHex([internal, qspi]));
+
+        assert.equal(stubs.flasher.messages.at(-1)?.msg, 'stm32ProgrammingSuccessful');
+        assert.equal(device.altSwitches[0], 2, 'must switch to option_bytes alternate before reading OB');
+        assert.equal(device.altSwitches[1], 0, 'must switch back to internal Flash alternate for erase');
+        assert.equal(device.left, true);
+        assert.equal(device.leftAlt, 0);
+        assert.equal(device.leftAddress, FLASH_BASE);
+    });
+
+    test('exits DFU from internal Flash even when QSPI blocks precede internal blocks in HEX', async () => {
+        const device = new FakeUm324xfWebUsbDevice(separateAlts);
+        const qspi = block(QSPI_BASE, 4096, 13);
+        const highInternal = block(FLASH_BASE + 0x4000, 2048, 17);
+        const vectors = block(FLASH_BASE, 1024, 19);
+
+        // Deliberately place QSPI first and vector table last
+        await runDfuSession(device, makeHex([qspi, highInternal, vectors]));
+
+        assert.equal(stubs.flasher.messages.at(-1)?.msg, 'stm32ProgrammingSuccessful');
+        assert.equal(device.left, true);
+        assert.equal(device.leftAlt, 0, 'must exit on primary internal Flash alternate, not QSPI');
+        assert.equal(device.leftAddress, FLASH_BASE, 'must exit at lowest internal Flash block address');
+    });
+
+    test('propagates non-sequential USB bAlternateSetting numbers instead of descriptor array indices', async () => {
+        const sparseAltLayout = {
+            name: 'sparse alternate numbers 0 and 3',
+            altNumbers: [0, 3],
+            descriptors: [
+                '@Internal Flash   /0x08000000/64*008Kg',
+                '@QSPI Flash       /0x38000000/128*004Kg',
+            ],
+            altMemories: [[0], [1]],
+            switchesForQspi: true,
+        };
+        const device = new FakeUm324xfWebUsbDevice(sparseAltLayout);
+        const internal = block(FLASH_BASE, 2048, 21);
+        const qspi = block(QSPI_BASE, 2048, 23);
+
+        await runDfuSession(device, makeHex([internal, qspi]));
+
+        assert.equal(stubs.flasher.messages.at(-1)?.msg, 'stm32ProgrammingSuccessful');
+        assert.ok(device.altSwitches.includes(3), 'must select advertised bAlternateSetting 3');
+        assert.ok(!device.altSwitches.includes(1), 'must never select array index 1');
+        assert.equal(device.left, true);
+        assert.equal(device.leftAlt, 0);
+    });
+
+    test('parseSectorRun handles byte, KiB, and MiB DfuSe units without shrinking MiB sectors', async () => {
+        assert.deepEqual(parseSectorRun('01*016Ba'), { num_pages: 1, page_size: 16, writable: false });
+        assert.deepEqual(parseSectorRun('01*512 g'), { num_pages: 1, page_size: 512, writable: true });
+        assert.deepEqual(parseSectorRun('04*016Kg'), { num_pages: 4, page_size: 16 * 1024, writable: true });
+        assert.deepEqual(parseSectorRun('01*001Mg'), { num_pages: 1, page_size: 1024 * 1024, writable: true });
+
+        const mibLayout = {
+            name: 'megabyte sector descriptor',
+            descriptors: ['@Internal Flash   /0x08000000/01*001Mg'],
+            altMemories: [[0]],
+            memories: [{ start: FLASH_BASE, size: 1024 * 1024, page: 1024 * 1024 }],
+        };
+        const device = new FakeUm324xfWebUsbDevice(mibLayout);
+        // Block at +64 KiB would have been rejected if 1*001Mg were parsed as 1 KiB
+        await runDfuSession(device, makeHex([block(FLASH_BASE, 1024, 1), block(FLASH_BASE + 0x10000, 1024, 2)]));
+        assert.equal(stubs.flasher.messages.at(-1)?.msg, 'stm32ProgrammingSuccessful');
+    });
+
+    test('routes secondary flash writes after a read-only sector gap to the secondary alternate', async () => {
+        const gappedQspiLayout = {
+            ...separateAlts,
+            descriptors: [
+                '@Internal Flash   /0x08000000/64*008Kg',
+                // 128 KiB writable + 128 KiB read-only gap + 256 KiB writable (writableTotal = 384 KiB = 0x60000)
+                '@QSPI Flash       /0x38000000/32*004Kg,32*004Ka,64*004Kg',
+            ],
+        };
+
+        // Block in the read-only gap [0x38020000, 0x38040000) is still rejected
+        const devGapRejected = new FakeUm324xfWebUsbDevice(gappedQspiLayout);
+        await runDfuSession(devGapRejected, makeHex([block(FLASH_BASE, 1024, 1), block(QSPI_BASE + 0x20000, 1024, 2)]));
+        assert.ok(stubs.flasher.messages.some((m) => m.msg === 'dfu_hex_address_errors'));
+        assert.equal(devGapRejected.left, false);
+
+        // Block at 0x38070000 (> 0x38000000 + writableTotal 0x60000) lies in the second writable run and must use alt 1
+        const devAfterGap = new FakeUm324xfWebUsbDevice(gappedQspiLayout);
+        const lateQspi = block(QSPI_BASE + 0x70000, 2048, 31);
+        await runDfuSession(devAfterGap, makeHex([block(FLASH_BASE, 1024, 1), lateQspi]));
+        assert.equal(stubs.flasher.messages.at(-1)?.msg, 'stm32ProgrammingSuccessful');
+        assert.equal(devAfterGap.memory.get(QSPI_BASE + 0x70000), lateQspi.data[0]);
+        assert.equal(devAfterGap.left, true);
+        assert.equal(devAfterGap.leftAlt, 0);
     });
 
     test('flashes combined alt-0 dual-region layout even when selectAlternateInterface is absent', async () => {

@@ -35,8 +35,9 @@ function parseSectorRun(run) {
     }
 
     var unit = parts[1].slice(-2, -1);
-    if (unit === 'K' || unit === 'M') {
-        // 'M' is treated as 'K' for historical compatibility with DfuSe descriptors
+    if (unit === 'M') {
+        page_size *= 1024 * 1024;
+    } else if (unit === 'K') {
         page_size *= 1024;
     }
 
@@ -388,10 +389,10 @@ STM32DFU_protocol.prototype.getInterfaceDescriptors = function (interfaceNum, ca
         }
 
         var idx = 0;
-        var descriptorStringArray = [];
+        var descriptorArray = [];
         var next = function () {
             if (idx >= matchingDescriptors.length) {
-                callback(descriptorStringArray, 0);
+                callback(descriptorArray, 0);
                 return;
             }
             var item = matchingDescriptors[idx++];
@@ -400,7 +401,10 @@ STM32DFU_protocol.prototype.getInterfaceDescriptors = function (interfaceNum, ca
                     callback([], resultCode);
                     return;
                 }
-                descriptorStringArray.push(descriptorString);
+                descriptorArray.push({
+                    alt: item.bAlternateSetting,
+                    descriptorString: descriptorString,
+                });
                 next();
             });
         };
@@ -606,9 +610,11 @@ STM32DFU_protocol.prototype.getChipInfo = function (_interface, callback) {
         // Some bootloaders pack several regions into one string (e.g. UM324xF ROM reports
         // "@Internal Flash   /0x08000000/64*8Kg  @External Flash   /0x38000000/128*4Kg"
         // or AT32F435 packs ",@Option byte ..."), so split at each "@" while preserving
-        // the alternate setting index of the descriptor string each region came from.
+        // the advertised USB bAlternateSetting of the descriptor string each region came from.
         var regions = [];
-        descriptors.forEach(function (descriptor, alt) {
+        descriptors.forEach(function (entry, index) {
+            var descriptor = (entry && typeof entry === 'object') ? entry.descriptorString : entry;
+            var alt = (entry && typeof entry === 'object' && typeof entry.alt === 'number') ? entry.alt : index;
             if (typeof descriptor !== 'string') {
                 return;
             }
@@ -855,6 +861,11 @@ STM32DFU_protocol.prototype.collectFlashTargets = function (chipInfo) {
 
 STM32DFU_protocol.prototype.memoryFor = function (address) {
     return this.flashTargets.find(function (memory) {
+        if (Array.isArray(memory.sectors) && memory.sectors.length > 0) {
+            return memory.sectors.some(function (sector) {
+                return address >= sector.start_address && address < sector.start_address + sector.total_size;
+            });
+        }
         return address >= memory.start_address && address < memory.start_address + memory.total_size;
     });
 };
@@ -867,31 +878,36 @@ STM32DFU_protocol.prototype.needsUnsupportedAltSwitch = function () {
     if (this.canSwitchAlternateInterface()) {
         return false;
     }
-    var primaryAlt = (this.flashTargets[0] && this.flashTargets[0].alt) || 0;
+    var activeAlt = this.currentAlt;
     return this.flashTargets.some(function (memory) {
-        return ((memory && memory.alt) || 0) !== primaryAlt;
+        return ((memory && memory.alt) || 0) !== activeAlt;
     });
 };
 
-STM32DFU_protocol.prototype.selectAltFor = function (address, next) {
+STM32DFU_protocol.prototype.selectAlt = function (alt, next) {
     var self = this;
-    var memory = self.memoryFor(address);
-    var alt = (memory && typeof memory.alt === 'number') ? memory.alt : 0;
+    var targetAlt = typeof alt === 'number' ? alt : 0;
 
-    if (alt === self.currentAlt || !self.canSwitchAlternateInterface()) {
+    if (targetAlt === self.currentAlt || !self.canSwitchAlternateInterface()) {
         next();
         return;
     }
 
     self.clearStatus(function () {
-        self.usbDevice.selectAlternateInterface(0, alt).then(function () {
-            self.currentAlt = alt;
+        self.usbDevice.selectAlternateInterface(0, targetAlt).then(function () {
+            self.currentAlt = targetAlt;
             next();
         }).catch(function (error) {
-            console.log('Failed to select alternate setting ' + alt + ': ' + error);
+            console.log('Failed to select alternate setting ' + targetAlt + ': ' + error);
             self.cleanup();
         });
     });
+};
+
+STM32DFU_protocol.prototype.selectAltFor = function (address, next) {
+    var memory = this.memoryFor(address);
+    var alt = (memory && typeof memory.alt === 'number') ? memory.alt : 0;
+    this.selectAlt(alt, next);
 };
 
 STM32DFU_protocol.prototype.pageHoldsHexData = function (pageStart, pageSize) {
@@ -958,7 +974,7 @@ STM32DFU_protocol.prototype.upload_procedure = function (step) {
                     var altMsg = i18n.getMessage('dfu_hex_alt_switch_unsupported');
                     GUI.log(altMsg);
                     firmwareFlasherTab.flashingMessage(altMsg, firmwareFlasherTab.FLASH_MESSAGE_TYPES.INVALID);
-                    self.leave();
+                    self.cleanup();
                     return;
                 }
 
@@ -983,7 +999,7 @@ STM32DFU_protocol.prototype.upload_procedure = function (step) {
                     var addrMsg = i18n.getMessage('dfu_hex_address_errors');
                     GUI.log(addrMsg);
                     firmwareFlasherTab.flashingMessage(addrMsg, firmwareFlasherTab.FLASH_MESSAGE_TYPES.INVALID);
-                    self.leave();
+                    self.cleanup();
                     return;
                 }
 
@@ -1109,8 +1125,10 @@ STM32DFU_protocol.prototype.upload_procedure = function (step) {
             };
 
             self.clearStatus(function () {
-                // load address fails if read protection is active unlike as stated in the docs
-                self.loadAddress(self.chipInfo.option_bytes.start_address, initReadOB, false);
+                self.selectAlt(self.chipInfo.option_bytes.alt, function () {
+                    // load address fails if read protection is active unlike as stated in the docs
+                    self.loadAddress(self.chipInfo.option_bytes.start_address, initReadOB, false);
+                });
             });
             break;
 
@@ -1394,14 +1412,34 @@ STM32DFU_protocol.prototype.leave = function () {
     // leave DFU
     const self = this;
 
-    const address = (self.hex && self.hex.data && self.hex.data.length > 0)
-        ? self.hex.data[0].address
-        : 0x08000000;
+    let address = 0x08000000;
+    const hasPrimaryLayout = Boolean(self.flash_layout && self.flash_layout.total_size > 0);
+    if (hasPrimaryLayout) {
+        const primaryBlocks = (self.hex && Array.isArray(self.hex.data))
+            ? self.hex.data.filter(function (block) {
+                return self.isBlockUsable(block.address, block.bytes, self.flash_layout);
+            })
+            : [];
+        if (primaryBlocks.length > 0) {
+            address = primaryBlocks.reduce(function (lowest, block) {
+                return block.address < lowest ? block.address : lowest;
+            }, primaryBlocks[0].address);
+        } else if (self.flash_layout.start_address > 0) {
+            address = self.flash_layout.start_address;
+        }
+    } else if (self.hex && Array.isArray(self.hex.data) && self.hex.data.length > 0) {
+        address = self.hex.data[0].address;
+    }
+
+    const mappedMemory = self.memoryFor(address);
+    const exitAlt = (hasPrimaryLayout && typeof self.flash_layout.alt === 'number')
+        ? self.flash_layout.alt
+        : ((mappedMemory && typeof mappedMemory.alt === 'number') ? mappedMemory.alt : 0);
 
     self.clearStatus(function () {
         // The program start address lies in the primary flash, which may not be
         // the alternate setting that verification finished in.
-        self.selectAltFor(address, function () {
+        self.selectAlt(exitAlt, function () {
             self.loadAddress(address, function () {
                 // 'downloading' 0 bytes to the program start address followed by a GETSTATUS triggers DFU exit
                 self.controlTransfer('out', self.request.DNLOAD, 0, 0, 0, 0, function () {
