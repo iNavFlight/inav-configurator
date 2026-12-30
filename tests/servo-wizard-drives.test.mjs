@@ -114,6 +114,6 @@ describe('camera gimbal: goggle control', () => {
 
     test('texts', () => {
         assert.equal(en.servoWizardGimbalGoggles.message, 'goggle control (no servo output)');
-        assert.match(en.servoWizardGimbalGogglesNote.message, /no head tracker input for DJI/);
+        assert.match(en.servoWizardGimbalHelp.message, /"Goggle control" uses no servo output/);
     });
 });

@@ -701,6 +701,14 @@ function helpIcon(text) {
     return text ? `<div class="helpicon cf_tip" title="${esc(text)}"></div>` : '';
 }
 
+// A button with its help icon right next to it, also where the row of buttons wraps
+function helpButton(action, label, help, cls) {
+    return `<div class="servo-wizard-buttons">${button(action, label, cls)}${helpIcon(help)}</div>`;
+}
+
+const redoButton = () => helpButton('redo', t('servoWizardRedo'), t('servoWizardRedoHelp'));
+const abortButton = (cls = 'modal__button--warning') => helpButton('abort', t('servoWizardAbortRestore'), t('servoWizardAbortRestoreHelp'), cls);
+
 function selectRow(field, options, label, help, attr = 'data-field') {
     const id = `servo-wizard-${field}`;
     return `<div class="select"><select id="${id}" ${attr}="${field}">${options}</select>`
@@ -814,15 +822,16 @@ function airframeRows(b) {
     const factors = (segments ? b.aileronFactors.map((f, i) => `<input type="number"${fixed(i)} id="servo-wizard-factor-${i}" data-factor="${i}" value="${f}" min="10" max="100">`).reverse() : [])
         .concat(b.fullSpanAilerons ? [`<input type="number" class="servo-wizard-factor" id="servo-wizard-factor-flap" data-field="fullSpanFactor" value="${b.fullSpanFactor}" min="10" max="100">`] : []);
     const factorsLabel = !b.fullSpanAilerons ? 'servoWizardAileronFactors' : segments ? 'servoWizardAileronFlapFactors' : 'servoWizardFullSpanFactor';
+    const factorsHelp = [segments && 'servoWizardAileronFactorsHelp', b.fullSpanAilerons && 'servoWizardFullSpanFactorHelp'].filter(Boolean);
     // only with flaps
     const flapToggle = (key, label, help) => (b.flaps ? toggleRow('data-field', key, b[key], t(label), t(help)) : '');
     return [
-        selectRow('ailerons', aileronOptions(b), t(wing ? 'servoWizardElevons' : 'servoWizardAilerons'), wing ? t('servoWizardWingNote') : ''),
+        selectRow('ailerons', aileronOptions(b), t(wing ? 'servoWizardElevons' : 'servoWizardAilerons'), t(wing ? 'servoWizardWingNote' : 'servoWizardAileronsHelp')),
         factors.length ? inputRow(`<span class="servo-wizard-factors">${factors.join('')}</span>`,
-            segments ? `servo-wizard-factor-${b.ailerons - 1}` : 'servo-wizard-factor-flap', t(factorsLabel)) : '',
+            segments ? `servo-wizard-factor-${b.ailerons - 1}` : 'servo-wizard-factor-flap', t(factorsLabel), factorsHelp.map((key) => t(key)).join(' ')) : '',
         wing || b.singleAileron ? '' : selectRow('differential', options(b.differential, [[DIFFERENTIAL.RULES, t('servoWizardDiffRules')],
-            [DIFFERENTIAL.ENDPOINTS, t('servoWizardDiffEndpoints')], [DIFFERENTIAL.NONE, t('servoWizardDiffNone')]]), t('servoWizardDifferential')),
-        wing ? '' : selectRow('flaps', options(b.flaps, [[0, 0], [1, 1], [2, 2]]), t('servoWizardFlaps')),
+            [DIFFERENTIAL.ENDPOINTS, t('servoWizardDiffEndpoints')], [DIFFERENTIAL.NONE, t('servoWizardDiffNone')]]), t('servoWizardDifferential'), t('servoWizardDifferentialHelp')),
+        wing ? '' : selectRow('flaps', options(b.flaps, [[0, 0], [1, 1], [2, 2]]), t('servoWizardFlaps'), t('servoWizardFlapsHelp')),
         flapToggle('butterfly', 'servoWizardButterfly', 'servoWizardButterflyHelp'),
         flapToggle('camberFlaps', 'servoWizardCamberFlaps', 'servoWizardCamberFlapsHelp'),
         flapToggle('snapFlaps', 'servoWizardSnapFlaps', 'servoWizardSnapFlapsHelp'),
@@ -833,7 +842,7 @@ function airframeRows(b) {
         b.ailerons && !wing && !b.singleAileron ? toggleRow('data-field', 'flaperons', b.flaperons, t('servoWizardFlaperons'),
             t('servoWizardFlaperonsHelp')) : '',
         selectRow('spoilers', options(b.spoilers, [[SPOILER.NONE, t('servoWizardSpoilerNone')], [SPOILER.WING, t('servoWizardSpoilerWing')],
-            [SPOILER.CENTER, t('servoWizardSpoilerCenter')]]), t('servoWizardSpoilers')),
+            [SPOILER.CENTER, t('servoWizardSpoilerCenter')]]), t('servoWizardSpoilers'), t('servoWizardSpoilersHelp')),
     ].join('');
 }
 
@@ -861,7 +870,7 @@ function driveRows(b, plan) {
     return [
         // only the drives that keep the mixer tab's preset (one motor or two)
         selectRow('drive', options(b.drive, drivesFor(b).map((d) => [d, t(DRIVE_NAMES[d])])),
-            t('servoWizardDrive'), isTwin(b.drive) ? t('servoWizardTwinNote') : ''),
+            t('servoWizardDrive'), [t('servoWizardDriveHelp'), isTwin(b.drive) ? t('servoWizardTwinNote') : ''].filter(Boolean).join(' ')),
         isMast(b.drive) ? toggleRow('data-field', 'motorLock', b.motorLock, t('servoWizardMotorLock'), t('servoWizardMotorLockNote')) : '',
         thrust ? diffThrustRow(thrust) : '',
         plan.write && !sameCount ? warningP(t('servoWizardMotorRulesChange', [motorsNow, plan.rules.length])) : '',
@@ -874,13 +883,13 @@ function optionRows(b) {
     const goggles = !b.gimbal.axes && b.gimbal.source === GIMBAL_SOURCE.GOGGLES;
     const gimbalValue = goggles ? GIMBAL_SOURCE.GOGGLES : b.gimbal.axes;
     return [
-        toggleRow('data-field', 'gear', b.gear, t('servoWizardGear')),
+        toggleRow('data-field', 'gear', b.gear, t('servoWizardGear'), t('servoWizardGearHelp')),
         selectRow('gimbalAxes', options(gimbalValue, [[0, t('servoWizardGimbalNone')], [1, t('servoWizardGimbal1')],
             [2, t('servoWizardGimbal2')], [3, t('servoWizardGimbal3')], [GIMBAL_SOURCE.GOGGLES, t('servoWizardGimbalGoggles')]]),
-            t('servoWizardGimbal'), goggles ? t('servoWizardGimbalGogglesNote') : ''),
+            t('servoWizardGimbal'), t('servoWizardGimbalHelp')),
         b.gimbal.axes ? selectRow('gimbalSource', options(b.gimbal.source, [[GIMBAL_SOURCE.HEADTRACKER, t('servoWizardGimbalHeadtracker')],
             [GIMBAL_SOURCE.STABILIZE, t('servoWizardGimbalStabilize')], [GIMBAL_SOURCE.RC, t('servoWizardGimbalRc')]]),
-            t('servoWizardGimbalSource')) : '',
+            t('servoWizardGimbalSource'), t('servoWizardGimbalSourceHelp')) : '',
         inputRow(`<input type="text" id="servo-wizard-free" data-field="free" value="${esc(b.free.map((f) => f.name).join(', '))}">`,
             'servo-wizard-free', t('servoWizardFree'), t('servoWizardFreeHelp'), 'number servo-wizard-text'),
     ].join('');
@@ -888,7 +897,7 @@ function optionRows(b) {
 
 // RC channel (5..24) of an option function or a free channel
 function channelRow(id, attr, channel, label) {
-    return inputRow(`<input type="number" id="${id}" ${attr} value="${channel}" min="5" max="24">`, id, label);
+    return inputRow(`<input type="number" id="${id}" ${attr} value="${channel}" min="5" max="24">`, id, label, t('servoWizardChannelHelp'));
 }
 
 function channelRows(build) {
@@ -960,7 +969,7 @@ function contentReboot() {
         ...mixerSetLines(presetFor(W.build), WIZARD_HAS_FLAPS), ...(W.enableOutput ? ['feature PWM_OUTPUT_ENABLE'] : []), 'save'];
     // After an interruption the backup is the run's: no way back to the build (a new backup
     // would be taken from the provisional mixer), only write again and reboot, or restore
-    const back = W.resumed ? button('abort', t('servoWizardAbortRestore'), 'modal__button--warning') : button('back-build', t('servoWizardBack'));
+    const back = W.resumed ? abortButton() : button('back-build', t('servoWizardBack'));
     // The first boot with output signals: propellers off before it
     const output = W.enableOutput ? warningP(t('servoWizardOutputOnReboot')) + propRow() : '';
     return `${W.resumed ? warningP(t('servoWizardRebootMissing')) : ''}
@@ -975,7 +984,7 @@ function contentReboot() {
 
 const provisionalReady = () => !W.enableOutput || !!W.safety.prop;
 // "Propellers removed": on the safety page, and on the reboot page before the output is switched on
-const propRow = () => toggleRow('data-safety', 'prop', !!W.safety.prop, t('servoWizardSafetyProp'));
+const propRow = () => toggleRow('data-safety', 'prop', !!W.safety.prop, t('servoWizardSafetyProp'), t('servoWizardSafetyPropHelp'));
 
 // Functions with an end stop near their middle, or that switch at the middle (electronic retracts)
 function endStopFunctions() {
@@ -1037,12 +1046,13 @@ function contentSafety() {
     ${propRow()}
     ${toggleRow('data-safety', 'bench', !!W.safety.bench, t('servoWizardSafetyBench'), t('servoWizardSafetyBenchHelp'))}
     ${toggleRow('data-safety', 'centred', !!W.safety.centred, t('servoWizardSafetyCentred'), t('servoWizardSafetyCentredHelp'))}
-    ${endStopFunctions() ? toggleRow('data-safety', 'endstops', !!W.safety.endstops, t('servoWizardSafetyEndStops', [W.driveOffset])) : ''}
+    ${endStopFunctions() ? toggleRow('data-safety', 'endstops', !!W.safety.endstops, t('servoWizardSafetyEndStops', [W.driveOffset]),
+        t('servoWizardSafetyEndStopsHelp')) : ''}
     <p>${t('servoWizardSafetyOutputs')}</p>
     <p class="servo-wizard-outputs">${out.positions.map((p) => `<span>Servo ${p.servo}: ${esc(p.label)}</span>`).join('')}</p>
     <p class="${W.provisionalSaved ? 'servo-wizard-warning' : 'servo-wizard-note'}">${t(safetyNote(W.provisionalSaved))}</p>
     <div class="servo-wizard-buttons">
-      ${button('abort', t('servoWizardAbortRestore'))}
+      ${abortButton('')}
       ${button('start', t('servoWizardStart'), 'modal__button--main', !safetyComplete())}
     </div>
     ${cliBlock(servoLines(drivingServos(FC.SERVO_CONFIG, buildIndexes(), null)), 'servoWizardCliRam')}`;
@@ -1105,11 +1115,11 @@ function contentIdentify() {
     ${skipRow}
     ${skippedNote}
     <div class="servo-wizard-buttons">
-      ${button('nothing', t('servoWizardNothingMoved'))}
-      ${button('again', t('servoWizardAgain'))}
+      ${helpButton('nothing', t('servoWizardNothingMoved'), t('servoWizardNothingMovedHelp'))}
+      ${helpButton('again', t('servoWizardAgain'), t('servoWizardAgainHelp'))}
       ${W.pos > 0 ? button('prev', t('servoWizardPrevious')) : ''}
     </div>
-    <div class="servo-wizard-buttons">${button('abort', t('servoWizardEmergencyStop'), 'modal__button--warning')}</div>
+    ${helpButton('abort', t('servoWizardEmergencyStop'), t('servoWizardEmergencyStopHelp'), 'modal__button--warning')}
     ${cliBlock(drivenLine, 'servoWizardCliRam')}`;
 }
 
@@ -1207,8 +1217,8 @@ function contentReview() {
     ${verdict}
     ${primaryNote}
     <div class="servo-wizard-buttons">
-      ${button('redo', t('servoWizardRedo'))}
-      ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
+      ${redoButton()}
+      ${abortButton()}
       ${button('to-control', t('servoWizardToControl'), 'modal__button--main', errors.length > 0 || nothingLeft)}
     </div>
     ${planned ? cliBlock([...smixLines(planned.rules), ...servoLines(planned.servos)], 'servoWizardCliPlanned') : ''}`;
@@ -1245,8 +1255,8 @@ function contentControl() {
     ${noteP(t(posed ? 'servoWizardPoseHeld' : 'servoWizardPoseReleased'))}
     <div class="servo-wizard-buttons">
       ${button('release', t('servoWizardPoseRelease'), '', !posed)}
-      ${button('redo', t('servoWizardRedo'))}
-      ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
+      ${redoButton()}
+      ${abortButton()}
       ${button('to-apply', t('servoWizardNext'), 'modal__button--main', !allOk)}
     </div>
     ${cliBlock(lines, 'servoWizardCliRam')}`;
@@ -1272,7 +1282,7 @@ function contentApply() {
     ${butterflyLc !== undefined && !kept.length ? noteP(t('servoWizardApplyButterflyNeutral', [butterflyLc])) : ''}
     ${noteP(t('servoWizardApplyNote'))}
     <div class="servo-wizard-buttons">
-      ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
+      ${abortButton()}
       ${button('apply', t('servoWizardApply'), 'modal__button--main')}
     </div>
     ${cliBlock([...mixerSetLines(presetFor(W.build), WIZARD_HAS_FLAPS), 'save'], 'servoWizardCliSaved')}`;
@@ -1281,7 +1291,7 @@ function contentApply() {
 function contentInterrupted() {
     return `<p>${t('servoWizardInterrupted')}</p>
     <div class="servo-wizard-buttons">
-      ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
+      ${abortButton()}
       ${button('resume', t('servoWizardResume'), 'modal__button--main')}
     </div>`;
 }
@@ -1366,9 +1376,7 @@ function render() {
     disposeTips();
     $boxes.html(html);
     GUI.switchery();
-    // Tooltips of the help icons, as GUI.content_ready gives the static ones (js/gui.js)
-    W.tips = new jBox('Tooltip', { attach: $boxes.find('.cf_tip'), delayOpen: 100, delayClose: 100,
-        position: { x: 'right', y: 'center' }, outside: 'x' });
+    W.tips = attachTips($boxes);
     updateModel();
     // A surface is clicked but the servo still swings (the click came while another action
     // ran): stop it now
@@ -1499,6 +1507,10 @@ function disposeViewer() {
     W.viewer = null;
     W.no3d = false;
 }
+
+// Tooltips of the help icons, as GUI.content_ready gives the static ones (js/gui.js)
+const attachTips = ($boxes) => new jBox('Tooltip', { attach: $boxes.find('.cf_tip'), delayOpen: 100, delayClose: 100,
+    position: { x: 'right', y: 'center' }, outside: 'x' });
 
 function disposeTips() {
     if (W.tips) W.tips.destroy();
@@ -2561,6 +2573,10 @@ const servoWizard = {
 
     // Name of a surface of a build, as everywhere in the servo wizard ("Aileron 1 left")
     surfaceName,
+
+    // Help icon and the tooltips of the icons in an element (the Throws Wizard's too)
+    helpIcon,
+    attachTips,
 
     /*
      * Write the servos changed in the Throws Wizard, [{ index, min, max, middle, rate }], and

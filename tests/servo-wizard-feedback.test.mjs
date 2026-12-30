@@ -7,20 +7,12 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { cut, read } from './helpers/cut.mjs';
 import { leavePlan } from '../js/servoWizardUi.js';
 
-const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-const throwsTab = readFileSync(new URL('../tabs/servoDeflections.js', import.meta.url), 'utf8');
-// start: the line the function begins with; it ends at the first line that is only "}" (or "};")
-function cut(source, start, env, end = '\n}') {
-    const from = source.indexOf(start);
-    assert.ok(from >= 0, start);
-    const name = start.match(/(?:function|const) ([\w$]+)/)[1];
-    const body = source.slice(from, source.indexOf(end, from) + end.length);
-    return new Function(...Object.keys(env), `${body}; return ${name};`)(...Object.values(env));
-}
-const t = (key) => key;
+const tab = read('tabs/servoWizard.js');
+const throwsTab = read('tabs/servoDeflections.js');
+const t= (key) => key;
 
 describe('1: saving, then the reboot', () => {
     function setup(rebootDue) {
@@ -65,7 +57,7 @@ describe('1: saving, then the reboot', () => {
     });
 
     test('the mixer tab\'s cleanup leaves only the open reboot dialog: the second cleanup (connection closed) no longer takes it away', () => {
-        const mixer = readFileSync(new URL('../tabs/mixer.js', import.meta.url), 'utf8');
+        const mixer = read('tabs/mixer.js');
         assert.match(mixer, /\$\('\.jBox-wrapper'\)\.not\(':visible:has\(#modal-reconnect\)'\)\.remove\(\);/);
         assert.doesNotMatch(tab, /cleanUpOnce|active_tab/, 'the tab\'s cleanup is never replaced');
     });
@@ -98,7 +90,7 @@ describe('2: Throws Wizard, a button per value', () => {
     function row({ unlocked = null, working = false } = {}) {
         const D = { unlocked, working };
         const isUnlocked = (index, field) => D.unlocked?.index === index && D.unlocked.field === field;
-        return cut(throwsTab, 'function valueRow({ index }, { id, field }) {', { D, isUnlocked, t })({ index: 3 }, { id: 'up', field: 'max' });
+        return cut(throwsTab, 'function valueRow({ index }, { id, field }) {', { D, isUnlocked, t, ROW_HELP: {}, servoWizard: { helpIcon: () => '' } })({ index: 3 }, { id: 'up', field: 'max' });
     }
     const inputs = (html) => html.match(/<input [^>]*>/g);
 
@@ -147,7 +139,8 @@ describe('3: check page, the switch next to its button', () => {
         const W = { checks: {}, ctrl: null, pose: null, working: false, lc: null, mixer: null, motorPlan: null, driveOffset: 100, ...w };
         const checkTable = cut(tab, 'const checkTable = (rows) =>', {}, '</table>`;');
         const env = { W, t, checkTable, runChecks: () => checks, runGen: () => ({ lcBuild: {} }), manualMode: { isOff: () => false },
-            warningP: (s) => s, noteP: (s) => s, twinWarning: () => '', button: (a, l, c, d) => `[${a}${d ? ' off' : ''}]`, cliBlock: () => '' };
+            warningP: (s) => s, noteP: (s) => s, twinWarning: () => '', button: (a, l, c, d) => `[${a}${d ? ' off' : ''}]`,
+            redoButton: () => '[redo]', abortButton: () => '[abort]', cliBlock: () => '' };
         const html = cut(tab, 'function contentControl() {', env)();
         const rows = [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => m[1]);
         return rows.map((r) => ({
@@ -181,7 +174,7 @@ describe('3: check page, the switch next to its button', () => {
         const showCheck = cut(tab, 'async function showCheck(id) {', { W, t, runChecks: () => checks, runGen: () => ({}) });
         const checkTable = cut(tab, 'const checkTable = (rows) =>', {}, '</table>`;');
         const html = () => cut(tab, 'function contentControl() {', { W, t, checkTable, runChecks: () => checks, runGen: () => ({ lcBuild: {} }),
-            manualMode: { isOff: () => false }, warningP: (s) => s, noteP: (s) => s, twinWarning: () => '', button: () => '', cliBlock: () => '' })();
+            manualMode: { isOff: () => false }, warningP: (s) => s, noteP: (s) => s, twinWarning: () => '', button: () => '', redoButton: () => '', abortButton: () => '', cliBlock: () => '' })();
         const free = () => [...html().matchAll(/data-ok="(\w+)"([^>]*)>/g)].filter((m) => !/ disabled/.test(m[2])).map((m) => m[1]);
         await showCheck('rollRight');
         assert.deepEqual(free(), ['rollRight']);

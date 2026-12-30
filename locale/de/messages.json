@@ -6828,7 +6828,7 @@
         "message": "Servo-Wizard"
     },
     "servoWizardOpenHint": {
-        "message": "Jedes Servo und seine Richtung per Klick am Modell bestimmen. Schreibt Servo-Mischer und Servo-Umkehr."
+        "message": "Findet heraus, welcher Servo welches Ruder in welche Richtung bewegt. Du klickst auf das Ruder, das sich bewegt. Danach ersetzt der Wizard den Servo-Mixer und setzt die Laufrichtungen und die Endpunkte der Querruder. Wenn nötig, schreibt er auch Motorregeln und Schalterfunktionen. Die endgültigen Ausschläge stellst du im Throws Wizard ein. Den Sender richtet er nicht ein."
     },
     "servoWizardOpen": {
         "message": "Servo-Wizard öffnen"
@@ -6885,10 +6885,10 @@
         "message": "Butterfly-Bremse"
     },
     "servoWizardButterflyHelp": {
-        "message": "Butterfly-Bremse: Wölbklappen runter, Querruder hoch, für steile und langsame Landeanflüge. Wie Butterfly geschaltet wird, ist noch offen (Radio Wizard / Modes-Tab)."
+        "message": "Butterfly-Bremse für steile, langsame Landeanflüge: Die Klappen gehen runter, die Querruder hoch. Sie ist ganz an oder ganz aus und hat einen eigenen RC-Kanal. Sie ist an, sobald dieser RC-Kanal über 1666 µs liegt. Die Nase kann hoch oder runter gehen. Zieh sie deshalb das erste Mal in sicherer Höhe und nur in einem stabilisierten Modus wie ANGLE: Dann gleicht der Flight Controller mit dem Höhenruder aus. Für MANUAL liest du im Log ab, wie viel Höhenruder er gebraucht hat, und mischst das im Mixer-Tab dazu. Im Failsafe geht sie von selbst aus."
     },
     "servoWizardCamberFlapsHelp": {
-        "message": "Die Klappen verändern die Wölbung des Flügels über einen 3-Stufen-Schalter mit eigenem RC-Kanal: oben = Speed (Klappen etwas hoch), Neutral = normal, unten = Thermik (Klappen etwas runter)."
+        "message": "Stellt die Wölbklappen mit einem Schalter auf eigenem RC-Kanal in eine von drei festen Stellungen. Hoher Kanalwert ist Speed: Klappen etwas hoch. Mitte ist Neutral. Niedriger Wert ist Thermik: Klappen etwas runter. Der Wizard gleicht das Höhenruder nicht aus, die Nase kann sich beim Umschalten also heben oder senken. Die genauen Stellungen stellst du im Throws Wizard ein."
     },
     "servoWizardSnapFlaps": {
         "message": "Snap Flaps"
@@ -6974,6 +6974,18 @@
     "servoDeflectionsFn_butterfly": {
         "message": "Butterfly-Bremse"
     },
+    "servoDeflectionsNeutralHelp": {
+        "message": "So steht das Ruder, wenn die Knüppel in der Mitte sind. Nutze das für kleine Korrekturen, bis das Ruder mit Fläche oder Leitwerk fluchtet. Ist es weit daneben, richte zuerst das Gestänge. Wie weit das Ruder ausschlagen darf, ändert sich dadurch nicht: Die Endstellungen bleiben, wo sie sind."
+    },
+    "servoDeflectionsEndHelp": {
+        "message": "Weiter darf dieser Servo in diese Richtung nicht. Der Flight Controller fährt nie darüber hinaus, egal was Knüppel, Stabilisierung oder Butterfly verlangen. Stell es so ein, dass nichts klemmt oder anschlägt. Es ist kein Dual Rate und ändert die andere Seite nicht. Miss links und rechts, damit beide gleich sind."
+    },
+    "servoDeflectionsCamberHelp": {
+        "message": "So steht Klappe oder Querruder, solange der Camber-Schalter auf Speed oder Thermik steht und die Knüppel in der Mitte sind. Über die Endstellungen geht es nie hinaus, stell diese also zuerst ein. Die Neutralstellung ändert sich nicht. Die Stellung gilt erst nach dem Speichern."
+    },
+    "servoDeflectionsButterflyHelp": {
+        "message": "So steht das Ruder, solange die Butterfly-Bremse an ist. Klappen gehen nach unten, Querruder nach oben. Lass den Querrudern genug Weg zum Rollen: An der Endstellung geht es in diese Richtung nicht weiter. Den Höhenruder-Ausgleich stellst du hier nicht ein, das geht im Mixer-Tab. Die Stellung gilt erst nach dem Speichern."
+    },
     "servoDeflectionsNoOutput": {
         "message": "Der Flight Controller hat die Servostellungen nicht gemeldet; es wird nichts gehalten."
     },
@@ -6999,7 +7011,7 @@
         "message": "Kein freier Modus-Slot: Der Flight Controller bleibt im Standardmodus (nicht MANUAL), solange der Wizard offen ist; volle Ausschläge nur mit MANUAL über die Funke."
     },
     "logicFreeSlots": {
-        "message": "Freie Logic Conditions: $1 von $2. Servo Wizard und Modes-Tab belegen $3 (hier gesperrt; die Auslöser werden im Modes-Tab eingestellt)."
+        "message": "Freie Logic Conditions: $1 von $2. Der Servo Wizard belegt $3 (hier gesperrt; er fragt nach dem RC-Kanal jedes Schalters)."
     },
     "logicWizardOwner_camberSpeed": {
         "message": "Servo Wizard: Wölbklappe Speed (Auslöser)"
@@ -7059,10 +7071,64 @@
         "message": "Flaperons"
     },
     "servoWizardFlaperonsHelp": {
-        "message": "Die Querruder werden zusätzlich zu ihrer Querruderfunktion als Klappen mitgemischt: Sie fahren die Wölbklappen-Stellungen Speed (etwas hoch) und Thermik (etwas runter) über den Wölbklappen-Schalter, auch ohne eigene Klappen. Bei Flugzeugen mit eigenen Klappen ist der Mix weniger nötig, bleibt aber für eigene Einstellungen verfügbar. Nicht mit einem Servo für beide Querruder (beide Seiten müssen gleichsinnig fahren)."
+        "message": "Die Querruder arbeiten zusätzlich wie Wölbklappen: beide etwas hoch für Speed, beide etwas runter für Thermik. Sie steuern das Rollen weiter wie bisher. Die Stellung wählst du mit dem Camber-Schalter. Das geht auch ohne eigene Wölbklappen. Es ist keine Bremse, dafür gibt es Butterfly. Mit einem Servo für beide Querruder ist es nicht möglich."
     },
     "servoWizardFreeHelp": {
-        "message": "Eigene Servos, z. B. Schleppkupplung oder Licht: Jeder Name bekommt ein Servo, das seinem RC-Kanal 1:1 folgt (Kanal darunter einstellbar)."
+        "message": "Für Servos, die der Wizard nicht kennt, zum Beispiel Schleppkupplung oder Licht. Schreib für jeden einen Namen, mit Komma getrennt. Jeder Name erscheint als eigenes Symbol hinter dem Leitwerk. Bewegt der Wizard diesen Servo, klickst du das Symbol an, so wird er gefunden wie alle anderen. Danach folgt der Servo direkt dem RC-Kanal, den du unten wählst. Im Failsafe bleibt er stehen, außer dein Empfänger sendet eigene Werte."
+    },
+    "servoWizardAileronsHelp": {
+        "message": "So viele einzeln angesteuerte Querruder-Abschnitte hat jede Fläche. Jeder Abschnitt bekommt einen eigenen Servo, 2 heißt also vier Querruderservos insgesamt. „1 servo for both ailerons“ ist für Modelle, bei denen ein Servo beide Seiten bewegt. Differenzierung und Flaperons gehen dann nicht. Wähle 0 für ein Modell ohne Querruder. Wölbklappen zählen hier nicht mit."
+    },
+    "servoWizardAileronFactorsHelp": {
+        "message": "So weit bewegt sich jeder Querruder-Abschnitt im Vergleich zum vollen Ausschlag. Das erste Feld ist der äußerste Abschnitt. Bei Querrudern hat er immer 100 %, und weiter innen wird der Ausschlag nie größer als außen. Hier stellst du nur das Verhältnis ein. Den Ausschlag selbst stellst du im Throws Wizard ein."
+    },
+    "servoWizardFullSpanFactorHelp": {
+        "message": "So weit gehen die Wölbklappen beim Rollen mit den Querrudern mit, verglichen mit dem vollen Querruderausschlag. Der Wert kann nicht größer sein als beim innersten Querruder-Abschnitt. Die Stellungen für Speed, Thermik und Butterfly ändern sich dadurch nicht. Sollen die Klappen gar nicht mitrollen, schalte „Full span ailerons“ aus."
+    },
+    "servoWizardDifferentialHelp": {
+        "message": "Querruder schlagen nach unten weniger aus als nach oben. Das hilft gegen das negative Wendemoment in der Kurve. „By mixer rules“ verringert nur die Rollbewegung und ist die normale Wahl. „By servo endpoints“ braucht weniger Regeln, begrenzt aber jede Bewegung des Querruders nach unten, auch als Flaperon. Der Wizard beginnt mit 60 % Ausschlag nach unten. „None“ bewegt beide Seiten gleich."
+    },
+    "servoWizardFlapsHelp": {
+        "message": "So viele Wölbklappen hat jede Fläche, innen neben den Querrudern. Jede Klappe bekommt einen eigenen Servo. Mit Klappen kannst du darunter auch Butterfly, Camber, Snap Flaps und Full Span Ailerons wählen. Geschaltet wird damit noch nichts: Wähle darunter die Funktionen, dort bekommt jeder Schalter seinen RC-Kanal. Wähle 0, wenn deine Fläche nur Querruder hat."
+    },
+    "servoWizardSpoilersHelp": {
+        "message": "Fügt Störklappen auf der Tragfläche hinzu oder eine in der Mitte, auf einem eigenen RC-Kanal: Mit einem Schieber fahren sie stufenlos, mit einem Schalter ganz ein oder aus. Sie steuern nicht. Der Wizard mischt kein Höhenruder dazu, denn die Nase kann hoch oder runter gehen. Zieh sie deshalb das erste Mal in sicherer Höhe und nur in einem stabilisierten Modus wie ANGLE: Dann gleicht der Flight Controller mit dem Höhenruder aus. Für MANUAL liest du im Log ab, wie viel Höhenruder er gebraucht hat, und mischst das im Mixer-Tab dazu. Im Failsafe fahren sie von selbst ein. Nach dem Failsafe folgen sie wieder dem Hebel."
+    },
+    "servoWizardDriveHelp": {
+        "message": "Sagt dem Wizard, wo die Motoren sitzen. Mit zwei Motoren an der Fläche ist Differential Thrust möglich. Bei einem Klapptriebwerk kommt ein Servo dazu, der den Antrieb ein- und ausfährt. ESC-Einstellungen und Drehrichtung der Motoren ändern sich nicht. Ändert sich die Zahl der Motoren, werden die Motorregeln neu geschrieben."
+    },
+    "servoWizardGearHelp": {
+        "message": "Fügt einen Servo-Ausgang für ein Einziehfahrwerk auf einem eigenen RC-Kanal hinzu. Hoher Kanalwert heißt ausgefahren, niedriger eingefahren. Das Fahrwerk bewegt sich nur mit deinem Schalter: Vor der Landung oder im Failsafe fährt es nicht von selbst aus. Mehrere Einziehwerke müssen sich diesen einen Ausgang teilen."
+    },
+    "servoWizardGimbalHelp": {
+        "message": "Fügt Servo-Ausgänge für eine Kamerahalterung hinzu: 1 Achse ist Neigen, bei 2 Achsen kommt eine zweite dazu, 3 Achsen sind Neigen, Schwenken und Rollen. Jede Achse belegt einen Servo-Ausgang. „Goggle control“ belegt keinen, das ist für ein Gimbal an einem seriellen Anschluss."
+    },
+    "servoWizardGimbalSourceHelp": {
+        "message": "Das bewegt die Kamera. „Head tracker“: Die Brille schickt die Kopfbewegung über die Videostrecke, und der Videosender gibt sie per Kabel an den Flight Controller weiter. Das geht mit Walksnail Avatar, egal welchen Sender du benutzt. DJI Goggles 3 und N3 mit der O4 brauchen eine Firmware, die sie unterstützt. „RC channels“: Das Signal kommt von deinem Sender, von Hand oder von einem Headtracker, der per Kabel, Bluetooth oder ExpressLRS-Backpack am Sender hängt, wie bei HDZero und analogen Brillen. „Attitude“ hält Neigen und Rollen waagerecht, solange CAMSTAB an ist. Headtracker und CAMSTAB richtet der Wizard nicht ein."
+    },
+    "servoWizardChannelHelp": {
+        "message": "Der RC-Kanal, der diese Funktion steuert. Lege im Sender den passenden Schalter, Poti oder Schieber auf diesen Kanal. Der Wizard macht das nicht für dich. Lass die Kanäle 5 bis 7 für Armen, Stabilisierung und Return to Home frei. Nimm hier nie den Kanal zum Armen."
+    },
+    "servoWizardSafetyPropHelp": {
+        "message": "Damit bestätigst du, dass alle Propeller ab sind. Der Wizard kann das nicht prüfen. In diesem Teil bewegt er nur Servos, aber die Motoren folgen weiter dem Gas, sobald der Flight Controller armed ist."
+    },
+    "servoWizardSafetyEndStopsHelp": {
+        "message": "Bei Spoilern, Fahrwerk, Mast und eigenen Servos kann ein Anschlag nah an der Mitte liegen. Der Wizard bewegt jeden davon etwas nach beiden Seiten. Die Anschläge kennt er nicht, ein blockierter Servo kann also heiß werden oder etwas beschädigen. Häng im Zweifel das Gestänge aus. Elektronische Einziehwerke können ganz durchfahren."
+    },
+    "servoWizardNothingMovedHelp": {
+        "message": "Nimm das, wenn sich kein Ruder bewegt hat. Der Wizard merkt sich den Ausgang als unbenutzt und geht zum nächsten. Nach dem Grund sucht er nicht: Prüfe Stecker, Strom und Ausgang, wenn sich ein Servo hätte bewegen müssen. Fehlt am Ende noch ein Ruder, geht es erst weiter, wenn es gefunden oder ausgelassen ist."
+    },
+    "servoWizardAgainHelp": {
+        "message": "Fährt denselben Servo in die Mitte und bewegt ihn dann noch einmal, damit du erneut hinsehen kannst. Deine Antwort wird nicht gelöscht, und es geht nicht zum nächsten Servo."
+    },
+    "servoWizardEmergencyStopHelp": {
+        "message": "Hält den Servo an und beendet den ganzen Durchlauf. Der Wizard stellt danach Mixer und Einstellungen von vorher wieder her. Was du bis dahin zugeordnet hast, geht verloren. Ist die Verbindung weg, erreicht STOP den Flight Controller nicht: Zieh dann den Akku ab."
+    },
+    "servoWizardRedoHelp": {
+        "message": "Beginnt die Suche wieder beim ersten Servo. Alle angeklickten Ruder und Richtungen werden gelöscht. Deine Auswahl auf der Seite „Build“ bleibt, und auf dem Flight Controller wird nichts gespeichert."
+    },
+    "servoWizardAbortRestoreHelp": {
+        "message": "Beendet den Wizard und stellt Mixer, Servo-Einstellungen und Schalterfunktionen von vor diesem Durchlauf wieder her. Dafür nutzt er eine Sicherung auf diesem Computer. An einem anderen Computer kann er nichts zurückholen. Änderungen seit Beginn des Durchlaufs können verloren gehen. Flieg nicht, wenn der Wizard meldet, dass das Wiederherstellen fehlgeschlagen ist."
     },
     "fixedWingTuningApplied": {
         "message": "Flugwerte für $1 gesetzt (nur Werte, die noch auf dem Standard der anderen Bauart standen): $2"
@@ -7182,16 +7248,16 @@
         "message": "Motorsperre bei eingefahrenem Mast"
     },
     "servoWizardMotorLockNote": {
-        "message": "Nutzt 4 Logic Conditions: Das Gas bleibt auf Leerlauf, bis der Mast-Kanal 2 s über 1700 µs war. Grenze: Das hält das Gas auf Leerlauf, es stoppt den Motor nicht. throttle_idle = 0 setzen, dann heißt Leerlauf Motor aus; sonst dreht der Motor bei eingefahrenem Mast im Leerlauf (Gas unten stoppt ihn, außer im Failsafe und in Auto-Modi)."
+        "message": "Hält das Gas auf Leerlauf, bis der Mast 2 Sekunden ausgefahren ist. Die Sperre schaltet den Motor nicht aus: Im Leerlauf kann er weiter drehen. Setze throttle_idle auf 0, dann heißt Leerlauf Motor aus. Geprüft wird nur der Schalter, nicht ob der Mast wirklich draußen ist. Braucht 4 Logic Conditions."
     },
     "servoWizardDiffThrust": {
         "message": "Differenzschub"
     },
     "servoWizardDiffThrustHelp": {
-        "message": "Yaw-Gewicht der Motorregeln (30 % = 0,3), 0 = aus. Ohne Propeller, scharf, in MANUAL: Seitenruder rechts muss den linken Motor schneller machen. Bei drei und mehr Motoren gehen mit 0 % die Seiten der Motoren verloren, der Regler bleibt dann gesperrt."
+        "message": "So stark helfen die Motoren an der Fläche beim Lenken. Seitenruder rechts macht den linken Motor schneller und den rechten langsamer. Bei Teilgas und vollem Seitenruder kann der innere Motor bis auf Leerlauf fallen. 0 % schaltet das aus. Nach dem Anwenden kennt der Mixer die Seiten der Motoren nicht mehr: Bei zwei Motoren gilt dann Motor 1 als der linke, ab drei Motoren ist der Schieber gesperrt. Ohne Gas passiert nichts. Prüfe die Richtung ohne Propeller."
     },
     "servoWizardDiffThrustLocked": {
-        "message": "Drei oder mehr Motoren ohne Yaw-Gewichte: Erst müssen die Yaw-Werte im Mixer-Tab die Seiten der Motoren festlegen."
+        "message": "Der Schieber ist gesperrt, weil der Wizard nicht weiß, welcher Motor auf welcher Seite sitzt. Trage zuerst im Mixer-Tab die Yaw-Werte ein, links und rechts mit umgekehrtem Vorzeichen. Öffne dann den Wizard neu."
     },
     "servoWizardResult": {
         "message": "Ergebnis"
@@ -7219,9 +7285,6 @@
     },
     "servoWizardGimbalGoggles": {
         "message": "Brillensteuerung (kein Servoausgang)"
-    },
-    "servoWizardGimbalGogglesNote": {
-        "message": "Die Gimbal belegt keinen Servoausgang des Flugcontrollers. In INAV ist das die serielle Gimbal an einem UART (Walksnail GM-Serie); das Head Tracking der Walksnail-Brille kommt über den VTX. Einrichten in den Tabs Anschlüsse und Konfiguration. Für DJI-Brillen hat INAV keinen Headtracker-Eingang."
     },
     "servoWizardGimbalSource": {
         "message": "Gimbal gesteuert von"

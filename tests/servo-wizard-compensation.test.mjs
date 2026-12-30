@@ -313,7 +313,7 @@ describe('Apply page', () => {
         // input names as in js/fc.js getServoMixInputNames
         const env = { FC: { getServoMixInputName: (i) => ({ 15: 'RC Channel 9', 29: 'Fixed Value' })[i] }, t: (k, a = []) => `[${[k, ...a].join('|')}]`, noteP: (x) => `<note>${x}</note>`, warningP: (x) => `<warn>${x}</warn>`,
             W: { mixer: { servos: [], rules: [], compensation }, lc: { conditions: [], clears: [], ruleConditions }, motorSlots: 0, gen: { build: { channels: {} } } },
-            twinWarning: () => '', spoilerWarnings: () => '', button: () => '', cliBlock: () => '', mixerSetLines: () => [], presetFor: () => 0, WIZARD_HAS_FLAPS: false };
+            twinWarning: () => '', spoilerWarnings: () => '', button: () => '', abortButton: () => '', cliBlock: () => '', mixerSetLines: () => [], presetFor: () => 0, WIZARD_HAS_FLAPS: false };
         return new Function(...Object.keys(env), `${source}; return contentApply;`)(...Object.values(env))();
     };
 
