@@ -90,7 +90,10 @@ describe('1: saving, then the reboot', () => {
         assert.equal(saves('abort'), true);
         // it only stops and waits for "Propeller removed": nothing is saved, no reboot is announced
         asks = { pads: [] };
-        for (const page of ['control', 'interrupted']) assert.equal(saves('abort'), false, W.page = page);
+        for (const page of ['control', 'interrupted']) {
+            W.page = page;
+            assert.equal(saves('abort'), false, page);
+        }
         W.safety = { prop: true };
         W.page = 'interrupted';
         assert.equal(saves('abort'), true, 'confirmed there: saved, rebooted');

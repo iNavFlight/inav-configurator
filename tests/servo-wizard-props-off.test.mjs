@@ -750,4 +750,12 @@ describe('"Abort and restore"', () => {
         const view = part("'change.servoWizard', '[data-safety]'", '\n    });');
         assert.match(view, /if \(W\.page === 'interrupted'\) \$view\.find\('\[data-action="abort"\]'\)\.toggleClass\('is-disabled', !!abortFrees\(\) && !W\.safety\.prop\);/);
     });
+
+    test('"Saving settings" only for an abort that saves: with the page\'s own abortAsks, not without the tick', () => {
+        const saves = (page, prop, freed = 1) => {
+            const env = { W: { page, provisionalSaved: true, safety: { prop } }, abortFrees: () => freed };
+            return new Function(...Object.keys(env), `${part('const abortAsks = ', ';\n')}${part('const savesAndReboots = ', ';\n')}return savesAndReboots('abort');`)(...Object.values(env));
+        };
+        assert.deepEqual([saves('interrupted', false), saves('interrupted', true), saves('safety', true), saves('safety', false, null)], [false, true, false, true]);
+    });
 });

@@ -1164,9 +1164,9 @@ async function restoreRunRam() {
 
 /*
  * "Abort and restore" stops at once, but its reboot waits for "Propeller removed" if it frees motor
- * outputs (abortFrees). confirmed: ticked on the page that asks.
+ * outputs (abortFrees). asked: the abort comes from the page that asks. confirmed: its tick.
  */
-const abortAsks = (confirmed) => (confirmed ? null : abortFrees());
+const abortAsks = (asked, confirmed = !!W.safety.prop) => (asked && confirmed ? null : abortFrees());
 
 async function holdAbort(freed, asked) {
     W.stopped = true;
@@ -2453,7 +2453,7 @@ async function abortAndRestore() {
     stopWatchdog();
     // "Propeller removed" counts for this try only, and only from the page that asks for it
     const asked = W.page === 'interrupted';
-    const confirmed = asked && !!W.safety.prop;
+    const confirmed = !!W.safety.prop;
     W.safety.prop = false;
     // First of all: cut off anywhere from here, the next connection offers to restore (resumePlan;
     // as 'safety' it would open the run as if it went on), and "continue" reboots first. A store
@@ -2470,7 +2470,7 @@ async function abortAndRestore() {
         if (W.backup) await holdAbort(null, false);
         throw e;
     }
-    const asks = abortAsks(confirmed);
+    const asks = abortAsks(asked, confirmed);
     if (asks) {
         await holdAbort(asks, asked);
         return;
