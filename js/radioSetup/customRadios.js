@@ -216,7 +216,7 @@ export function edgetxModelBoard(edgetx) {
     return SCHEMA_FAMILIES.includes(edgetx.family) ? edgetx.family : null;
 }
 
-function normalizeEdgetx(raw) {
+export function normalizeEdgetx(raw) {
     if (!isObject(raw) || typeof raw.board !== 'string' || !raw.board.trim()) return null;
     return {
         board: raw.board.trim().toLowerCase(),

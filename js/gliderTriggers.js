@@ -29,16 +29,8 @@
 
 import { LOGIC_OPERATORS } from './logicConditionOperators.js';
 import { FIRST_AUX_CHANNEL } from './radioSetup/ranges.js';
+import { OPERATION, OPERAND_TYPE, FLIGHT_PARAM } from './transpiler/transpiler/inav_constants.js';
 
-// Operations, src/main/programming/logic_condition.h:34-35, :39 and :44
-export const LC_OP = Object.freeze({ GREATER_THAN: 2, LOWER_THAN: 3, AND: 7, NOT: 12 });
-// Operand A is the number of the channel it takes over, :70 and logic_condition.c:438-443
-export const RC_CHANNEL_OVERRIDE = 38;
-// Operand types, logic_condition.h:100-104
-export const LC_OPERAND = Object.freeze({ VALUE: 0, RC_CHANNEL: 1, FLIGHT: 2, LC: 4 });
-// Flight operand "is failsafe": logic_condition.h:136 (ARM_TIMER = 0 at :112), 1 while the
-// failsafe phase is not idle (logic_condition.c:916-917)
-export const FLIGHT_IS_FAILSAFE = 24;
 // logic_condition.h:29
 export const MAX_LOGIC_CONDITIONS = 64;
 // The RC operand is the 1-based channel number, 1..34 (logic_condition.c:1117-1121, rx.h:88)
@@ -58,8 +50,8 @@ export const CORE_CHANNELS = Object.freeze([5, 6, 7]);
 export const SERVO_WIZARD_BUILDS_KEY = 'servoWizardBuilds';
 // Reset values of a slot, logic_condition.c:71-88
 export const EMPTY_LOGIC_CONDITION = Object.freeze({
-    enabled: 0, activatorId: -1, operation: 0, operandAType: LC_OPERAND.VALUE, operandAValue: 0,
-    operandBType: LC_OPERAND.VALUE, operandBValue: 0, flags: 0,
+    enabled: 0, activatorId: -1, operation: 0, operandAType: OPERAND_TYPE.VALUE, operandAValue: 0,
+    operandBType: OPERAND_TYPE.VALUE, operandBValue: 0, flags: 0,
 });
 
 const ROLE_NAMES = ['camberSpeed', 'camberThermal', 'camberMid', 'butterfly'];
@@ -104,13 +96,13 @@ function usedOperands(c) {
     return [[c.operandAType, c.operandAValue], [c.operandBType, c.operandBValue]].filter((_, i) => uses[i]);
 }
 
-const overridesChannel = (c) => c.operation === RC_CHANNEL_OVERRIDE && c.operandAType === LC_OPERAND.VALUE;
+const overridesChannel = (c) => c.operation === OPERATION.RC_CHANNEL_OVERRIDE && c.operandAType === OPERAND_TYPE.VALUE;
 
 // RC channels the enabled conditions depend on or take over (override), whoever wrote them: [{ index, channel, override }].
 // conditions: all slots as for readTriggers(). An operand the operation does not use is ignored: the
 // Programming tab does not show it, so a leftover there could not be found.
 export function logicConditionChannelUses(conditions) {
-    return conditions.flatMap((c, index) => (c.enabled ? usedOperands(c).filter(([type]) => type === LC_OPERAND.RC_CHANNEL)
+    return conditions.flatMap((c, index) => (c.enabled ? usedOperands(c).filter(([type]) => type === OPERAND_TYPE.RC_CHANNEL)
         .map(([, channel]) => ({ index, channel, override: false }))
         .concat(overridesChannel(c) ? { index, channel: c.operandAValue, override: true } : []) : []));
 }
@@ -128,7 +120,7 @@ export function triggerRcChannels(conditions, roles) {
         const c = conditions[i];
         if (!c || !c.enabled || triggers.has(c)) return;
         triggers.add(c);
-        usedOperands(c).filter(([type]) => type === LC_OPERAND.LC).forEach(([, index]) => add(index));
+        usedOperands(c).filter(([type]) => type === OPERAND_TYPE.LC).forEach(([, index]) => add(index));
     };
     Object.values(roles || {}).forEach(add);
     const taken = conditions.filter((c) => c.enabled && overridesChannel(c));
@@ -153,26 +145,26 @@ function isFree(c) {
 // butterfly role, whose activator readButterfly judges) without activator
 function isChannelCompare(c, op, anyActivator = false) {
     return !!c && !!c.enabled && (anyActivator || c.activatorId === -1) && c.flags === 0 && c.operation === op
-        && c.operandAType === LC_OPERAND.RC_CHANNEL && isAuxChannel(c.operandAValue)
-        && c.operandBType === LC_OPERAND.VALUE;
+        && c.operandAType === OPERAND_TYPE.RC_CHANNEL && isAuxChannel(c.operandAValue)
+        && c.operandBType === OPERAND_TYPE.VALUE;
 }
 
 const inScale = (v) => Number.isInteger(v) && v >= TRIGGER_MIN && v <= TRIGGER_MAX;
 
 function compare(op, channel, value) {
-    return { enabled: 1, activatorId: -1, operation: op, operandAType: LC_OPERAND.RC_CHANNEL, operandAValue: channel,
-        operandBType: LC_OPERAND.VALUE, operandBValue: value, flags: 0 };
+    return { enabled: 1, activatorId: -1, operation: op, operandAType: OPERAND_TYPE.RC_CHANNEL, operandAValue: channel,
+        operandBType: OPERAND_TYPE.VALUE, operandBValue: value, flags: 0 };
 }
 
 function and(a, b) {
-    return { enabled: 1, activatorId: -1, operation: LC_OP.AND, operandAType: LC_OPERAND.LC, operandAValue: a,
-        operandBType: LC_OPERAND.LC, operandBValue: b, flags: 0 };
+    return { enabled: 1, activatorId: -1, operation: OPERATION.AND, operandAType: OPERAND_TYPE.LC, operandAValue: a,
+        operandBType: OPERAND_TYPE.LC, operandBValue: b, flags: 0 };
 }
 
 // The failsafe gate: NOT(is failsafe), 1 while there is no failsafe
 export const FAILSAFE_GATE = Object.freeze({
-    enabled: 1, activatorId: -1, operation: LC_OP.NOT, operandAType: LC_OPERAND.FLIGHT, operandAValue: FLIGHT_IS_FAILSAFE,
-    operandBType: LC_OPERAND.VALUE, operandBValue: 0, flags: 0,
+    enabled: 1, activatorId: -1, operation: OPERATION.NOT, operandAType: OPERAND_TYPE.FLIGHT, operandAValue: FLIGHT_PARAM.IS_FAILSAFE,
+    operandBType: OPERAND_TYPE.VALUE, operandBValue: 0, flags: 0,
 });
 
 function isFailsafeGate(c) {
@@ -211,10 +203,10 @@ function readCamber(conditions, roles) {
             return { ok: false, code: 'ROLE_EMPTY', index: i };
         }
     }
-    if (!isChannelCompare(conditions[t], LC_OP.LOWER_THAN, true)) {
+    if (!isChannelCompare(conditions[t], OPERATION.LOWER_THAN, true)) {
         return { ok: false, code: 'FORM', index: t };
     }
-    if (!isChannelCompare(conditions[s], LC_OP.GREATER_THAN, true)) {
+    if (!isChannelCompare(conditions[s], OPERATION.GREATER_THAN, true)) {
         return { ok: false, code: 'FORM', index: s };
     }
     // Both on the failsafe gate, both without (as built), or one of each (a save cut short);
@@ -259,13 +251,13 @@ function readButterfly(conditions, roles) {
     if (gate === undefined) {
         return { ok: false, code: 'FORM', index: r };
     }
-    if (isChannelCompare(c, LC_OP.GREATER_THAN, true)) {
+    if (isChannelCompare(c, OPERATION.GREATER_THAN, true)) {
         const low = c.operandBValue;
         return low >= TRIGGER_MIN && low < TRIGGER_MAX
             ? { ok: true, channel: c.operandAValue, low, high: TRIGGER_MAX, helpers: null, gate }
             : { ok: false, code: 'THRESHOLDS' };
     }
-    if (isChannelCompare(c, LC_OP.LOWER_THAN, true)) {
+    if (isChannelCompare(c, OPERATION.LOWER_THAN, true)) {
         const high = c.operandBValue;
         return high > TRIGGER_MIN && high <= TRIGGER_MAX
             ? { ok: true, channel: c.operandAValue, low: TRIGGER_MIN, high, helpers: null, gate }
@@ -273,15 +265,15 @@ function readButterfly(conditions, roles) {
     }
     // AND of two comparisons of this tab on the same channel
     const isHelper = (i) => isIndex(i) && !roleIndexes.has(i);
-    if (c.operation === LC_OP.AND && c.flags === 0
-        && c.operandAType === LC_OPERAND.LC && c.operandBType === LC_OPERAND.LC
+    if (c.operation === OPERATION.AND && c.flags === 0
+        && c.operandAType === OPERAND_TYPE.LC && c.operandBType === OPERAND_TYPE.LC
         && isHelper(c.operandAValue) && isHelper(c.operandBValue) && c.operandAValue !== c.operandBValue) {
         const [a, b] = [c.operandAValue, c.operandBValue];
         let gt = null;
         let lt = null;
-        if (isChannelCompare(conditions[a], LC_OP.GREATER_THAN) && isChannelCompare(conditions[b], LC_OP.LOWER_THAN)) {
+        if (isChannelCompare(conditions[a], OPERATION.GREATER_THAN) && isChannelCompare(conditions[b], OPERATION.LOWER_THAN)) {
             [gt, lt] = [a, b];
-        } else if (isChannelCompare(conditions[b], LC_OP.GREATER_THAN) && isChannelCompare(conditions[a], LC_OP.LOWER_THAN)) {
+        } else if (isChannelCompare(conditions[b], OPERATION.GREATER_THAN) && isChannelCompare(conditions[a], OPERATION.LOWER_THAN)) {
             [gt, lt] = [b, a];
         }
         if (gt !== null) {
@@ -463,8 +455,8 @@ export function validateTriggers({ camber, butterfly, modes, auxChannelCount }) 
 // Does any slot other than those in exclude refer to index (activator or LC operand)?
 function referencedElsewhere(conditions, index, exclude) {
     return conditions.some((c, i) => !exclude.has(i) && !!c && !isFree(c) && (c.activatorId === index
-        || (c.operandAType === LC_OPERAND.LC && c.operandAValue === index)
-        || (c.operandBType === LC_OPERAND.LC && c.operandBValue === index)));
+        || (c.operandAType === OPERAND_TYPE.LC && c.operandAValue === index)
+        || (c.operandBType === OPERAND_TYPE.LC && c.operandBValue === index)));
 }
 
 // The first count free slots no other condition refers to, lowest first
@@ -531,14 +523,14 @@ export function planTriggerWrites(conditions, roles, read, wanted) {
         // camberMid (the Servo Wizard's NOR) is never touched: with both gated to 0 in failsafe it is
         // true, and the flaps go to neutral
         const { channel, thermal, speed } = wanted.camber;
-        put(roles.camberThermal, gated(compare(LC_OP.LOWER_THAN, channel, thermal), gate));
-        put(roles.camberSpeed, gated(compare(LC_OP.GREATER_THAN, channel, speed), gate));
+        put(roles.camberThermal, gated(compare(OPERATION.LOWER_THAN, channel, thermal), gate));
+        put(roles.camberSpeed, gated(compare(OPERATION.GREATER_THAN, channel, speed), gate));
     }
     if (doButterfly) {
         const { channel, low, high } = wanted.butterfly;
         const role = roles.butterfly;
         if (form === 'gt' || form === 'lt') {
-            put(role, gated(form === 'gt' ? compare(LC_OP.GREATER_THAN, channel, low) : compare(LC_OP.LOWER_THAN, channel, high), gate));
+            put(role, gated(form === 'gt' ? compare(OPERATION.GREATER_THAN, channel, low) : compare(OPERATION.LOWER_THAN, channel, high), gate));
             if (helpers) {
                 // freed only when nothing else uses them; the role's new content no longer does
                 const mine = new Set([role, helpers.gt, helpers.lt]);
@@ -551,14 +543,14 @@ export function planTriggerWrites(conditions, roles, read, wanted) {
                 }
             }
         } else if (helpers) {
-            put(helpers.gt, compare(LC_OP.GREATER_THAN, channel, low));
-            put(helpers.lt, compare(LC_OP.LOWER_THAN, channel, high));
+            put(helpers.gt, compare(OPERATION.GREATER_THAN, channel, low));
+            put(helpers.lt, compare(OPERATION.LOWER_THAN, channel, high));
             // the AND stays as it is (operand order included); only the gate may be new
             put(role, gated(conditions[role], gate));
         } else {
             const [gt, lt] = free;
-            put(gt, compare(LC_OP.GREATER_THAN, channel, low));
-            put(lt, compare(LC_OP.LOWER_THAN, channel, high));
+            put(gt, compare(OPERATION.GREATER_THAN, channel, low));
+            put(lt, compare(OPERATION.LOWER_THAN, channel, high));
             put(role, gated(and(gt, lt), gate));
         }
     }

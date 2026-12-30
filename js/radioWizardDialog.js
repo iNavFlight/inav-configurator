@@ -104,10 +104,3 @@ export function radioWizardDialog(options) {
         },
     };
 }
-
-// A question: true only on the confirm button. confirmLabel, cancelLabel (leave out for a notice).
-export function radioWizardConfirm(options) {
-    const buttons = options.cancelLabel ? [{ label: options.cancelLabel, value: null }] : [];
-    buttons.push({ label: options.confirmLabel, value: true, main: true });
-    return radioWizardDialog({ ...options, buttons: buttons }).closed.then(Boolean);
-}

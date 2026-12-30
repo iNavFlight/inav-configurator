@@ -166,17 +166,18 @@ function ownPresetName(state, id) {
     return normalizeName(state.setup.presetNames ? state.setup.presetNames[id] : '');
 }
 
-// The pilot's switch changes on a preset of the template, {} = none
-function ownPresetChanges(state, id, preset) {
+// The pilot's changes on that preset of the template, {} = none.
+export function presetChangesOf(state, id, preset) {
     const all = state.setup.presetChanges && state.setup.presetChanges[id];
     return presetCellChanges(id, preset, all ? all[preset] : null);
 }
 
-function withOwnPresetChanges(setup, id, preset, changes) {
-    const own = { ...((setup.presetChanges && setup.presetChanges[id]) || {}) };
+// The state with these changes on that preset of the template ({} = none).
+export function withPresetChanges(state, id, preset, changes) {
+    const own = { ...((state.setup.presetChanges && state.setup.presetChanges[id]) || {}) };
     if (Object.keys(changes).length) own[preset] = structuredClone(changes);
     else delete own[preset];
-    return { ...setup, presetChanges: { ...(setup.presetChanges || {}), [id]: own } };
+    return { ...state, setup: { ...state.setup, presetChanges: { ...(state.setup.presetChanges || {}), [id]: own } } };
 }
 
 // Would something be lost if the Custom model of this transmitter were replaced? A copy of a saved model:
@@ -200,7 +201,7 @@ export function presetUnsaved(state) {
     const knobs = sanitizeKnobs(TEMPLATES[id], state.knobs[id]);
     const preset = wizardModelPreset(state.model);
     const entry = linkedPreset(state);
-    const changes = ownPresetChanges(state, id, preset || (entry ? entry.preset : null));
+    const changes = presetChangesOf(state, id, preset || (entry ? entry.preset : null));
     if (!entry) return name !== '' || !isEmpty(knobs) || (preset !== null && !isEmpty(changes));
     return (name || suggestedModelName(state)) !== entry.name || (preset !== null && state.model !== entry.preset) || !same(knobs, entry.knobs)
         || !same(changes, entry.changes || {});
@@ -229,8 +230,8 @@ export function lostChanges(before, after) {
     if (wasPreset !== ownPresetName(after, id) && wasPreset !== '' && !(preset && wasPreset === preset.name)) return { name: preset ? preset.name : null };
     // the switch changes of a preset, replaced while they are in no saved preset model being worked on
     const lostPreset = PRESETS.find((p) => {
-        const was = ownPresetChanges(before, id, p);
-        return !isEmpty(was) && !same(was, ownPresetChanges(after, id, p)) && !(preset && preset.preset === p && same(was, preset.changes || {}));
+        const was = presetChangesOf(before, id, p);
+        return !isEmpty(was) && !same(was, presetChangesOf(after, id, p)) && !(preset && preset.preset === p && same(was, preset.changes || {}));
     });
     if (lostPreset) return { name: preset && preset.preset === lostPreset ? preset.name : null };
     const knobsSaved = [custom, preset].some((entry) => entry && same(was.knobs, entry.knobs));
@@ -318,10 +319,11 @@ export function chooseModel(state, value) {
             next = {
                 ...state,
                 model,
-                setup: preset ? withOwnPresetChanges(withPreset(state.setup, id, { name: entry.name, saved: entry.name }), id, entry.preset, entry.changes || {})
+                setup: preset ? withPreset(state.setup, id, { name: entry.name, saved: entry.name })
                     : withCustom(state.setup, id, { overrides: structuredClone(entry.overrides), name: entry.name, saved: entry.name, channels: structuredClone(channelsOf(entry)) }),
                 knobs: { ...state.knobs, [id]: structuredClone(entry.knobs) },
             };
+            if (preset) next = withPresetChanges(next, id, entry.preset, entry.changes || {});
         }
     }
     return { state: next, discards: lostChanges(state, next) !== null };
@@ -419,7 +421,7 @@ export function saveCustom(state, name) {
     const id = templateOf(state);
     const preset = wizardModelPreset(state.model);
     const own = ownCustom(state, id);
-    const entry = preset ? { name, preset, knobs: structuredClone(own.knobs), changes: structuredClone(ownPresetChanges(state, id, preset)) }
+    const entry = preset ? { name, preset, knobs: structuredClone(own.knobs), changes: structuredClone(presetChangesOf(state, id, preset)) }
         : withChannels({ name, overrides: structuredClone(own.overrides), knobs: structuredClone(own.knobs) }, structuredClone(own.channels));
     const list = (state.customs[id] || []).slice();
     const at = list.findIndex((e) => nameKey(e.name) === nameKey(name));
@@ -447,7 +449,7 @@ export function resetModelChanges(state) {
     if (!id) return null;
     const preset = wizardModelPreset(state.model);
     const own = ownCustom(state, id);
-    if (isEmpty(own.knobs) && (preset ? isEmpty(ownPresetChanges(state, id, preset)) : isEmpty(own.overrides) && isEmpty(own.channels))) return null;
-    const setup = preset ? withOwnPresetChanges(state.setup, id, preset, {}) : withCustom(state.setup, id, { overrides: {}, channels: {} });
-    return { ...state, setup, knobs: { ...state.knobs, [id]: {} } };
+    if (isEmpty(own.knobs) && (preset ? isEmpty(presetChangesOf(state, id, preset)) : isEmpty(own.overrides) && isEmpty(own.channels))) return null;
+    const next = preset ? withPresetChanges(state, id, preset, {}) : { ...state, setup: withCustom(state.setup, id, { overrides: {}, channels: {} }) };
+    return { ...next, knobs: { ...state.knobs, [id]: {} } };
 }

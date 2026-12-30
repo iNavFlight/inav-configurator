@@ -58,15 +58,11 @@ export function encodeVideoSystem(choices, name) {
 }
 
 // Why the video system cannot be written now, in display order; empty when it can.
-// ctx: { connected, osdAvailable, osdFeature, armed, choices, fcType, wizardName, modesDirty, busy, unreadable }
+// ctx: { connected, osdFeature, armed, choices, fcType, wizardName, modesDirty, busy, unreadable }
 export function videoSystemLocks(ctx) {
     const locks = [];
     if (!ctx.connected) {
         locks.push('disconnected');
-    }
-    if (!ctx.osdAvailable) {
-        locks.push('noOsd');
-        return locks;
     }
     if (!ctx.osdFeature) {
         locks.push('osdFeatureOff');
@@ -135,7 +131,7 @@ function withTimeout(promise, ms, stage) {
     });
 }
 
-// Runs confirm, write, read back, EEPROM write, read back; at most one run at a time.
+// Runs write, read back, EEPROM write, read back; at most one run at a time.
 // deps: {
 //   blocker()        -> null, or why nothing may be sent now ('disconnected', 'armed')
 //   writeValue(type) -> Promise, true when the write landed (mspHelper.setSetting)
@@ -143,8 +139,8 @@ function withTimeout(promise, ms, stage) {
 //   saveToEeprom()   -> Promise, false when the EEPROM write was refused or dropped
 //   timeoutMs        -> per step; a dropped connection leaves MSP callbacks unanswered
 // }
-// run({ type, oldType, confirm }) resolves to { status, outcome, stage, reason, value, rolledBack }:
-//   status 'busy' (another run is going on, nothing done), 'cancelled', 'failed' or 'saved';
+// run({ type, oldType }) resolves to { status, outcome, stage, reason, value, rolledBack }:
+//   status 'busy' (another run is going on, nothing done), 'failed' or 'saved';
 //   outcome for 'failed': 'nothingSent', 'notStored' (written, not saved; restored to oldType when
 //   rolledBack) or 'storeUnconfirmed' (EEPROM write sent, result not confirmed).
 export function createVideoSystemWriter(deps) {
@@ -202,9 +198,6 @@ export function createVideoSystemWriter(deps) {
     }
 
     async function run(request) {
-        if (!(await request.confirm())) {
-            return { status: 'cancelled' };
-        }
         const progress = { sent: false, eeprom: false };
         try {
             const value = await steps(request.type, progress);
@@ -231,9 +224,7 @@ export function createVideoSystemWriter(deps) {
                 return Promise.resolve({ status: 'busy' });
             }
             busy = true;
-            return run(request).catch(function () {
-                return { status: 'cancelled' };
-            }).finally(function () {
+            return run(request).finally(function () {
                 busy = false;
             });
         },

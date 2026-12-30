@@ -11,7 +11,8 @@ import { normalizeWizardSetup, buildWizardView } from '../js/radioWizardPanel.js
 import { assignmentModel, presetModel, setKnob, setKnobStep } from '../js/radioWizardKnobs.js';
 import { buildAvatarModel } from '../js/radioAvatar.js';
 import { renderAvatarSvg } from '../js/radioAvatarSvg.js';
-import { modeGroups, editKey, openControl, applyControl, applyLoaded, presetChangesOf, presetToCustom, presetEditVerdict, withPresetChanges } from '../js/radioWizardEdit.js';
+import { modeGroups, editKey, openControl, applyControl, applyLoaded, presetToCustom, presetEditVerdict } from '../js/radioWizardEdit.js';
+import { presetChangesOf, withPresetChanges } from '../js/radioWizardCustom.js';
 import { TEXTS } from './helpers/avatarCheck.mjs';
 import { stageCells } from './helpers/stageCells.mjs';
 

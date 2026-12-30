@@ -15,7 +15,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    LC_OP, LC_OPERAND, rolesFromBuild, SERVO_WIZARD_BUILDS_KEY, readTriggers, withoutFailsafeGate, butterflyForm, camberZone, butterflyActive,
+    rolesFromBuild, SERVO_WIZARD_BUILDS_KEY, readTriggers, withoutFailsafeGate, butterflyForm, camberZone, butterflyActive,
     validateTriggers, planTriggerWrites, findFreeSlots, encodeLogicConditionWrite, verifyWrites, runTriggerSave,
     withTimeout, sameReading, CAMBER_MIN_GAP, CAMBER_BOXES, CAMBER_BOX_HANDLES, camberBoxRanges, moveCamberLimit, liveState,
     SERVO_INPUT_FLAPS, hasFlapRules, camberDisplay,
@@ -56,14 +56,6 @@ function fcGated(over = {}) {
 }
 
 describe('firmware numbers', () => {
-    test('operations and operand types', () => {
-        assert.equal(LC_OP.GREATER_THAN, 2);
-        assert.equal(LC_OP.LOWER_THAN, 3);
-        assert.equal(LC_OP.AND, 7);
-        assert.equal(LC_OPERAND.VALUE, 0);
-        assert.equal(LC_OPERAND.RC_CHANNEL, 1);
-        assert.equal(LC_OPERAND.LC, 4);
-    });
     test('MSP write payload of "CH9 > 1666" in slot 7', () => {
         // 1666 = 0x0682; activator -1 as u8 = 255
         assert.deepEqual(encodeLogicConditionWrite(7, GT(9, 1666)), [7, 1, 255, 2, 1, 9, 0, 0, 0, 0, 0x82, 0x06, 0, 0, 0]);

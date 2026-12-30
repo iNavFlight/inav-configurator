@@ -19,7 +19,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { pathFor, normalizeRoot, backupDirName, classifyFsError } from './radioSdPlatform.js';
-import { sha256, fail, createExclusive, freshBackupDir, writeNewFile, writeFailCode, readSounds, writeMissing } from './radioFiles.js';
+import { sha256, fail, createExclusive, freshBackupDir, copyVerified, entryOf, writeNewFile, writeFailCode, readSounds, writeMissing } from './radioFiles.js';
 
 const MODEL_FILE = /^model\d{2}\.bin$/i;
 const FILE_MAX = 1024 * 1024;
@@ -34,11 +34,6 @@ export function createEthosStorage(deps) {
     const nonce = deps.nonce || (() => randomBytes(6).toString('hex'));
     const exclusive = createExclusive();
 
-    async function entryOf(dir, name) {
-        const list = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
-        return list.find((e) => e.name.toLowerCase() === name) || null;
-    }
-
     // { ok, root, modelsDir, modelsName, radioBin } or { ok: false, code }
     async function locate(rawRoot) {
         if (typeof rawRoot !== 'string' || rawRoot === '' || !P.isAbsolute(rawRoot)) return fail('NOT_ABSOLUTE');
@@ -48,9 +43,9 @@ export function createEthosStorage(deps) {
         } catch {
             return fail('NOT_FOUND', { root });
         }
-        const radio = await entryOf(root, 'radio.bin');
+        const radio = await entryOf(fs, root, 'radio.bin');
         if (!radio || !radio.isFile()) return fail('NO_RADIO_BIN', { root });
-        const models = await entryOf(root, 'models');
+        const models = await entryOf(fs, root, 'models');
         if (!models || !models.isDirectory()) return fail('NO_MODELS_DIR', { root });
         return { ok: true, root, modelsDir: P.join(root, models.name), modelsName: models.name, radioBin: P.join(root, radio.name) };
     }
@@ -93,31 +88,17 @@ export function createEthosStorage(deps) {
         }
     }
 
-    // Copies the model files and radio.bin into a new backup folder, reads both sides back, writes manifest.json:
+    // Copies the model files and radio.bin into a new backup folder (copyVerified()):
     // { ok, dir, files, bytes } or a failure (nothing usable as a backup then)
     async function backupOf(loc, files, identity, target) {
         let dir = null;
         try {
             dir = await freshBackupDir(fs, P, deps.getBackupRoot(), backupDirName(now(), `ethos-${target}`));
-            const manifest = [];
-            for (const f of files) {
-                const data = await readSmall(f.abs);
-                const dest = P.join(dir, ...f.rel.split('/'));
-                await fs.mkdir(P.dirname(dest), { recursive: true });
-                await fs.writeFile(dest, data, { flag: 'wx' });
-                manifest.push({ rel: f.rel, size: data.length, sha256: sha256(data) });
-            }
-            for (let i = 0; i < files.length; i++) {
-                const copy = await fs.readFile(P.join(dir, ...files[i].rel.split('/')));
-                const again = await readSmall(files[i].abs);
-                if (sha256(copy) !== manifest[i].sha256 || sha256(again) !== manifest[i].sha256) {
-                    return fail('BACKUP_VERIFY_FAILED', { root: loc.root, dir, rel: files[i].rel, stage: 'backup' });
-                }
-            }
-            await fs.writeFile(P.join(dir, 'manifest.json'), JSON.stringify({
-                created: now().toISOString(), source: loc.root, target, identity, files: manifest,
-            }, null, 2), { flag: 'wx' });
-            return { ok: true, dir, files: manifest.length, bytes: manifest.reduce((sum, m) => sum + m.size, 0) };
+            const copied = await copyVerified(fs, P, {
+                dir, files, read: readSmall, about: () => ({ created: now().toISOString(), source: loc.root, target, identity }),
+            });
+            if (copied.differs) return fail('BACKUP_VERIFY_FAILED', { root: loc.root, dir, rel: copied.differs, stage: 'backup' });
+            return { ok: true, dir, ...copied };
         } catch (err) {
             return fail(classifyFsError(err), { root: loc.root, dir, message: err.message, stage: 'backup' });
         }

@@ -351,7 +351,7 @@ function route(from, target, shapes, others, gutterX, minY, known, level) {
 
 // boxes: [{ side, h, ex, ey, shapes }] (ex, ey = middle of the symbol). Sets x, y and path (points
 // of the leader from the box to the symbol) of each. obstacles: shapes no leader may touch, with
-// owner = name of the box they belong to and text: true for names. column: { left, right } x of the boxes, width.
+// owner = name of the box they belong to and text: true for names. columns: { left, right } x of the boxes, width.
 export function placeCallouts(boxes, { obstacles, columns, width, gap, top, bottom }) {
     const paths = [];
     const shapesFor = (b) => obstacles.filter((s) => s.owner !== b.sw);
@@ -437,8 +437,7 @@ export function placeCallouts(boxes, { obstacles, columns, width, gap, top, bott
             b.y = best.ys[i];
             b.path = best.own.get(b);
         });
-        const sidePaths = best.done;
-        paths.push(...sidePaths);
+        paths.push(...best.done);
     });
     return boxes;
 }

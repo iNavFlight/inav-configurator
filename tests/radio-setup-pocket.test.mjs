@@ -117,7 +117,6 @@ describe('Pocket profile', () => {
 describe('Pocket EdgeTX board', () => {
     test('schema 128x64, name lengths, 60 slots, no custom switches', () => {
         assert.deepEqual({ ...EDGETX_BOARDS.pocket }, {
-            schema: 'radio/src/storage/yaml/yaml_datastructs_128x64.cpp',
             modelNameMax: 10, channelNameMax: 4, storage: 'slots', slots: 60,
             // EdgeTX v2.12.6 yaml_datastructs_128x64.cpp: flight mode name 6, timer name 3 characters, 6 trims per mode
             flightModeNameMax: 6, timerNameMax: 3, trimsPerFlightMode: 6,

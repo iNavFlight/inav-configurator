@@ -3,7 +3,7 @@
 // Findings for a wizard proposal. Each finding: { level: 'error' | 'warn' | 'info', code, text }.
 // Pure, no DOM/FC dependencies.
 
-import { BOX, modeById, LATCH_REQUIRED } from './modes.js';
+import { BOX, modeById, modeName as name, LATCH_REQUIRED } from './modes.js';
 import { isLatching, isSwitch } from './templates.js';
 import {
     positionMicros, positionRanges, MIN_MARGIN_US, CHANNEL_RANGE_MIN, CHANNEL_RANGE_MAX,
@@ -16,11 +16,6 @@ import { reservedUsers, softOnly } from './reserved.js';
 const CORE_MODE_IDS = Object.freeze([BOX.ARM, BOX.NAV_RTH, BOX.ANGLE, BOX.MANUAL]);
 
 const PROBLEM_LEVEL = Object.freeze({ STAGE_ON_CORE: 'warn' });
-
-function name(id) {
-    const m = modeById(id);
-    return m ? m.name : `box #${id}`;
-}
 
 function overlaps(a, b) {
     return a.range.start < b.range.end && b.range.start < a.range.end;

@@ -20,13 +20,12 @@ import {
     linuxWholeDisk, ejectSteps, UDISKSCTL_PATHS, backupDirName, planBackup, BACKUP_DIRS,
     isModelFileName, modelTargetName, classifyFsError, DARWIN_VOLUMES,
 } from './radioSdPlatform.js';
-import { sha256, fail, createExclusive, freshBackupDir, writeNewFile, writeFailCode, readSounds, writeMissing } from './radioFiles.js';
+import { sha256, fail, createExclusive, freshBackupDir, copyVerified, entryOf, exists, writeNewFile, writeFailCode, readSounds, writeMissing } from './radioFiles.js';
 import { parseRadioYaml } from '../radioSetup/radioSd.js';
 import { VOICES, modelSounds, soundLanguage } from '../radioSetup/voices.js';
 import { EDGETX_FILE_MAX, modelNameFromHead } from '../radioSetup/edgetxRead.js';
 
 const RADIO_YML_MAX = 1024 * 1024;
-const MODEL_MAX = 512 * 1024;
 const WALK_DEPTH = 4;
 const NAME_BYTES = 4096;             // header.name stands at the beginning of a model file
 const NAMES_MAX = 500;               // further files are listed without their name
@@ -55,23 +54,12 @@ export function createRadioSd(deps) {
     const verifiedBackups = new Map();
     const exclusive = createExclusive();
 
-    async function entryOf(dir, name) {
-        let list;
-        try {
-            list = await fs.readdir(dir, { withFileTypes: true });
-        } catch {
-            return null;
-        }
-        const lower = name.toLowerCase();
-        return list.find((e) => e.name.toLowerCase() === lower) || null;
-    }
-
     // FAT is case-insensitive; look the names up instead of assuming their case.
     async function layoutOf(root) {
-        const radio = await entryOf(root, 'RADIO');
-        const models = await entryOf(root, 'MODELS');
+        const radio = await entryOf(fs, root, 'RADIO');
+        const models = await entryOf(fs, root, 'MODELS');
         const radioDir = radio && radio.isDirectory() ? P.join(root, radio.name) : null;
-        const yml = radioDir ? await entryOf(radioDir, 'radio.yml') : null;
+        const yml = radioDir ? await entryOf(fs, radioDir, 'radio.yml') : null;
         return {
             radioDir,
             radioYml: yml && yml.isFile() ? P.join(radioDir, yml.name) : null,
@@ -260,8 +248,7 @@ export function createRadioSd(deps) {
         }
     }
 
-    // Copies RADIO/ and MODELS/ into a new folder below the backup root, reads source and copy
-    // back and compares them, writes manifest.json. expectedRadioHash: radioHash of the inspect the
+    // Copies RADIO/ and MODELS/ into a new folder below the backup root (copyVerified()). expectedRadioHash: radioHash of the inspect the
     // pilot confirmed (another card -> CARD_CHANGED, nothing copied).
     async function backup(rawRoot, { board, expectedRadioHash } = {}) {
         return exclusive(async () => {
@@ -280,46 +267,22 @@ export function createRadioSd(deps) {
                 if (!plan.ok) return fail(plan.code, { root: loc.root });
 
                 dir = await freshBackupDir(fs, P, deps.getBackupRoot(), backupDirName(now(), board));
-                const manifest = [];
-                for (const f of files) {
-                    const data = await fs.readFile(f.abs);
-                    const dest = P.join(dir, ...f.rel.split('/'));
-                    await fs.mkdir(P.dirname(dest), { recursive: true });
-                    await fs.writeFile(dest, data, { flag: 'wx' });
-                    manifest.push({ rel: f.rel, size: data.length, sha256: sha256(data) });
-                }
-                // Read back: the copy must equal what was read, and the card must still hold it.
-                for (let i = 0; i < files.length; i++) {
-                    const copy = await fs.readFile(P.join(dir, ...files[i].rel.split('/')));
-                    const again = await fs.readFile(files[i].abs);
-                    if (sha256(copy) !== manifest[i].sha256 || sha256(again) !== manifest[i].sha256) {
-                        return fail('BACKUP_VERIFY_FAILED', { root: loc.root, dir, rel: files[i].rel });
-                    }
-                }
-                const bytes = manifest.reduce((sum, m) => sum + m.size, 0);
-                await fs.writeFile(P.join(dir, 'manifest.json'), JSON.stringify({
-                    created: now().toISOString(), source: loc.root, board: board || null, radioHash: radio.hash, files: manifest,
-                }, null, 2), { flag: 'wx' });
+                const copied = await copyVerified(fs, P, {
+                    dir, files, read: (file) => fs.readFile(file),
+                    about: () => ({ created: now().toISOString(), source: loc.root, board: board || null, radioHash: radio.hash }),
+                });
+                if (copied.differs) return fail('BACKUP_VERIFY_FAILED', { root: loc.root, dir, rel: copied.differs });
                 verifiedBackups.set(dir, { root: loc.root, radioHash: radio.hash });
-                return { ok: true, root: loc.root, dir, files: manifest.length, bytes };
+                return { ok: true, root: loc.root, dir, ...copied };
             } catch (err) {
                 return fail(classifyFsError(err), { root: loc.root, dir, message: err.message, stage: 'backup' });
             }
         });
     }
 
-    async function exists(p) {
-        try {
-            await fs.lstat(p);
-            return true;
-        } catch {
-            return false;
-        }
-    }
-
     // Folder dir/name, created when missing
     async function folderIn(dir, name) {
-        const found = await entryOf(dir, name);
+        const found = await entryOf(fs, dir, name);
         if (found && !found.isDirectory()) throw new Error(`${name} is not a folder`);
         if (found) return P.join(dir, found.name);
         const made = P.join(dir, name);
@@ -347,7 +310,7 @@ export function createRadioSd(deps) {
         return exclusive(async () => {
             const name = modelTargetName(rel);
             if (!name) return fail('BAD_TARGET');
-            if (typeof text !== 'string' || text.length === 0 || text.length > MODEL_MAX) return fail('BAD_CONTENT');
+            if (typeof text !== 'string' || text.length === 0 || text.length > EDGETX_FILE_MAX) return fail('BAD_CONTENT');
             const loc = await locate(rawRoot);
             if (!loc.ok) return loc;
             const proof = verifiedBackups.get(backupDir);
@@ -372,7 +335,7 @@ export function createRadioSd(deps) {
 
     async function firstExisting(paths) {
         for (const p of paths) {
-            if (await exists(p)) return p;
+            if (await exists(fs, p)) return p;
         }
         return null;
     }
@@ -390,7 +353,7 @@ export function createRadioSd(deps) {
                 try {
                     const dev = P.basename(await fs.realpath(target.device));
                     const sys = await fs.realpath(`/sys/class/block/${dev}`);
-                    tools.wholeDisk = linuxWholeDisk(sys, await exists(P.join(sys, 'partition')));
+                    tools.wholeDisk = linuxWholeDisk(sys, await exists(fs, P.join(sys, 'partition')));
                     target.device = `/dev/${dev}`;
                 } catch {
                     tools.wholeDisk = null;
@@ -415,7 +378,7 @@ export function createRadioSd(deps) {
             const probe = marker || root;
             let gone = false;
             for (let i = 0; i <= ejectPolls; i++) {
-                if (!(await exists(probe))) {
+                if (!(await exists(fs, probe))) {
                     gone = true;
                     break;
                 }

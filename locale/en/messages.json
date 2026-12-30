@@ -2371,17 +2371,11 @@
     "auxiliaryGliderHelp_butterfly": {
         "message": "Butterfly brake: flaps go down and ailerons up while the channel is in this range. It is only on or off: a slider does not open it step by step. It needs its own channel, never the arming channel. It does not cut the throttle and does not land by itself. In failsafe it switches off by itself."
     },
-    "auxiliaryGliderCamber": {
-        "message": "Camber"
-    },
     "auxiliaryGliderNoFailsafeGate": {
         "message": "Click Save once: these switches do not switch off in failsafe yet. They come from an older Servo Wizard, Save adds it."
     },
     "auxiliaryGliderFlapsHint": {
         "message": "This aircraft has flaps. Camber (Speed, Neutral, Thermal) and Butterfly come with the Servo Wizard: once it has set up the flaps, they appear here."
-    },
-    "auxiliaryGliderButterfly": {
-        "message": "Butterfly"
     },
     "auxiliaryGliderReadFailed": {
         "message": "Camber / Butterfly: the logic conditions could not be read from the flight controller. Nothing is shown and nothing is written; open the tab again."
@@ -2511,9 +2505,6 @@
     },
     "auxiliaryRadioWizardVideoLock_disconnected": {
         "message": "No connection to the flight controller."
-    },
-    "auxiliaryRadioWizardVideoLock_noOsd": {
-        "message": "This flight controller has no OSD."
     },
     "auxiliaryRadioWizardVideoLock_osdFeatureOff": {
         "message": "The OSD feature is off (Configuration tab)."
@@ -2821,9 +2812,6 @@
     "auxiliaryRadioWizardEthosConfirm": {
         "message": "The model was made with the Ethos simulator and checked there: in every switch position it sends a value that switches the modes this wizard sets on the flight controller. Back up the radio's models and write it, with the announcements it needs that are not on the radio yet?"
     },
-    "auxiliaryRadioWizardEthosRowRadio": {
-        "message": "Radio"
-    },
     "auxiliaryRadioWizardEthosRowCheck": {
         "message": "Checked"
     },
@@ -3037,9 +3025,6 @@
     "auxiliaryRadioWizardRadioCore_NO_STAB": {
         "message": "Stabilisation needs a 3-position switch of its own."
     },
-    "auxiliaryRadioWizardRadioCore_NO_RTH": {
-        "message": "RTH needs a latching switch of its own."
-    },
     "auxiliaryRadioWizardRadioCore_FAMILY": {
         "message": "Choose the model file schema for the board $1."
     },
@@ -3054,9 +3039,6 @@
     },
     "auxiliaryRadioWizardRadioElement_GONE": {
         "message": "The control is no longer there."
-    },
-    "auxiliaryRadioWizardRadioElementName": {
-        "message": "Name"
     },
     "auxiliaryRadioWizardRadioElementTypeHelp": {
         "message": "How this control works. \"Momentary\" springs back when you let go, \"latching\" stays. A wrong type gives wrong positions, so try it on your radio first. The name should be the one printed on the radio. Changing it here does not change the settings of the radio."
@@ -3528,9 +3510,6 @@
     },
     "auxiliaryRadioCompareReason_TOO_COMPLEX": {
         "message": "too many combinations"
-    },
-    "auxiliaryRadioWizardAvatar": {
-        "message": "Transmitter"
     },
     "auxiliaryRadioWizardKnobSteps": {
         "message": "$1 steps"

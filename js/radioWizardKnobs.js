@@ -5,7 +5,7 @@
 // MSP. Channels, steps and limits: js/radioSetup/knobs.js.
 
 import {
-    TEMPLATES, PROFILES, PRESET_STAGE, FIRST_AUX_CHANNEL, RC_CHANNEL_COUNT, KNOB_STEP_COUNTS, modeById, toFcModeRanges,
+    TEMPLATES, PROFILES, PRESET_STAGE, FIRST_AUX_CHANNEL, RC_CHANNEL_COUNT, KNOB_STEP_COUNTS, modeById, modeName, toFcModeRanges,
     FIRST_FREE_CHANNEL, FIRST_KNOB_CHANNEL, isKnobChannel, isKnobMode, knobLayout, planKnobs, sanitizeKnobs, presetKnobs, coreSwitches, resolveAssignment, knobArms, BOX,
     reservedEntries, hardEntries, blockedChannels, coreReservedFinding, reservedNotes, softOnly,
 } from './radioSetup/index.js';
@@ -350,7 +350,7 @@ export function checkStoredRanges({ edgetx, plan, storedRanges, knownIds = [], k
             const stored = storedRanges.filter((r) => r.range.start < r.range.end && r.auxChannelIndex + FIRST_AUX_CHANNEL === k.channel);
             const report = (code, key, ids) => {
                 if (!ids.length) return;
-                const names = [...new Set(ids)].map((id) => (modeById(id) ? modeById(id).name : `box #${id}`)).join(', ');
+                const names = [...new Set(ids)].map(modeName).join(', ');
                 findings.push({
                     level: 'error', code, text: `${k.sw} would switch ${names}: stored on CH${k.channel} of the flight controller`,
                     i18n: { key, params: [k.sw, names, String(k.channel)] },

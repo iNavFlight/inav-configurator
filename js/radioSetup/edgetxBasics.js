@@ -116,7 +116,8 @@
 // disarms in the same pass. Powered on in the step nothing primes, neither does lowering the throttle in it. After an
 // unexpected shutdown in flight a knob within STEP_MARGIN of a border has to be moved into its step again (5 s window).
 
-import { BOX, ACRO, modeById } from './modes.js';
+import { BOX, ACRO, modeName } from './modes.js';
+import { CHANNEL_RANGE_MIN, CHANNEL_RANGE_MAX } from './ranges.js';
 import { findElement } from './templates.js';
 import { cellModes } from './radioSetup.js';
 import { INDENT } from './edgetxRead.js';
@@ -130,9 +131,6 @@ export const STICK_TRIMS = 4;                     // trim indices 0-3 = the four
 export const REARM_WINDOW = 50;                   // 0.1 s ticks: 5 s, INAV's window (fc_core.c:573-594)
 export const STEP_MARGIN = 5;                     // % of the travel (-100..+100) an ARM step is narrower for arming
 export const ARM_STEP_DELAY = 5;                  // 0.1 s: how long the element stands in the ARM step before it arms
-
-const RANGE_MIN = 900;
-const RANGE_MAX = 2100;
 
 // Percent of a channel (logical switch threshold) at the INAV pulse width us: EdgeTX output v gives
 // 1500 + v / 2 us over CRSF (elrs.js edgetxToCrsf, crsfToInavMicros), v = percent x 1024 / 100.
@@ -192,7 +190,7 @@ const positionPercent = (element, pos) => (element.type === '3pos' ? (pos - 1) *
 // name (call it once, with arm only). lock: { on, thrLow, fell },
 // the ARM switch position (with a pair: "both pressed", with a step: outer) and the logical switches "throttle down" and "re-arm window" for
 // the button chain of the presets (null without arm lock). tuning: the switch "tuning on" (null without tuning). Lines of
-// the blocks: basicsLines().
+// the blocks: keyedBlock(), flightModeLines().
 export function basics({ template, board, cells, ranges, logical, position, throttle = 'Thr', tuning = null, pair = null, step = null, windows = new Map() }) {
     const findings = [];
     const add = (entry) => `L${logical.push(entry)}`;
@@ -219,9 +217,9 @@ export function basics({ template, board, cells, ranges, logical, position, thro
                 const known = windows.get([channel, s, e].join());
                 if (known) { parts.push(known); return; }
                 const src = `ch(${channel - 1})`;
-                if (s <= RANGE_MIN && e >= RANGE_MAX) parts.push('ON');
-                else if (s <= RANGE_MIN) parts.push(ls('FUNC_VNEG', `${src},${channelPercent(e)}`));
-                else if (e >= RANGE_MAX) parts.push(ls('FUNC_VPOS', `${src},${channelPercent(s)}`));
+                if (s <= CHANNEL_RANGE_MIN && e >= CHANNEL_RANGE_MAX) parts.push('ON');
+                else if (s <= CHANNEL_RANGE_MIN) parts.push(ls('FUNC_VNEG', `${src},${channelPercent(e)}`));
+                else if (e >= CHANNEL_RANGE_MAX) parts.push(ls('FUNC_VPOS', `${src},${channelPercent(s)}`));
                 else parts.push(ls('FUNC_VPOS', `${src},${channelPercent(s)}`, ls('FUNC_VNEG', `${src},${channelPercent(e)}`)));
             });
         });
@@ -267,9 +265,8 @@ export function basics({ template, board, cells, ranges, logical, position, thro
             const both = ls('FUNC_AND', `${pair[0]},${pair[1]}`);
             const ready = ls('FUNC_AND', `!${both},${ok}`);
             const primed = ls('FUNC_STICKY', `${ready},!${ok}`);
-            const primeAnyAt = logical.length;          // its def names rescue, which gets its number below
-            const primeAny = ls('FUNC_OR', '');
-            const go = ls('FUNC_AND', `${both},${primeAny}`);
+            const primeAny = later('FUNC_OR', (rescue) => `${primed},${rescue}`);
+            const go = ls('FUNC_AND', `${both},${primeAny.name}`);
             armed = ls('FUNC_STICKY', `${go},${both}`);
             arm = { channel: armRange.channel, mix: null };
             const run = ls('FUNC_VPOS', `${throttle},${THROTTLE_RUN_PERCENT}`);
@@ -277,7 +274,7 @@ export function basics({ template, board, cells, ranges, logical, position, thro
             addTimer(flying);
             const fell = ls('FUNC_AND', `${flying},!${armed}`, null, REARM_WINDOW);
             const rescue = ls('FUNC_STICKY', `${ls('FUNC_AND', `!${both},${fell}`)},!${fell}`);
-            logical[primeAnyAt][1][1] = `"${primed},${rescue}"`;
+            primeAny.set(rescue);
             lock = { on: both, thrLow, fell };
         }
     } else if (step && armRange) {
@@ -332,7 +329,7 @@ export function basics({ template, board, cells, ranges, logical, position, thro
         // the disarm position is one with a mode only when the switch has no free one (warningPosition)
         const disarmCell = cells[armAt[0].sw][disarmPos];
         if (occupied(disarmCell)) {
-            const names = cellModes(disarmCell.value).map((id) => (modeById(id) || { name: `box #${id}` }).name).join(', ') || 'ACRO';
+            const names = cellModes(disarmCell.value).map(modeName).join(', ') || 'ACRO';
             findings.push({ level: 'warn', code: 'ARM_LOCK_DISARM_MODE', text: `While the arm lock holds ARM back, ${armAt[0].sw} sends its ${warnName(armElement, disarmPos)} position: ${names} is on then. Give ${armAt[0].sw} a position without a mode` });
         }
     }
@@ -391,10 +388,11 @@ function radioTrims(template, board) {
     return Array.from({ length: count }, (_, i) => i);
 }
 
-// YAML lines of the blocks, in the layout of edgetxModel.js (yaml_tree_walker.cpp)
-export function timersLines(timers) {
-    if (!timers.length) return [];
-    return ['timers:', ...timers.flatMap((kv, i) => [`${INDENT}${i}:`, ...kv.map(([k, v]) => `${INDENT}${INDENT}${k}: ${v}`)])];
+// YAML lines of a block in the layout of the yaml writer (yaml_tree_walker.cpp): entries [key, [[name, value], ...]]; none
+// without entries
+export function keyedBlock(key, entries) {
+    const lines = [...entries].flatMap(([k, values]) => [`${INDENT}${k}:`, ...values.map(([name, value]) => `${INDENT}${INDENT}${name}: ${value}`)]);
+    return lines.length ? [`${key}:`, ...lines] : [];
 }
 
 export function flightModeLines(flightModes) {
@@ -411,11 +409,6 @@ export function flightModeLines(flightModes) {
         if (fm.swtch) lines.push(`${I2}swtch: "${fm.swtch}"`);
     });
     return lines;
-}
-
-export function switchWarningLines(switchWarning) {
-    if (!switchWarning.length) return [];
-    return ['switchWarning:', ...switchWarning.flatMap(([sw, pos]) => [`${INDENT}${sw}:`, `${INDENT}${INDENT}pos: ${pos}`])];
 }
 
 // Keys of the blocks for checkSchemaKeys (presets.js)

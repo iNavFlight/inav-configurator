@@ -1,7 +1,7 @@
 'use strict';
 
-// Avatar drawings of the transmitters in the dropdown (radios.js RADIOS and ETHOS_RADIOS), one file per row: its id with
-// '+' written as '_'. Pure data in units of 1 % of the housing width, drawn by js/radioAvatarSvg.js.
+// Avatar drawings of the transmitters in the dropdown (radios.js RADIOS and ETHOS_RADIOS), one file per housing: the id of
+// its row with '+' written as '_'. Pure data in units of 1 % of the housing width, drawn by js/radioAvatarSvg.js.
 // null = not drawn yet. Own simplified line drawings, no logos, lettering or brand ornaments.
 //
 //   source    where shape and places come from
@@ -36,7 +36,6 @@
 import r_n14 from './n14.js';
 import r_f16 from './f16.js';
 import r_el18 from './el18.js';
-import r_nv14 from './nv14.js';
 import r_pa01 from './pa01.js';
 import r_pl18 from './pl18.js';
 import r_pl18ev from './pl18ev.js';
@@ -47,7 +46,6 @@ import r_x12s from './x12s.js';
 import r_xlites from './xlites.js';
 import r_x7 from './x7.js';
 import r_x9lite from './x9lite.js';
-import r_x9lites from './x9lites.js';
 import r_x9d from './x9d.js';
 import r_x9d_2019 from './x9d_2019.js';
 import r_x9e from './x9e.js';
@@ -59,13 +57,11 @@ import r_c14 from './c14.js';
 import r_bumblebee from './bumblebee.js';
 import r_tpro from './tpro.js';
 import r_tpros from './tpros.js';
-import r_tprov2 from './tprov2.js';
 import r_t12 from './t12.js';
 import r_t12max from './t12max.js';
 import r_t14 from './t14.js';
 import r_t15 from './t15.js';
 import r_t15pro from './t15pro.js';
-import r_t15h7 from './t15h7.js';
 import r_t16 from './t16.js';
 import r_t18h7 from './t18h7.js';
 import r_t20 from './t20.js';
@@ -81,7 +77,6 @@ import r_tx16smk3 from './tx16smk3.js';
 import r_zorro from './zorro.js';
 import r_x18 from './x18.js';
 import r_x20pro from './x20pro.js';
-import r_x20proaw from './x20proaw.js';
 import r_x20 from './x20.js';
 import r_x20r from './x20r.js';
 import r_xe from './xe.js';
@@ -94,6 +89,44 @@ import { deepFreeze } from '../util.js';
 // The TX15 with 3-position switches for its shoulder buttons: SE is no push button there
 const { form: _button, ...tx15Lever } = r_tx15.controls.SE;
 const r_tx15_3pos = { ...r_tx15, controls: { ...r_tx15.controls, SE: tx15Lever } };
+
+// Rows with the housing and places of another one
+const r_nv14 = {
+    ...r_el18,
+    source: 'Front and the four rear levers from the labelled front and back figures of the NV14 manual, shape of the shoulder from photos from above and from the side (oscarliang.com). SE to SH sit under the two rear blocks and point towards the grips; their depth is an estimate. The two trims are mini joysticks. VRA = P1 and VRB = P2 after EdgeTX targets/pl18/hal.h.',
+};
+const r_t15h7 = {
+    ...r_t15,
+    source: 'Housing and places of the Jumper T15: EdgeTX describes this target as a radio identical to the T15 with another processor (pull request 7851), no photo of it was found. The controls themselves are those of the T15 by EdgeTX v2.12.6 (util/hw_defs/switch_config.py:453-467, targets/t15h7/hal.h), so they count as verified; only the places are taken from the T15. T15 read by eye from the maker\'s product photo and overview figure (jumper-rc.com), names as printed there.',
+};
+const r_x20proaw = {
+    ...r_x20pro,
+    source: 'The drawing of the X20 Pro (x20pro.js): the Pro AW has the same places with other caps and side sliders. SG is a latching 2-position switch, as the Ethos 26.2.1 simulator of the X20PROAW target configures it. Front read by eye from the maker\'s straight product photo of the X20 Pro (frsky-rc.com); names as printed on the radio and in the labelled figures of the X20 Pro manual, SI, SJ, SK and SL from its back figure (SWI, SWJ, SK, SL), mirrored to the pilot\'s view. Shoulder from the perspective figure of the manual and the X20 of the same case family, depth of SE to SH about a tenth uncertain. Assumed: the numbering of SW1 to SW6. Screen tower shortened by half a unit, shoulder depth enlarged for the symbols.',
+};
+const r_x9lites = {
+    ...r_x9lite,
+    source: 'Front read by eye from the labelled figure of the maker\'s X9 Lite / X9 Lite S manual, checked against the maker\'s front photo of the S (frsky-rc.com); names from the same figure. Shoulder: SD and SE as on the X9 Lite, the push buttons SF and SG behind them from the rear figure of the manual and the maker\'s photo of the right side, the left side mirrored. Antenna shortened on the shoulder, shoulder depth enlarged for the symbols.',
+    controls: {
+        ...r_x9lite.controls,
+        SF: { face: 'top', x: 8.1, y: 19.1, basis: 'manual' },
+        SG: { face: 'top', x: 91.9, y: 19.1, basis: 'photo' },
+    },
+};
+// Function buttons where the T-Pro S has bars, the first three details of its front
+const r_tprov2 = {
+    ...r_tpros,
+    source: 'Front from the maker\'s photo (jumper-rc.com) on the housing of the T-Pro S, which it shares; the order on the shoulder from the maker\'s rear photo, the exact places from the T-Pro S. The antenna covers the wheels and part of the latching bars: their depth is estimated after the T-Pro. Which EdgeTX letter belongs to the left and which to the right is assumed (nothing printed on the radio, no letters in the manual), also the count of the six buttons.',
+    front: { ...r_tpros.front, details: r_tpros.front.details.slice(3) },
+    controls: {
+        ...r_tpros.controls,
+        SW1: { face: 'front', x: 34, y: 6.6, verified: false, basis: 'photo' },
+        SW2: { face: 'front', x: 40.4, y: 6.6, basis: 'photo' },
+        SW3: { face: 'front', x: 46.8, y: 6.6, basis: 'photo' },
+        SW4: { face: 'front', x: 53.2, y: 6.6, basis: 'photo' },
+        SW5: { face: 'front', x: 59.6, y: 6.6, basis: 'photo' },
+        SW6: { face: 'front', x: 66, y: 6.6, basis: 'photo' },
+    },
+};
 
 export const RADIO_DRAWINGS = deepFreeze({
     n14: r_n14,

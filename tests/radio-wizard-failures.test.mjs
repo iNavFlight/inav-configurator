@@ -102,7 +102,7 @@ describe('what the tab reads on its own', () => {
             loadRadioWizardOsd: { FC, radioWizardOsd: null, readRadioWizardOsdLayouts: async () => null, renderRadioWizard: boom },
         };
         for (const [name, scope] of Object.entries(reads)) {
-            const { seen, api } = tab([name], name, scope);
+            const { seen, api } = tab(['keepRadioWizardRead', name], name, scope);
             api(boom);
             await settle();
             assert.deepEqual([seen.log, seen.console, seen.open.length], [[LINE], ['render'], 0], name);
@@ -113,7 +113,7 @@ describe('what the tab reads on its own', () => {
 describe('settings and OSD layouts the tab reads on its own', () => {
     const LINE = `auxiliaryRadioWizard: ${FAILED}`;
     const read = async (name, state, getSetting, more = {}) => {
-        const { seen, api } = tab([name], `{ run: ${name}, now: () => ${state} }`, { FC: { CONFIG: {} }, [state]: null, mspHelper: { getSetting }, armingOf, renderRadioWizard: () => {}, ...more });
+        const { seen, api } = tab(['keepRadioWizardRead', name], `{ run: ${name}, now: () => ${state} }`, { FC: { CONFIG: {} }, [state]: null, mspHelper: { getSetting }, armingOf, renderRadioWizard: () => {}, ...more });
         api.run();
         await settle();
         return [api.now(), seen.log, seen.open.length];

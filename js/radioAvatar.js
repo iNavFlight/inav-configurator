@@ -23,8 +23,6 @@ export const LIVE_OK = 'ok';
 export const LIVE_OUT_OF_RANGE = 'outOfRange';
 export const LIVE_NO_SIGNAL = 'noSignal';
 
-const KINDS = Object.freeze({ pot: 'pot', slider: 'slider' });
-
 // Plausible values of a proportional channel, the span of the mode ranges.
 const PROPORTIONAL_EDGES = Object.freeze([CHANNEL_RANGE_MIN, CHANNEL_RANGE_MAX]);
 // The two halves of an ARM channel the arm lock drives: disarmed, armed
@@ -187,7 +185,7 @@ export function buildAvatarModel(view, {
         const out = {
             name: element.name,
             type: element.type,
-            kind: isSwitch(element) ? 'switch' : (KINDS[element.type] || 'other'),
+            kind: isSwitch(element) ? 'switch' : element.type,
             place,
             unverified,
             verifyNote: unverified ? (element.verifyNote || '') : '',
@@ -348,27 +346,24 @@ export function avatarLiveState(model, { channels = [], activeChannels = 0, isMo
     const out = {};
     const delivered = Number.isInteger(activeChannels) && activeChannels > 0 ? activeChannels : 0;
     model.elements.forEach((element) => {
+        const put = (signal, us = null, pos = null, state = null, modes = []) => { out[element.name] = { signal, us, pos, state, modes }; };
         if (!element.channel || (model.readOnly && element.kind === 'switch')) return;
         if ((element.positions || []).some((p) => p.pair)) return;
         if (element.channel > delivered) {
-            out[element.name] = { signal: LIVE_NO_SIGNAL, us: null, pos: null, state: null, modes: [] };
+            put(LIVE_NO_SIGNAL);
             return;
         }
         const raw = Array.isArray(channels) ? channels[element.channel - 1] : undefined;
         const us = typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
-        if (element.proportional && positionInEdges(PROPORTIONAL_EDGES, us) !== null) {
-            out[element.name] = { signal: LIVE_OK, us, pos: null, state: null, modes: [] };
-            return;
-        }
         // Only ARM on an element with steps: its channel tells armed (the ARM position) or not (any other one)
         const armed = element.armOnly === undefined ? null : positionInEdges(ARM_EDGES, us);
-        if (armed === 0) {
-            out[element.name] = { signal: LIVE_OK, us, pos: null, state: null, modes: [] };
+        if (armed === 0 || (element.proportional && positionInEdges(PROPORTIONAL_EDGES, us) !== null)) {
+            put(LIVE_OK, us);
             return;
         }
         const pos = armed === 1 ? element.armOnly : positionInEdges(element.edges, us);
         if (pos === null) {
-            out[element.name] = { signal: LIVE_OUT_OF_RANGE, us, pos: null, state: null, modes: [] };
+            put(LIVE_OUT_OF_RANGE, us);
             return;
         }
         const modes = element.positions[pos].modes.map((mode) => {
@@ -378,7 +373,7 @@ export function avatarLiveState(model, { channels = [], activeChannels = 0, isMo
         let state = 'free';
         if (modes.some((m) => m.state === 'on')) state = 'on';
         else if (modes.length > 0) state = 'inRange';
-        out[element.name] = { signal: LIVE_OK, us, pos, state, modes };
+        put(LIVE_OK, us, pos, state, modes);
     });
     return out;
 }
@@ -396,8 +391,7 @@ export function createAvatarLive() {
             last = null;
         },
         detach() {
-            model = null;
-            last = null;
+            this.attach(null);
         },
         get model() {
             return model;

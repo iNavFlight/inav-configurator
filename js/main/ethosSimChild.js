@@ -15,7 +15,7 @@
 //   3. target = base with the keys of patch (name, mixes, logicSwitches, vars, functions); jsonToBin(target, /models/<file>), binToJson back
 //   4. loadModel(<file>): the .bin itself becomes the running model; its JSON
 //   5. steps: switch and analog positions set, trim buttons pressed shortly (taps) or held (trims), the channel outputs read once they hold still
-// Answer: { type: 'result', base, target, readback, running, loaded, bin, outputs, errors } (strings and numbers only, bin
+// Answer: { type: 'result', base, target, readback, running, loaded, bin, outputs, errors, log } (strings and numbers only, bin
 // as bytes) or { type: 'error', message }. Judging happens in the parent (js/radioSetup/ethosModel.js).
 // Everything the firmware hands back (log lines, JSON) is data only: parsed, never run.
 

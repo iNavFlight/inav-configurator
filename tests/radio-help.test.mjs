@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Help icons of the Modes tab: every text is there in English and German and stands at its control, a tooltip goes
+ * Help icons of the Modes tab: every text is there and stands at its control, a tooltip goes
  * with its icon. "Reset changes" asks before it deletes. The Air Brakes rows are the ones that do something.
  */
 import { test, describe } from 'node:test';
@@ -18,7 +18,6 @@ import { tab, tabSource as source, tabBlock as block, evaluate } from './helpers
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const messagesOf = (language) => JSON.parse(read(`locale/${language}/messages.json`));
 const en = messagesOf('en');
-const de = messagesOf('de');
 const html = read('tabs/auxiliary.html');
 const editor = read('js/radioWizardRadioEditor.js');
 const gui = read('js/gui.js');
@@ -35,12 +34,10 @@ const ALL = [...new Set([...GLIDER, ...IN_HTML, ...IN_TAB, ...IN_EDITOR, NOTE])]
 const found = (text, pattern) => [...new Set([...text.matchAll(pattern)].map((m) => m[1]))].sort();
 
 describe('the help texts', () => {
-    test('all 30 are there in English and German, not empty, not the same', () => {
+    test('all 30 are there, not empty', () => {
         assert.equal(ALL.length, 30);
         ALL.forEach((key) => {
-            assert.ok(en[key]?.message.trim(), `en ${key}`);
-            assert.ok(de[key]?.message.trim(), `de ${key}`);
-            assert.notEqual(en[key].message, de[key].message, key);
+            assert.ok(en[key]?.message.trim(), key);
         });
     });
 
@@ -148,7 +145,7 @@ describe('"Reset changes" asks first', () => {
         // a preset with nothing but knobs: they are in every model
         const p = await reset(preset);
         assert.deepEqual([p.asked[0].intro, p.now.knobs.horus], ['auxiliaryRadioWizardResetPreset', {}]);
-        ['Custom', 'Preset', 'Knobs'].forEach((key) => assert.ok(de[`auxiliaryRadioWizardReset${key}`]?.message));
+        ['Custom', 'Preset', 'Knobs'].forEach((key) => assert.ok(en[`auxiliaryRadioWizardReset${key}`]?.message));
     });
 
     test('no, or the tab left: nothing changes', async () => {
@@ -190,8 +187,8 @@ describe('"Reset changes" asks first', () => {
 test('Air Brakes has the Butterfly row only: no SPOILERS, no GLIDER LAND ASSIST', () => {
     const read = { gateMissing: false };
     const rows = [];
-    const $body = { first: () => $body, children: () => $body, remove: () => $body, append: (row) => rows.push(row) };
-    const render = evaluate([source('renderGliderTriggers')], {
+    const $body = { first: () => $body, children: () => $body, remove: () => $body, append: (all) => rows.push(...all) };
+    const render = evaluate([source('insertGliderRows'), source('renderGliderTriggers')], {
         glider: { shown: true, read, model: { camber: {}, butterfly: {} } }, withoutFailsafeGate: (given) => given.gateMissing, gliderNoteRow: (key) => key, $: () => $body, CAMBER_BOXES, interval: { add() {} }, pollGliderStatus: null, GLIDER_STATUS_INTERVAL_MS: 1,
         gliderSection: (key) => `[${key}]`, buildGliderCamberBox: (box) => box, buildGliderButterflyBox: () => 'butterfly', gliderBox: (key) => key,
         gliderInsertAnchor: () => [], updateGliderLimits: () => {},

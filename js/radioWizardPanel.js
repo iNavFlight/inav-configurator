@@ -147,31 +147,20 @@ const storedText = (value) => (typeof value === 'string' ? value.slice(0, CUSTOM
 // Unknown or broken parts fall back to defaults.
 export function normalizeWizardSetup(stored) {
     const state = isObject(stored) ? stored : {};
-    const storedOverrides = isObject(state.overrides) ? state.overrides : {};
-    const storedNames = isObject(state.names) ? state.names : {};
-    const storedSaved = isObject(state.saved) ? state.saved : {};
-    const storedPresetNames = isObject(state.presetNames) ? state.presetNames : {};
-    const storedPresetSaved = isObject(state.presetSaved) ? state.presetSaved : {};
-    const storedPresetChanges = isObject(state.presetChanges) ? state.presetChanges : {};
-    const storedChannels = isObject(state.channels) ? state.channels : {};
     const savedName = (value) => (typeof value === 'string' && value.trim() ? storedText(value) : null);
-    const overrides = {};
-    const names = {};
-    const saved = {};
-    const presetNames = {};
-    const presetSaved = {};
-    const presetChanges = {};
-    const channels = {};
-    Object.keys(TEMPLATES).forEach((id) => {
-        overrides[id] = sanitizeOverrides(TEMPLATES[id], PROFILES[id], storedOverrides[id]);
-        names[id] = storedText(storedNames[id]);
-        saved[id] = savedName(storedSaved[id]);
-        presetNames[id] = storedText(storedPresetNames[id]);
-        presetSaved[id] = savedName(storedPresetSaved[id]);
-        presetChanges[id] = sanitizePresetChanges(id, storedPresetChanges[id]);
-        channels[id] = sanitizeChannelPins(TEMPLATES[id], storedChannels[id]);
-    });
-    return { overrides, names, saved, presetNames, presetSaved, presetChanges, channels };
+    const perRadio = (key, read) => {
+        const own = isObject(state[key]) ? state[key] : {};
+        return Object.fromEntries(Object.keys(TEMPLATES).map((id) => [id, read(own[id], id)]));
+    };
+    return {
+        overrides: perRadio('overrides', (raw, id) => sanitizeOverrides(TEMPLATES[id], PROFILES[id], raw)),
+        names: perRadio('names', storedText),
+        saved: perRadio('saved', savedName),
+        presetNames: perRadio('presetNames', storedText),
+        presetSaved: perRadio('presetSaved', savedName),
+        presetChanges: perRadio('presetChanges', (raw, id) => sanitizePresetChanges(id, raw)),
+        channels: perRadio('channels', (raw, id) => sanitizeChannelPins(TEMPLATES[id], raw)),
+    };
 }
 
 // New overrides with the cell set to the chosen option (encoded as by encodeCell). The choice is

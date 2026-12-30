@@ -1,6 +1,6 @@
 'use strict';
 
-// FrSky Tandem X20 Pro (the Pro AW: x20proaw.js). Format: index.js.
+// FrSky Tandem X20 Pro (the Pro AW: index.js). Format: index.js.
 export default {
     source: 'Front read by eye from the maker\'s straight product photo of the X20 Pro (frsky-rc.com); names as printed on the radio and in the labelled figures of the X20 Pro manual, SI, SJ, SK and SL from its back figure (SWI, SWJ, SK, SL), mirrored to the pilot\'s view. Shoulder from the perspective figure of the manual and the X20 of the same case family, depth of SE to SH about a tenth uncertain. Assumed: the numbering of SW1 to SW6. Screen tower shortened by half a unit, shoulder depth enlarged for the symbols.',
     front: {

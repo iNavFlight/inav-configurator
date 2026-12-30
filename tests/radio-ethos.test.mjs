@@ -40,8 +40,7 @@ import { wizardModelPreset } from '../js/radioWizard.js';
 import { normalizeWizardSetup, planApply } from '../js/radioWizardPanel.js';
 import { assignmentModel, presetModel, checkStoredRanges } from '../js/radioWizardKnobs.js';
 import { presetUsedSwitches } from '../js/radioWizardPreset.js';
-import { normalizeCustomModels, linkCustoms, customModelName, modelChoices, saveCustom, customNameText, lostChanges } from '../js/radioWizardCustom.js';
-import { presetChangesOf } from '../js/radioWizardEdit.js';
+import { normalizeCustomModels, linkCustoms, customModelName, modelChoices, saveCustom, customNameText, lostChanges, presetChangesOf } from '../js/radioWizardCustom.js';
 import { logicConditionChannelUses, triggerRcChannels } from '../js/gliderTriggers.js';
 import {
     MODEL_FILE_FORMAT, MODEL_FILE_VERSION, modelFileData, serializeModelFile, parseModelFile, resolveModelFile, applyModelFile, readModelFile,
@@ -137,8 +136,7 @@ describe('Ethos rows (radios.js ETHOS_RADIOS)', () => {
             const d = radioDrawing(id);
             assert.ok(d && d.front, id);
             assert.equal(d.top === null, id === 'xe', id);
-            const file = read(`js/radioSetup/drawings/${id}.js`);
-            assert.doesNotMatch(file, /radio-setup|FUNKEN|avatar-refs|facts\.json|inventory\.json|20\d\d-\d\d|\d\d\.\d\d\.20\d\d/, id);
+            assert.doesNotMatch(d.source, /radio-setup|FUNKEN|avatar-refs|facts\.json|inventory\.json|20\d\d-\d\d|\d\d\.\d\d\.20\d\d/, id);
         });
     });
 });

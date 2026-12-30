@@ -39,14 +39,15 @@
 import { findElement, isSwitch } from './templates.js';
 import { positionMicros, isRangeActive, NON_AUX_CHANNEL_COUNT, RC_CHANNEL_COUNT, edgetxValueToMicros } from './ranges.js';
 import { BOX } from './modes.js';
-import { cleanName, parseRcmap, armStep, DEFAULT_RCMAP, DEFAULT_MODEL_NAME } from './edgetxModel.js';
+import { EDGETX_SWITCH_TYPES } from './radioSd.js';
+import { cleanName, parseRcmap, armStep, EDGETX_STICK_SOURCES, DEFAULT_RCMAP, DEFAULT_MODEL_NAME } from './edgetxModel.js';
 import { STEP_MARGIN, ARM_STEP_DELAY } from './edgetxBasics.js';
 import { calc100toRESX } from './elrs.js';
 import { KNOB_STEP_COUNTS, stepThresholds } from './knobs.js';
 import { OSD_KNOB, SOUND_FILES, ACRO_SOUND } from './presets.js';
 import { isVoice, soundFiles } from './voices.js';
 import { ethosBoard } from './ethosBoards.js';
-import { byCodeUnit } from './util.js';
+import { same } from './util.js';
 
 export const ETHOS_MODEL_NAME_MAX = 15;       // schema: name maxLength 15
 export const ETHOS_MIX_NAME_MAX = 15;         // schema: Mix.name maxLength 15
@@ -58,7 +59,6 @@ export const ETHOS_STICKS = Object.freeze({ A: 'Aileron', E: 'Elevator', T: 'Thr
 const TUNING_DELAY = ARM_STEP_DELAY;
 const RATES_MAX = 9;                          // rates of one weight; with more the converter gives no model back (measured, 26.2.1)
 const ARM_SWEEP_WAIT_MS = 800;                // longer than ARM_STEP_DELAY (delayOn of a logic switch counts in 0.1 s too)
-const STICK_NAMES = Object.freeze({ A: 'Ail', E: 'Ele', T: 'Thr', R: 'Rud' });
 
 const ALWAYS = Object.freeze({ category: 'always_on', member: 0 });
 const MAX = Object.freeze({ category: 'special', member: 'SPECIAL_VALUE_MAX' });
@@ -70,7 +70,6 @@ const TUNING_TRIMS = Object.freeze({ select: { trim: 2, button: 1 }, value: { tr
 const TRIM_BUTTONS = 8;                       // both ends of the four stick trims (category trim_position)
 const PARAMETER = source('var', 0);
 const ADJUST = source('var', 1);
-const KINDS = Object.freeze({ '3pos': '3POS', '2pos': '2POS', momentary: 'TOGGLE' });
 
 const finding = (level, code, text, params = []) => ({ level, code, text, i18n: { key: `auxiliaryRadioWizardEthos_${code}`, params: params.map(String) } });
 
@@ -145,19 +144,19 @@ export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, model
         return says.some(Boolean) ? { says } : {};
     };
     parseRcmap(rcmap || DEFAULT_RCMAP).forEach((letter, k) => {
-        channels.push({ channel: k + 1, kind: 'stick', name: STICK_NAMES[letter], stick: letter, member: sources.analogs[ETHOS_STICKS[letter]] });
+        channels.push({ channel: k + 1, kind: 'stick', name: EDGETX_STICK_SOURCES[letter], stick: letter, member: sources.analogs[ETHOS_STICKS[letter]] });
     });
     // The channel of one switch
     const addSwitch = (name, channel, modes, says = {}) => {
         const element = findElement(template, name);
         const entryOf = Object.hasOwn(sources.switches, name) ? sources.switches[name] : null;
-        if (!isSwitch(element) || !KINDS[element.type] || !entryOf) {
+        if (!isSwitch(element) || !EDGETX_SWITCH_TYPES[element.type] || !entryOf) {
             findings.push(finding('error', 'UNKNOWN_SWITCH', `${name} is no switch of the Ethos target ${board}`, [name, board]));
             return;
         }
         const [member, kind] = entryOf;
-        if (KINDS[element.type] !== kind) {
-            findings.push(finding('error', 'SWITCH_KIND', `${name} is ${kind} on ${board}, the radio's row says ${KINDS[element.type]}`, [name, kind, board]));
+        if (EDGETX_SWITCH_TYPES[element.type] !== kind) {
+            findings.push(finding('error', 'SWITCH_KIND', `${name} is ${kind} on ${board}, the radio's row says ${EDGETX_SWITCH_TYPES[element.type]}`, [name, kind, board]));
             return;
         }
         channels.push({ channel, kind: 'switch', name, sw: name, member, simKind: kind, values: ethosPositionValues(element), modes, ...says });
@@ -224,9 +223,7 @@ export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, model
     if (preset) findings.push(finding('info', 'NO_BASICS_PRESET', 'The Ethos model of a preset has no button for stick commands yet'));
     findings.push(finding('warn', 'RF_NOT_SET', 'No RF module settings in the model: it transmits nothing until the module is set up on the radio'));
 
-    const nameFindings = [];
-    const name = cleanName(String(modelName || '').trim() || DEFAULT_MODEL_NAME, ETHOS_MODEL_NAME_MAX, 'Model name', nameFindings);
-    findings.push(...nameFindings);
+    const name = cleanName(String(modelName || '').trim() || DEFAULT_MODEL_NAME, ETHOS_MODEL_NAME_MAX, 'Model name', findings);
     const ok = !findings.some((f) => f.level === 'error');
     return { ok, patch: ok ? { name, ...ethosParts(channels) } : null, channels: ok ? channels : [], findings };
 }
@@ -435,7 +432,7 @@ export function ethosModelMatches({ patch, channels, sources }) {
         if (c.kind === 'stick') {
             if (c.channel > NON_AUX_CHANNEL_COUNT || !Object.hasOwn(ETHOS_STICKS, c.stick) || sticks.has(c.stick)) return false;
             sticks.add(c.stick);
-            return c.member === sources.analogs[ETHOS_STICKS[c.stick]] && c.name === STICK_NAMES[c.stick];
+            return c.member === sources.analogs[ETHOS_STICKS[c.stick]] && c.name === EDGETX_STICK_SOURCES[c.stick];
         }
         if (c.channel <= NON_AUX_CHANNEL_COUNT) return false;
         if (c.kind === 'switch') {
@@ -559,12 +556,11 @@ export function ethosSweepPlan(channels, sources) {
         expect: expectedOutputs(channels, positions, null),
     }];
     switches.forEach((c) => {
-        for (let pos = 1; pos < c.values.length; pos++) {
+        // through every position and back to the first
+        [...c.values.keys()].slice(1).concat(0).forEach((pos) => {
             positions[c.sw] = positionIn(c.simKind, pos);
             steps.push({ label: `${c.sw} ${pos}`, sw: c.sw, pos, switches: [[c.member, ethosSimulatorPosition(c.simKind, pos)]], analogs: [], expect: expectedOutputs(channels, positions, null) });
-        }
-        positions[c.sw] = 0;
-        steps.push({ label: `${c.sw} 0`, sw: c.sw, pos: 0, switches: [[c.member, ethosSimulatorPosition(c.simKind, 0)]], analogs: [], expect: expectedOutputs(channels, positions, null) });
+        });
     });
     analogs.forEach((c) => {
         const index = indexOf(c.member);
@@ -698,7 +694,7 @@ export function ethosCheckRun({ run, steps, channels, ranges }) {
         problem('UNREADABLE', 'The simulator returned no readable model');
         return { ok: false, problems };
     }
-    const differing = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(sorted(a[k])) !== JSON.stringify(sorted(b[k])));
+    const differing = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => Object.hasOwn(a, k) !== Object.hasOwn(b, k) || !same(a[k], b[k]));
     const readDiff = differing(target, readback);
     if (readDiff.length) problem('READBACK', `Read back, the model file differs in ${readDiff.join(', ')}`, [readDiff.join(', ')]);
     if (!run.loaded || run.loaded.status !== 0) problem('LOAD', 'The simulator did not load the model file');
@@ -745,13 +741,6 @@ export function ethosCheckRun({ run, steps, channels, ranges }) {
         }
     });
     return { ok: problems.length === 0, problems };
-}
-
-// Keys in a fixed order, so two objects compare by content
-function sorted(value) {
-    if (Array.isArray(value)) return value.map(sorted);
-    if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort(byCodeUnit).map((k) => [k, sorted(value[k])]));
-    return value;
 }
 
 // Free model file of the radio: model01.bin .. model99.bin, the smallest number not in existing (names, any case).

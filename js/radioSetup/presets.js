@@ -54,16 +54,15 @@
 import { BOX, MODES, modeById, modeName } from './modes.js';
 import { findElement } from './templates.js';
 import { PROFILES, presetProfile } from './profiles.js';
-import { resolveAssignment, cellModes, armPair, armPlace, armCountText } from './radioSetup.js';
+import { resolveAssignment, cellModes, modeRuns, armPair, armPlace, armCountText } from './radioSetup.js';
 import { validateRanges, armTuneFindings, switchModes } from './validate.js';
 import { MIN_MARGIN_US, FIRST_AUX_CHANNEL, RC_CHANNEL_COUNT, MAX_MODE_ACTIVATION_CONDITION_COUNT } from './ranges.js';
 import {
-    EDGETX_BOARDS, EDGETX_STICK_SOURCES, DEFAULT_MODEL_NAME, DEFAULT_RCMAP, nextModelPath, parseRcmap, cleanName,
-    customSwitchesLines, knobMixes, modelBoard, edgetxSwitchPosition, armStep, MAX_LOGICAL_SWITCHES,
+    EDGETX_BOARDS, EDGETX_STICK_SOURCES, DEFAULT_MODEL_NAME, DEFAULT_RCMAP, parseRcmap, cleanName,
+    modelText, modelTarget, knobMixes, modelBoard, edgetxSwitchPosition, armStep, MAX_LOGICAL_SWITCHES,
 } from './edgetxModel.js';
-import { EOL, INDENT } from './edgetxRead.js';
 import { coreReservedFinding, blockedChannels } from './reserved.js';
-import { basics, timersLines, flightModeLines, switchWarningLines, basicsSchemaBlocks, TUNE_MODES } from './edgetxBasics.js';
+import { basics, basicsSchemaBlocks, TUNE_MODES } from './edgetxBasics.js';
 import { ELRS_MODES, ELRS_SWITCH_LAST_CHANNEL, levelMicros } from './elrs.js';
 // knobs.js imports this file as well; both only use the other's exports inside functions
 import { KNOB_SOURCES, stepThresholds } from './knobs.js';
@@ -168,7 +167,7 @@ const COMMON_KEYS = Object.freeze({
 const WITH_FUNCTION_SWITCHES = Object.freeze({ ...COMMON_KEYS, customSwitches: null, cfsGroupOn: null });
 export const PRESET_SCHEMA_KEYS = Object.freeze({
     x10: Object.freeze({ ...COMMON_KEYS }),
-    gx12: Object.freeze({ ...COMMON_KEYS, customSwitches: null, cfsGroupOn: null }),
+    gx12: WITH_FUNCTION_SWITCHES,
     pocket: Object.freeze({ ...COMMON_KEYS }),
     tx16smk3: WITH_FUNCTION_SWITCHES,
     tx15: WITH_FUNCTION_SWITCHES,
@@ -572,13 +571,6 @@ function tuningOff(list, baseSet, holds) {
 
 const modeLineRank = (l) => (l.rth ? Infinity : Math.max(0, ...l.set.map((id) => MODE_RANK[id] || 0)));
 
-// Number of ranges the levels give: one per run of neighbouring levels with the mode
-function rangeCount(sets) {
-    let count = 0;
-    sets.forEach((set, i) => set.forEach((id) => { if (i === 0 || !sets[i - 1].includes(id)) count++; }));
-    return count;
-}
-
 // The levels of an edited channel: those still used stay where they are; a new mode set takes the place of the level its
 // line had, while that one is no longer used; any other goes where it gives the fewest ranges (ties: next to the level
 // its line had, else at the top). Returns the channel with levels, lines (level indices) and base.
@@ -607,7 +599,7 @@ function rebuildLevels(c) {
         let best = null;
         for (let at = 0; at <= kept.length; at++) {
             const sets = kept.slice(0, at).concat([{ level: { modes: f.set } }], kept.slice(at)).map((s) => s.level.modes);
-            const score = [rangeCount(sets), Math.abs(at - (near > 0 ? near : kept.length))];
+            const score = [modeRuns(sets).length, Math.abs(at - (near > 0 ? near : kept.length))];
             if (!best || score[0] < best.score[0] || (score[0] === best.score[0] && score[1] < best.score[1])) best = { at, score };
         }
         kept.splice(best.at, 0, { level: lv(f.set), key: f.key });
@@ -960,7 +952,7 @@ export function generatePresetModel({
     existingFiles = [], knobs = [], definitions = PRESET_DEFS, board: radioBoard = null, arming = null, changes = {}, knownIds = null, knobArm = [],
 } = {}) {
     const findings = [];
-    const fail = () => ({ yaml: null, path: null, name: null, modeRanges: [], channels: [], tuning: null, chain: null, findings });
+    const fail = (channels = []) => ({ yaml: null, path: null, name: null, modeRanges: [], channels, tuning: null, chain: null, findings });
 
     let board = template && template.edgetxBoard;
     if (template && EDGETX_BOARDS[board]) {
@@ -1156,21 +1148,10 @@ export function generatePresetModel({
 
     const modeRanges = [];
     channels.forEach((c) => {
-        const ids = [];
-        c.levels.forEach((l) => l.modes.forEach((id) => { if (!ids.includes(id)) ids.push(id); }));
-        ids.forEach((id) => {
-            let p = 0;
-            while (p < c.levels.length) {
-                if (!c.levels[p].modes.includes(id)) { p++; continue; }
-                let q = p;
-                while (q + 1 < c.levels.length && c.levels[q + 1].modes.includes(id)) q++;
-                modeRanges.push({
-                    id, auxChannelIndex: c.channel - FIRST_AUX_CHANNEL, range: { start: c.edges[p], end: c.edges[q + 1] },
-                    channel: c.channel, sw: c.name, role: c.role, fromLevel: p, toLevel: q,
-                });
-                p = q + 1;
-            }
-        });
+        modeRuns(c.levels.map((l) => l.modes)).forEach(({ id, from, to }) => modeRanges.push({
+            id, auxChannelIndex: c.channel - FIRST_AUX_CHANNEL, range: { start: c.edges[from], end: c.edges[to + 1] },
+            channel: c.channel, sw: c.name, role: c.role, fromLevel: from, toLevel: to,
+        }));
         if (c.channel > ELRS_SWITCH_LAST_CHANNEL) {
             findings.push({ level: 'warn', code: 'ELRS_FULL_RES_16', text: `${c.name} sits on CH${c.channel}: ExpressLRS sends CH13-CH16 only in Full Res 16ch` });
         }
@@ -1198,7 +1179,7 @@ export function generatePresetModel({
         })),
         lines: c.lines.map((l) => ({ when: l.conditions.slice(), level: l.level })),
     }));
-    const incomplete = () => ({ yaml: null, path: null, name: null, modeRanges: [], channels: summary(), tuning: null, chain: null, findings });
+    const incomplete = () => fail(summary());
     // Without one place for ARM there is no arm lock to build the rest on
     if (!edited.place) return incomplete();
     // Announcements the voices have no file for
@@ -1407,38 +1388,10 @@ export function generatePresetModel({
     }
     findings.push(...checkSchemaKeys(board, blocks));
 
-    // Top-level order of the schema: header, timers, mixData, limitData, logicalSw, customFn, flightModeData,
-    // switchWarning, gvars, customSwitches, cfsGroupOn (struct_ModelData x10:896-934, gx12, 128x64 and the beta boards
-    // the same)
-    const text = ['header:', `${INDENT}name: "${name}"`, ...timersLines(extra.timers), 'mixData:'];
-    mixes.forEach((m) => { text.push(' -', ...m.map(([k, v]) => `${INDENT}${k}: ${v}`)); });
-    text.push('limitData:');
-    limitEntries.forEach(([idx, kv]) => { text.push(`${INDENT}${idx}:`, ...kv.map(([k, v]) => `${INDENT}${INDENT}${k}: ${v}`)); });
-    const indexMap = (key, entries) => {
-        if (!entries.length) return;
-        text.push(`${key}:`);
-        entries.forEach((kv, i) => { text.push(`${INDENT}${i}:`, ...kv.map(([k, v]) => `${INDENT}${INDENT}${k}: ${v}`)); });
-    };
-    indexMap('logicalSw', logical);
-    indexMap('customFn', functions);
-    text.push(...flightModeLines(extra.flightModes), ...switchWarningLines(extra.switchWarning));
-    if (gvars.length) {
-        text.push('gvars:');
-        gvars.forEach(([i, kv]) => text.push(`${INDENT}${i}:`, ...kv.map(([k, v]) => `${INDENT}${INDENT}${k}: ${v}`)));
-    }
-    text.push(...customSwitchesLines(boardDef));
-
-    findings.push({ level: 'warn', code: 'MODULE_NOT_SET', text: 'No RF module settings in the file: the model transmits nothing until the module is set up (copy it from an existing model or set it on the radio)' });
-
-    let path = null;
-    try {
-        path = nextModelPath(board, existingFiles);
-    } catch (e) {
-        findings.push(error('NO_FREE_SLOT', e.message));
-    }
-
+    const path = modelTarget(board, existingFiles, findings);
     if (findings.some((f) => f.level === 'error')) return incomplete();
-    return { yaml: text.join(EOL) + EOL, path, name, modeRanges, channels: summary(), tuning, chain, findings };
+    const yaml = modelText({ name, board: boardDef, extra, mixes, limits: limitEntries, logical, functions, gvars });
+    return { yaml, path, name, modeRanges, channels: summary(), tuning, chain, findings };
 }
 
 // --- button chain of stick commands -----------------------------------------------------------------------

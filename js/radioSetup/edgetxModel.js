@@ -49,14 +49,33 @@
 import { isSwitch, findElement } from './templates.js';
 import { PROFILES } from './profiles.js';
 import { channelMap, buildModeRanges, coreSwitches, ARM_CHANNEL_KEY } from './radioSetup.js';
-import { basics, timersLines, flightModeLines, switchWarningLines } from './edgetxBasics.js';
+import { basics, keyedBlock, flightModeLines } from './edgetxBasics.js';
 import { NON_AUX_CHANNEL_COUNT } from './ranges.js';
 import { TEMPLATE_RADIO_BOARDS } from './radioSd.js';
 import { EOL, INDENT } from './edgetxRead.js';
 
+// Black and white radio with the 128x64 schema and no function switches
+const BW_128X64 = Object.freeze({
+    modelNameMax: 10,      // 128x64:396
+    channelNameMax: 4,     // 128x64:452
+    ...basicsLimits(6, 3, 6),      // v2.12.6 128x64: flightModeData.name :518, timers.name :413, trim[6] :517
+    // B&W radio without STORAGE_MODELSLIST (only colour targets set it, e.g.
+    // targets/horus/CMakeLists.txt:15; not the taranis targets): slots MODELS/model00..59.yml
+    // (getModelNumberStr, storage/sdcard_yaml.cpp:396-406; MAX_MODELS 60 for PCBTARANIS,
+    // dataconstants.h:76-77; PCBTARANIS from targets/taranis/CMakeLists.txt:20).
+    storage: 'slots',
+    slots: 60,
+    // No customSwitches block: the Pocket has no FUNCTION_SWITCHES (not set for POCKET,
+    // CMakeLists.txt:342-356; defined only at :563-565) and the 128x64 model schema has no such
+    // key (struct_ModelData 128x64:809-878). The switch type comes from the radio settings
+    // (ModelData::getSwitchType -> g_eeGeneral.switchType, datastructs_model.cpp:25-32), so
+    // a zeroed model leaves SA-SE working with the types of radio.yml (factory default
+    // generalDefaultSwitches, edgetx.cpp:305-308: SA/SD 2POS, SB/SC 3POS, SE TOGGLE,
+    // radio/util/hw_defs/switch_config.py:754-762).
+});
+
 export const EDGETX_BOARDS = Object.freeze({
     x10: Object.freeze({
-        schema: 'radio/src/storage/yaml/yaml_datastructs_x10.cpp',
         modelNameMax: 15,      // x10:463
         channelNameMax: 6,     // x10:521
         ...basicsLimits(10, 8, 6),     // EdgeTX v2.12.6 x10: flightModeData.name :587, timers.name :482, trim[6] :586
@@ -64,7 +83,6 @@ export const EDGETX_BOARDS = Object.freeze({
         storage: 'list',
     }),
     gx12: Object.freeze({
-        schema: 'radio/src/storage/yaml/yaml_datastructs_gx12.cpp',
         modelNameMax: 10,      // gx12:420
         channelNameMax: 4,     // gx12:476
         ...basicsLimits(6, 3, 6),      // v2.12.6 gx12: flightModeData.name :542, timers.name :437, trim[6] :541
@@ -93,25 +111,7 @@ export const EDGETX_BOARDS = Object.freeze({
     }),
     // RadioMaster Pocket: PCB X7, PCBREV POCKET (targets/taranis/CMakeLists.txt:99-108, 342-356),
     // no RADIO_* exception -> schema 128x64 (yaml_datastructs.cpp:75-85).
-    pocket: Object.freeze({
-        schema: 'radio/src/storage/yaml/yaml_datastructs_128x64.cpp',
-        modelNameMax: 10,      // 128x64:396
-        channelNameMax: 4,     // 128x64:452
-        ...basicsLimits(6, 3, 6),      // v2.12.6 128x64: flightModeData.name :518, timers.name :413, trim[6] :517
-        // B&W radio without STORAGE_MODELSLIST (only colour targets set it, e.g.
-        // targets/horus/CMakeLists.txt:15; not the taranis targets): slots MODELS/model00..59.yml
-        // (getModelNumberStr, storage/sdcard_yaml.cpp:396-406; MAX_MODELS 60 for PCBTARANIS,
-        // dataconstants.h:76-77; PCBTARANIS from targets/taranis/CMakeLists.txt:20).
-        storage: 'slots',
-        slots: 60,
-        // No customSwitches block: the Pocket has no FUNCTION_SWITCHES (not set for POCKET,
-        // CMakeLists.txt:342-356; defined only at :563-565) and the 128x64 model schema has no such
-        // key (struct_ModelData 128x64:809-878). The switch type comes from the radio settings
-        // (ModelData::getSwitchType -> g_eeGeneral.switchType, datastructs_model.cpp:25-32), so
-        // a zeroed model leaves SA-SE working with the types of radio.yml (factory default
-        // generalDefaultSwitches, edgetx.cpp:305-308: SA/SD 2POS, SB/SC 3POS, SE TOGGLE,
-        // radio/util/hw_defs/switch_config.py:754-762).
-    }),
+    pocket: BW_128X64,
     // --- Beta transmitters, EdgeTX v2.12.6. Colour radios with
     // STORAGE_MODELSLIST (targets/tx16smk3/CMakeLists.txt:20, tx15/:21, horus/:15 for the T15, t15pro/:18, t15h7/:17):
     // free file name. Six function buttons SW1..SW6 and nothing else as custom switch (customSwitches arrays of 6,
@@ -120,21 +120,14 @@ export const EDGETX_BOARDS = Object.freeze({
     // has no colour fields, yaml_datastructs_t15.cpp:896-903).
     // Flight mode name 10, timer name 8 on all five; trims per flight mode 8 (trim arrays tx16smk3 :612, tx15 :611,
     // t15pro/t15h7 :610), the T15 6 (:595).
-    tx16smk3: functionSwitchBoard('yaml_datastructs_tx16smk3.cpp', true, 8),    // header.name :489, limitData.name :547
-    tx15: functionSwitchBoard('yaml_datastructs_tx15.cpp', true, 8),            // :488, :546
-    t15: functionSwitchBoard('yaml_datastructs_t15.cpp', false, 6),             // :472, :530
-    t15pro: functionSwitchBoard('yaml_datastructs_t15pro.cpp', true, 8),        // :487, :545
-    t15h7: functionSwitchBoard('yaml_datastructs_t15h7.cpp', true, 8),          // :487, :545
+    tx16smk3: functionSwitchBoard(true, 8),    // header.name :489, limitData.name :547
+    tx15: functionSwitchBoard(true, 8),            // :488, :546
+    t15: functionSwitchBoard(false, 6),             // :472, :530
+    t15pro: functionSwitchBoard(true, 8),        // :487, :545
+    t15h7: functionSwitchBoard(true, 8),          // :487, :545
     // RadioMaster Boxer: PCB X7, PCBREV BOXER (targets/taranis/CMakeLists.txt:290-298), schema 128x64 and slots as
     // the Pocket, no function switches.
-    boxer: Object.freeze({
-        schema: 'radio/src/storage/yaml/yaml_datastructs_128x64.cpp',
-        modelNameMax: 10,      // 128x64:396
-        channelNameMax: 4,     // 128x64:452
-        ...basicsLimits(6, 3, 6),
-        storage: 'slots',
-        slots: 60,
-    }),
+    boxer: BW_128X64,
 });
 
 // Lengths and sizes the basic functions (edgetxBasics.js) need: flightModeData.name, timers.name, trims per flight mode
@@ -142,9 +135,8 @@ function basicsLimits(flightModeNameMax, timerNameMax, trimsPerFlightMode) {
     return { flightModeNameMax, timerNameMax, trimsPerFlightMode };
 }
 
-function functionSwitchBoard(schema, colours, trims) {
+function functionSwitchBoard(colours, trims) {
     return Object.freeze({
-        schema: `radio/src/storage/yaml/${schema}`,
         modelNameMax: 15,
         channelNameMax: 6,
         ...basicsLimits(10, 8, trims),
@@ -170,10 +162,10 @@ export function modelBoard(template, radioBoard = null) {
 }
 
 // Boards of RADIO/radio.yml that read the model file made for the EDGETX_BOARDS entry board: the same entry, or
-// one that writes the same file (everything but the schema reference equal; the T15 Pro and the T15-H7). A file
+// one that writes the same file (the T15 Pro and the T15-H7). A file
 // made for one of them may go to each of them, to no other one.
 export function modelRadioBoards(template, board) {
-    const file = (key) => JSON.stringify({ ...EDGETX_BOARDS[key], schema: null });
+    const file = (key) => JSON.stringify(EDGETX_BOARDS[key]);
     return (TEMPLATE_RADIO_BOARDS[template.id] || []).filter((b) => file(modelBoard(template, b)) === file(board));
 }
 
@@ -331,6 +323,34 @@ function switchChannelNames(roles) {
     return names;
 }
 
+// Text of a model file. extra: basics(); mixes, logical, functions: lists of [[key, value], ...]; limits, gvars: [[index, those]].
+// Top-level order of the schema: struct_ModelData x10:896-975, gx12, 128x64 and the beta boards the same.
+export function modelText({ name, board, extra, mixes, limits, logical, functions = [], gvars = [] }) {
+    return [
+        'header:', `${INDENT}name: "${name}"`,
+        ...keyedBlock('timers', extra.timers.entries()),
+        'mixData:', ...mixes.flatMap((mix) => [' -', ...mix.map(([k, v]) => `${INDENT}${k}: ${v}`)]),
+        ...keyedBlock('limitData', limits),
+        ...keyedBlock('logicalSw', logical.entries()),
+        ...keyedBlock('customFn', functions.entries()),
+        ...flightModeLines(extra.flightModes),
+        ...keyedBlock('switchWarning', extra.switchWarning.map(([sw, pos]) => [sw, [['pos', pos]]])),
+        ...keyedBlock('gvars', gvars),
+        ...customSwitchesLines(board), '',
+    ].join(EOL);
+}
+
+// Path of the new model file, null (with a finding) when the radio has no free slot
+export function modelTarget(board, existingFiles, findings) {
+    findings.push({ level: 'warn', code: 'MODULE_NOT_SET', text: 'No RF module settings in the file: the model transmits nothing until the module is set up (copy it from an existing model or set it on the radio)' });
+    try {
+        return nextModelPath(board, existingFiles);
+    } catch (e) {
+        findings.push({ level: 'error', code: 'NO_FREE_SLOT', text: e.message });
+        return null;
+    }
+}
+
 // generateEdgetxModel({ template, profile?, stage, overrides?, modelName?, rcmap?, existingFiles? })
 //   template:      TEMPLATES entry (its edgetxBoard selects the schema, EDGETX_BOARDS)
 //   profile:       defaults to PROFILES[template.id]
@@ -430,32 +450,8 @@ export function generateEdgetxModel({
     }
     if (logical.length > MAX_LOGICAL_SWITCHES) findings.push({ level: 'error', code: 'TOO_MANY_LOGICAL_SWITCHES', text: `${logical.length} logical switches, EdgeTX holds ${MAX_LOGICAL_SWITCHES}` });
 
-    // Top-level order of the schema (struct_ModelData x10:896-975, gx12, 128x64 and the beta boards the same):
-    // header, timers, mixData, limitData, logicalSw, flightModeData, switchWarning, customSwitches, cfsGroupOn.
-    const lines = [];
     const name = cleanName(modelName, def.modelNameMax, 'Model name', findings);
-    lines.push('header:', `${INDENT}name: "${name}"`);
-    lines.push(...timersLines(extra.timers));
-    lines.push('mixData:');
-    mixes.forEach((mix) => lines.push(' -', ...mix.map(([k, v]) => `${INDENT}${k}: ${v}`)));
-    lines.push('limitData:');
-    channels.forEach((c) => {
-        const chName = cleanName(c.name, def.channelNameMax, `CH${c.channel} name`, findings);
-        lines.push(`${INDENT}${c.channel - 1}:`, `${INDENT}${INDENT}name: "${chName}"`);
-    });
-    if (logical.length) lines.push('logicalSw:');
-    logical.forEach((entry, i) => lines.push(`${INDENT}${i}:`, ...entry.map(([k, v]) => `${INDENT}${INDENT}${k}: ${v}`)));
-    lines.push(...flightModeLines(extra.flightModes), ...switchWarningLines(extra.switchWarning));
-    lines.push(...customSwitchesLines(def));
-
-    findings.push({ level: 'warn', code: 'MODULE_NOT_SET', text: 'No RF module settings in the file: the model transmits nothing until the module is set up (copy it from an existing model or set it on the radio)' });
-
-    let path = null;
-    try {
-        path = nextModelPath(board, existingFiles);
-    } catch (e) {
-        findings.push({ level: 'error', code: 'NO_FREE_SLOT', text: e.message });
-    }
-
-    return { path, yaml: lines.join(EOL) + EOL, findings, name };
+    const limits = channels.map((c) => [c.channel - 1, [['name', `"${cleanName(c.name, def.channelNameMax, `CH${c.channel} name`, findings)}"`]]]);
+    const path = modelTarget(board, existingFiles, findings);
+    return { path, yaml: modelText({ name, board: def, extra, mixes, limits, logical }), findings, name };
 }

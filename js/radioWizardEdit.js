@@ -11,12 +11,12 @@
 //          Every function returns a new one.
 
 import {
-    TEMPLATES, PROFILES, presetProfile, BOX, LATCH_REQUIRED, modeById, isKnobMode, radioTemplateId, radioForBoard, findElement, isSwitch, templateKnobs, sanitizeKnobs,
+    TEMPLATES, PROFILES, presetProfile, BOX, LATCH_REQUIRED, modeById, isKnobMode, radioTemplateId, radioForBoard, isCustomRadio, findElement, isSwitch, templateKnobs, sanitizeKnobs,
     PRESET_STAGE, resolveAssignment, modesNotOffered, cellWithout, cellModes, isNavigation, knobArms, presetKnobs,
 } from './radioSetup/index.js';
 import { RADIO_WIZARD_MODEL_ASSIGNMENT, RADIO_WIZARD_MODELS, wizardModelPreset } from './radioWizard.js';
 import { CUSTOM_NAME_STORE_MAX, encodeCell, decodeCell, sanitizeOverrides, setCellOverride, presetCellChanges, setChannelPin, sanitizeChannelPins } from './radioWizardPanel.js';
-import { findCustom } from './radioWizardCustom.js';
+import { findCustom, presetChangesOf, withPresetChanges } from './radioWizardCustom.js';
 import { normalizeName } from './radioSetup/util.js';
 import { presetShownOverrides } from './radioWizardPreset.js';
 
@@ -198,20 +198,6 @@ export function applyControl(state, dialog, values, channel = undefined, knownId
     return { status: 'changed', state: { ...state, model: RADIO_WIZARD_MODEL_ASSIGNMENT, setup } };
 }
 
-// The pilot's changes on that preset of the template, {} = none.
-export function presetChangesOf(state, templateId, preset) {
-    const all = state.setup.presetChanges && state.setup.presetChanges[templateId];
-    return presetCellChanges(templateId, preset, all ? all[preset] : null);
-}
-
-// The state with these changes on that preset of the template ({} = none).
-export function withPresetChanges(state, templateId, preset, changes) {
-    const own = { ...((state.setup.presetChanges && state.setup.presetChanges[templateId]) || {}) };
-    if (Object.keys(changes).length) own[preset] = changes;
-    else delete own[preset];
-    return { ...state, setup: { ...state.setup, presetChanges: { ...(state.setup.presetChanges || {}), [templateId]: own } } };
-}
-
 // A preset with its changes as a Custom model ("continue as Custom"): the cells the preset shows (only
 // what its file does, radioWizardPreset.js presetShownOverrides()), plus the changes, under the name the pilot gave the
 // preset, so it can be saved again under it (the overwrite question then says which one). The core is the Custom model's own (the same
@@ -257,14 +243,15 @@ export function presetEditVerdict(before, after) {
 // the pilot saves it himself. A preset leaves the Custom model as it is; it is a copy of the
 // saved preset model of that name when there is one resting on the same preset (its knobs may differ: unsaved
 // changes), else of none. The preset's switch changes are those the card has (result.changes, js/radioWizardLoad.js:
-// a preset with changes is recognised as such) and replace those of that preset. null when the result does not fit that
-// radio.
+// a preset with changes is recognised as such) and replace those of that preset. A radio of the pilot's own is no row of
+// radioForBoard() and has no presets: it takes a Custom result for itself. null when the result does not fit that radio.
 export function applyLoaded(state, result, board) {
-    const row = radioForBoard(board, result.templateId);
-    // its own template or the one made for it (js/radioSetup/rowTemplates.js)
-    const id = row && radioTemplateId(row.id);
-    if (!id || result.templateId !== id || !RADIO_WIZARD_MODELS.includes(result.model)) return null;
-    const next = { ...state, transmitter: row.id, model: result.model, knobs: { ...state.knobs, [id]: sanitizeKnobs(TEMPLATES[id], result.knobs) } };
+    const own = isCustomRadio(state.transmitter) && result.templateId === state.transmitter;
+    const transmitter = own ? state.transmitter : radioForBoard(board, result.templateId)?.id;
+    // a row: its own template or the one made for it (js/radioSetup/rowTemplates.js)
+    const id = own ? transmitter : transmitter && radioTemplateId(transmitter);
+    if (!id || result.templateId !== id || !(own ? [RADIO_WIZARD_MODEL_ASSIGNMENT] : RADIO_WIZARD_MODELS).includes(result.model)) return null;
+    const next = { ...state, transmitter, model: result.model, knobs: { ...state.knobs, [id]: sanitizeKnobs(TEMPLATES[id], result.knobs) } };
     const name = normalizeName(String(result.name ?? '').slice(0, CUSTOM_NAME_STORE_MAX));
     if (result.model !== RADIO_WIZARD_MODEL_ASSIGNMENT) {
         const entry = name ? findCustom(state.customs, id, name) : null;

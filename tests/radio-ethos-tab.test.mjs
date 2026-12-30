@@ -14,7 +14,7 @@ import { tabSource as source, tabBlock as block, evaluate } from './helpers/tabS
 const messages = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
 const text = (key, params = []) => (messages[key] ? params.reduce((t, p, i) => t.replaceAll(`$${i + 1}`, p), messages[key].message) : '');
 
-const FUNCTIONS = ['radioWizardSdText', 'radioWizardSdJoin', 'radioWizardCancelOr', 'radioWizardEthosText', 'radioWizardEthosCall', 'radioWizardEthosNow',
+const FUNCTIONS = ['radioWizardSdText', 'radioWizardSdJoin', 'radioWizardCancelOr', 'radioWizardEthosText', 'radioWizardMainCall', 'radioWizardEthosNow',
     'askRadioWizardEthosTarget', 'readyRadioWizardEthosSimulator', 'askRadioWizardEthosFolder', 'radioWizardEthosProblems', 'applyEthosRadioWizardToRadio'];
 
 // One run of the flow for the X20 Pro (one target). api: answers of the main process by name; answers: the dialogs'
@@ -76,7 +76,7 @@ describe('Save Settings to Radio, Ethos', () => {
         // number of checked positions, and carries the beta note; no warning while the FC stores these ranges
         const confirm = r.asked[1];
         assert.deepEqual(confirm.rows, [
-            [text('auxiliaryRadioWizardEthosRowRadio'), 'X20PRO, Ethos 26.2+'],
+            [text('auxiliaryRadioWizardSdRowRadio'), 'X20PRO, Ethos 26.2+'],
             [text('auxiliaryRadioWizardSdRowTarget'), '/media/radio/Models/model01.bin', 'path'],
             [text('auxiliaryRadioWizardSdRowBackup'), '/backups/radio-sd-…-ethos-x20pro', 'path'],
             [text('auxiliaryRadioWizardEthosRowCheck'), text('auxiliaryRadioWizardEthosChecked', ['17'])],
@@ -203,7 +203,7 @@ describe('Save Settings to Radio, Ethos', () => {
             };
         };
         assert.deepEqual(await ask('xe', 'next', 2), {
-            picked: 'XERS', asked: 1, options: [['XE', 'XE'], ['XES', 'XES'], ['XERS', 'XERS'], ['XERSHD', 'XERSHD']], label: text('auxiliaryRadioWizardEthosRowRadio'),
+            picked: 'XERS', asked: 1, options: [['XE', 'XE'], ['XES', 'XES'], ['XERS', 'XERS'], ['XERSHD', 'XERSHD']], label: text('auxiliaryRadioWizardSdRowRadio'),
         });
         assert.deepEqual((await ask('x20', 'next', 1)).picked, 'X20S');
         assert.deepEqual((await ask('xe', null)).picked, null);

@@ -1,6 +1,6 @@
 'use strict';
 
-// Public entry of the Modes & Radio Wizard data/logic core (not wired into any tab yet).
+// Public entry of the Modes & Radio Wizard data/logic core.
 export * from './modes.js';
 export * from './templates.js';
 export * from './profiles.js';

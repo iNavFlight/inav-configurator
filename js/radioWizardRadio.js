@@ -14,15 +14,14 @@
 // edit:  { draft, savedId }, savedId = id of the saved radio being edited, null = a new one
 
 import {
-    TEMPLATES, PROFILES, ELEMENT_TYPES, ELEMENT_FACES, CORE_ROLES, SCHEMA_FAMILIES, BOX, ACRO, isSwitch, sanitizeKnobs,
-    allowedTypes, isSwitchType, elementNameProblem, normalizeElements, effectiveCore, coreProblems, customRadioTemplate,
-    radioNameProblem, findRadio, newRadioId, boardSchema, edgetxModelBoard, isCustomRadio,
+    ELEMENT_TYPES, ELEMENT_FACES, CORE_ROLES, SCHEMA_FAMILIES, BOX, ACRO, isSwitch,
+    allowedTypes, isSwitchType, elementNameProblem, normalizeElements, normalizeEdgetx, effectiveCore, coreProblems, customRadioTemplate,
+    radioNameProblem, findRadio, newRadioId, boardSchema, edgetxModelBoard,
 } from './radioSetup/index.js';
-import { isObject, same, normalizeName } from './radioSetup/util.js';
+import { isObject, same, normalizeName, clamp01 } from './radioSetup/util.js';
 import { buildAvatarModel } from './radioAvatar.js';
-import { avatarGeometry } from './radioAvatarSvg.js';
-import { encodeCell, cellText, sanitizeOverrides, sanitizeChannelPins, CUSTOM_NAME_STORE_MAX } from './radioWizardPanel.js';
-import { RADIO_WIZARD_MODEL_ASSIGNMENT } from './radioWizard.js';
+import { drawingPoint, span } from './radioAvatarPositions.js';
+import { encodeCell, cellText, CUSTOM_NAME_STORE_MAX } from './radioWizardPanel.js';
 
 // Option value of "New custom radio..." in the Transmitter dropdown
 export const NEW_RADIO_VALUE = 'new-radio';
@@ -52,11 +51,7 @@ export function normalizeEdit(stored, radios) {
     const elements = normalizeElements(raw.elements);
     const core = {};
     CORE_ROLES.forEach((role) => { core[role] = isObject(raw.core) && typeof raw.core[role] === 'string' ? raw.core[role] : null; });
-    let edgetx = null;
-    if (isObject(raw.edgetx) && typeof raw.edgetx.board === 'string' && raw.edgetx.board.trim()) {
-        edgetx = { board: raw.edgetx.board.trim().toLowerCase(), semver: typeof raw.edgetx.semver === 'string' ? raw.edgetx.semver : null, family: SCHEMA_FAMILIES.includes(raw.edgetx.family) ? raw.edgetx.family : null };
-    }
-    const draft = { name: typeof raw.name === 'string' ? raw.name.slice(0, CUSTOM_NAME_STORE_MAX) : '', elements, core, edgetx, bar: normalizeBar(raw.bar, elements) };
+    const draft = { name: typeof raw.name === 'string' ? raw.name.slice(0, CUSTOM_NAME_STORE_MAX) : '', elements, core, edgetx: normalizeEdgetx(raw.edgetx), bar: normalizeBar(raw.bar, elements) };
     const savedId = typeof stored.savedId === 'string' && radios.some((r) => r.id === stored.savedId) ? stored.savedId : null;
     return { draft, savedId };
 }
@@ -78,7 +73,7 @@ export function newElementName(draft, type) {
     for (let n = type === '6pos' ? 2 : 1; ; n++) if (free(`${base}${n}`)) return `${base}${n}`;
 }
 
-const place = (face, x, y) => ({ face: ELEMENT_FACES.includes(face) ? face : 'front', x: Math.min(1, Math.max(0, Number(x) || 0)), y: Math.min(1, Math.max(0, Number(y) || 0)) });
+const place = (face, x, y) => ({ face: ELEMENT_FACES.includes(face) ? face : 'front', x: clamp01(x), y: clamp01(y) });
 
 // Puts an element on the avatar: a new one of the bar's type, or the one of the radio.yml list named from (it leaves
 // the list). Every element can be dragged to its place in the editor (no position lock). Returns
@@ -280,37 +275,11 @@ export function draftAvatarModel(draft) {
 // Place on a face (0..1 as in the store) of a point of the drawn avatar, in units of its SVG (viewBox) of that face;
 // the inverse of the geometry the avatar was drawn with. null outside the housing's width or depth.
 export function facePlace(model, face, canvasX, canvasY) {
-    const { map } = avatarGeometry(model, face);
-    const x = (canvasX - map.x(0)) / (map.x(1) - map.x(0));
-    const y = (canvasY - map.y(0)) / (map.y(1) - map.y(0));
-    const span = face === 'top' ? model.drawing.top.depth : model.drawing.front.height;
-    const out = { face, x: x / 100, y: y / span };
+    const { x, y } = drawingPoint(model, face, canvasX, canvasY);
+    const out = { face, x: x / 100, y: y / span(model, face) };
     return out.x < 0 || out.x > 1 || out.y < 0 || out.y > 1 ? null : out;
 }
 
 function positionsOf(template, name) {
     return template.inventory.find((e) => e.name === name).positions.length;
-}
-
-// ---- loading a model of the radio ------------------------------------------------------------------------
-
-// js/radioWizardEdit.js applyLoaded() for a radio of the pilot's own, which is no row of radioForBoard(): a Custom
-// result for the radio shown replaces its Custom model, as there (no presets on these radios). null when it does not
-// fit.
-export function applyLoadedCustom(state, result) {
-    const id = state.transmitter;
-    if (!isCustomRadio(id) || !result || result.templateId !== id || result.model !== RADIO_WIZARD_MODEL_ASSIGNMENT) return null;
-    const name = normalizeName(String(result.name ?? '').slice(0, CUSTOM_NAME_STORE_MAX));
-    return {
-        ...state,
-        model: RADIO_WIZARD_MODEL_ASSIGNMENT,
-        knobs: { ...state.knobs, [id]: sanitizeKnobs(TEMPLATES[id], result.knobs) },
-        setup: {
-            ...state.setup,
-            overrides: { ...state.setup.overrides, [id]: sanitizeOverrides(TEMPLATES[id], PROFILES[id], result.overrides) },
-            channels: { ...(state.setup.channels || {}), [id]: sanitizeChannelPins(TEMPLATES[id], result.channels) },
-            names: { ...state.setup.names, [id]: name },
-            saved: { ...state.setup.saved, [id]: null },
-        },
-    };
 }

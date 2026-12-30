@@ -18,7 +18,7 @@
 // stop, the callout, or the symbol of a knob without one.
 // The housing is drawn from data (js/radioSetup/drawings), in units of 1 % of its width.
 
-import { ACRO, modeById } from './radioSetup/index.js';
+import { ACRO, modeName } from './radioSetup/index.js';
 import { placeSymbols, placeCallouts, spreadButtons, firstFree, PLACE_R } from './radioAvatarLayout.js';
 
 export const AVATAR_W = 1300;
@@ -92,9 +92,7 @@ export function positionSymbols(element) {
 
 // names(id): what the tab calls the mode (texts.modeName), default its name in the firmware.
 export function modeLabel(mode, names) {
-    if (mode === ACRO) return ACRO;
-    const found = modeById(mode);
-    return (names && names(mode)) || (found ? found.name : `box #${mode}`);
+    return mode === ACRO ? ACRO : (names && names(mode)) || modeName(mode);
 }
 
 // ---- shapes of the drawing -----------------------------------------------------------------------

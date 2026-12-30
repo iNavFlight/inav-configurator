@@ -22,11 +22,12 @@ import { readFileSync } from 'node:fs';
 import {
     newDraft, addElement, moveElement, updateElement, removeElement, setCoreRole, setRadioName, setFamily, applyRadioYaml,
     draftProblems, planRadioSave, saveRadio, removeRadio, draftUnsaved, draftOf, normalizeEdit, draftAvatarModel,
-    facePlace, applyLoadedCustom, newElementName,
+    facePlace, newElementName,
 } from '../js/radioWizardRadio.js';
 import { TEMPLATE_RADIO_BOARDS, compareRadioWithTemplate, parseRadioYaml } from '../js/radioSetup/radioSd.js';
 import { assignmentModel } from '../js/radioWizardKnobs.js';
 import { normalizeWizardSetup, planApply, CUSTOM_STAGE } from '../js/radioWizardPanel.js';
+import { applyLoaded } from '../js/radioWizardEdit.js';
 import { normalizeCustomModels, customStoreValue, modelChoices } from '../js/radioWizardCustom.js';
 import { normalizeWizardState } from '../js/radioWizard.js';
 import { loadRadioModel } from '../js/radioWizardLoad.js';
@@ -461,11 +462,11 @@ describe('no presets on a radio of the pilot\'s own', () => {
         assert.equal(presetAsked, false);
         assert.deepEqual(result.overrides, overrides);
         const state = { transmitter: id, model: 'assignment', setup: normalizeWizardSetup(null), knobs: normalizeKnobs(null), customs: normalizeCustomModels(null) };
-        const next = applyLoadedCustom(state, result);
+        const next = applyLoaded(state, result, 'tx16s');
         assert.deepEqual(next.setup.overrides[id], overrides);
         assert.equal(next.setup.names[id], 'Loaded');
         assert.equal(next.transmitter, id);
-        assert.equal(applyLoadedCustom({ ...state, transmitter: 'horus' }, result), null);
+        assert.equal(applyLoaded({ ...state, transmitter: 'horus' }, result, 'tx16s'), null);
         // Without the preference the first template of the board is taken
         const plain = loadRadioModel({
             modelText: edgetx.yaml, radioText: radioYml('tx16s', { SA: '2POS', SB: '3POS', SC: '3POS', SD: '3POS', SE: 'TOGGLE' }),

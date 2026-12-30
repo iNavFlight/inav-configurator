@@ -32,12 +32,12 @@ export function togglePositionEdit(editing, templateId, editable) {
 // ---- dragging ----------------------------------------------------------------------------------------
 
 // A point of a drawn face (units of its SVG viewBox) in the units of the drawing (x 0..100, y of the face).
-function drawingPoint(model, face, canvasX, canvasY) {
+export function drawingPoint(model, face, canvasX, canvasY) {
     const { map } = avatarGeometry(model, face);
     return { x: (canvasX - map.x(0)) / (map.x(1) - map.x(0)), y: (canvasY - map.y(0)) / (map.y(1) - map.y(0)) };
 }
 
-const span = (model, face) => (face === 'top' ? model.drawing.top.depth : model.drawing.front.height);
+export const span = (model, face) => (face === 'top' ? model.drawing.top.depth : model.drawing.front.height);
 
 // Where a drag puts an element of the avatar model: from = { face, x, y } where it was grabbed, to = { face, x, y }
 // where it was let go (canvas units of the SVG of that face). The place is where its symbol was drawn, also beside the

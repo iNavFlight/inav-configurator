@@ -29,10 +29,12 @@ const has = (findings, pattern) => assert.ok(findings.some((f) => pattern.test(f
 
 // Every row of the Transmitter dropdown: the EdgeTX rows, then the Ethos rows (shown as work in progress)
 const ROWS = RADIOS.concat(ETHOS_RADIOS);
-const FILES = ROWS.filter((r) => !r.variantOf);
+// index.js draws these on the housing of another row
+const SHARED = ['nv14', 'x9lites', 'tprov2', 't15h7', 'x20proaw'];
+const FILES = ROWS.filter((r) => !r.variantOf && !SHARED.includes(r.id));
 
 describe('index of the drawings', () => {
-    test('one file and one entry per row of the dropdown', () => {
+    test('one entry per row of the dropdown, one file per housing', () => {
         assert.deepEqual(Object.keys(RADIO_DRAWINGS), ROWS.map((r) => r.id));
         // a row that is another one with other switches fitted (radios.js variantOf) has that one's drawing
         assert.deepEqual(readdirSync(DIR).sort(), FILES.map((r) => fileOf(r.id)).concat('index.js').sort());

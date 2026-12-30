@@ -73,11 +73,6 @@ export function edgetxOutput(weight) {
     return applyDefaultLimits(edgetxMixDv(RESX, weight));
 }
 
-// Value of that channel as a logical-switch source (ex_chans, before limits).
-export function edgetxChannelSourceValue(weight) {
-    return cdiv(edgetxMixDv(RESX, weight), 256);
-}
-
 // Logical switch threshold: a value in % is compared as calc100toRESX(v) (switches.cpp:556-560).
 export function calc100toRESX(percent) {
     return roundedQuotient(percent * RESX, 100);

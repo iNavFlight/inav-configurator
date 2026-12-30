@@ -319,7 +319,7 @@ describe('tab: what the wizard and Save say about the FC', () => {
                 radioWizardSliderRanges: () => [], gliderChanged: () => false, radioWizardFindingTexts: () => [], radioWizardPlainMessage: (key) => key,
                 radioWizardAsk: async (o) => { shown = o.notes; return null; }, MSPCodes: {}, MSP: { blockedWriteSource: () => false },
                 radioWizardEthosShown: () => false,
-            }, ['radioWizardWriteBlocked', 'radioWizardCancelOr', 'radioWizardAdjustmentRows', 'radioWizardFcConfirmation', 'finishRadioWizardFcApply'])();
+            }, ['fcWriteBlocker', 'radioWizardWriteBlocked', 'radioWizardCancelOr', 'radioWizardAdjustmentRows', 'radioWizardFcConfirmation', 'finishRadioWizardFcApply'])();
             return shown;
         };
         const note = ['auxiliaryRadioWizardApplyRadioToo'];
@@ -361,7 +361,7 @@ describe('tab: what the wizard and Save say about the FC', () => {
         assert.match(tab, /\$\('a\.save'\)\.on\('click', function \(\) \{\n {12}saveModes\(\);\n {8}\}\);/);
         const $ = () => ({ each: () => {} });
         const t = tabFunctions(
-            ['setRadioWizardStoredRanges', 'loadRadioWizardStoredRanges', 'mspAccepted', 'beginModesSave', 'finishModesSave', 'cancelModesSave', 'runGliderSave', 'finishGliderSave'],
+            ['setRadioWizardStoredRanges', 'loadRadioWizardStoredRanges', 'mspAccepted', 'fcWriteBlocker', 'radioWizardSliderRanges', 'beginModesSave', 'finishModesSave', 'cancelModesSave', 'runGliderSave', 'finishGliderSave'],
             {
                 FC, MSP, MSPCodes, $, runTriggerSave, withTimeout, LOCAL_AUX_CONFIG_IDS: known, CONFIGURATOR: { connectionValid: true },
                 mspHelper: { sendModeRanges: new Function('FC', 'MSP', 'MSPCodes', `return ${send}`)(FC, MSP, MSPCodes) },
@@ -710,7 +710,7 @@ describe('the settings of the FC with an RC channel', () => {
                 return name in values ? { setting: {}, value: values[name] } : null;   // null: not in this firmware
             } },
         };
-        const tab = evaluate(['let radioWizardSettingChannels = null;', block(/^const CHANNEL_SETTINGS = .*$/m), tabSource('loadRadioWizardSettingChannels')], scope,
+        const tab = evaluate(['let radioWizardSettingChannels = null;', block(/^const CHANNEL_SETTINGS = .*$/m), tabSource('keepRadioWizardRead'), tabSource('loadRadioWizardSettingChannels')], scope,
             '{ load: loadRadioWizardSettingChannels, now: () => radioWizardSettingChannels }');
         tab.load();
         if (other) FC.CONFIG = {};

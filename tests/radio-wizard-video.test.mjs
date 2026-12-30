@@ -2,7 +2,7 @@
 /**
  * Modes tab wizard: writing the chosen video system to the FC as osd_video_system. Comparison FC
  * against wizard, what locks the write, the index sent, unsaved mode ranges, and the
- * write sequence (confirm, write, read back, EEPROM, read back) with its failure cases.
+ * write sequence (write, read back, EEPROM, read back) with its failure cases.
  */
 
 import { test } from 'node:test';
@@ -23,7 +23,7 @@ const displayPort = videoSystemChoices(VIDEO_TYPES, true);
 // A context in which writing is allowed; each test changes one thing.
 function ctx(over) {
     return Object.assign({
-        connected: true, osdAvailable: true, osdFeature: true, armed: false,
+        connected: true, osdFeature: true, armed: false,
         choices: displayPort, fcType: 0, wizardName: 'HDZERO', modesDirty: false, busy: false,
     }, over);
 }
@@ -54,7 +54,7 @@ test('comparison: same index is in sync, otherwise both sides are named', () => 
         { fcType: null, fcName: null, fcKnown: false, wizardName: 'HDZERO', wizardType: 3, inSync: false });
 });
 
-test('failure 2: a value the configurator does not know is shown as such and only replaced after confirmation', async () => {
+test('failure 2: a value the configurator does not know is shown as such', async () => {
     // Index past the table.
     assert.deepEqual(compareVideoSystem(displayPort, 9, 'HDZERO'),
         { fcType: 9, fcName: null, fcKnown: false, wizardName: 'HDZERO', wizardType: 3, inSync: false });
@@ -62,13 +62,8 @@ test('failure 2: a value the configurator does not know is shown as such and onl
     const future = videoSystemChoices([...VIDEO_TYPES, 'FUTURE_HD'], true);
     assert.deepEqual(compareVideoSystem(future, 9, 'HDZERO'),
         { fcType: 9, fcName: 'FUTURE_HD', fcKnown: false, wizardName: 'HDZERO', wizardType: 3, inSync: false });
-    // The FC's unknown value is not a lock: the user may replace it, but only through the dialog.
+    // The FC's unknown value is not a lock: the user may replace it.
     assert.deepEqual(videoSystemLocks(ctx({ choices: future, fcType: 9 })), []);
-    const fc = fakeFc({ value: 9 });
-    const result = await createVideoSystemWriter(fc.deps).run({ type: 3, oldType: 9, confirm: () => Promise.resolve(false) });
-    assert.deepEqual(result, { status: 'cancelled' });
-    assert.deepEqual(fc.calls, []);
-    assert.equal(fc.value, 9);
 });
 
 test('locks: none when everything is in order, each reason on its own', () => {
@@ -96,9 +91,7 @@ test('failure 3: the FC holds HDZERO, but the Ports tab no longer has an MSP Dis
     assert.deepEqual(videoSystemLocks(ctx({ choices: analog, fcType: 3, wizardName: 'AUTO' })), []);
 });
 
-test('failure 5: FC without OSD or with the OSD feature off', () => {
-    assert.deepEqual(videoSystemLocks(ctx({ osdAvailable: false, choices: [], fcType: null, wizardName: null })), ['noOsd']);
-    assert.deepEqual(videoSystemLocks(ctx({ osdAvailable: false, connected: false })), ['disconnected', 'noOsd']);
+test('failure 5: OSD feature off', () => {
     assert.deepEqual(videoSystemLocks(ctx({ osdFeature: false })), ['osdFeatureOff']);
 });
 
@@ -157,11 +150,9 @@ function fakeFc(options) {
     return fc;
 }
 
-const yes = () => Promise.resolve(true);
-
-test('write: confirm, write, read back, EEPROM, read back', async () => {
+test('write: write, read back, EEPROM, read back', async () => {
     const fc = fakeFc({ value: 0 });
-    const result = await createVideoSystemWriter(fc.deps).run({ type: 3, oldType: 0, confirm: yes });
+    const result = await createVideoSystemWriter(fc.deps).run({ type: 3, oldType: 0 });
     assert.deepEqual(result, { status: 'saved', value: 3 });
     assert.deepEqual(fc.calls, ['write:3', 'read', 'eeprom', 'read']);
     assert.equal(fc.stored, 3);
@@ -169,9 +160,8 @@ test('write: confirm, write, read back, EEPROM, read back', async () => {
 
 test('failure 1a: connection gone before writing, nothing is sent', async () => {
     const fc = fakeFc({ value: 0 });
-    const result = await createVideoSystemWriter(fc.deps).run({
-        type: 3, oldType: 0, confirm: () => { fc.connected = false; return Promise.resolve(true); },
-    });
+    fc.connected = false;
+    const result = await createVideoSystemWriter(fc.deps).run({ type: 3, oldType: 0 });
     assert.equal(result.status, 'failed');
     assert.equal(result.outcome, 'nothingSent');
     assert.equal(result.reason, 'disconnected');
@@ -184,7 +174,7 @@ test('failure 1b: connection lost right after the write, no EEPROM write, no hal
         value: 0,
         onWrite: (type, f) => { f.value = type; f.connected = false; return Promise.resolve(true); },
     });
-    const result = await createVideoSystemWriter(fc.deps).run({ type: 3, oldType: 0, confirm: yes });
+    const result = await createVideoSystemWriter(fc.deps).run({ type: 3, oldType: 0 });
     assert.equal(result.outcome, 'notStored');
     assert.equal(result.stage, 'verify');
     assert.equal(result.reason, 'disconnected');
@@ -207,7 +197,7 @@ test('failure 1c: the write is never answered (callbacks dropped on disconnect),
         },
     });
     const writer = createVideoSystemWriter(fc.deps);
-    const result = await writer.run({ type: 3, oldType: 0, confirm: yes });
+    const result = await writer.run({ type: 3, oldType: 0 });
     assert.equal(result.outcome, 'notStored');
     assert.equal(result.stage, 'write');
     assert.equal(result.reason, 'timeout');
@@ -220,7 +210,7 @@ test('failure 1c: the write is never answered (callbacks dropped on disconnect),
 
 test('a refused write (FC keeps its value) is caught by the read back, nothing is stored', async () => {
     const fc = fakeFc({ value: 0, onWrite: () => Promise.resolve(true) });
-    const result = await createVideoSystemWriter(fc.deps).run({ type: 3, oldType: 0, confirm: yes });
+    const result = await createVideoSystemWriter(fc.deps).run({ type: 3, oldType: 0 });
     assert.equal(result.outcome, 'notStored');
     assert.equal(result.stage, 'verify');
     assert.equal(result.reason, 'mismatch');
@@ -243,7 +233,7 @@ test('setSetting failing (false, undefined or a rejection) stops before the EEPR
                 return Promise.resolve(true);
             },
         });
-        const result = await createVideoSystemWriter(fc.deps).run({ type: 3, oldType: 0, confirm: yes });
+        const result = await createVideoSystemWriter(fc.deps).run({ type: 3, oldType: 0 });
         assert.equal(result.outcome, 'notStored');
         assert.equal(result.stage, 'write');
         assert.ok(['refused', 'error'].includes(result.reason));
@@ -253,25 +243,24 @@ test('setSetting failing (false, undefined or a rejection) stops before the EEPR
 
 test('EEPROM write refused or the stored value differs: reported as unconfirmed, no rollback', async () => {
     const refused = fakeFc({ value: 0, onSave: () => Promise.resolve(false) });
-    let result = await createVideoSystemWriter(refused.deps).run({ type: 3, oldType: 0, confirm: yes });
+    let result = await createVideoSystemWriter(refused.deps).run({ type: 3, oldType: 0 });
     assert.equal(result.outcome, 'storeUnconfirmed');
     assert.equal(result.stage, 'save');
     assert.deepEqual(refused.calls, ['write:3', 'read', 'eeprom']);
 
     let reads = 0;
     const differs = fakeFc({ value: 0, onRead: (f) => Promise.resolve(++reads === 1 ? f.value : 0) });
-    result = await createVideoSystemWriter(differs.deps).run({ type: 3, oldType: 0, confirm: yes });
+    result = await createVideoSystemWriter(differs.deps).run({ type: 3, oldType: 0 });
     assert.equal(result.outcome, 'storeUnconfirmed');
     assert.equal(result.stage, 'verifyStored');
     assert.equal(result.value, 0);
     assert.deepEqual(differs.calls, ['write:3', 'read', 'eeprom', 'read']);
 });
 
-test('armed after the confirmation: nothing is sent', async () => {
+test('armed: nothing is sent', async () => {
     const fc = fakeFc({ value: 0 });
-    const result = await createVideoSystemWriter(fc.deps).run({
-        type: 3, oldType: 0, confirm: () => { fc.armed = true; return Promise.resolve(true); },
-    });
+    fc.armed = true;
+    const result = await createVideoSystemWriter(fc.deps).run({ type: 3, oldType: 0 });
     assert.equal(result.outcome, 'nothingSent');
     assert.equal(result.reason, 'armed');
     assert.deepEqual(fc.calls, []);
@@ -279,33 +268,32 @@ test('armed after the confirmation: nothing is sent', async () => {
 
 test('no valid index: nothing is sent', async () => {
     const fc = fakeFc({ value: 0 });
-    const result = await createVideoSystemWriter(fc.deps).run({ type: null, oldType: 0, confirm: yes });
+    const result = await createVideoSystemWriter(fc.deps).run({ type: null, oldType: 0 });
     assert.equal(result.outcome, 'nothingSent');
     assert.equal(result.reason, 'invalid');
     assert.deepEqual(fc.calls, []);
 });
 
 test('failure 4: double click or repeat, at most one write', async () => {
-    const fc = fakeFc({ value: 0 });
-    const writer = createVideoSystemWriter(fc.deps);
     let answer;
-    const confirm = () => new Promise((resolve) => { answer = resolve; });
-    const first = writer.run({ type: 3, oldType: 0, confirm: confirm });
-    const second = await writer.run({ type: 3, oldType: 0, confirm: yes });
+    const fc = fakeFc({ value: 0, onWrite: (type, f) => new Promise((resolve) => { answer = () => { f.value = type; resolve(true); }; }) });
+    const writer = createVideoSystemWriter(fc.deps);
+    const first = writer.run({ type: 3, oldType: 0 });
+    const second = await writer.run({ type: 3, oldType: 0 });
     assert.deepEqual(second, { status: 'busy' });
     assert.equal(writer.isBusy(), true);
-    answer(true);
+    answer();
     assert.deepEqual(await first, { status: 'saved', value: 3 });
     assert.deepEqual(fc.calls.filter((c) => c.startsWith('write')), ['write:3']);
     assert.equal(writer.isBusy(), false);
     // A later, separate run is allowed again.
-    const again = await writer.run({ type: 3, oldType: 3, confirm: () => Promise.resolve(false) });
-    assert.deepEqual(again, { status: 'cancelled' });
+    const again = await writer.run({ type: null, oldType: 3 });
+    assert.equal(again.outcome, 'nothingSent');
 });
 
 test('every lock and failure reason has an English text', () => {
     const messages = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
-    const locks = ['disconnected', 'noOsd', 'osdFeatureOff', 'armed', 'fcUnread', 'needsDisplayPort',
+    const locks = ['disconnected', 'osdFeatureOff', 'armed', 'fcUnread', 'needsDisplayPort',
         'analogWithDisplayPort', 'invalidChoice', 'unsavedModes', 'busy'];
     const reasons = ['disconnected', 'armed', 'timeout', 'refused', 'mismatch', 'invalid', 'error'];
     locks.forEach((lock) => assert.ok(messages['auxiliaryRadioWizardVideoLock_' + lock], lock));

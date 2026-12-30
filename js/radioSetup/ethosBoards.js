@@ -29,83 +29,62 @@ export const ETHOS_RELEASE = '26.2.1';
 export const ETHOS_ASSET_BASE = 'https://github.com/FrSkyRC/ETHOS-Feedback-Community/releases/download';
 export const ETHOS_MIN_FIRMWARE = '26.2';
 
-function target(row, region, zipBytes, zipSha256, glueSha256, wasmSha256, sources = null) {
-    return { row, region, zipBytes, zipSha256, glueSha256, wasmSha256, sources };
+// analogIndex: the simulator's input of an analog member, the same number but for elevator and throttle
+function target(row, region, zipBytes, zipSha256, glueSha256, wasmSha256, { analogs, ...sources }) {
+    const analogIndex = Object.fromEntries(Object.values(analogs).map((member) => [member, { 1: 2, 2: 1 }[member] ?? member]));
+    return { row, region, zipBytes, zipSha256, glueSha256, wasmSha256, sources: { ...sources, analogs, analogIndex } };
 }
 
 const SOURCES_X18 = {
     switches: { SA: [0, '3POS'], SB: [1, '3POS'], SC: [2, '3POS'], SD: [3, '3POS'], SE: [4, '3POS'], SF: [5, '2POS'], SG: [6, '3POS'], SH: [7, 'TOGGLE'], SI: [8, 'TOGGLE'], SJ: [9, 'TOGGLE'] },
     analogs: { Rudder: 0, Elevator: 1, Throttle: 2, Aileron: 3, S1: 4, S2: 5, 'Slider left': 6, 'Slider right': 7 },
-    analogIndex: { 0: 0, 1: 2, 2: 1, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7 },
     keys: { P1: ['S1', 'assumed'], P2: ['S2', 'assumed'], SL1: ['Slider left', 'assumed'], SL2: ['Slider right', 'assumed'] },
 };
 
 const SOURCES_X20PRO = {
     switches: { SA: [0, '3POS'], SB: [1, '3POS'], SC: [2, '3POS'], SD: [3, '3POS'], SE: [4, '3POS'], SF: [5, '2POS'], SG: [6, '3POS'], SH: [7, 'TOGGLE'], SI: [8, 'TOGGLE'], SJ: [9, 'TOGGLE'], SK: [10, '2POS'], SL: [11, '2POS'] },
     analogs: { Rudder: 0, Elevator: 1, Throttle: 2, Aileron: 3, S1: 4, S2: 5, Ext1: 6, Ext2: 7, S3: 8, 'Slider left': 9, 'Slider right': 10 },
-    analogIndex: { 0: 0, 1: 2, 2: 1, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10 },
     keys: { P1: ['S1', 'assumed'], P2: ['S2', 'assumed'], SL1: ['Slider left', 'assumed'], SL2: ['Slider right', 'assumed'], SL3: ['S3', 'assumed'] },
 };
 
 // The X20 Pro AW: SG a 2-position switch
-const SOURCES_X20PROAW = {
-    switches: { SA: [0, '3POS'], SB: [1, '3POS'], SC: [2, '3POS'], SD: [3, '3POS'], SE: [4, '3POS'], SF: [5, '2POS'], SG: [6, '2POS'], SH: [7, 'TOGGLE'], SI: [8, 'TOGGLE'], SJ: [9, 'TOGGLE'], SK: [10, '2POS'], SL: [11, '2POS'] },
-    analogs: { Rudder: 0, Elevator: 1, Throttle: 2, Aileron: 3, S1: 4, S2: 5, Ext1: 6, Ext2: 7, S3: 8, 'Slider left': 9, 'Slider right': 10 },
-    analogIndex: { 0: 0, 1: 2, 2: 1, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10 },
-    keys: { P1: ['S1', 'assumed'], P2: ['S2', 'assumed'], SL1: ['Slider left', 'assumed'], SL2: ['Slider right', 'assumed'], SL3: ['S3', 'assumed'] },
-};
+const SOURCES_X20PROAW = { ...SOURCES_X20PRO, switches: { ...SOURCES_X20PRO.switches, SG: [6, '2POS'] } };
 
 const SOURCES_X20 = {
     switches: { SA: [0, '3POS'], SB: [1, '3POS'], SC: [2, '3POS'], SD: [3, '3POS'], SE: [4, '3POS'], SF: [5, '2POS'], SG: [6, '3POS'], SH: [7, 'TOGGLE'], SI: [8, 'TOGGLE'], SJ: [9, 'TOGGLE'] },
     analogs: { Rudder: 0, Elevator: 1, Throttle: 2, Aileron: 3, S1: 4, S2: 5, S3: 6, 'Slider left': 7, 'Slider right': 8 },
-    analogIndex: { 0: 0, 1: 2, 2: 1, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8 },
     keys: { P1: ['S1', 'assumed'], P2: ['S2', 'assumed'], SL1: ['Slider left', 'assumed'], SL2: ['Slider right', 'assumed'], SL3: ['S3', 'assumed'] },
 };
 
 // The X20R and the KAVAN V20
-const SOURCES_X20R = {
-    switches: { SA: [0, '3POS'], SB: [1, '3POS'], SC: [2, '3POS'], SD: [3, '3POS'], SE: [4, '3POS'], SF: [5, '2POS'], SG: [6, '3POS'], SH: [7, 'TOGGLE'], SI: [8, 'TOGGLE'], SJ: [9, 'TOGGLE'] },
-    analogs: { Rudder: 0, Elevator: 1, Throttle: 2, Aileron: 3, S1: 4, S2: 5, Ext1: 6, Ext2: 7, S3: 8, 'Slider left': 9, 'Slider right': 10 },
-    analogIndex: { 0: 0, 1: 2, 2: 1, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10 },
-    keys: { P1: ['S1', 'assumed'], P2: ['S2', 'assumed'], SL1: ['Slider left', 'assumed'], SL2: ['Slider right', 'assumed'], SL3: ['S3', 'assumed'] },
-};
+const SOURCES_X20R = { ...SOURCES_X20PRO, switches: SOURCES_X20.switches };
 
 const SOURCES_XE = {
     switches: { SA: [0, '3POS'], SB: [1, '2POS'], SD: [3, '3POS'], SE: [4, '3POS'], SH: [7, '2POS'], SI: [8, '3POS'], SK: [10, '3POS'], SL: [11, '3POS'] },
     analogs: { Rudder: 0, Elevator: 1, Throttle: 2, Aileron: 3, S1: 4, S2: 5, S3: 6, S4: 7, Ext1: 8, Ext2: 9, L1: 10, L2: 11, 'Slider left': 12, 'Slider right': 13 },
-    analogIndex: { 0: 0, 1: 2, 2: 1, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, 11: 11, 12: 12, 13: 13 },
     keys: { P1: ['S1', 'assumed'], P2: ['S2', 'assumed'], P3: ['S3', 'assumed'], P4: ['S4', 'assumed'], SL1: ['L1', 'assumed'], SL2: ['L2', 'assumed'], SL3: ['Slider left', 'assumed'], SL4: ['Slider right', 'assumed'] },
 };
 
 // The XE RS: four external stick inputs before L1, L2 and the side sliders
 const SOURCES_XERS = {
-    switches: { SA: [0, '3POS'], SB: [1, '2POS'], SD: [3, '3POS'], SE: [4, '3POS'], SH: [7, '2POS'], SI: [8, '3POS'], SK: [10, '3POS'], SL: [11, '3POS'] },
+    ...SOURCES_XE,
     analogs: { Rudder: 0, Elevator: 1, Throttle: 2, Aileron: 3, S1: 4, S2: 5, S3: 6, S4: 7, Ext1: 8, Ext2: 9, 'Ext L. H. Stick': 10, 'Ext L. V. Stick': 11, 'Ext R. H. Stick': 12, 'Ext R. V. Stick': 13, L1: 14, L2: 15, 'Slider left': 16, 'Slider right': 17 },
-    analogIndex: { 0: 0, 1: 2, 2: 1, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, 11: 11, 12: 12, 13: 13, 14: 14, 15: 15, 16: 16, 17: 17 },
-    keys: { P1: ['S1', 'assumed'], P2: ['S2', 'assumed'], P3: ['S3', 'assumed'], P4: ['S4', 'assumed'], SL1: ['L1', 'assumed'], SL2: ['L2', 'assumed'], SL3: ['Slider left', 'assumed'], SL4: ['Slider right', 'assumed'] },
 };
 
 const SOURCES_TWXLITE = {
     switches: { SA: [0, '3POS'], SB: [1, '3POS'], SC: [2, '2POS'], SD: [3, '2POS'], SE: [4, 'TOGGLE'], SF: [5, 'TOGGLE'] },
     analogs: { Rudder: 0, Elevator: 1, Throttle: 2, Aileron: 3, 'Slider left': 4, 'Slider right': 5 },
-    analogIndex: { 0: 0, 1: 2, 2: 1, 3: 3, 4: 4, 5: 5 },
     keys: { SL1: ['Slider left', 'assumed'], SL2: ['Slider right', 'assumed'] },
 };
 
 const SOURCES_X14 = {
     switches: { SA: [0, '3POS'], SB: [1, '3POS'], SC: [2, '3POS'], SD: [3, '3POS'], SE: [4, 'TOGGLE'], SF: [5, '2POS'], SG: [6, 'TOGGLE'], SH: [7, 'TOGGLE'] },
     analogs: { Rudder: 0, Elevator: 1, Throttle: 2, Aileron: 3, S1: 4, S2: 5, Ext1: 6, Ext2: 7, 'Slider left': 8, 'Slider right': 9 },
-    analogIndex: { 0: 0, 1: 2, 2: 1, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9 },
     keys: { P1: ['S1', 'assumed'], P2: ['S2', 'assumed'], SL1: ['Slider left', 'assumed'], SL2: ['Slider right', 'assumed'] },
 };
 
 // The KAVAN V15: SE a 2-position switch, SF a push button (the X14 the other way round)
-const SOURCES_V15 = {
-    switches: { SA: [0, '3POS'], SB: [1, '3POS'], SC: [2, '3POS'], SD: [3, '3POS'], SE: [4, '2POS'], SF: [5, 'TOGGLE'], SG: [6, 'TOGGLE'], SH: [7, 'TOGGLE'] },
-    analogs: { Rudder: 0, Elevator: 1, Throttle: 2, Aileron: 3, S1: 4, S2: 5, Ext1: 6, Ext2: 7, 'Slider left': 8, 'Slider right': 9 },
-    analogIndex: { 0: 0, 1: 2, 2: 1, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9 },
-    keys: { P1: ['S1', 'assumed'], P2: ['S2', 'assumed'], SL1: ['Slider left', 'assumed'], SL2: ['Slider right', 'assumed'] },
-};
+const SOURCES_V15 = { ...SOURCES_X14, switches: { ...SOURCES_X14.switches, SE: [4, '2POS'], SF: [5, 'TOGGLE'] } };
 
 export const ETHOS_BOARDS = deepFreeze({
     X18: target('x18', 'FCC', 7796883, '0a6c870b673015581c525805862f2aec4ca08bf5ee2007e372fcda10bbbc7241',

@@ -23,32 +23,34 @@ export const STAGES = Object.freeze(['none', 'proving', 'mission']);
 // The stabilisation switch: Up ANGLE / Mid ACRO / Down MANUAL
 export const STAB_MODES = Object.freeze([BOX.ANGLE, ACRO, BOX.MANUAL]);
 
+const HORUS = Object.freeze({
+    core: Object.freeze({
+        ARM: Object.freeze({ sw: 'SF', pos: 1 }),   // 2-pos, Down = armed
+        RTH: Object.freeze({ sw: 'SD', pos: 2 }),   // 3-pos, Down = RTH
+        STAB: Object.freeze({ sw: 'SA', modes: STAB_MODES }),
+    }),
+    stages: Object.freeze({
+        none: Object.freeze({}),
+        proving: Object.freeze({
+            SC: [BOX.AUTO_LEVEL_TRIM, null, BOX.AUTO_TUNE],
+            SD: [BOX.NAV_POSHOLD, null, null],
+            SE: [BOX.NAV_LAUNCH, null, null],
+            SG: [BOX.SERVO_AUTOTRIM, null, null],
+        }),
+        mission: Object.freeze({
+            SB: [BOX.NAV_CRUISE, null, BOX.NAV_WP],
+            SD: [BOX.NAV_POSHOLD, null, null],
+            SC: [BOX.OSD_ALT_1, null, BOX.OSD_ALT_2],
+            SE: [BOX.NAV_LAUNCH, null, null],
+            SH: [null, BOX.MULTI_FUNCTION],
+        }),
+    }),
+    explain: 'Plenty of switches: every function gets its own place. SF Arm, SA stabilisation, SD RTH are the fixed core; the rest follows the stage.',
+});
+
 // Every built-in profile is frozen; the map also takes those of the pilot's own radios (customRadios.js).
 export const PROFILES = {
-    horus: Object.freeze({
-        core: Object.freeze({
-            ARM: Object.freeze({ sw: 'SF', pos: 1 }),   // 2-pos, Down = armed
-            RTH: Object.freeze({ sw: 'SD', pos: 2 }),   // 3-pos, Down = RTH
-            STAB: Object.freeze({ sw: 'SA', modes: STAB_MODES }),
-        }),
-        stages: Object.freeze({
-            none: Object.freeze({}),
-            proving: Object.freeze({
-                SC: [BOX.AUTO_LEVEL_TRIM, null, BOX.AUTO_TUNE],
-                SD: [BOX.NAV_POSHOLD, null, null],
-                SE: [BOX.NAV_LAUNCH, null, null],
-                SG: [BOX.SERVO_AUTOTRIM, null, null],
-            }),
-            mission: Object.freeze({
-                SB: [BOX.NAV_CRUISE, null, BOX.NAV_WP],
-                SD: [BOX.NAV_POSHOLD, null, null],
-                SC: [BOX.OSD_ALT_1, null, BOX.OSD_ALT_2],
-                SE: [BOX.NAV_LAUNCH, null, null],
-                SH: [null, BOX.MULTI_FUNCTION],
-            }),
-        }),
-        explain: 'Plenty of switches: every function gets its own place. SF Arm, SA stabilisation, SD RTH are the fixed core; the rest follows the stage.',
-    }),
+    horus: HORUS,
     gx12: Object.freeze({
         core: Object.freeze({
             // ARM on the push buttons SA + SG pressed together: a toggle the arm lock keeps
@@ -102,27 +104,7 @@ export const PROFILES = {
     // TX16S Mark III as the Horus (pilots coming from the Mark II find everything where it was); the six
     // function buttons stay free for the pilot.
     tx16smk3: Object.freeze({
-        core: Object.freeze({
-            ARM: Object.freeze({ sw: 'SF', pos: 1 }),   // 2-pos, Down = armed
-            RTH: Object.freeze({ sw: 'SD', pos: 2 }),   // 3-pos, Down = RTH
-            STAB: Object.freeze({ sw: 'SA', modes: STAB_MODES }),
-        }),
-        stages: Object.freeze({
-            none: Object.freeze({}),
-            proving: Object.freeze({
-                SC: [BOX.AUTO_LEVEL_TRIM, null, BOX.AUTO_TUNE],
-                SD: [BOX.NAV_POSHOLD, null, null],
-                SE: [BOX.NAV_LAUNCH, null, null],
-                SG: [BOX.SERVO_AUTOTRIM, null, null],
-            }),
-            mission: Object.freeze({
-                SB: [BOX.NAV_CRUISE, null, BOX.NAV_WP],
-                SD: [BOX.NAV_POSHOLD, null, null],
-                SC: [BOX.OSD_ALT_1, null, BOX.OSD_ALT_2],
-                SE: [BOX.NAV_LAUNCH, null, null],
-                SH: [null, BOX.MULTI_FUNCTION],
-            }),
-        }),
+        ...HORUS,
         explain: 'Laid out as the Horus / TX16S Mark II: SF Arm, SA stabilisation, SD RTH are the fixed core; the rest follows the stage. The six function buttons are free.',
     }),
     // TX15: outer left SA stabilisation, inner left SB arms (Down only), outer right SD Down RTH; ARM on the

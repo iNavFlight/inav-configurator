@@ -15,9 +15,9 @@ import { readFileSync } from 'node:fs';
 import { BOX, registerCustomRadios, registerRowTemplates, unregisterRowTemplates } from '../js/radioSetup/index.js';
 import { normalizeKnobs } from '../js/radioSetup/knobs.js';
 import { normalizeWizardSetup } from '../js/radioWizardPanel.js';
-import { presetChangesOf, editKey } from '../js/radioWizardEdit.js';
+import { editKey } from '../js/radioWizardEdit.js';
 import {
-    normalizeCustomModels, linkCustoms, saveCustom, planCustomSave, customNameText, linkedModel, modelUnsaved, lostChanges, linkedCustom, linkedPreset,
+    normalizeCustomModels, linkCustoms, saveCustom, planCustomSave, customNameText, linkedModel, modelUnsaved, lostChanges, linkedCustom, linkedPreset, presetChangesOf,
 } from '../js/radioWizardCustom.js';
 import { newDraft, addElement, setRadioName, planRadioSave, saveRadio, moveElement } from '../js/radioWizardRadio.js';
 import {

@@ -35,8 +35,7 @@ import { isObject, canonical, same, normalizeName } from './radioSetup/util.js';
 import { RADIO_WIZARD_MODEL_ASSIGNMENT, wizardModelPreset } from './radioWizard.js';
 import { CUSTOM_NAME_STORE_MAX, sanitizeOverrides, presetCellChanges, sanitizeChannelPins } from './radioWizardPanel.js';
 import { ELRS_LINK_IDS, LINK_IDS } from './radioWizardLink.js';
-import { withPresetChanges, presetChangesOf } from './radioWizardEdit.js';
-import { findCustom } from './radioWizardCustom.js';
+import { findCustom, presetChangesOf, withPresetChanges } from './radioWizardCustom.js';
 
 export const MODEL_FILE_FORMAT = 'inav-radio-wizard-model';
 export const MODEL_FILE_VERSION = 2;

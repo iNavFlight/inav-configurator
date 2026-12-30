@@ -169,7 +169,7 @@ const SWITCH_POSITIONS = Object.freeze({ '3POS': THREE, '2POS': TWO, TOGGLE: BUT
 // Evaluator of one model on one radio.
 //   model, radio: parseEdgetxYaml() of the model file and of RADIO/radio.yml;  board: "board" of radio.yml
 //   start: first model channel of the RF module (moduleLink)
-// channel(n) (1-based) -> { controls, fed, output(state) }; throws Unevaluable. state: { control id: index in
+// channel(n) (1-based) -> { controls, output(state) }; throws Unevaluable. state: { control id: index in
 //   its positions, or the value of a knob }. output: -1024..1024 and beyond with wider limits; throws Unevaluable
 //   for a single state.
 // control(id) -> { id, type, positions } (type 'knob': no positions, KNOB_MIN..KNOB_MAX).
@@ -482,18 +482,8 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         const hold = list.filter((fn) => fn.def[1] === 'Cst' && fn.def[2] === '0' && /^!L\d{1,2}$/.test(fn.swtch));
         if (hold.length !== 1) return false;
         const tuning = hold[0].swtch.slice(1);
-        const andOf = (name) => {
-            const m = /^L(\d{1,2})$/.exec(name || '');
-            const ls = m ? logical.get(Number(m[1]) - 1) : undefined;
-            if (!isMap(ls) || text(ls, 'func', '') !== 'FUNC_AND' || text(ls, 'andsw', 'NONE') !== 'NONE' || int(ls, 'delay') !== 0
-                || int(ls, 'duration') !== 0 || !follows(ls, 'def', 'func')) return null;
-            const d = /^([^,]+),([^,]+)$/.exec(text(ls, 'def', '') || '');
-            return d ? [d[1], d[2]] : null;
-        };
-        const counts = (step, trim) => list.filter((fn) => fn.def[1] === 'IncDec' && fn.def[2] === step).filter((fn) => {
-            const p = andOf(fn.swtch);
-            return Boolean(p) && ((p[0] === tuning && p[1] === trim) || (p[1] === tuning && p[0] === trim));
-        }).length === 1;
+        const counts = (step, trim) => list.filter((fn) => fn.def[1] === 'IncDec' && fn.def[2] === step
+            && lockEither(lockParts(fn.swtch, 'FUNC_AND'), (a, b) => a === tuning && b === trim)).length === 1;
         return counts('1', 'TrimThrUp') && counts('-1', 'TrimThrDown');
     }
 
@@ -621,7 +611,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
     const lockParts = (name, func, delay = [0, 0], duration = [0, 0]) => {
         const m = /^L(\d{1,2})$/.exec(name || '');
         const ls = m ? logical.get(Number(m[1]) - 1) : undefined;
-        const within = (key, [min, max]) => int(ls, key) >= min && int(ls, key) <= max;
+        const within = (key, [min, max]) => { const v = int(ls, key) ?? -1; return v >= min && v <= max; };   // null: unreadable
         if (!isMap(ls) || text(ls, 'func', '') !== func || text(ls, 'andsw', 'NONE') !== 'NONE' || !within('delay', delay)
             || !within('duration', duration) || !follows(ls, 'def', 'func')) return null;
         const d = /^([^,]+),([^,]+)$/.exec(text(ls, 'def', '') || '');
@@ -751,33 +741,27 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return inside ? outer : null;
     }
 
+    // Whether <name> is the primed memory of a lock that is on with <on>: alone, or OR'ed with the rescue of the re-arm window
+    function lockPrimed(name, on) {
+        const off = (a) => a === `!${on}`;
+        const isRescue = (memory) => {
+            const rescue = lockParts(memory, 'FUNC_STICKY');
+            return Boolean(rescue) && lockEither(lockParts(rescue[0], 'FUNC_AND'), off);
+        };
+        const either = lockParts(name, 'FUNC_OR');
+        const primed = lockParts(!either ? name : isRescue(either[1]) ? either[0] : isRescue(either[0]) ? either[1] : null, 'FUNC_STICKY');
+        if (!primed || !primed[1].startsWith('!')) return false;
+        const ok = primed[1].slice(1);
+        return lockThrottleOk(ok) && lockEither(lockParts(primed[0], 'FUNC_AND'), (a, b) => off(a) && b === ok);
+    }
+
     function armLockPosition(number) {
-        const parts = lockParts;
-        const either = lockEither;
-        const throttleOk = lockThrottleOk;
         let found = null;
-        either(parts(`L${number}`, 'FUNC_AND'), (latchName, on) => {
-            if (!/^S([A-Z]|W\d)[0-2]$/.test(on)) return false;
-            const latch = parts(latchName, 'FUNC_STICKY');
-            if (!latch || latch[1] !== `!${on}`) return false;
-            return either(parts(latch[0], 'FUNC_AND'), (arm, primeName) => {
-                // with the re-arm window: OR of primed and rescue, in either order
-                let primedName = primeName;
-                const both = parts(primeName, 'FUNC_OR');
-                if (both) {
-                    const rescueOk = (name) => {
-                        const rescue = parts(name, 'FUNC_STICKY');
-                        return Boolean(rescue) && either(parts(rescue[0], 'FUNC_AND'), (off) => off === `!${on}`);
-                    };
-                    primedName = rescueOk(both[1]) ? both[0] : rescueOk(both[0]) ? both[1] : null;
-                }
-                const primed = parts(primedName, 'FUNC_STICKY');
-                if (arm !== on || !primed || !primed[1].startsWith('!')) return false;
-                const ok = primed[1].slice(1);
-                if (!either(parts(primed[0], 'FUNC_AND'), (off, cond) => off === `!${on}` && cond === ok) || !throttleOk(ok)) return false;
-                found = on;
-                return true;
-            });
+        lockEither(lockParts(`L${number}`, 'FUNC_AND'), (latchName, on) => {
+            const latch = /^S([A-Z]|W\d)[0-2]$/.test(on) && lockParts(latchName, 'FUNC_STICKY');
+            if (!latch || latch[1] !== `!${on}` || !lockEither(lockParts(latch[0], 'FUNC_AND'), (arm, primed) => arm === on && lockPrimed(primed, on))) return false;
+            found = on;
+            return true;
         });
         return found;
     }
@@ -797,26 +781,8 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         const members = lockParts(both, 'FUNC_AND');
         const pressed = (name) => /^S[A-Z]2$/.test(name);
         if (!members || !members.every(pressed) || members[0] === members[1]) return null;
-        let found = null;
-        lockEither(lockParts(armed[0], 'FUNC_AND'), (pressedBoth, primeName) => {
-            if (pressedBoth !== both) return false;
-            let primedName = primeName;
-            const any = lockParts(primeName, 'FUNC_OR');
-            if (any) {
-                const rescueOk = (name) => {
-                    const rescue = lockParts(name, 'FUNC_STICKY');
-                    return Boolean(rescue) && lockEither(lockParts(rescue[0], 'FUNC_AND'), (off) => off === `!${both}`);
-                };
-                primedName = rescueOk(any[1]) ? any[0] : rescueOk(any[0]) ? any[1] : null;
-            }
-            const primed = lockParts(primedName, 'FUNC_STICKY');
-            if (!primed || !primed[1].startsWith('!')) return false;
-            const ok = primed[1].slice(1);
-            if (!lockEither(lockParts(primed[0], 'FUNC_AND'), (off, cond) => off === `!${both}` && cond === ok) || !lockThrottleOk(ok)) return false;
-            found = members.map((m) => m.slice(0, -1));
-            return true;
-        });
-        return found;
+        return lockEither(lockParts(armed[0], 'FUNC_AND'), (pressedBoth, primed) => pressedBoth === both && lockPrimed(primed, both))
+            ? members.map((m) => m.slice(0, -1)) : null;
     }
 
     // The toggle of a button pair as a control: positions off / on. Only for two push buttons (TOGGLE on the radio): on
@@ -1043,7 +1009,6 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         }
         return {
             controls: ids.map((id) => controls.get(id)),
-            fed: feeds(index + 1),
             output: (state) => {
                 run++;
                 env = state;

@@ -44,7 +44,34 @@ export async function freshBackupDir(fs, P, base, name) {
     throw Object.assign(new Error('no free backup folder name'), { code: 'EEXIST' });
 }
 
-async function exists(fs, p) {
+// Entry <name> of a folder, whatever its case (FAT ignores it), null = none or no such folder
+export async function entryOf(fs, dir, name) {
+    const list = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+    return list.find((e) => e.name.toLowerCase() === name.toLowerCase()) || null;
+}
+
+// Copies files [{ rel, abs }] into the new folder dir, reads both sides back and writes manifest.json ({ ...about(), files }).
+// read(path): reads a file of the radio. Returns { files, bytes } or { differs: rel } when the copy does not equal what was
+// read or the radio no longer holds it (no manifest then).
+export async function copyVerified(fs, P, { dir, files, read, about }) {
+    const manifest = [];
+    for (const f of files) {
+        const data = await read(f.abs);
+        const dest = P.join(dir, ...f.rel.split('/'));
+        await fs.mkdir(P.dirname(dest), { recursive: true });
+        await fs.writeFile(dest, data, { flag: 'wx' });
+        manifest.push({ rel: f.rel, size: data.length, sha256: sha256(data) });
+    }
+    for (let i = 0; i < files.length; i++) {
+        const copy = await fs.readFile(P.join(dir, ...files[i].rel.split('/')));
+        const again = await read(files[i].abs);
+        if (sha256(copy) !== manifest[i].sha256 || sha256(again) !== manifest[i].sha256) return { differs: files[i].rel };
+    }
+    await fs.writeFile(P.join(dir, 'manifest.json'), JSON.stringify({ ...about(), files: manifest }, null, 2), { flag: 'wx' });
+    return { files: manifest.length, bytes: manifest.reduce((sum, m) => sum + m.size, 0) };
+}
+
+export async function exists(fs, p) {
     try {
         await fs.lstat(p);
         return true;

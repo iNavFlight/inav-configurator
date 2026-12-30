@@ -18,12 +18,12 @@ import { normalizeKnobs } from '../js/radioSetup/knobs.js';
 import { normalizeName } from '../js/radioSetup/util.js';
 import { normalizeWizardSetup, foldStage, buildWizardView } from '../js/radioWizardPanel.js';
 import { assignmentModel, presetModel } from '../js/radioWizardKnobs.js';
-import { openControl, applyControl, applyLoaded, presetToCustom, presetChangesOf, modeAfterLaunch, groundMotorMode } from '../js/radioWizardEdit.js';
+import { openControl, applyControl, applyLoaded, presetToCustom, modeAfterLaunch, groundMotorMode } from '../js/radioWizardEdit.js';
 import { loadRadioModel } from '../js/radioWizardLoad.js';
 import {
     RADIO_WIZARD_CUSTOM_STORE_KEY, CUSTOM_SAVED_PREFIX, customNameMax, customNameProblem, normalizeCustomModels, customStoreValue,
     findCustom, linkCustoms, linkedCustom, customUnsaved, modelChoices, chooseModel, setCustomName, customModelName, planCustomSave, saveCustom,
-    linkedPreset, linkedModel, presetUnsaved, modelUnsaved, lostChanges, customNameText, resetModelChanges, suggestedModelName, withoutSuggestedName,
+    linkedPreset, linkedModel, presetUnsaved, modelUnsaved, lostChanges, customNameText, resetModelChanges, suggestedModelName, withoutSuggestedName, presetChangesOf,
 } from '../js/radioWizardCustom.js';
 import { wizardModelPreset as wizardPreset } from '../js/radioWizard.js';
 import { presetShownOverrides } from '../js/radioWizardPreset.js';

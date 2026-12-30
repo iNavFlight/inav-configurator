@@ -272,12 +272,6 @@
    .note, .btn default_btn narrow, .clear-both and the modal__* classes in the markup; the values
    below come from the original stylesheets (source in each comment). Spacing between blocks is
    the margin of .note (main.css:1308-1309). */
-.tab-auxiliary .radio-wizard-options {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;                 /* .content_toolbar, main.css:1345 */
-}
 
 /* Fold-out toggle: the API reference toggle of the JavaScript Programming tab
    (javascript_programming.html, inline "color: inherit; text-decoration: none"), arrow ▶/▼ set
@@ -333,29 +327,6 @@
     max-width: 80ch;
 }
 
-/* Table as the mixer tables in their gui_box grey (mixer.css:13-52) */
-.tab-auxiliary .radio-wizard-assignment{
-    width: 100%;
-    text-align: center;
-}
-
-.tab-auxiliary .radio-wizard-assignment thead tr {
-    border-left: 1px solid #e4e4e4;
-    border-right: 1px solid #e4e4e4;
-    background-color: #828885;
-    color: #fff;
-}
-
-.tab-auxiliary .radio-wizard-assignment td,
-.tab-auxiliary .radio-wizard-assignment th {
-    padding: 2px;
-    height: 2.5em;
-}
-
-.tab-auxiliary .radio-wizard-assignment tr:nth-child(even) td {
-    background-color: #ebe7e7;
-}
-
 .tab-auxiliary .radio-wizard-unused {
     color: #999;               /* a.disabled, main.css:36 */
 }
@@ -381,6 +352,7 @@
     font-weight: bold;
 }
 
+.tab-auxiliary .radio-wizard-options,
 .tab-auxiliary .radio-wizard-actions,
 .radio-wizard-control__actions {
     display: flex;
@@ -496,12 +468,14 @@
     fill: #fff;
 }
 
-.tab-auxiliary .radio-avatar-label {
+.tab-auxiliary .radio-avatar-label,
+.tab-auxiliary .radio-avatar-symbol {
     fill: #555;                /* .input-unit, main.css:2493 */
 }
 
 .tab-auxiliary .radio-avatar-body-sw,
-.tab-auxiliary .radio-avatar-btn rect {
+.tab-auxiliary .radio-avatar-btn rect,
+.tab-auxiliary .radio-avatar-place circle {
     fill: #fff;
     stroke: #828885;
     stroke-width: 2.5;
@@ -520,12 +494,15 @@
     stroke-width: 1.5;
 }
 
-.tab-auxiliary .radio-avatar-switch.used .radio-avatar-dot {
+.tab-auxiliary .radio-avatar-switch.used .radio-avatar-dot,
+.tab-auxiliary .radio-avatar-place.used line {
     stroke: #3599bc;           /* onboard_logging.css:275 */
 }
 
 .tab-auxiliary .radio-avatar-switch.used .radio-avatar-body-sw,
-.tab-auxiliary .radio-avatar-switch.used .radio-avatar-btn rect {
+.tab-auxiliary .radio-avatar-switch.used .radio-avatar-btn rect,
+.tab-auxiliary .radio-avatar-place.used circle,
+.tab-auxiliary .radio-avatar-ghost.used ellipse {
     fill: #37a8db;
     stroke: #3599bc;           /* onboard_logging.css:275 */
 }
@@ -536,10 +513,7 @@
     fill: #fff;
 }
 
-.tab-auxiliary .radio-avatar-switch .radio-avatar-dot.active {
-    fill: #ffcb18;
-}
-
+.tab-auxiliary .radio-avatar-switch .radio-avatar-dot.active,
 .tab-auxiliary .radio-avatar-switch .radio-avatar-btn.active rect {
     fill: #ffcb18;
 }
@@ -548,7 +522,8 @@
     fill: #303030;             /* body, main.css:16 */
 }
 
-.tab-auxiliary .radio-avatar-hit {
+.tab-auxiliary .radio-avatar-hit,
+.tab-auxiliary .radio-avatar-row-bg {
     fill: transparent;
 }
 
@@ -593,21 +568,6 @@
     stroke-width: 2;
 }
 
-.tab-auxiliary .radio-avatar-place circle {
-    fill: #fff;
-    stroke: #828885;
-    stroke-width: 2.5;
-}
-
-.tab-auxiliary .radio-avatar-place.used line,
-.tab-auxiliary .radio-avatar-place.used circle {
-    stroke: #3599bc;           /* onboard_logging.css:275 */
-}
-
-.tab-auxiliary .radio-avatar-place.used circle {
-    fill: #37a8db;
-}
-
 .tab-auxiliary .radio-avatar-leader {
     fill: none;
     stroke: #37a8db;
@@ -630,7 +590,8 @@
     fill: #37a8db;
 }
 
-.tab-auxiliary .radio-avatar-callout.free .radio-avatar-box {
+.tab-auxiliary .radio-avatar-callout.free .radio-avatar-box,
+.tab-auxiliary .radio-avatar-ghost.free ellipse {
     stroke: #828885;
 }
 
@@ -660,10 +621,6 @@
     font-weight: bold;
 }
 
-.tab-auxiliary .radio-avatar-row-bg {
-    fill: transparent;
-}
-
 .tab-auxiliary .radio-avatar-row.active .radio-avatar-row-bg {
     fill: rgba(130, 136, 133, 0.25);
     stroke: #828885;
@@ -677,10 +634,6 @@
 .tab-auxiliary .radio-avatar-row.active.inRange .radio-avatar-row-bg {
     fill: #104156;
     stroke: #104156;
-}
-
-.tab-auxiliary .radio-avatar-symbol {
-    fill: #555;                /* .input-unit, main.css:2493 */
 }
 
 .tab-auxiliary .radio-avatar-mode {
@@ -740,15 +693,6 @@
     fill: #fff;
     stroke: #272727;
     stroke-width: 1.25;
-}
-
-.tab-auxiliary .radio-avatar-ghost.used ellipse {
-    fill: #37a8db;
-    stroke: #3599bc;           /* onboard_logging.css:275 */
-}
-
-.tab-auxiliary .radio-avatar-ghost.free ellipse {
-    stroke: #828885;
 }
 
 .tab-auxiliary .radio-avatar-stick .radio-avatar-stick-shaft {

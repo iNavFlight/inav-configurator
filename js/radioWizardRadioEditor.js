@@ -201,7 +201,7 @@ export function createRadioEditor(env) {
             return $('<div class="radio-wizard-control__row">').append($('<span>')).append($('<span>').text(label).append($help)).append($choice).appendTo($box);
         };
         const $elementName = $('<input type="text" spellcheck="false">').val(element.name).prop('disabled', nameFixed(element));
-        row(t('auxiliaryRadioWizardRadioElementName'), $elementName);
+        row(t('auxiliaryRadioWizardCustomName'), $elementName);
         const $type = $('<select>');
         allowedTypes(element).forEach(function (type) {
             $type.append($('<option>').val(type).text(t('auxiliaryRadioWizardRadioType_' + type)));
