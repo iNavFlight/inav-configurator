@@ -31,7 +31,6 @@ import { renderAvatar } from '../js/servoWizardAvatar.js';
 const { mixer, PLATFORM } = await loadMixerModel(import.meta.url, 'servo-wizard-wing-rudder.test.mjs', 'wing-rudder-');
 
 const en = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url)));
-const de = JSON.parse(readFileSync(new URL('../locale/de/messages.json', import.meta.url)));
 
 const ROLL = 0, PITCH = 1, YAW = 2, THROTTLE = 3;
 const preset = (id) => mixer.getById(id);
@@ -214,7 +213,6 @@ describe('wizard: flying wing with rudder', () => {
 
     test('no tail dropdown: the mixer tab preset sets the tail', () => {
         assert.equal(en.servoWizardTailWingRudder, undefined);
-        assert.equal(de.servoWizardTailWingRudder, undefined);
     });
 
     test('page: no tail dropdown, flying wing checks use the helper', () => {

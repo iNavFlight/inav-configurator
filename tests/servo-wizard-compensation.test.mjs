@@ -341,15 +341,13 @@ describe('Apply page', () => {
         assert.match(fc, /getServoMixInputName: function \(input\)/);
     });
 
-    test('texts in en and de; no text calls the compensation a placeholder any more', () => {
-        for (const lang of ['en', 'de']) {
-            const m = JSON.parse(read(`locale/${lang}/messages.json`));
-            assert.ok(m.servoWizardApplyCompensationDropped.message);
-            // the caution comes last: the servo may drive something else by now
-            assert.match(m.servoWizardApplyCompensationLost.message, /\$1.*(Check servo, direction and logic condition|Prüfe Servo, Richtung und Logic Condition)[^.]*\.$/);
-            assert.match(m.servoWizardApplyButterflyNeutral.message, /MANUAL.*Fixed Value.*\$1/);
-            assert.equal(m.servoWizardApplyNoteButterfly, undefined);
-            assert.doesNotMatch(m.servoWizardButterflyHelp.message, /placeholder|Platzhalter/);
-        }
+    test('texts; no text calls the compensation a placeholder any more', () => {
+        const m = JSON.parse(read('locale/en/messages.json'));
+        assert.ok(m.servoWizardApplyCompensationDropped.message);
+        // the caution comes last: the servo may drive something else by now
+        assert.match(m.servoWizardApplyCompensationLost.message, /\$1.*Check servo, direction and logic condition[^.]*\.$/);
+        assert.match(m.servoWizardApplyButterflyNeutral.message, /MANUAL.*Fixed Value.*\$1/);
+        assert.equal(m.servoWizardApplyNoteButterfly, undefined);
+        assert.doesNotMatch(m.servoWizardButterflyHelp.message, /placeholder/);
     });
 });

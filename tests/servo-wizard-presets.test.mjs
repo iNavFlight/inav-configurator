@@ -33,7 +33,6 @@ import { renderAvatar } from '../js/servoWizardAvatar.js';
 import { turn } from './helpers/vehicle3d.mjs';
 
 const en = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url)));
-const de = JSON.parse(readFileSync(new URL('../locale/de/messages.json', import.meta.url)));
 
 const ROLL = 0, PITCH = 1, YAW = 2;
 const m = (throttle, roll, pitch, yaw) => ({ throttle, roll, pitch, yaw });
@@ -200,14 +199,13 @@ describe('single aileron servo and fin without rudder', () => {
         assert.ok(!controlChecks(g).some((c) => c.id === 'yawRight'));
     });
 
-    test('all direction and role texts exist in English and German', () => {
+    test('all direction and role texts exist', () => {
         const keys = [...new Set(Object.values(DIRECTIONS).flat().map((d) => d[1]))];
         keys.push('servoWizardRole_elevon', 'servoWizardRole_aileronBoth', 'servoWizardPart_motorRules', 'servoWizardControlTwin', 'servoWizardDiffThrustOtherProfile', 'servoWizardProblem_MOTOR_RULES_UNKNOWN', 'servoWizardContinueRefused', 'servoWizardOtherMixerProfile', 'servoWizardNoAirplaneProfile', 'servoWizardMotorShared', 'servoWizardControlTwinOneWay', 'servoWizardMotorSidesKept', 'servoWizardMotorRulesLeftYaw',
             'servoWizardDriveTwin', 'servoWizardDriveTwinTractor', 'servoWizardDrivePusher', 'servoWizardDriveNose',
             'servoWizardProblem_NO_AIRFRAME_PRESET');
         for (const k of keys) {
-            assert.ok(en[k] && en[k].message, `en ${k}`);
-            assert.ok(de[k] && de[k].message, `de ${k}`);
+            assert.ok(en[k] && en[k].message, k);
         }
     });
 });

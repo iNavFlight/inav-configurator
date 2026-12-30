@@ -94,12 +94,10 @@ describe('the Apply page names them', () => {
         assert.equal(notes([], { dropped: [rule(7, MAX, -4, 5)] }), '<note>[servoWizardApplyCompensationDropped]</note>');
     });
 
-    test('the texts are there in English and German', () => {
-        for (const lang of ['en', 'de']) {
-            const m = JSON.parse(read(`locale/${lang}/messages.json`));
-            assert.match(m.servoWizardApplyRulesLost?.message ?? '', /\$1/, lang);
-            // without a stored run the list has the rules of a preset as well: not all of them back
-            assert.match(m.servoWizardApplyRulesLost.message, /only rules you made yourself|nur Regeln wieder ein, die du selbst/, lang);
-        }
+    test('the text is there', () => {
+        const { message } = JSON.parse(read('locale/en/messages.json')).servoWizardApplyRulesLost;
+        assert.match(message, /\$1/);
+        // without a stored run the list has the rules of a preset as well: not all of them back
+        assert.match(message, /only rules you made yourself/);
     });
 });

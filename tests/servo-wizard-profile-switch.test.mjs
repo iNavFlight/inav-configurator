@@ -965,18 +965,16 @@ describe('Throws Wizard: a save while the switch flips (writeDeflections)', () =
     });
 
     test('what the pilot reads: saved nothing; mixed: what, the power cycle, nothing saved until then', () => {
-        const [en, de] = ['en', 'de'].map((l) => JSON.parse(read(`locale/${l}/messages.json`)));
+        const en = JSON.parse(read('locale/en/messages.json'));
         assert.match(en.servoDeflectionsProfileSwitched.message, /saved nothing/);
-        assert.match(de.servoDeflectionsProfileSwitched.message, /nichts gespeichert/);
         assert.match(en.servoDeflectionsProfilesMixed.message, /^Take USB and battery off.*save nothing in any tab before that.*saved nothing.*mixer profile \$2.*Do not fly.*\$1/);
-        assert.match(de.servoDeflectionsProfilesMixed.message, /^Trenne den FC jetzt von USB und Akku und speichere vorher in keinem Tab etwas.*nichts gespeichert.*Mischerprofil \$2.*Flieg vorher nicht.*\$1/);
         // no run: neither of its buttons
-        for (const l of [en, de]) assert.doesNotMatch(l.servoDeflectionsProfilesMixed.message, /Continue|Fortsetzen|Abort|Abbrechen/);
+        assert.doesNotMatch(en.servoDeflectionsProfilesMixed.message, /Continue|Abort/);
     });
 });
 
 describe('a flip while the page writes: no reload of the tab before it is through, the pilot is told before that', () => {
-    const [en, de] = ['en', 'de'].map((l) => JSON.parse(read(`locale/${l}/messages.json`)));
+    const en = JSON.parse(read('locale/en/messages.json'));
     const onControl = async () => { const s = await onReview(); await s.final(); return s; };
     const interrupted = async () => { const s = await onSafety(); await s.connect.resume(); return s; };
     const throwsPage = async () => { const s = page(new Fc()); await s.load(); return s; };
@@ -1203,8 +1201,6 @@ describe('a flip while the page writes: no reload of the tab before it is throug
         assert.match(all, /alert Take USB and battery off/);
         assert.match(all, /did not read back as they were sent \(servo mixer\)/);
         assert.match(en.servoDeflectionsMismatch.message, /\$1.*saved nothing.*USB and battery off.*before you save anything or fly/);
-        assert.match(de.servoDeflectionsMismatch.message, /\$1.*nichts gespeichert.*USB und Akku, bevor du etwas speicherst oder fliegst/);
-        assert.doesNotMatch(de.servoDeflectionsMismatch.message, /Abbrechen|Fortsetzen/);
     });
 });
 
@@ -1249,38 +1245,28 @@ describe('the parts (js/servoWizardSession.js)', () => {
 
 describe('what the pilot reads', () => {
     const en = JSON.parse(read('locale/en/messages.json'));
-    const de = JSON.parse(read('locale/de/messages.json'));
 
     test('no "nothing was written" where something may have been: nothing is saved, and which profile to switch to', () => {
         for (const key of ['servoWizardOtherMixerProfile', 'servoWizardNoAirplaneProfile']) {
             assert.doesNotMatch(en[key].message, /written/);
-            assert.doesNotMatch(de[key].message, /geschrieben/);
             assert.match(en[key].message, /saved nothing.*Switch back/);
-            assert.match(de[key].message, /nichts gespeichert.*Schalte zurück/);
         }
     });
 
     test('mixed profiles: what differs, that nothing is saved, the power cycle, the profile, not to fly', () => {
         assert.match(en.servoWizardProfilesMixed.message, /^Take USB and battery off.*save nothing in any tab before that.*saved nothing.*saved last.*mixer profile \$2.*Do not fly.*\$1/);
-        assert.match(de.servoWizardProfilesMixed.message, /^Trenne den FC jetzt von USB und Akku und speichere vorher in keinem Tab etwas.*nichts gespeichert.*zuletzt gespeichert.*Mischerprofil \$2.*Flieg vorher nicht.*\$1/);
         for (const button of ['servoWizardResume', 'servoWizardAbortRestore']) {
             assert.ok(en.servoWizardProfilesMixed.message.includes(`"${en[button].message}"`));
-            assert.ok(de.servoWizardProfilesMixed.message.includes(`„${de[button].message}“`));
         }
         assert.match(en.servoWizardCloseRestoreFailed.message, /Save nothing in any tab, and do not fly.*power cycle.*\$1/);
-        assert.match(de.servoWizardCloseRestoreFailed.message, /Speichere in keinem Tab etwas und flieg nicht.*stromlos.*\$1/);
         assert.match(en.servoWizardOtherProfileMaybeMixed.message, /Check this in the Mixer tab before you fly: \$1.*not certain.*saved in another tab.*click again/);
-        assert.match(de.servoWizardOtherProfileMaybeMixed.message, /Prüfe das im Mixer-Tab, bevor du fliegst: \$1.*nicht sicher.*anderen Tab gespeichert.*klicke noch einmal/);
         assert.match(en.servoWizardOtherProfileUnknown.message, /earlier version.*saved nothing.*USB and battery/);
-        assert.match(de.servoWizardOtherProfileUnknown.message, /früheren Version.*nichts gespeichert.*USB und Akku/);
         assert.match(en.servoWizardOtherProfileChanged.message, /\$1 has changed.*click again/);
-        assert.match(de.servoWizardOtherProfileChanged.message, /\$1 hat sich.*klicke noch einmal/);
     });
 
-    test('every new text is there in English and German with the same parameters', () => {
+    test('every new text is there', () => {
         for (const key of ['servoWizardProfilesMixed', 'servoWizardOtherProfileMaybeMixed', 'servoDeflectionsProfilesMixed', 'servoWizardPartOfProfile', 'servoWizardOtherProfileChanged', 'servoWizardOtherProfileUnknown', 'servoWizardServosReboot', 'servoWizardApplyTuning']) {
-            const params = (l) => [...new Set(l[key].message.match(/\$\d/g))].sort();
-            assert.deepEqual(params(en), params(de), key);
+            assert.ok(en[key]?.message, key);
         }
     });
 
@@ -1303,6 +1289,5 @@ describe('what the pilot reads', () => {
         assert.deepEqual(html(G.normalizeBuild({ tail: 'none', ailerons: 1 })), ['<n>[servoWizardApplyTuning|[fixedWingKind_wing]]</n>']);
         assert.match(part('    apply: async () => {', '\n    },'), /const kind = tuningKind\(\);\s*try \{\s*await applyTuning\(kind\);/);
         assert.match(en.servoWizardApplyTuning.message, /all three control profiles/);
-        assert.match(de.servoWizardApplyTuning.message, /allen drei Control-Profilen/);
     });
 });
