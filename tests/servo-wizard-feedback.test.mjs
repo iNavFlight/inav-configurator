@@ -73,6 +73,14 @@ describe('1: saving, then the reboot', () => {
         assert.deepEqual(asked, ['fw_p_roll']);
     });
 
+    test('a setting read without an answer: the error names the setting', async () => {
+        const source = tab.slice(tab.indexOf('async getSetting(name) {'));
+        const { getSetting } = new Function('mspHelper', 'withTimeout', 'MSP_TIMEOUT_MS', `return { ${source.slice(0, source.indexOf('\n        },') + 10)} };`)(
+            { getSetting: async (name) => { if (name === 'fw_p_roll') throw new TypeError('null'); return { value: 7 }; } }, (promise) => promise, 20);
+        await assert.rejects(getSetting('fw_p_roll'), /^Error: No answer to fw_p_roll$/);
+        assert.equal(await getSetting('fw_i_roll'), 7);
+    });
+
     test('write, apply and an abort that reboots go through it, an abort without a reboot and the rest do not', () => {
         const W = { provisionalSaved: false };
         const saves = cut(tab, 'const savesAndReboots = (name) =>', { W }, ';\n');

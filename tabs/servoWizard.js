@@ -2627,7 +2627,9 @@ const servoWizard = {
         writeServoConfig: (index, cfg) => fcIo.writeServoConfig(index, cfg),
         isArmed: () => fcIo.isArmed(),
         async getSetting(name) {
-            const r = await withTimeout(mspHelper.getSetting(name), MSP_TIMEOUT_MS, name);
+            // without an answer it fails on the missing data
+            const setting = mspHelper.getSetting(name).catch(() => { throw new Error(`No answer to ${name}`); });
+            const r = await withTimeout(setting, MSP_TIMEOUT_MS, name);
             return r ? r.value : undefined;
         },
     },
