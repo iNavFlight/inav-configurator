@@ -375,6 +375,9 @@ function labelCandidates(text, s, outward, kind, sideFirst) {
     return out;
 }
 
+// Does the element sit at the end of this stick (on: 'stick')?
+const onStick = (e, st) => e.place.on === 'stick' && Math.hypot(st.x - e.place.x, st.y - e.place.y) < st.r;
+
 // Trim whose stick or pad is pressed to work this switch (on: 'trim'): the one at its place.
 const TRIM_NEAR = 1.5;
 function trimOf(e, here) {
@@ -490,17 +493,21 @@ function computeGeometry(model, face) {
     const lines = (f, m) => [...f.behind, { d: f.body }, ...f.details].flatMap((s) => shapeSegments(s, m));
     const drawn = tilt ? lines(top, map).concat(lines({ ...front, behind: [] }, strip)) : lines(front, map);
     const labels = [];
-    const label = (text, shape, kind, sideFirst) => {
+    // on: the stick its element sits on, the name may stand on it too
+    const label = (text, shape, kind, sideFirst, on = null) => {
         if (!text) return;
         const x = shape.r === undefined ? (shape.x0 + shape.x1) / 2 : shape.x;
         const candidates = labelCandidates(text, shape, x < map.x(50) ? -1 : 1, kind, sideFirst).filter((c) => c.y0 >= 2);
-        const found = firstFree(candidates, obstacles.concat(noNames), drawn);
+        const found = firstFree(candidates, obstacles.filter((s) => !on || s.name !== `stick-${on.side}`).concat(noNames), drawn);
         if (!found) return;
         labels.push({ text, x: found.x, baseline: found.baseline, kind });
         obstacles.push({ name: `label:${text}`, x0: found.x0, x1: found.x1, y0: found.y0, y1: found.y1, text: true });
     };
     ghosts.forEach((g) => label(g.name, { x0: g.x - g.rx, x1: g.x + g.rx, y0: g.y - g.ry, y1: g.y + g.ry }, 'ghost', false));
-    analogs.forEach((shape, e) => label(e.name, e.unverified ? doubt(shape).ring : shape, 'analog', e.place.orient === 'v'));
+    analogs.forEach((shape, e) => {
+        const stick = model.sticks.find((st) => onStick(e, st)) || null;
+        label(e.name, e.unverified ? doubt(shape).ring : shape, 'analog', e.place.orient === 'v' || stick !== null, stick);
+    });
     switches.forEach((e) => {
         const at = symbols[e.name].buttons;
         if (at) label(e.name, e.unverified ? doubt(boundsOf(at)).ring : boundsOf(at), 'block', false);
@@ -712,13 +719,13 @@ function callout(e, b, texts, displayOnly) {
     return `${s}</g>`;
 }
 
-// Gimbal seen from the front: ring, window, slot, stick cap.
-function frontStick(st, g) {
+// Gimbal seen from the front: ring, window, slot, stick cap. under: names of the elements at the end of the stick.
+function frontStick(st, g, under) {
     const x = g.map.x(st.x);
     const y = g.map.y(st.y);
     const r = st.r * UNIT;
     const rect = (w, h) => `<rect x="${n(x - w * r)}" y="${n(y - h * r)}" width="${n(2 * w * r)}" height="${n(2 * h * r)}" rx="${n(0.08 * r)}"/>`;
-    return `<g class="radio-avatar-stick"><circle cx="${n(x)}" cy="${n(y)}" r="${n(r)}"/><circle cx="${n(x)}" cy="${n(y)}" r="${n(0.86 * r)}"/>`
+    return `<g class="radio-avatar-stick"${under.length ? ` data-under="${escapeSvg(under.join(' '))}"` : ''}><circle cx="${n(x)}" cy="${n(y)}" r="${n(r)}"/><circle cx="${n(x)}" cy="${n(y)}" r="${n(0.86 * r)}"/>`
         + `${rect(0.62, 0.46)}${rect(0.42, 0.2)}<circle class="radio-avatar-stick-cap" cx="${n(x)}" cy="${n(y)}" r="${n(STICK_CAP * r)}"/></g>`;
 }
 
@@ -764,7 +771,7 @@ export function renderAvatarSvg(model, face, texts) {
     let s = `<svg xmlns="http://www.w3.org/2000/svg" class="radio-avatar-svg" data-face="${face}" data-transmitter="${escapeSvg(model.radio || model.transmitter)}" viewBox="0 0 ${g.width} ${g.height}" role="${model.displayOnly ? 'img' : 'group'}" aria-label="${escapeSvg(`${model.name}: ${texts.title}`)}">`;
     if (face === 'front') {
         s += housing(model.drawing.front, g.map, 'radio-avatar-outline');
-        model.sticks.forEach((st) => { s += frontStick(st, g); });
+        model.sticks.forEach((st) => { s += frontStick(st, g, here.filter((e) => onStick(e, st)).map((e) => e.name)); });
     } else {
         s += tiltBody(model, g);
     }

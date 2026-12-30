@@ -637,7 +637,6 @@ describe('the model row and the buttons below', () => {
             'auxiliaryRadioWizardPositionLock', 'auxiliaryRadioWizardPositionReset'].forEach((key) => assert.equal(messages[key], undefined, key));
         assert.equal(messages.auxiliaryRadioWizardPositionsEdit.message, 'Edit Physical Switch Positions');
         assert.equal(messages.auxiliaryRadioWizardPositionsDone.message, 'Done');
-        assert.equal(messages.auxiliaryRadioWizardPositionsReset.message, 'Reset Positions');
         assert.equal(messages.auxiliaryRadioWizardCustomSave.message, 'Save Model to File');
         assert.equal(messages.auxiliaryRadioWizardLoad.message, 'Load Model File from Radio');
         assert.equal(messages.auxiliaryRadioWizardModelFileLoad.message, 'Load Model File from File');

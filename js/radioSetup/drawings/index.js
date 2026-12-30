@@ -21,7 +21,8 @@
 //             label       name on the radio or in EdgeTX, if it differs
 //             on          'rear' | 'side': sits on that side of the housing, (x, y) is the place on the
 //                         rear edge of the shoulder or on the outline next to it;
-//                         'trim': the switch is pressed on a trim, (x, y) is the place of that trim
+//                         'trim': the switch is pressed on a trim, (x, y) is the place of that trim;
+//                         'stick': at the end of a stick, (x, y) lies on its gimbal
 //             form        'button': flat latching push button (2-position switch);
 //                         'wheel': thumb wheel or lever (pot, slider) of size [w, h]
 //             r           knob radius; orient ('h' | 'v') and len: slider; rot: turned, clockwise as seen

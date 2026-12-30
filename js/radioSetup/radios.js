@@ -23,6 +23,7 @@
 // Left out: mt12, nb4p (surface radios, SURFACE_RADIO); commando8, lr3pro, t8, tlite, tlitef4,
 // xlite (four switches only); h17 (no hand-held transmitter: cockpit controls without gimbals).
 // x9e also covers the x9e-hall build (same FLAVOUR, other sticks).
+// pl18ev: without SI and SJ of switch_config.py, the firmware has no input for them (targets/pl18/hal.h v2.12.6).
 // n14 (BETAFPV NexRadio 14) is no v2.12.5 target: it comes with EdgeTX 3.0 (v3.0.0-rc2 651ae129, targets/n14/
 // CMakeLists.txt:37 FLAVOUR, boards/hw_defs/n14.json for switches and pots). SF is a momentary lever (maker's manual,
 // "SF Momentary Switch"), so TOGGLE here although n14.json gives 2POS: never a latching role on it.
@@ -63,7 +64,7 @@ export const RADIOS = deepFreeze([
         ['SA:2POS', 'SB:3POS', 'SC:2POS', 'SD:3POS', 'SE:3POS', 'SF:2POS', 'SG:3POS', 'SH:TOGGLE'],
         ['P1:POT', 'P2:POT', 'P3:POT', 'SL1:SLIDER', 'SL2:SLIDER']),
     radio('pl18ev', 'FlySky', 'FlySky PL18EV', null, 'pl18', true, [['pl18ev', 'FlySky PL18EV']],
-        ['SA:2POS', 'SB:3POS', 'SC:2POS', 'SD:3POS', 'SE:3POS', 'SF:2POS', 'SG:3POS', 'SH:3POS', 'SI:3POS', 'SJ:3POS'],
+        ['SA:2POS', 'SB:3POS', 'SC:2POS', 'SD:3POS', 'SE:3POS', 'SF:2POS', 'SG:3POS', 'SH:3POS'],
         ['P1:POT_CENTER', 'P2:POT', 'P3:POT_CENTER', 'SL1:SLIDER', 'SL2:SLIDER', 'EXT1:POT_CENTER', 'EXT2:POT_CENTER', 'EXT3:MULTIPOS', 'EXT4:MULTIPOS']),
     radio('pl18u', 'FlySky', 'FlySky PL18U', null, 'pl18u', true, [['pl18u', 'FlySky PL18U']],
         ['SA:3POS', 'SB:3POS', 'SC:3POS', 'SD:3POS', 'SE:3POS', 'SF:3POS', 'SG:3POS', 'SH:TOGGLE'],

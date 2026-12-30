@@ -150,7 +150,6 @@ describe('templates of the Ethos rows', () => {
             assert.equal(radioTemplateId(id), id, id);
             assert.deepEqual([t.ethos, t.generated, t.custom, t.noModelFile, t.edgetxRadioBoard], [true, true, true, true, null], id);
             assert.equal(TEMPLATE_RADIO_BOARDS[id], undefined, id);
-            assert.deepEqual(t.rowPlaced, [], id);   // every element has its place in the drawing
             assert.equal(templateWithoutPresets(id), true, id);
         });
     });
@@ -296,7 +295,7 @@ describe('tab: the model row with an Ethos row chosen', () => {
             $, isEthosRadio, radioWizardState: { enabled: true, transmitter }, radioWizardTab: {}, radioWizardShown: true,
             radioWizardCompute: () => computed, showRadioWizardExpanded: () => {}, showRadioWizardVideo: () => {}, radioWizardFindingTexts: () => [],
             window: { electronAPI: sd ? { radioSdInspect: () => {} } : {} }, isCustomRadio: () => false, radioWizardTemplateId: () => transmitter,
-            radioWizardPositionKind: () => null, positionEditActive: () => false, radioWizardPositionEdit: null, renderRadioWizardTranscribe: () => {},
+            positionEditActive: () => false, radioWizardPositionEdit: null, renderRadioWizardTranscribe: () => {},
             renderRadioWizardCustom: () => {}, renderRadioWizardTable: () => {}, renderRadioWizardAvatar: () => {}, radioWizardLoadRefresh: null,
         }, 'renderRadioWizard')();
         const at = (sel) => els[`.tab-auxiliary ${sel}`];
@@ -463,7 +462,7 @@ describe('tab: the actions with an Ethos row', () => {
         await evaluate([source('radioWizardEthosShown'), source('loadRadioWizardFromFile')], {
             isEthosRadio, radioWizardState: { transmitter: 'horus' }, radioWizardRadioEditor: { isOpen: () => false }, TEMPLATES, $,
             readModelFile, parseModelFile, resolveModelFile, applyModelFile, lostChanges, radioWizardRadios: [], radioWizardShown: true,
-            radioWizardAssignment: () => state(), movablePositions: () => ({}), filePositionsDiffer: () => false, radioWizardMovablePositions: () => null,
+            radioWizardAssignment: () => state(),
             setRadioWizardLink: (n) => { h.link = n; }, radioWizardLink: { id: 12 }, radioWizardVideo: null, GUI: { log() {} },
             window: { electronAPI: { showOpenDialog: async () => ({ canceled: false, filePaths: ['/x/f.inavradio.json'] }), readFile: async () => ({ error: false, data: file }) } },
             radioWizardPlainMessage: text, radioWizardNotice: async (title, what) => { h.notices.push(what); },
@@ -482,7 +481,7 @@ test('Save Model in the tab: the file of an Ethos row names it', async () => {
         radioWizardAssignment: () => saveCustom(state({ transmitter: 'x20', setup: { names: { x20: 'Glider' } } }), 'Glider'),
         radioWizardRadios: [], radioWizardLink: { id: 12 }, radioWizardVideo: null, radioWizardOsdVideo: () => null,
         window: { electronAPI: { appGetVersion: () => '10.0.0' } }, radioWizardShown: true, radioWizardPlainMessage: text,
-        radioWizardMovablePositions: () => ({}), radioWizardTemplateId: () => 'x20', setRadioWizardAssignment: () => { writes.push('set'); }, GUI: { log() {} },
+        setRadioWizardAssignment: () => { writes.push('set'); }, GUI: { log() {} },
     };
     await evaluate([source('radioWizardEthosShown'), source('saveRadioWizardCustom')], scope, 'saveRadioWizardCustom')('Save Model to File');
     assert.deepEqual(writes, [{ id: 'x20', template: 'x20', radio: null }, 'set']);

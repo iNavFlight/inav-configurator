@@ -26,6 +26,7 @@
 
 import { renderAvatarSvg } from './radioAvatarSvg.js';
 import { createPointerDrag, svgPoint } from './radioWizardPointerDrag.js';
+import { dragPlace } from './radioAvatarPositions.js';
 import { CORE_ROLES, ELEMENT_TYPES, SCHEMA_FAMILIES, coreCandidates, effectiveCore, allowedTypes, boardSchema, importRadioYaml, RADIO_NAME_MAX, NAME_PROBLEMS } from './radioSetup/index.js';
 import {
     newDraft, addElement, moveElement, updateElement, removeElement, setCoreRole, setRadioName, setFamily, applyRadioYaml,
@@ -296,8 +297,8 @@ export function createRadioEditor(env) {
                 env.run(function () { return openElement(name); });
             }
         },
-        end: function (name, clientX, clientY) {
-            const at = edit ? placeAt(clientX, clientY) : null;
+        end: function (name, from, to) {
+            const at = edit ? dragPlace(model, name, from, to) : null;
             if (at) {
                 update(moveElement(edit.draft, name, at.face, at.x, at.y));
             }

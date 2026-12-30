@@ -2,7 +2,7 @@
 
 // FlySky PL18EV. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo (flysky-cn.com), housing as the PL18; names from the front figure of the PL18 EV manual. Shoulder levers from the maker\'s photos at an angle, the exact depth is an estimate. VRD and VRE are metal levers on the side faces. SI, SJ and EXT1 to EXT4: no source ties these names to a place. The thick joysticks are drawn as normal gimbals. VRA to VRE = P1 to P3, SL1, SL2 after EdgeTX targets/pl18/hal.h.',
+    source: 'Front read by eye from the maker\'s straight product photo (flysky-cn.com), housing as the PL18; names from the front figure of the PL18 EV manual. Shoulder levers from the maker\'s photos at an angle, the exact depth is an estimate. VRD and VRE are metal levers on the side faces. The thick joysticks are drawn as normal gimbals; each carries a turning ring and two buttons at its end (VRF, SWI, SWJ left, VRG, SWK, SWL right in the manual). EdgeTX targets/pl18/hal.h v2.12.6: EXT1, EXT2 = left, right stick end pot, EXT3, EXT4 = left, right stick end buttons; VRA to VRE = P1 to P3, SL1, SL2. SI and SJ of switch_config.py have no input there and are not in the firmware.',
     front: {
         height: 105.2,
         behind: [
@@ -63,16 +63,14 @@ export default {
         SF: { face: 'top', x: 5, y: 27, basis: 'photo' },
         SG: { face: 'top', x: 95.4, y: 8.2, basis: 'photo' },
         SH: { face: 'top', x: 95, y: 27, basis: 'photo' },
-        SI: { basis: 'unknown' },
-        SJ: { basis: 'unknown' },
         P1: { label: 'VRA', face: 'front', x: 36.2, y: 83.4, r: 3.4, basis: 'photo' },
         P2: { label: 'VRB', face: 'front', x: 50, y: 83.4, r: 3.4, basis: 'photo' },
         P3: { label: 'VRC', face: 'front', x: 63.8, y: 83.4, r: 3.4, basis: 'photo' },
         SL1: { label: 'VRD', face: 'front', x: 0, y: 35.2, orient: 'v', len: 7, on: 'side', basis: 'photo' },
         SL2: { label: 'VRE', face: 'front', x: 100, y: 35.2, orient: 'v', len: 7, on: 'side', basis: 'photo' },
-        EXT1: { basis: 'unknown' },
-        EXT2: { basis: 'unknown' },
-        EXT3: { basis: 'unknown' },
-        EXT4: { basis: 'unknown' },
+        EXT1: { face: 'front', x: 20.9, y: 63.6, r: 1.9, on: 'stick', basis: 'manual' },
+        EXT2: { face: 'front', x: 79.1, y: 63.6, r: 1.9, on: 'stick', basis: 'manual' },
+        EXT3: { face: 'front', x: 20.9, y: 55.4, on: 'stick', basis: 'manual' },
+        EXT4: { face: 'front', x: 79.1, y: 55.4, on: 'stick', basis: 'manual' },
     },
 };

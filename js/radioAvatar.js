@@ -129,37 +129,6 @@ function genericDrawing(template) {
     };
 }
 
-// ---- places the pilot moved -----------------------------------------------------------------------
-
-// Units of a face of a drawing: x 0..100 on both, y 0..height (front) or 0..depth (shoulder).
-function faceSpan(drawing, face) {
-    return face === 'top' ? drawing.top.depth : drawing.front.height;
-}
-
-// Place of a layout entry of a template (0..1 per face, templates.js) in the units of a drawing.
-function layoutControl(entry, drawing) {
-    const face = entry.face === 'top' && drawing.top ? 'top' : 'front';
-    const c = { face, x: entry.x * 100, y: entry.y * faceSpan(drawing, face) };
-    if (entry.orient) c.orient = entry.orient;
-    if (entry.len) c.len = entry.len * (entry.orient === 'v' ? faceSpan(drawing, face) : 100);
-    if (entry.form === 'button') c.form = entry.form;
-    return c;
-}
-
-// The place of an element moved by the pilot: entry { face, x, y } (0..1, js/radioAvatarPositions.js) on the drawing;
-// size, form and turn stay those of its own place, a multi-button element moves as a whole. What tied it to the housing
-// where it was (on the rear or side, pressed on a trim, a symbol put elsewhere by the drawing) no longer holds.
-// base: its own place (placement()), null = it had none. The base when the entry does not fit the drawing.
-function movedPlace(base, entry, drawing) {
-    if (!entry || !AVATAR_FACES.includes(entry.face) || (entry.face === 'top' && !drawing.top)) return base;
-    const x = entry.x * 100;
-    const y = entry.y * faceSpan(drawing, entry.face);
-    const out = { ...(base || {}), face: entry.face, x, y, side: x < 50 ? 'left' : 'right' };
-    ['on', 'sym'].forEach((key) => { delete out[key]; });
-    if (base && base.points) out.points = base.points.map((p) => [p[0] + x - base.x, p[1] + y - base.y]);
-    return out;
-}
-
 // What every avatar has beside its controls.
 function avatarBase(drawing, elements) {
     const trims = drawing.front.trims.map((t) => ({
@@ -195,20 +164,14 @@ function avatarBase(drawing, elements) {
 // without a drawing gets a plain body with the places of the template's layout.
 // template: the template itself instead of TEMPLATES[view.transmitter] (a radio of the pilot's own that is still
 // being made and not registered, js/radioWizardRadio.js).
-// positions: what the pilot moved on this transmitter, { [element]: { face, x, y } } (js/radioAvatarPositions.js
-// positionsOf()). Every element gets (a drawing shows a real radio, its places are fixed)
-//   movable    true: its place may be moved in the wizard. Never on a built-in template (stored places of it are read
-//              over, the drawing is the radio); on a row's generated one (rowTemplates.js) only an element the drawing
-//              has no place for (it stands in the rows, or the row has no drawing); on a radio of the pilot's own every
-//              element, its place being its own (customRadios.js elements face / x / y: the tab writes it there, the
-//              positions store is not read for it)
-//   posMoved   its place is the one of the positions store (Reset Positions puts it back in the rows)
+// movable: the element's place may be moved in the wizard, only on a radio of the pilot's own (its place is part of the
+// radio, customRadios.js elements face / x / y); a drawing shows a real radio, its places are fixed.
 // editPositions: drawn in the mode "Edit Physical Switch Positions" (model.positionEdit, only with a movable element):
 // every movable element is dragged, a click opens no dialog (js/radioAvatarPositions.js draggable(), the tab).
 // A generated template's function buttons (template.shownButtons) come last as blocks with shownOnly: true, drawn only:
 // no channel, not editable, not movable.
 export function buildAvatarModel(view, {
-    readOnly = false, radio = view && view.transmitter, template: given = null, drawing = radioDrawing(radio), positions = null, editPositions = false,
+    readOnly = false, radio = view && view.transmitter, template: given = null, drawing = radioDrawing(radio), editPositions = false,
 } = {}) {
     const template = given || (view && TEMPLATES[view.transmitter]);
     if (!template) {
@@ -216,31 +179,19 @@ export function buildAvatarModel(view, {
     }
     const rows = new Map(view.rows.map((row) => [row.sw, row]));
     const used = drawing || genericDrawing(template);
-    const generated = template.custom === true && template.generated === true;
-    const own = template.custom === true && !generated;
+    const own = template.custom === true && template.generated !== true;
     const elements = template.inventory.filter((element) => element.type !== 'trim').map((element) => {
         const control = templateControl(used, element.name);
         const unverified = isUnverified(control, element);
-        let place = placement(control);
-        // A generated template's element the drawing has no place for: in the rows of its layout, for the pilot to drag
-        // it to its place. Without a drawing all of them stand there (genericDrawing()).
-        const inRows = generated && (!drawing || !place);
-        const layoutEntry = template.layout && template.layout.elements[element.name];
-        if (!place && drawing && generated && layoutEntry) {
-            place = placement(layoutControl(layoutEntry, drawing));
-        }
-        const movable = own || inRows;
-        const stored = inRows && positions && Object.hasOwn(positions, element.name) ? positions[element.name] : null;
-        const moved = stored && stored.face ? movedPlace(place, stored, used) : place;
+        const place = placement(control);
         const out = {
             name: element.name,
             type: element.type,
             kind: isSwitch(element) ? 'switch' : (KINDS[element.type] || 'other'),
-            place: moved,
+            place,
             unverified,
             verifyNote: unverified ? (element.verifyNote || '') : '',
-            movable,
-            posMoved: moved !== place,
+            movable: own,
         };
         if (out.kind !== 'switch') {
             const knob = (view.knobs || []).find((k) => k.sw === element.name);
@@ -277,7 +228,7 @@ export function buildAvatarModel(view, {
     // assignable (no checked model file format for them), not movable; the avatar's text says so (shownOnly)
     if (drawing && Array.isArray(template.shownButtons) && template.shownButtons.length) {
         buttonBlocks(template.shownButtons, drawing.controls).filter((e) => e.place)
-            .forEach((e) => elements.push({ ...e, shownOnly: true, editable: false, movable: false, posMoved: false }));
+            .forEach((e) => elements.push({ ...e, shownOnly: true, editable: false, movable: false }));
     }
     const row = radioById(radio);
     const base = avatarBase(used, elements);

@@ -12,7 +12,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { BOX, TEMPLATES, registerCustomRadios, registerRowTemplates, unregisterRowTemplates } from '../js/radioSetup/index.js';
+import { BOX, registerCustomRadios, registerRowTemplates, unregisterRowTemplates } from '../js/radioSetup/index.js';
 import { normalizeKnobs } from '../js/radioSetup/knobs.js';
 import { normalizeWizardSetup } from '../js/radioWizardPanel.js';
 import { presetChangesOf, editKey } from '../js/radioWizardEdit.js';
@@ -22,9 +22,8 @@ import {
 import { newDraft, addElement, setRadioName, planRadioSave, saveRadio, moveElement } from '../js/radioWizardRadio.js';
 import {
     MODEL_FILE_FORMAT, MODEL_FILE_VERSION, modelFileName, modelFileData, serializeModelFile, parseModelFile, resolveModelFile, applyModelFile,
-    writeModelFile, readModelFile, filePositionsDiffer,
+    writeModelFile, readModelFile,
 } from '../js/radioWizardFile.js';
-import { positionEditKind, movablePositions, withMovablePositions } from '../js/radioAvatarPositions.js';
 import { tabSource as source, evaluate } from './helpers/tabSource.mjs';
 
 const { BEEPER, OSD_ALT_1, NAV_POSHOLD, NAV_ALTHOLD } = BOX;
@@ -73,7 +72,7 @@ describe('the file of each kind of model', () => {
             transmitter: { id: 'tx16s', template: 'horus', radio: null },
             model: { kind: 'custom', overrides: { SB: { 0: BEEPER } }, channels: {} },
             knobs: { S1: { steps: [OSD_ALT_1, null] } },
-            videoSystem: 'HDZERO', linkChannels: 16, positions: null,
+            videoSystem: 'HDZERO', linkChannels: 16,
         });
         assert.equal(text.endsWith('}\n'), true);
         // none known: null
@@ -88,13 +87,13 @@ describe('the file of each kind of model', () => {
         // ExpressLRS: the file as before, no field link
         [8, 12, 16].forEach((id) => {
             const data = written(id);
-            assert.deepEqual([data.linkChannels, 'link' in data, Object.keys(data).at(-2)], [id, false, 'linkChannels'], String(id));
+            assert.deepEqual([data.linkChannels, 'link' in data, Object.keys(data).at(-1)], [id, false, 'linkChannels'], String(id));
         });
         // FrSky: linkChannels null, so a reader that does not know the field keeps its own link
         ['frsky8', 'frsky16', 'frskyR9'].forEach((id) => {
             const data = written(id);
             assert.deepEqual([data.linkChannels, data.link], [null, id], id);
-            assert.deepEqual(Object.keys(data).slice(-3), ['linkChannels', 'link', 'positions'], id);
+            assert.deepEqual(Object.keys(data).slice(-2), ['linkChannels', 'link'], id);
         });
         // round trip: the id comes back for every link
         [8, 12, 16, 'frsky8', 'frsky16', 'frskyR9'].forEach((id) => {
@@ -284,7 +283,7 @@ describe('files that are not ours, broken or newer', () => {
             { ...g, transmitter: { id: 'horus' } }, { ...g, transmitter: { ...g.transmitter, radio: [] } }, { ...g, model: null },
             { ...g, model: { kind: 'other' } }, { ...g, model: { kind: 'custom', overrides: [] } }, { ...g, model: { kind: 'preset' } },
             { ...g, knobs: 'x' }, { ...g, videoSystem: 5 }, { ...g, linkChannels: 9 },
-            { ...g, model: { kind: 'custom', overrides: {}, channels: [] } }, { ...g, positions: [] }, { ...g, positions: 'x' },
+            { ...g, model: { kind: 'custom', overrides: {}, channels: [] } },
         ].forEach((file, i) => assert.equal(code(file), 'BROKEN', String(i)));
     });
 
@@ -370,11 +369,9 @@ describe('the file dialogs', () => {
 
 const messages = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
 const text = (key, params = []) => params.reduce((t, p, i) => t.replaceAll(`$${i + 1}`, p), messages[key]?.message ?? `no text ${key}`);
-// The places of the tab (radioWizardMovablePositions()) and what it needs, for a store of places
-const placesScope = (positions) => ({ TEMPLATES, positionEditKind, movablePositions, withMovablePositions, radioWizardPositions: positions });
 
 describe('Save Model in the tab', () => {
-    const run = async ({ start, dialog = { canceled: false, filePath: '/x/Glider.inavradio.json' }, answer = true, change = null, writeError = false, positions = {}, templateId = 'horus' }) => {
+    const run = async ({ start, dialog = { canceled: false, filePath: '/x/Glider.inavradio.json' }, answer = true, change = null, writeError = false }) => {
         const h = { set: null, notices: [], asks: [], logs: [], writes: [] };
         let current = start;
         const electronAPI = {
@@ -389,9 +386,9 @@ describe('Save Model in the tab', () => {
             radioWizardNotice: async (title, what) => { h.notices.push(what); },
             radioWizardAsk: async (what) => { h.asks.push(what.intro); return answer; },
             setRadioWizardAssignment: (s) => { h.set = s; }, GUI: { log: (line) => h.logs.push(line) },
-            ...placesScope(positions), radioWizardTemplateId: () => templateId, radioWizardEthosShown: () => false,
+            radioWizardEthosShown: () => false,
         };
-        await evaluate([source('radioWizardMovablePositions'), source('radioWizardCancelOr'), source('saveRadioWizardCustom')], scope, 'saveRadioWizardCustom')('Save Model');
+        await evaluate([source('radioWizardCancelOr'), source('saveRadioWizardCustom')], scope, 'saveRadioWizardCustom')('Save Model');
         return h;
     };
     const NEW = () => state({ setup: { overrides: { horus: { SB: { 0: BEEPER } } }, names: { horus: 'Glider' } } });
@@ -433,21 +430,6 @@ describe('Save Model in the tab', () => {
         assert.deepEqual([unchanged.asks, unchanged.writes.length], [[], 1]);
     });
 
-    test('the places in the file: of a generated template those of its elements in the rows; a built-in one\'s never', async () => {
-        const SI = { face: 'top', x: 0.5, y: 0.25 };
-        const SA = { face: 'front', x: 0.3, y: 0.3 };
-        const builtin = await run({ start: NEW(), positions: { horus: { SB: SA } } });
-        assert.equal(JSON.parse(builtin.writes[0][1]).positions, null);
-        registerRowTemplates();
-        try {
-            const pl = state({ transmitter: 'pl18ev', setup: { names: { pl18ev: 'Glider' } } });
-            const h = await run({ start: pl, templateId: 'pl18ev', positions: { pl18ev: { SA, SI }, horus: { SB: SA } } });
-            assert.deepEqual(JSON.parse(h.writes[0][1]).positions, { SI });
-        } finally {
-            unregisterRowTemplates();
-        }
-    });
-
     test('a name the radio does not take: told, no dialog', async () => {
         const h = await run({ start: state({ setup: { names: { horus: 'Wing/2' } } }) });
         assert.equal(h.dialog, undefined);
@@ -456,8 +438,8 @@ describe('Save Model in the tab', () => {
 });
 
 describe('Load Model from File in the tab', () => {
-    const run = async ({ start, file, dialog = { canceled: false, filePaths: ['/x/f.inavradio.json'] }, answers = [], radios = [], positions = {} }) => {
-        const h = { set: null, notices: [], asks: [], logs: [], added: null, link: null, positions };
+    const run = async ({ start, file, dialog = { canceled: false, filePaths: ['/x/f.inavradio.json'] }, answers = [], radios = [] }) => {
+        const h = { set: null, notices: [], asks: [], logs: [], added: null, link: null };
         const electronAPI = {
             showOpenDialog: async () => dialog,
             readFile: async () => ({ error: false, data: file }),
@@ -471,10 +453,9 @@ describe('Load Model from File in the tab', () => {
             setRadioWizardRadios: (list) => { h.added = list; registerCustomRadios(list); }, fillRadioWizardTransmitters: () => {},
             setRadioWizardLink: (v) => { h.link = v; }, $: () => ({ val: () => {} }),
             setRadioWizardAssignment: (s) => { h.set = s; }, GUI: { log: (line) => h.logs.push(line) },
-            filePositionsDiffer, ...placesScope(positions), radioWizardArmNotice: async (before) => { h.armNotice = before; },
-            saveRadioWizardPositions: (next) => { h.positions = next; }, radioWizardEthosShown: () => false,
+            radioWizardArmNotice: async (before) => { h.armNotice = before; }, radioWizardEthosShown: () => false,
         };
-        await evaluate([source('radioWizardMovablePositions'), source('radioWizardCancelOr'), source('radioWizardAskDiscard'), source('loadRadioWizardFromFile')], scope, 'loadRadioWizardFromFile')('Load Model from File');
+        await evaluate([source('radioWizardCancelOr'), source('radioWizardAskDiscard'), source('loadRadioWizardFromFile')], scope, 'loadRadioWizardFromFile')('Load Model from File');
         return h;
     };
     const FILE = () => fileOf(state({ transmitter: 'tx16s', setup: { overrides: { horus: { SB: { 0: BEEPER } } }, names: { horus: 'Glider' } } }), { linkChannels: 16 }).text;
@@ -537,12 +518,11 @@ describe('own channels in the file (version 2)', () => {
         assert.equal(linkedCustom(other.state), null);
     });
 
-    test('a version 1 file (no channels, no places) loads as before: every channel automatic', () => {
+    test('a version 1 file (no channels) loads as before: every channel automatic', () => {
         const v1 = { ...JSON.parse(fileOf(PINNED()).text), formatVersion: 1 };
-        delete v1.positions;
         delete v1.model.channels;
         const back = load(state({ setup: { channels: { horus: { SC: 9 } } } }), JSON.stringify(v1));
-        assert.deepEqual([back.parsed.file.model.channels, back.parsed.file.positions, back.state.setup.channels.horus, back.dropped], [{}, null, {}, false]);
+        assert.deepEqual([back.parsed.file.model.channels, back.state.setup.channels.horus, back.dropped], [{}, {}, false]);
     });
 
     test('a channel that does not fit (no such switch, below CH5, above CH16): left out and said', () => {
@@ -553,76 +533,26 @@ describe('own channels in the file (version 2)', () => {
     });
 });
 
-describe('the places of the elements in the file', () => {
-    const PLACES = { SA: { face: 'top', x: 0.5, y: 0.25 } };
-
-    test('written when some are moved, null when none; never for a radio of the pilot\'s own', () => {
-        const s = state({ setup: { names: { horus: 'Glider' } } });
-        assert.deepEqual(JSON.parse(fileOf(s, { positions: PLACES }).text).positions, PLACES);
-        assert.equal(JSON.parse(fileOf(s, { positions: {} }).text).positions, null);
-        assert.equal(JSON.parse(fileOf(s).text).positions, null);
-        const { radios } = ownRadio();
-        registerCustomRadios(radios);
-        const mine = state({ transmitter: 'own-b', setup: { names: { 'own-b': 'T' } } });
-        assert.equal(modelFileData(saveCustom(mine, 'T'), { radios, positions: PLACES }).positions, null);
-        registerCustomRadios([]);
-    });
-
-    test('filePositionsDiffer(): places in the file other than those of this computer; none in the file never differ', () => {
-        const file = parseModelFile(fileOf(state({ setup: { names: { horus: 'Glider' } } }), { positions: PLACES }).text).file;
-        assert.equal(filePositionsDiffer(file, {}), true);
-        assert.equal(filePositionsDiffer(file, PLACES), false);
-        assert.equal(filePositionsDiffer({ ...file, positions: null }, PLACES), false);
-    });
-});
-
-describe('Load Model from File in the tab: the places', () => {
-    const run = async ({ file, answers = [], positions = {} }) => {
-        const h = { set: null, asks: [], positions: null };
-        const electronAPI = { showOpenDialog: async () => ({ canceled: false, filePaths: ['/x/f.inavradio.json'] }), readFile: async () => ({ error: false, data: file }) };
-        const scope = {
-            readModelFile, parseModelFile, resolveModelFile, applyModelFile, lostChanges,
-            radioWizardRadioEditor: { isOpen: () => false }, window: { electronAPI }, radioWizardShown: true, radioWizardPlainMessage: text,
-            radioWizardRadios: [], radioWizardAssignment: () => state(), radioWizardVideo: null, radioWizardLink: { id: 12 },
-            radioWizardNotice: async () => {}, radioWizardAsk: async (what) => { h.asks.push(what.intro); return answers.shift() ?? null; },
-            setRadioWizardRadios: () => {}, fillRadioWizardTransmitters: () => {}, setRadioWizardLink: () => {}, $: () => ({ val: () => {} }),
-            setRadioWizardAssignment: (s) => { h.set = s; }, GUI: { log: () => {} },
-            filePositionsDiffer, ...placesScope(positions), radioWizardArmNotice: async (before) => { h.armNotice = before; },
-            saveRadioWizardPositions: (next) => { h.positions = next; }, radioWizardEthosShown: () => false,
-        };
-        await evaluate([source('radioWizardMovablePositions'), source('radioWizardCancelOr'), source('radioWizardAskDiscard'), source('loadRadioWizardFromFile')], scope, 'loadRadioWizardFromFile')('Load Model from File');
-        return h;
-    };
-    // PL18EV (generated): SI, EXT1 stand in the rows, SA is placed by its drawing (tests/radio-row-templates.test.mjs)
+describe('files written before the places were fixed', () => {
     before(() => { registerRowTemplates(); });
     after(() => { unregisterRowTemplates(); });
-    const PLACES = { SI: { face: 'top', x: 0.5, y: 0.25 } };
-    const DRAWN = { face: 'front', x: 0.3, y: 0.3 };
-    const MINE = { pl18ev: { EXT1: { face: 'front', x: 0.1, y: 0.1 }, SA: DRAWN }, pocket: { SA: { face: 'front', x: 0.2, y: 0.2 } } };
-    const PL = (more = {}) => fileOf(state({ transmitter: 'pl18ev', setup: { names: { pl18ev: 'Glider' } } }), more).text;
+    const old = (positions, overrides = {}) => {
+        const { text } = fileOf(state({ transmitter: 'pl18ev', setup: { overrides: { pl18ev: { SG: { 0: BEEPER } } }, names: { pl18ev: 'Glider' } } }));
+        const raw = JSON.parse(text);
+        return JSON.stringify({ ...raw, model: { ...raw.model, overrides: { ...raw.model.overrides, ...overrides } }, positions });
+    };
 
-    test('Take over: the file\'s places replace those of the elements in the rows; a drawn element\'s entry and other transmitters stay', async () => {
-        const h = await run({ file: PL({ positions: PLACES }), answers: [true], positions: MINE });
-        assert.deepEqual(h.asks, [text('auxiliaryRadioWizardPositionsFile')]);
-        assert.deepEqual(h.positions, { pl18ev: { SA: DRAWN, ...PLACES }, pocket: MINE.pocket });
-        assert.notEqual(h.set, null);
+    test('their places are read over, whatever they are; new files have none', () => {
+        [{ EXT1: { face: 'top', x: 0.5, y: 0.25 } }, null, [], 'x'].forEach((positions) => {
+            const back = load(state(), old(positions));
+            assert.deepEqual([back.state.setup.overrides.pl18ev, back.dropped, 'positions' in back.parsed.file], [{ SG: { 0: BEEPER } }, false, false]);
+        });
+        assert.equal('positions' in JSON.parse(fileOf(state({ setup: { names: { horus: 'Glider' } } })).text), false);
     });
-    test('Keep mine (or the dialog closed): the places stay, the model loads', async () => {
-        const h = await run({ file: PL({ positions: PLACES }), answers: [null], positions: MINE });
-        assert.deepEqual([h.asks.length, h.positions], [1, null]);
-        assert.notEqual(h.set, null);
-    });
-    test('the same places, or none in the file: no question', async () => {
-        assert.deepEqual((await run({ file: PL({ positions: PLACES }), positions: { pl18ev: { ...PLACES, SA: DRAWN } } })).asks, []);
-        assert.deepEqual((await run({ file: PL(), positions: MINE })).asks, []);
-    });
-    test('places of a drawn element or a built-in transmitter (older files): no question, nothing taken', async () => {
-        const drawn = await run({ file: PL({ positions: { SA: { face: 'top', x: 0.5, y: 0.5 } } }), answers: [true], positions: MINE });
-        assert.deepEqual([drawn.asks, drawn.positions], [[], null]);
-        assert.notEqual(drawn.set, null);
-        const builtin = await run({ file: fileOf(state({ setup: { names: { horus: 'Glider' } } }), { positions: { SA: DRAWN } }).text, answers: [true], positions: MINE });
-        assert.deepEqual([builtin.asks, builtin.positions], [[], null]);
-        assert.notEqual(builtin.set, null);
+
+    test('a mode on a switch the PL18EV does not have (SI): left out and said', () => {
+        const back = load(state(), old(null, { SI: { 0: NAV_POSHOLD } }));
+        assert.deepEqual([back.state.setup.overrides.pl18ev, back.dropped], [{ SG: { 0: BEEPER } }, true]);
     });
 });
 

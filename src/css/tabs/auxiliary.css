@@ -406,6 +406,15 @@
     max-width: 80em;
 }
 
+/* A symbol being dragged (js/radioWizardPointerDrag.js) shows above both drawings */
+.tab-auxiliary .radio-avatar-view.dragging {
+    z-index: 1;
+}
+
+.tab-auxiliary .radio-avatar-view.dragging .radio-avatar-svg {
+    overflow: visible;
+}
+
 /* "Edit Physical Switch Positions" between the front and the shoulder drawing, in the middle of their width */
 .tab-auxiliary .radio-wizard-positions-bar {
     max-width: 80em;

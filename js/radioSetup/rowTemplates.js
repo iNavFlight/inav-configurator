@@ -15,10 +15,8 @@
 //              to a checked board schema, which none of these rows has (boardSchema() checked false for every one).
 //              They are drawn all the same, as the drawing places them, but cannot be assigned (shownButtons, the
 //              avatar says so: js/radioAvatar.js buildAvatarModel()).
-//   places     where the drawing of the row (drawings/) shows the control the avatar draws it; an element the drawing
-//              has no place for, and every element of a row without a drawing, stands in rows on the upper front
-//              (layout of the template, ROW_PLACES), for the pilot to move it to its place in the mode "Edit Physical
-//              Switch Positions" (js/radioAvatar.js, js/radioAvatarPositions.js).
+//   places     where the drawing of the row (drawings/) shows the control the avatar draws it, fixed: it is a real radio.
+//              A row without a drawing would stand in rows on the upper front (layout of the template, ROW_PLACES).
 //   edgetx     the board of the row's first variant; its schema is checked only through a hand-made template, so the
 //              file is written for the family boardSchema() proposes (x10 or pocket) with the warning
 //              SCHEMA_UNCHECKED, as for a radio of the pilot's own (js/radioWizardPanel.js edgetxExport()). The SD card
@@ -110,9 +108,8 @@ export function rowTemplateProblems(id) {
     return rowCoreProblems(rowElements(row));
 }
 
-// Template of a row (the format of templates.js plus generated: true, rowPlaced: names standing in the rows of
-// ROW_PLACES because the drawing has no place for them, and shownButtons: the EdgeTX names of its function buttons,
-// drawn but not assignable), or null when it gets none.
+// Template of a row (the format of templates.js plus generated: true and shownButtons: the EdgeTX names of its function
+// buttons, drawn but not assignable), or null when it gets none.
 export function rowTemplate(row, drawing = radioDrawing(row.id)) {
     if (!row || row.template || !row.variants.length || row.system === 'ethos') return null;
     return generatedTemplate(row, rowEntry(row, drawing), drawing, {}, 'EdgeTX hw_defs, see there');
@@ -164,20 +161,15 @@ export function ethosTemplate(row, drawing = radioDrawing(row.id)) {
 function generatedTemplate(row, entry, drawing, extra, inventorySource) {
     if (rowCoreProblems(entry.elements).length) return null;
     const base = customRadioTemplate(entry);
-    const placed = (name) => {
-        const control = drawing && Object.entries(drawing.controls).find(([key, c]) => (c.label || key) === name);
-        return Boolean(control && control[1].face);
-    };
     return deepFreeze({
         ...base,
         generated: true,
         ...extra,
-        rowPlaced: entry.elements.map((e) => e.name).filter((name) => !placed(name)),
         // drawn where the drawing has them, never assigned (see above)
         shownButtons: rowFunctionButtons(row),
         sources: {
             inventory: `The row ${row.id} of radios.js (${inventorySource}); function buttons only drawn`,
-            layout: drawing ? 'The drawing of the row; elements without a place there in rows' : 'In rows, for the pilot to place',
+            layout: drawing ? 'The drawing of the row' : 'In rows',
         },
     });
 }

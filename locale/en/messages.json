@@ -2927,7 +2927,7 @@
         "message": "Close"
     },
     "auxiliaryRadioWizardRadioHelp": {
-        "message": "Drag the controls of your radio from the bar onto the drawing, where they sit on the radio: on the front or on the shoulder. Click a control to name it as printed on the radio, change its type or remove it; drag it to move it while its position is not locked (Lock position in its dialog). Then choose the switches for ARM, stabilisation and RTH. EdgeTX radios (also FreedomTX): read the radio.yml from the card or the internal storage first, the bar then holds the switches and pots of the radio."
+        "message": "Drag the controls of your radio from the bar onto the drawing, where they sit on the radio: on the front or on the shoulder. Click a control to name it as printed on the radio, change its type or remove it; drag it to move it. Then choose the switches for ARM, stabilisation and RTH. EdgeTX radios (also FreedomTX): read the radio.yml from the card or the internal storage first, the bar then holds the switches and pots of the radio."
     },
     "auxiliaryRadioWizardRadioBar": {
         "message": "Controls:"
@@ -3000,21 +3000,6 @@
     },
     "auxiliaryRadioWizardPositionsDone": {
         "message": "Done"
-    },
-    "auxiliaryRadioWizardPositionsReset": {
-        "message": "Reset Positions"
-    },
-    "auxiliaryRadioWizardPositionsResetConfirm": {
-        "message": "Put every switch, button, knob and slider of this transmitter back on the place of its template?"
-    },
-    "auxiliaryRadioWizardPositionsFile": {
-        "message": "The file brings its own places of the switches, buttons, knobs and sliders of this transmitter. Take them over instead of the places set on this computer?"
-    },
-    "auxiliaryRadioWizardPositionsFileYes": {
-        "message": "Take over"
-    },
-    "auxiliaryRadioWizardPositionsFileNo": {
-        "message": "Keep mine"
     },
     "auxiliaryRadioWizardRadioOverwrite": {
         "message": "A radio named \"$1\" is saved. Overwrite it?"

@@ -194,7 +194,8 @@ export function auditDrawing(row, drawing) {
             if (c.on === 'side' && at.edge > 5) bad(`${name}: on the side, but ${at.edge.toFixed(1)} away from the outline`);
             if (c.on === 'rear' && (c.face !== 'top' || p[1] < size - 4)) bad(`${name}: on the rear, so face top and y near ${size}`);
         });
-        if (c.on !== undefined && !['rear', 'side', 'trim'].includes(c.on)) bad(`${name}: on rear, side or trim`);
+        if (c.on !== undefined && !['rear', 'side', 'trim', 'stick'].includes(c.on)) bad(`${name}: on rear, side, trim or stick`);
+        if (c.on === 'stick' && (c.face !== 'front' || !(drawing.front.sticks || []).some((s) => Math.hypot(s.x - c.x, s.y - c.y) < s.r))) bad(`${name}: on a stick, but no stick at its place`);
         if (c.on === 'trim' && (type !== 'TOGGLE' || c.face !== 'front' || !(drawing.front.trims || []).some((t) => Math.hypot(t.x - c.x, t.y - c.y) <= 1.5))) bad(`${name}: on a trim, but no trim at its place`);
         if (c.form !== undefined && c.form !== (type === '2POS' ? 'button' : 'wheel')) bad(`${name}: form "${c.form}" does not fit ${type}`);
         if (c.form === 'wheel' && (/POS|TOGGLE|FS/.test(type) || !numbers(c.size, 2))) bad(`${name}: a wheel is a pot or slider with size [w, h]`);
@@ -280,8 +281,8 @@ function overlap(a, b) {
 export function svgItems(svg) {
     const els = parseSvg(svg);
     const items = [];
-    // under: the one switch that may cover it (a trim that is pressed to work it).
-    const add = (what, owner, el) => items.push({ what, owner, el, under: (group(el, 'radio-avatar-analog') || { attr: {} }).attr['data-under'], pts: outline(el) });
+    // under: what may cover it: the switch a trim is pressed for, the elements at the end of a stick with their names
+    const add = (what, owner, el) => items.push({ what, owner, el, under: ((group(el, 'radio-avatar-analog') || group(el, 'radio-avatar-stick') || { attr: {} }).attr['data-under'] || '').split(' ').filter(Boolean), pts: outline(el) });
     els.forEach((el) => {
         const doubt = group(el, 'unverified');
         const sw = doubt && doubt.attr['data-el'] ? `analog ${doubt.attr['data-el']}` : el.attr['data-sw'] || (group(el, 'radio-avatar-switch') || { attr: {} }).attr['data-sw'];
@@ -300,6 +301,8 @@ export function svgItems(svg) {
     });
     return { els, items };
 }
+
+const mayCover = (item, owner) => item.under.includes(owner.replace(/^(analog|label) /, ''));
 
 function segments(el) {
     const p = el.name === 'line'
@@ -339,7 +342,7 @@ export function auditSvg(svg) {
     items.forEach((a, i) => {
         if (a.pts.some(([x, y]) => x < 0 || y < 0 || x > width || y > height)) found.push(`${a.owner} ${a.what} beyond the canvas`);
         items.slice(i + 1).forEach((b) => {
-            if (a.under === b.owner || b.under === a.owner) return;
+            if (mayCover(a, b.owner) || mayCover(b, a.owner)) return;
             if (a.owner === b.owner) {
                 const pair = [a.what, b.what].sort().join(' ');
                 // Within one symbol: dots, buttons and name apart; dots of the 6-position ring touch the body.
@@ -368,7 +371,7 @@ export function auditSvg(svg) {
     lines.forEach((l, i) => {
         if (l.segs.flat().some(([x, y]) => x < 0 || y < 0 || x > width || y > height)) found.push(`line of ${l.owner} beyond the canvas`);
         items.filter((it) => ![l.owner, `callout ${l.owner}`, `analog ${l.owner}`].includes(it.owner)).forEach((it) => {
-            if (it.under === l.owner) return;
+            if (mayCover(it, l.owner)) return;
             if (l.segs.some((s) => overlap(strip(s), it.pts) > 0.2)) found.push(`${l.leader ? 'leader' : 'link'} of ${l.owner} over ${it.owner} ${it.what}`);
         });
         if (l.leader) {

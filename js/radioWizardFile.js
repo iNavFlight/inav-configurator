@@ -23,14 +23,9 @@
 //   link?,                                  only for another link (FrSky): its id (js/radioWizardLink.js), with linkChannels
 //                                           null, so a reader that does not know it keeps its own link; an id it does
 //                                           not know counts as none
-//   positions }                             version 2: the places the pilot moved the elements of a generated transmitter
-//                                           to ({ <element>: { face, x, y } }, js/radioAvatarPositions.js; the tab hands
-//                                           in only those of its elements in the rows, movablePositions()), null = none
-//                                           moved (and always for a radio of the pilot's own: its places are part of
-//                                           transmitter.radio). Places of a built-in transmitter in an older file are
-//                                           read over by the tab (a drawing's places are fixed).
-// Version 2 added channels and positions; a version 1 file reads as before (all automatic, no places). A
-// version 1 reader refuses a version 2 file (NEWER) rather than drop the own channels silently.
+// }
+// Version 2 added channels; a version 1 file reads as before (all automatic). A version 1 reader refuses a version 2 file
+// (NEWER) rather than drop the own channels silently. Further fields (positions of older files) are read over.
 
 import {
     TEMPLATES, PROFILES, RADIOS, radioById, radioTemplateId, sanitizeKnobs, isCustomRadioId, normalizeCustomRadios,
@@ -42,7 +37,6 @@ import { CUSTOM_NAME_STORE_MAX, sanitizeOverrides, presetCellChanges, sanitizeCh
 import { ELRS_LINK_IDS, LINK_IDS } from './radioWizardLink.js';
 import { withPresetChanges, presetChangesOf } from './radioWizardEdit.js';
 import { findCustom } from './radioWizardCustom.js';
-import { normalizeAvatarPositions } from './radioAvatarPositions.js';
 
 export const MODEL_FILE_FORMAT = 'inav-radio-wizard-model';
 export const MODEL_FILE_VERSION = 2;
@@ -62,9 +56,8 @@ export function modelFileName(name) {
 
 // The file of the model shown (state as js/radioWizardCustom.js takes it, after saveCustom() under its name), null
 // without a template. An Ethos row (radios.js ETHOS_RADIOS) is named by its row id, which is also its template's key.
-// radios: the pilot's own radios (store entries); videoSystem, linkChannels (the link's id) as the tab shows them;
-// positions: the moved places of this template (js/radioAvatarPositions.js positionsOf()), {} / null = none.
-export function modelFileData(state, { radios = [], videoSystem = null, linkChannels = null, version = null, positions = null } = {}) {
+// radios: the pilot's own radios (store entries); videoSystem, linkChannels (the link's id) as the tab shows them.
+export function modelFileData(state, { radios = [], videoSystem = null, linkChannels = null, version = null } = {}) {
     const id = radioTemplateId(state.transmitter);
     if (!id || !TEMPLATES[id]) return null;
     const preset = wizardModelPreset(state.model);
@@ -86,18 +79,11 @@ export function modelFileData(state, { radios = [], videoSystem = null, linkChan
         videoSystem: typeof videoSystem === 'string' && videoSystem ? videoSystem : null,
         linkChannels: ELRS_LINK_IDS.includes(linkChannels) ? linkChannels : null,
         ...(otherLink(linkChannels) ? { link: linkChannels } : {}),
-        positions: own ? null : placesOf(positions),
     };
 }
 
 // A link the field linkChannels does not hold
 const otherLink = (id) => LINK_IDS.includes(id) && !ELRS_LINK_IDS.includes(id);
-
-// Places as the file keeps them: valid entries only, null when none is left
-function placesOf(raw) {
-    const kept = normalizeAvatarPositions({ t: raw }).t;
-    return kept ? structuredClone(kept) : null;
-}
 
 export function serializeModelFile(data) {
     return `${JSON.stringify(data, null, 2)}\n`;
@@ -129,7 +115,6 @@ export function parseModelFile(text) {
     const cells = model.kind === 'custom' ? model.overrides : model.changes;
     if (!(cells === undefined || isObject(cells))) return fail('BROKEN');
     if (model.kind === 'custom' && !(model.channels === undefined || isObject(model.channels))) return fail('BROKEN');
-    if (!(raw.positions === undefined || raw.positions === null || isObject(raw.positions))) return fail('BROKEN');
     if (model.kind === 'preset') {
         if (typeof model.preset !== 'string') return fail('BROKEN');
         if (!PRESETS.includes(model.preset)) return fail('UNKNOWN_PRESET', [model.preset]);
@@ -149,7 +134,6 @@ export function parseModelFile(text) {
             videoSystem: raw.videoSystem || null,
             // the link's id
             linkChannels: otherLink(raw.link) ? raw.link : raw.linkChannels ?? null,
-            positions: tx.radio ? null : placesOf(raw.positions),
         },
     };
 }
@@ -208,11 +192,10 @@ export function resolveModelFile(file, radios = [], now = Date.now()) {
 
 // The state after loading the file onto the template resolveModelFile() gave (registered by then): { state, dropped }.
 // The transmitter follows the file. A Custom model replaces the Custom model of that template with its own channels, a
-// preset the preset's switch changes there (the Custom model stays), and the knobs are the file's. The places of the
-// file are not part of it (filePositionsDiffer(), the tab asks). The name is the file's; the model is a
-// copy of the saved model of that name when one of the same kind holds exactly the same, else of none (Save Model
-// then asks before it overwrites one of that name). dropped: cells or knobs of the file that do not fit the template
-// were left out.
+// preset the preset's switch changes there (the Custom model stays), and the knobs are the file's. The name is the
+// file's; the model is a copy of the saved model of that name when one of the same kind holds exactly the same, else of
+// none (Save Model then asks before it overwrites one of that name). dropped: cells or knobs of the file that do not fit
+// the template were left out.
 export function applyModelFile(state, file, { transmitter, templateId: id }) {
     const knobs = sanitizeKnobs(TEMPLATES[id], file.knobs);
     let dropped = !same(knobs, file.knobs);
@@ -256,12 +239,6 @@ export function applyModelFile(state, file, { transmitter, templateId: id }) {
         },
         dropped,
     };
-}
-
-// Does the file bring places of the elements that differ from those set on this computer for the template? stored: the
-// places of that template here (positionsOf()). A file without places changes nothing (false).
-export function filePositionsDiffer(file, stored) {
-    return Boolean(file.positions) && !same(file.positions, placesOf(stored) || {});
 }
 
 // ---- the file dialogs ------------------------------------------------------------------------------------

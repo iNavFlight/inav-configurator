@@ -33,10 +33,9 @@ import {
     adjustmentsWritten, otherAdjustmentChannels, reservedUsers, dependsOnChannel,
 } from './../js/radioSetup/index.js';
 import {
-    AVATAR_POSITIONS_STORE_KEY, normalizeAvatarPositions, positionsOf, setElementPlace, movablePositions, withMovablePositions,
-    positionEditKind, positionEditActive, togglePositionEdit, draggable, dragPlace,
+    positionEditActive, togglePositionEdit, draggable, dragPlace,
 } from './../js/radioAvatarPositions';
-import { createPointerDrag, svgPoint } from './../js/radioWizardPointerDrag';
+import { createPointerDrag } from './../js/radioWizardPointerDrag';
 import { encodeLayoutItem } from './../js/osdLayouts';
 import { FLIGHT_MODES } from './../js/flightModes.js';
 import { parseRadioYaml, compareRadioWithTemplate, sdWritePlan, modelPlacement } from './../js/radioSetup/radioSd.js';
@@ -59,7 +58,7 @@ import {
     RADIO_WIZARD_NAMES_STORE_KEY, aircraftNames, withAircraftNames, withoutSuggestedName,
 } from './../js/radioWizardCustom';
 import {
-    modelFileData, serializeModelFile, parseModelFile, resolveModelFile, applyModelFile, writeModelFile, readModelFile, filePositionsDiffer,
+    modelFileData, serializeModelFile, parseModelFile, resolveModelFile, applyModelFile, writeModelFile, readModelFile,
 } from './../js/radioWizardFile';
 import { VOICES, DEFAULT_VOICE } from './../js/radioSetup/voices.js';
 import { cardChoice, watchCards, runCardWrite, ANY_BOARD } from './../js/radioWizardCard';
@@ -726,9 +725,9 @@ let radioWizardOsd = null;
 // every opening of the tab
 let radioWizardRadios = [];
 let radioWizardRadioEditor = null;
-// Places moved on the avatar (js/radioAvatarPositions.js), the pointer that moves them, and the template the mode "Edit
-// Physical Switch Positions" is on for (null = off; it ends with a change of the transmitter and with the tab)
-let radioWizardPositions = {};
+// The pointer that moves the elements of a radio of the pilot's own on the avatar (js/radioAvatarPositions.js), and the
+// template the mode "Edit Physical Switch Positions" is on for (null = off; it ends with a change of the transmitter and
+// with the tab)
 let radioWizardAvatarDrag = null;
 let radioWizardPositionEdit = null;
 // Module-wide, so a write still running from an earlier opening of the tab blocks a second one.
@@ -842,58 +841,15 @@ function saveRadioWizardKnobs() {
     store.set(RADIO_WIZARD_KNOBS_STORE_KEY, radioWizardKnobs);
 }
 
-function saveRadioWizardPositions(positions) {
-    radioWizardPositions = positions;
-    store.set(AVATAR_POSITIONS_STORE_KEY, radioWizardPositions);
-}
-
-// What "Edit Physical Switch Positions" moves on this template (js/radioAvatarPositions.js positionEditKind()): 'own' a
-// radio of the pilot's own (into its definition), 'rows' the elements of a row's generated template its drawing has no
-// place for, null = no button (a drawing of a real radio: its places are fixed)
-function radioWizardPositionKind(templateId) {
-    return templateId && TEMPLATES[templateId] ? positionEditKind(TEMPLATES[templateId]) : null;
-}
-
-// The moved places of the template that apply (only those of its elements in the rows)
-function radioWizardMovablePositions(templateId) {
-    return templateId && TEMPLATES[templateId] ? movablePositions(radioWizardPositions, TEMPLATES[templateId]) : {};
-}
-
-// An element let go in the mode "Edit Physical Switch Positions" (initRadioWizard()): place { face, x, y } 0..1.
-// A radio of the pilot's own takes it into its definition (the face / x / y its editor and the model file carry), a
-// generated template's element in the rows into the positions store.
+// An element let go in the mode "Edit Physical Switch Positions" (initRadioWizard()): place { face, x, y } 0..1, into the
+// definition of the pilot's own radio (the face / x / y its editor and the model file carry)
 function moveRadioWizardElement(name, place) {
     const templateId = radioWizardTemplateId();
-    const kind = radioWizardPositionKind(templateId);
-    if (!kind || !positionEditActive(radioWizardPositionEdit, templateId) || radioWizardBusy || radioWizardTabDialog
-        || (radioWizardRadioEditor && radioWizardRadioEditor.isOpen())) {
+    if (!isCustomRadio(templateId) || !positionEditActive(radioWizardPositionEdit, templateId) || radioWizardBusy
+        || radioWizardTabDialog || (radioWizardRadioEditor && radioWizardRadioEditor.isOpen())) {
         return;
     }
-    if (kind === 'own') {
-        setRadioWizardRadios(moveRadioElement(radioWizardRadios, templateId, name, place));
-    } else {
-        saveRadioWizardPositions(setElementPlace(radioWizardPositions, templateId, name, place));
-    }
-    renderRadioWizard();
-}
-
-// "Reset Positions" (a generated template's elements in the rows only; a radio of the pilot's own has no template to go
-// back to): those elements back in the rows, on Yes
-async function resetRadioWizardPositions(title) {
-    const templateId = radioWizardTemplateId();
-    if (radioWizardPositionKind(templateId) !== 'rows' || !positionEditActive(radioWizardPositionEdit, templateId)
-        || Object.keys(radioWizardMovablePositions(templateId)).length === 0) {
-        return;
-    }
-    const answer = await radioWizardAsk({
-        title: title,
-        intro: radioWizardPlainMessage('auxiliaryRadioWizardPositionsResetConfirm'),
-        buttons: radioWizardCancelOr('reset'),
-    });
-    if (answer !== true || !radioWizardShown || radioWizardTemplateId() !== templateId) {
-        return;
-    }
-    saveRadioWizardPositions(withMovablePositions(radioWizardPositions, TEMPLATES[templateId], {}));
+    setRadioWizardRadios(moveRadioElement(radioWizardRadios, templateId, name, place));
     renderRadioWizard();
 }
 
@@ -1291,7 +1247,6 @@ function initRadioWizard(tab) {
     registerRowTemplates();
     radioWizardRadios = normalizeCustomRadios(store.get(CUSTOM_RADIO_STORE_KEY, null));
     registerCustomRadios(radioWizardRadios);
-    radioWizardPositions = normalizeAvatarPositions(store.get(AVATAR_POSITIONS_STORE_KEY, null));
     radioWizardPositionEdit = null;
     radioWizardState = normalizeWizardState(store.get(RADIO_WIZARD_STORE_KEY, null));
     const storedSetup = store.get(RADIO_WIZARD_SETUP_STORE_KEY, null);
@@ -1379,17 +1334,14 @@ function initRadioWizard(tab) {
         $area: $avatar,
         selector: '.radio-avatar-switch[data-sw], .radio-avatar-analog[data-el], .radio-avatar-hit[data-sw]',
         ns: '.radioWizardAvatarDrag',
-        start: function (target, e) {
+        start: function (target) {
             const name = $(target).attr('data-sw') || $(target).attr('data-el');
-            const svg = target.closest('svg.radio-avatar-svg');
-            return svg && draggable(radioWizardAvatarLive.model, name) ? { name: name, from: svgPoint(svg, e.clientX, e.clientY) } : null;
+            return draggable(radioWizardAvatarLive.model, name) ? name : null;
         },
-        end: function (info, clientX, clientY) {
-            const svg = document.elementFromPoint(clientX, clientY)?.closest('svg.radio-avatar-svg');
-            const to = svg && $avatar[0].contains(svg) ? svgPoint(svg, clientX, clientY) : null;
-            const place = to ? dragPlace(radioWizardAvatarLive.model, info.name, info.from, to) : null;
+        end: function (name, from, to) {
+            const place = dragPlace(radioWizardAvatarLive.model, name, from, to);
             if (place) {
-                moveRadioWizardElement(info.name, place);
+                moveRadioWizardElement(name, place);
             }
         },
     });
@@ -1412,20 +1364,16 @@ function initRadioWizard(tab) {
             $('.tab-auxiliary .radio-wizard-avatar .editable[data-sw="' + controlOf(this) + '"]').toggleClass('hover', e.type === 'mouseenter');
         });
 
-    // "Edit Physical Switch Positions" / "Done": the mode on and off (no lock in the dialogs). The
-    // buttons stand between the front and the shoulder drawing and are drawn with them (drawRadioWizardAvatar())
+    // "Edit Physical Switch Positions" / "Done": the mode on and off. The button stands between the
+    // front and the shoulder drawing and is drawn with them (drawRadioWizardAvatar())
     $('.tab-auxiliary .radio-wizard-avatar').on('click', '.radio-wizard-positions-edit', function (e) {
         e.preventDefault();
-        if ($(this).hasClass('disabled') || radioWizardBusy || radioWizardTabDialog) {
+        if (radioWizardBusy || radioWizardTabDialog) {
             return;
         }
         const templateId = radioWizardTemplateId();
-        radioWizardPositionEdit = togglePositionEdit(radioWizardPositionEdit, templateId, radioWizardPositionKind(templateId) !== null);
+        radioWizardPositionEdit = togglePositionEdit(radioWizardPositionEdit, templateId, isCustomRadio(templateId));
         renderRadioWizard();
-    });
-    $('.tab-auxiliary .radio-wizard-avatar').on('click', '.radio-wizard-positions-reset', function (e) {
-        e.preventDefault();
-        runRadioWizardAction($(this), resetRadioWizardPositions);
     });
 
     $('.tab-auxiliary .radio-wizard-reset').on('click', function (e) {
@@ -1945,7 +1893,7 @@ function renderRadioWizard() {
     $('.tab-auxiliary .radio-wizard-radio-edit').toggle(isCustomRadio(radioWizardState.transmitter));
     // The mode "Edit Physical Switch Positions" ends where there is nothing to move (its buttons: drawRadioWizardAvatar())
     const templateId = radioWizardTemplateId();
-    if (computed === null || radioWizardPositionKind(templateId) === null || !positionEditActive(radioWizardPositionEdit, templateId)) {
+    if (computed === null || !isCustomRadio(templateId) || !positionEditActive(radioWizardPositionEdit, templateId)) {
         radioWizardPositionEdit = null;
     }
     renderRadioWizardTranscribe(computed);
@@ -2078,11 +2026,8 @@ async function saveRadioWizardCustom(title) {
     };
     const opened = key();
     const saved = saveCustom(radioWizardAssignment(), plan.name);
-    // The places moved on this transmitter go with it (js/radioWizardFile.js positions): of a generated template those of
-    // its elements in the rows; a radio of the pilot's own carries its places in its definition (transmitter.radio)
     const data = modelFileData(saved, {
         radios: radioWizardRadios, videoSystem: video, linkChannels: radioWizardLink.id, version: window.electronAPI.appGetVersion(),
-        positions: radioWizardMovablePositions(radioWizardTemplateId()),
     });
     if (!data) {
         return;
@@ -2169,30 +2114,8 @@ async function loadRadioWizardFromFile(title) {
             return;
         }
     }
-    // Places of the elements in the file that differ from those set here: taken over only on Yes, the model loads either way.
-    // Only those of a generated template's elements in the rows count; a drawing's places are fixed.
-    const targetTemplate = TEMPLATES[target.templateId];
-    const filePlaces = targetTemplate && file.positions ? movablePositions({ [target.templateId]: file.positions }, targetTemplate) : {};
-    let positions = null;
-    if (filePositionsDiffer({ positions: Object.keys(filePlaces).length ? filePlaces : null }, radioWizardMovablePositions(target.templateId))) {
-        const take = await radioWizardAsk({
-            title: title,
-            intro: radioWizardPlainMessage('auxiliaryRadioWizardPositionsFile'),
-            buttons: [
-                { label: radioWizardPlainMessage('auxiliaryRadioWizardPositionsFileNo'), value: null },
-                { label: radioWizardPlainMessage('auxiliaryRadioWizardPositionsFileYes'), value: true, main: true },
-            ],
-        });
-        if (!radioWizardShown) {
-            return;
-        }
-        positions = take === true ? filePlaces : null;
-    }
     // The state as it is now, the question was about the same file
     const result = loaded();
-    if (positions) {
-        saveRadioWizardPositions(withMovablePositions(radioWizardPositions, targetTemplate, positions));
-    }
     if (file.linkChannels !== null) {
         setRadioWizardLink(file.linkChannels);
         $('#radio-wizard-link').val(radioWizardLink.id);
@@ -2376,21 +2299,13 @@ function setRadioWizardKnob(name, pos, value) {
     radioWizardArmNotice(armBefore).catch(radioWizardFailed);
 }
 
-// "Edit Physical Switch Positions" (while on "Done", in the same button) between the front and the shoulder drawing,
-// for a generated template beside it "Reset Positions" while on; the kind of buttons of the wizard's other actions.
-// buttons: { editing, reset (shown), resetLocked }
-function radioWizardPositionButtons(buttons) {
-    const button = function (cls, key) {
-        return $('<div>').addClass('btn default_btn narrow')
-            .append($('<a>').attr('href', '#').addClass(cls).text(i18n.getMessage(key)));
-    };
-    const $bar = $('<div>').addClass('radio-wizard-actions radio-wizard-positions-bar')
-        .append(button('radio-wizard-positions-edit', buttons.editing ? 'auxiliaryRadioWizardPositionsDone' : 'auxiliaryRadioWizardPositionsEdit'));
-    if (buttons.reset) {
-        const $reset = button('radio-wizard-positions-reset', 'auxiliaryRadioWizardPositionsReset').appendTo($bar);
-        $reset.children('a').toggleClass('disabled', buttons.resetLocked).attr('aria-disabled', String(buttons.resetLocked));
-    }
-    return $bar;
+// "Edit Physical Switch Positions" (while on "Done", in the same button) between the front and the shoulder drawing; the
+// kind of button of the wizard's other actions
+function radioWizardPositionButton(editing) {
+    return $('<div>').addClass('radio-wizard-actions radio-wizard-positions-bar')
+        .append($('<div>').addClass('btn default_btn narrow')
+            .append($('<a>').attr('href', '#').addClass('radio-wizard-positions-edit')
+                .text(i18n.getMessage(editing ? 'auxiliaryRadioWizardPositionsDone' : 'auxiliaryRadioWizardPositionsEdit'))));
 }
 
 // The texts of an avatar (renderAvatarSvg()): those both avatars share, plus the given ones
@@ -2404,9 +2319,9 @@ function radioWizardAvatarTexts(own) {
     };
 }
 
-// Replaces the avatar by the given model, front and shoulder; null = no avatar. positionButtons: the buttons of
-// "Edit Physical Switch Positions" after the first face (radioWizardPositionButtons()), null = none.
-function drawRadioWizardAvatar(model, positionButtons = null) {
+// Replaces the avatar by the given model, front and shoulder; null = no avatar. editing: "Edit Physical
+// Switch Positions" after the first face, true = the mode is on, null = no button.
+function drawRadioWizardAvatar(model, editing = null) {
     const $avatar = $('.tab-auxiliary .radio-wizard-avatar').empty();
     if (!model) {
         return;
@@ -2429,8 +2344,8 @@ function drawRadioWizardAvatar(model, positionButtons = null) {
             .append($('<p>').addClass('radio-avatar-face').text(faceTitles[face]))
             .append(renderAvatarSvg(model, face, texts))
             .appendTo($avatar);
-        if (index === 0 && positionButtons) {
-            radioWizardPositionButtons(positionButtons).appendTo($avatar);
+        if (index === 0 && editing !== null) {
+            radioWizardPositionButton(editing).appendTo($avatar);
         }
     });
 }
@@ -2438,22 +2353,15 @@ function drawRadioWizardAvatar(model, positionButtons = null) {
 // Draws the avatar of the current view anew (front and shoulder) and binds the live state to it;
 // nothing of a previous transmitter or model survives, only the focus of the keyboard. An open dialog has
 // its own copy of everything. presetShown: the switches have no live state (avatarLiveState()).
-// "Edit Physical Switch Positions" only where something can be moved (radioWizardPositionKind()).
+// "Edit Physical Switch Positions" only for a radio of the pilot's own (isCustomRadio()).
 function renderRadioWizardAvatar(view, presetShown) {
     const focused = $(document.activeElement).closest('.radio-wizard-avatar .editable').attr('data-sw');
     const focusedButton = $(document.activeElement).is('.radio-wizard-avatar .radio-wizard-positions-edit');
     const editing = positionEditActive(radioWizardPositionEdit, view.transmitter);
     const model = buildAvatarModel(view, {
-        readOnly: presetShown, radio: radioWizardState.transmitter, positions: positionsOf(radioWizardPositions, view.transmitter),
-        editPositions: editing,
+        readOnly: presetShown, radio: radioWizardState.transmitter, editPositions: editing,
     });
-    const kind = radioWizardPositionKind(view.transmitter);
-    const buttons = kind && model.elements.some(function (e) { return e.movable; }) ? {
-        editing: editing,
-        reset: editing && kind === 'rows',
-        resetLocked: Object.keys(radioWizardMovablePositions(view.transmitter)).length === 0,
-    } : null;
-    drawRadioWizardAvatar(model, buttons);
+    drawRadioWizardAvatar(model, isCustomRadio(view.transmitter) ? editing : null);
     radioWizardAvatarLive.attach(model);
     updateRadioWizardAvatar();
     if (focused) {
