@@ -25,7 +25,7 @@ function cut(start, end) {
 const SOURCE = [
     ...['function preflightProblems() {', 'async function writePwmOutput(', 'function toggleRow(', 'function safetyComplete() {',
         'function endStopFunctions(', 'async function restoreBackupToFc() {', 'async function abortAndRestore() {', 'async function identifyAgain() {', 'function endRun() {', 'function startBuildRun() {', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
-    ...['const outputOff = ', 'const outputWanted = ', 'const outputRow = ', 'const rebootFrees = ', 'const provisionalReady = ', 'const propRow = '].map((s) => cut(s, ';\n')),
+    ...['const outputOff = ', 'const outputWanted = ', 'const outputRow = ', 'const rebootFrees = ', 'const rebootAsks = ', 'const provisionalReady = ', 'const propRow = '].map((s) => cut(s, ';\n')),
 ].join('\n');
 
 const PWM = 1 << 28;

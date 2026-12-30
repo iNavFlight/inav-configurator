@@ -8486,6 +8486,9 @@
     "servoWizardVtolSwitchAtOnce": {
         "message": "Dein Schalter für das Mixer-Profil auf $1 wechselt das Profil danach sofort, ohne Transition durch die Firmware: Übernehmen schaltet vtol_autotransition_always und mixer_vtol_manualswitch_autotransition_controller aus, weil sie einen Tail-Sitter ohne Airspeed-Sensor nicht zurück in den Schwebeflug bringen."
     },
+    "servoWizardVtolPropsReboot": {
+        "message": "Bei diesem Neustart fahren die Servos in ihre Mitte, und je nach Board kann ein Ausgang zwischen Motor und Servo wechseln. Vorher alle Propeller abnehmen."
+    },
     "servoWizardVtolContinued": {
         "message": "Dieser Lauf geht nach einem Schreibvorgang weiter, der abgebrochen sein kann. Modi und Logic Conditions, auch ARM und PREARM, kommen auf den Stand vor dem letzten Übernehmen, ohne ein solches auf den vor dem Lauf; einen Schalter für das Mixer-Profil setzt Übernehmen wieder ein. Hast du seitdem etwas davon geändert, stelle es nach dem Übernehmen neu ein."
     },

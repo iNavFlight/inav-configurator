@@ -762,7 +762,7 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         // restore: what the FC does with the backup; returns the run record while the servos are written back, the first thing sent
         // store: false for a store that cannot write; servos: what releasing the tilt servos leaves held, null: released
         async function abortWith(restore, store = true, servos = null) {
-            const W = { page: 'motors', backup, provisionalSaved: true, provisionalBoot: { uptime: 5, at: 0 }, vtol: { holder: { held: servos === 'held' } } };
+            const W = { page: 'motors', backup, provisionalSaved: true, provisionalBoot: { uptime: 5, at: 0 }, vtol: { holder: { held: servos === 'held' } }, safety: {} };
             const log = [];
             let run = { fc: 'A', phase: 'safety', backup, provisionalSaved: true };
             let during = null;
@@ -776,7 +776,7 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
                 if (servos) throw new Error('not released');
             },
                 saveRun, startWatchdog: () => log.push('watchdog'), logError: () => log.push('logged'), vtolTask: (fn) => fn({}),
-                restoreVtol: restore, t: (k) => k, reasonText: (e) => e.message, GUI: { log: () => {} },
+                restoreVtol: restore, t: (k) => k, reasonText: (e) => e.message, GUI: { log: () => {} }, abortAsks: () => null,
                 endRun: () => { run = null; log.push('ended'); }, hideView: () => log.push('closed'), rebootFc: () => log.push('reboot') });
             const error = await abort().then(() => null, (e) => e.message);
             return { page: W.page, log, run, during, error };

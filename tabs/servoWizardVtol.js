@@ -18,8 +18,8 @@ import GUI from './../js/gui';
 import dialog from './../js/dialog';
 import i18n from './../js/localization';
 import { PLATFORM } from './../js/model';
-import { endStopServos, isTailsitter, planLogicConditions, provisionalMixer, TAIL, PRIMARY_ROLES, SW_LIMITS } from './../js/servoWizardGenerator';
-import { ControlPose, preflight, sameConfig } from './../js/servoWizardSession';
+import { endStopServos, isTailsitter, planLogicConditions, provisionalMixer, motorOutputCount, TAIL, PRIMARY_ROLES, SW_LIMITS } from './../js/servoWizardGenerator';
+import { ControlPose, preflight, sameConfig, motorSlotGap } from './../js/servoWizardSession';
 import { profileLines, servoLines, logicLines } from './../js/servoWizardUi';
 import { sliderRange } from './../js/servoDeflections';
 import { fixedWingKind, tuningLog } from './../js/fixedWingTuning.js';
@@ -37,6 +37,7 @@ import {
     checkTable, checkRows, surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, runChecks, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck,
     releasePose, identifyAgain, runApplied, endRun, hideView, rebootFc, withPollPaused,
+    toReboot, provisionalReady, motorsFreed, motorCount, freedText, abortAsks,
 } from './servoWizard.js';
 
 // Part of W for a VTOL, new for every run
@@ -151,7 +152,40 @@ function vtolPreflight(state) {
     if (!hasHoverProfile()) return [{ code: 'ONE_MIXER_PROFILE' }];
     if (!W.vtol.fc) return [{ code: 'NOT_LOADED' }];
     const texts = problemTexts(switchProblems());
-    return [...preflight({ ...state, platformType: PLATFORM.AIRPLANE }), ...texts.map((text) => ({ code: 'VTOL_SWITCH', text }))];
+    return [...preflight({ ...state, platformType: PLATFORM.AIRPLANE, motorSlots: [] }), ...slotGaps(), ...texts.map((text) => ({ code: 'VTOL_SWITCH', text }))];
+}
+
+// A gap in the motor slots of either profile, from the answer as read (takeMotorMixer): refused as for
+// an airplane (preflight), so that nothing moves to another slot; -1 placeholders are used slots
+function slotGaps() {
+    const active = FC.CONFIG.mixer_profile === 1 ? 1 : 0;
+    return [W.ownMotorRules, W.otherMotorRules].flatMap((slots, i) => {
+        const gap = motorSlotGap(slots || []);
+        const profile = i ? 1 - active : active;
+        return gap ? [{ code: 'MOTOR_SLOT_GAP', text: `${profileName(profile)}: ${t('servoWizardProblem_MOTOR_SLOT_GAP', [gap.empty, gap.used])}` }] : [];
+    });
+}
+
+/*
+ * Motor outputs at boot (mixer.c computeMotorCount over both profiles), null without the slots.
+ * The reboot with the provisional mixer asks in any case (contentReboot); here only which outputs
+ * lose their motor (motorsFreed), named from the outputs since the last boot.
+ */
+const outputsOf = ([air, hover] = []) => (Array.isArray(air) && Array.isArray(hover) ? motorOutputCount(air, hover) : null);
+const backupOutputs = () => outputsOf(W.backup?.profiles?.map((p) => p.motorRules));
+const provisionalOutputs = () => outputsOf(provisionalProfiles().map((p) => p.motorRules));
+
+function vtolRebootFrees() {
+    return motorsFreed([motorCount(W.ownMotorRules), ...(W.backup ? [backupOutputs()] : [])], provisionalOutputs());
+}
+
+// "Abort and restore" once the provisional mixer may be saved: asked whenever an output can become a
+// servo output again, also if the backup does not tell how many motors it had
+function vtolAbortFrees() {
+    if (!W.provisionalSaved) return null;
+    const after = backupOutputs();
+    if (after === null) return { pads: [] };
+    return motorsFreed([motorCount(W.ownMotorRules), provisionalOutputs()], after);
 }
 
 /* ---------------- build ---------------- */
@@ -254,14 +288,17 @@ const contentReboot = () => (W.backup ? warningP(t('servoWizardVtolContinued')) 
 async function writeFailed(e) {
     const text = reasonText(e);
     if (e.restored) {
+        // the reboot that follows gives the backup's outputs back: an ESC on a former motor output says so
+        const freed = vtolAbortFrees();
         endRun();
         GUI.log(t('servoWizardVtolNotWritten', [text]));
-        await dialog.alert(t('servoWizardVtolNotWritten', [text]));
+        await dialog.alert(t('servoWizardVtolNotWritten', [text]) + (freed ? ` ${freedText(freed)}` : ''));
         hideView();
         rebootFc();
         return;
     }
     if (e.restoreFailed) {
+        W.safety.prop = false; // "Abort and restore" there asks anew
         W.page = 'interrupted';
         throw new Error(t('servoWizardVtolRestoreFailed', [text, reasonText(e.restoreFailed)]));
     }
@@ -269,6 +306,7 @@ async function writeFailed(e) {
 }
 
 async function writeProvisional() {
+    if (!provisionalReady()) throw new Error(t('servoWizardVtolPropsReboot'));
     const keep = (backup) => {
         W.backup = backup;
         W.provisionalSaved = true;
@@ -602,6 +640,9 @@ async function restoreServos() {
 
 // Only offered once the provisional mixer and its backup are saved
 async function abort() {
+    // asked: the page before was the one that asks for the propellers (abortAsks)
+    const asked = W.page === 'interrupted';
+    if (!asked) W.safety.prop = false; // ticked for something else, also if the stop below fails
     // First of all: cut off anywhere from here, the next connection asks (resumePlan; as 'safety' it
     // would open that box as if the run went on) and "continue" starts with the provisional mixer.
     // A store that cannot write must not hold up the stop: the run record of the earlier phase stays then.
@@ -616,6 +657,15 @@ async function abort() {
         if (W.vtol.holder.held) startWatchdog();
         else W.page = 'interrupted';
         throw e;
+    }
+    // The tilt servos are free now. A reboot that gives a motor output to a servo waits for
+    // "Propellers removed", ticked on that page; stopping never waits
+    const asks = abortAsks(asked);
+    if (asks) {
+        W.stopped = true;
+        W.page = 'interrupted';
+        if (asked) throw new Error(freedText(asks));
+        return;
     }
     await vtolTask((io) => restoreVtol(W.backup, io)).catch((e) => {
         W.page = 'interrupted';
@@ -633,7 +683,7 @@ async function abort() {
 const VTOL_ACTIONS = {
     'build-next': async () => {
         startBuildRun();
-        W.page = 'reboot';
+        toReboot();
     },
     'write-provisional': writeProvisional,
     'to-control': async () => {
@@ -694,5 +744,5 @@ function bindVtol($view) {
 export {
     freshVtol, isVtol, hasTilt, holdAirplane, motorName, fcVtolSwitch, vtolTask, switchStays, loadVtolState, vtolPreflight, vtolSurfaceName, profileName, problemSubject, canSkip,
     tailRow, surfaceRows, motorRows, tiltSafetyRow, pickButtons, steadyAnswer, contentTilt, updateTilt, tiltModelDeflections, tiltWatchdog, restoreServos,
-    bindVtol, VTOL_ACTIONS, VTOL_CONTENT,
+    bindVtol, VTOL_ACTIONS, VTOL_CONTENT, vtolRebootFrees, vtolAbortFrees,
 };

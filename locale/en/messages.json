@@ -9526,6 +9526,9 @@
     "servoWizardVtolSwitchAtOnce": {
         "message": "Your mixer profile switch on $1 will change the profile at once, without a transition run by the firmware: Apply turns off vtol_autotransition_always and mixer_vtol_manualswitch_autotransition_controller, because without an airspeed sensor they do not bring a tail sitter back to hover."
     },
+    "servoWizardVtolPropsReboot": {
+        "message": "At this reboot the servos move to their middle, and depending on the board an output can change between motor and servo. Remove all propellers first."
+    },
     "servoWizardVtolContinued": {
         "message": "This run continues after a write that may have been cut off. Modes and logic conditions, ARM and PREARM included, go back to what they were before the last Apply, or before the run if there was none; Apply puts a mixer profile switch back. If you have changed any of them since, set them again after Apply."
     },
