@@ -760,6 +760,12 @@
     "dfu_error_image_size": {
         "message": "<span style=\"color: red; font-weight: bold\">Error</span>: Supplied image is larger then flash available on the chip! Image: $1 kiB, limit = $2 kiB"
     },
+    "dfu_hex_address_errors": {
+        "message": "<span style=\"color: red; font-weight: bold\">Error</span>: Firmware image contains addresses not found on target device"
+    },
+    "dfu_hex_alt_switch_unsupported": {
+        "message": "<span style=\"color: red; font-weight: bold\">Error</span>: Firmware image spans flash memories this app cannot switch between on this device"
+    },
     "eeprom_saved_ok": {
         "message": "EEPROM <span style=\"color: #37a8db\">saved</span>"
     },

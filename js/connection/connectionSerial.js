@@ -14,6 +14,7 @@ const serialDevices = [
     { vendorId: 4292, productId: 60002 }, // CP210x
     { vendorId: 11836, productId: 22336 }, // AT32 VCP
     { vendorId: 12619, productId: 22336 }, // APM32 VCP
+    { vendorId: 14698, productId: 4096 }, // UM32 VCP
 ];
 
 class ConnectionSerial extends Connection {
