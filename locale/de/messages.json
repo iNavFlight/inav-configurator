@@ -7220,6 +7220,9 @@
     "servoWizardMotorRulesLeftYaw": {
         "message": "Der Aufbau hat keinen Motor, aber die Motorregeln bleiben auf dem FC: Das Gas und das Seitenruder steuern diese Motor-Ausgänge weiter an."
     },
+    "servoWizardMotorShared": {
+        "message": "Im Flugzeugmodus steuert das Gas Motor-Ausgang $1 an, der auch im anderen Mischerprofil ein Motor ist. Bei einem Kipprotor ist das richtig, sonst prüfe die Motorregeln."
+    },
     "servoWizardControlTwin": {
         "message": "Den Differenzschub kann der Wizard hier nicht prüfen: Die Motoren laufen nur scharfgeschaltet, und der Wizard treibt nie einen Motor an. Prüfe ihn am Bench ohne Propeller: scharfgeschaltet muss Gieren rechts den linken Motor (Motor $1) schneller machen."
     },
@@ -7273,6 +7276,9 @@
     },
     "servoWizardDiffThrustLocked": {
         "message": "Der Schieber ist gesperrt, weil der Wizard nicht weiß, welcher Motor auf welcher Seite sitzt. Trage zuerst im Mixer-Tab die Yaw-Werte ein, je einen für den linken und den rechten Motor, mit umgekehrtem Vorzeichen, bei normaler Motorrichtung links positiv, und wähle „Speichern und Neustarten“. Öffne dann den Wizard neu: Er übernimmt die Seiten daraus."
+    },
+    "servoWizardDiffThrustOtherProfile": {
+        "message": "Der Schieber ist gesperrt, weil auch das andere Mischerprofil Motoren hat: Der Wizard lässt die Motorregeln, wie sie sind. Stelle die Yaw-Werte im Mixer-Tab ein."
     },
     "servoWizardResult": {
         "message": "Ergebnis"
@@ -7751,6 +7757,9 @@
     "servoWizardStopped": {
         "message": "Gestoppt. Der Mischer von vor dem Lauf ist noch nicht wiederhergestellt, denn der Neustart dafür braucht deine Bestätigung. Jetzt wiederherstellen oder den Lauf fortsetzen?"
     },
+    "servoWizardContinueOverwrites": {
+        "message": "Das Fortsetzen dieses Laufs überschreibt jede Änderung am Mischer seit Beginn des Laufs, auch im Mixer-Tab."
+    },
     "servoWizardResume": {
         "message": "Fortsetzen"
     },
@@ -7759,6 +7768,15 @@
     },
     "servoWizardProblem_MOTOR_SLOT_GAP": {
         "message": "Motormischer: Platz $1 (mmix $1) ist leer, aber Platz $2 dahinter ist belegt. So eine Lücke kann der Wizard nicht erhalten, deshalb ändert er nichts. Zum Schließen zuerst alle Propeller abnehmen: Ein gefüllter Platz kann weitere Motor-Ausgänge schaffen, und ein Servo-Ausgang kann dann zum Motor-Ausgang werden. In der CLI jeden leeren Platz vor Platz $2 mit einem Platzhalter füllen (mmix $1 -1 0 0 0), speichern und alle Motor- und Servo-Ausgänge prüfen."
+    },
+    "servoWizardProblem_MOTOR_PLACEHOLDERS": {
+        "message": "Der Motormischer enthält Platzhalter (Throttle unter 0), und seine übrigen Motorregeln passen nicht zum gewählten Antrieb. Der Wizard kann nicht wissen, welcher Motor auf welchen Platz gehört, deshalb ändert er nichts. Alle Propeller abnehmen, dann die Motorregeln in der CLI setzen (mmix): Throttle 1 für jeden Motor dieses Flugzeugs auf seinem eigenen Platz, -1 für jeden anderen Motor, Roll und Pitch 0. Zum Schluss save eingeben."
+    },
+    "servoWizardProblem_OTHER_PROFILE_MOTORS": {
+        "message": "Die Motorregeln passen nicht zum gewählten Antrieb, und der Wizard ändert sie nicht, solange auch das andere Mischerprofil Motoren hat, wie bei einem VTOL. Die Propeller abnehmen und die Motoren dieses Profils im Mixer-Tab oder in der CLI (mmix) einrichten, dann den Wizard neu öffnen."
+    },
+    "servoWizardProblem_MOTOR_RULES_UNKNOWN": {
+        "message": "Die Motorregeln konnten nicht vom FC gelesen werden. Schließe den Wizard und öffne ihn neu."
     },
     "servoWizardProblem_PWM_OUTPUT_DISABLED": {
         "message": "PWM-Ausgabe ist aus (Feature PWM_OUTPUT_ENABLE): Der Flugcontroller hält die Motor- und Servoausgänge auf Low, kein Servo bewegt sich. Hier einschalten; der Wizard speichert sie mit dem vorläufigen Mixer und startet neu."
@@ -7771,6 +7789,12 @@
     },
     "servoWizardMotorOutputsFreed": {
         "message": "Nach diesem Neustart kann es weniger Motor-Ausgänge geben, und ein Ausgang, der bisher einen Motor angetrieben hat, kann ein Servo-Ausgang werden. Ein Regler, der dort noch angeschlossen ist, kann etwa Halbgas bekommen. Vorher die Regler aller Motoren abstecken, die dieser Mischer nicht mehr nutzt, und die Propeller abnehmen."
+    },
+    "servoWizardMotorSlotsCheck": {
+        "message": "Die Sicherung dieses Laufs stammt von einer früheren Version des Wizards, und sie zeigt nicht, ob es leere Motorplätze gab. Nach dem Wiederherstellen in der CLI prüfen (mmix), ob jeder Motor auf seinem Platz ist, bevor du die Propeller montierst."
+    },
+    "servoWizardContinueRefused": {
+        "message": "Dieser Lauf kann nicht weitergehen, es bleibt nur „Abbrechen und wiederherstellen“. $1"
     },
     "servoWizardOutputRefused": {
         "message": "Der Flugcontroller hat die Änderung der PWM-Ausgabe nicht übernommen (Feature PWM_OUTPUT_ENABLE). Nichts wurde gespeichert; noch einmal versuchen."
@@ -7881,7 +7905,7 @@
         "message": "Von hinten"
     },
     "servoWizardRebootMissing": {
-        "message": "Der FC wurde seit dem vorläufigen Mischer nicht neu gestartet, oder der Mischer ist nicht mehr auf dem FC. Die Servo-Ausgänge entstehen erst beim Start: zuerst den Mischer schreiben und neu starten."
+        "message": "Der vorläufige Mischer dieses Laufs ist auf dem FC noch nicht aktiv. Die Servo-Ausgänge entstehen erst beim Start: zuerst den Mischer schreiben und neu starten."
     },
     "servoWizardViewHint": {
         "message": "Ziehen dreht, Mausrad zoomt, Doppelklick setzt die Ansicht zurück."

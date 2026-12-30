@@ -103,6 +103,7 @@ describe('motor rules with roll or pitch on an airplane', () => {
 const tab = read('tabs/servoWizard.js');
 const part = (start, end) => { const i = tab.indexOf(start); assert.ok(i >= 0, start); return tab.slice(i, tab.indexOf(end, i) + end.length); };
 const copy = (x) => JSON.parse(JSON.stringify(x));
+const HOLD = rule(-1, 0, 0, 0); // placeholder
 const AIRPLANE = 1; // js/model.js PLATFORM
 const MULTIROTOR = 0;
 
@@ -120,14 +121,14 @@ function wizard(motorRules, { build = TWIN, platformType = AIRPLANE, other = [],
         selectRow: () => '', options: () => '', DRIVE_NAMES: {}, button: () => '', abortButton: () => '', cliBlock: () => '', mixerSetLines: () => [],
         inputRow: (input) => input, smixLines: () => [], motorPlanLines: () => [], provisionalFrees: () => null, propRow: () => '', FIRST_SERVO: 1,
         servoOutputs: () => ({ positions: [] }), DRIVE_OFFSETS_US: [], toggleRow: () => '', endStopFunctions: () => false, safetyComplete: () => true, servoLines: () => [], drivingServos: () => [], buildIndexes: () => [],
-        readMotorRulesPlain: () => copy(fc.motors.filter((r) => r.throttle)), readServoRulesPlain: () => copy(fc.servoRules), preflightProblems: () => [], problemText: (p) => p.code,
+        readMotorRulesPlain: () => copy(fc.motors.filter((r) => r.throttle)), readServoRulesPlain: () => copy(fc.servoRules), preflightProblems: () => [], problemText: (p) => p.code, requireMotorRules: () => {},
         currentFcPlain: () => ({ mixer: {}, servoRules: fc.servoRules, servoConfig: [], motorRules: fc.motors }),
         saveBuild: () => {}, saveRun: (phase) => { fc.log.push(`run ${phase} ${W.motorSlots}`); }, provisionalReady: () => true, bootedWithMore: () => false, toReboot: () => { W.page = 'reboot'; }, setMixerConfigForBuild: () => {},
         putServoRules: () => {}, saveMixerConfig: noop, sendServoRules: noop, readUptime: async () => 1, restoreBackupToFc: noop,
         writeMotorRules: async (rules) => { rules.forEach(({ index, ...r }) => { fc.motors[index] = r; }); fc.log.push(`motors ${rules.length}`); },
         saveToEeprom: async () => { fc.log.push('saved'); }, rebootFc: () => { fc.log.push('reboot'); } };
     const source = [...['function motorSign() {', 'function motorPlanFor(', 'function motorPlanWrites(', 'function diffThrustRow(', 'function lostMotorsNote(', 'function twinWarning(', 'function driveRows(',
-        'function contentApply() {', 'function contentReboot(', 'function contentSafety('].map((s) => part(s, '\n}')), ...['const motorRulesBefore = ', 'const onAirplane = ', 'const motorCount = ', 'const fewerMotorRules = ', 'const freshTwins = '].map((s) => part(s, ';\n')),
+        'function contentApply() {', 'function contentReboot(', 'function contentSafety('].map((s) => part(s, '\n}')), ...['const motorRulesBefore = ', 'const onAirplane = ', 'const otherMotors = ', 'const motorBuild = ', 'const sharedMotors = ', 'const motorCount = ', 'const fewerMotorRules = ', 'const freshTwins = '].map((s) => part(s, ';\n')),
     `const ACTIONS = { ${["'build-next': async () => {", "'write-provisional': async () => {", 'start: async () => {'].map((s) => part(s, '\n    },')).join('\n')} };`].join('\n');
     const page = new Function(...Object.keys(env), `${source}; return { ACTIONS, driveRows, motorPlanFor, contentApply, contentReboot, contentSafety };`)(...Object.values(env));
     return { W, fc, page, drive: () => page.driveRows(W.build, page.motorPlanFor(W.build)) };
@@ -246,6 +247,38 @@ describe('the page', () => {
         }
     });
 
+    test('motors in the other mixer profile too: the slider is locked with its reason, a value set before does not count', () => {
+        const other = LEFTOVER['Quad X'];
+        for (const [rules, percent] of [[FRESH, 30], [[HOLD, HOLD, ...FRESH], 30], [[rule(1, 0, 0, 0), rule(1, 0, 0, 0)], 0]]) {
+            const s = wizard(rules, { other, build: { ...TWIN, diffThrust: 45 } });
+            assert.match(s.drive(), new RegExp(` value="${percent}" .* disabled>.*<note>\\[servoWizardDiffThrustOtherProfile\\]</note>`, 's'));
+            assert.doesNotMatch(s.drive(), /DiffThrustLocked/);
+            assert.deepEqual(s.page.motorPlanFor(s.W.build), { rules, write: false, slots: 0, outputs: 4 });
+        }
+    });
+
+    test('a motor that runs in the other mixer profile too: named, whatever the drive; placeholders do not run', () => {
+        const shared = (rules, other, drive) => wizard(rules, { other, build: { ...TWIN, drive } }).drive().match(/<note>\[servoWizardMotorShared\|([^\]]*)\]<\/note>/)?.[1];
+        const other = LEFTOVER['Quad X'];
+        const one = rule(1, 0, 0, 0);
+        assert.equal(shared([one], other, 'nose'), '1');
+        assert.equal(shared(FRESH, other, 'twin'), '1, 2');
+        assert.equal(shared([HOLD, one], other, 'none'), '2');
+        for (const [rules, there] of [[[HOLD, HOLD, HOLD, HOLD, one], other], [[one], []], [[one, HOLD], [HOLD, one]]]) assert.equal(shared(rules, there, 'nose'), undefined);
+    });
+
+    test('yaw weights of placeholders are no differential thrust: not read, not scaled', () => {
+        const held = [rule(-1, 0, 0, 1), rule(-1, 0, 0, -1)];
+        const rules = [...held, ...FRESH];
+        assert.deepEqual(G.diffThrustFor(TWIN, rules), { percent: 30, locked: false });
+        assert.deepEqual(planMotorRules({ ...TWIN, diffThrust: 60 }, rules).rules, [...held, rule(1, 0, 0, 0.6), rule(1, 0, 0, -0.6)]);
+        const plain = [...held, rule(1, 0, 0, 0), rule(1, 0, 0, 0)];
+        assert.deepEqual(G.diffThrustFor(TWIN, plain), { percent: 0, locked: true });
+        assert.deepEqual(planMotorRules({ ...TWIN, diffThrust: 60 }, plain).rules, plain);
+        // a placeholder is no other side
+        for (const way of [1, -1]) assert.equal(G.diffThrustFor(TWIN, [rule(-1, 0, 0, -way), rule(1, 0, 0, 0.3 * way), rule(1, 0, 0, 0.3 * way)]).locked, true);
+    });
+
     test('four motors before, two after: the servo outputs move, so provisional mixer and reboot come first', async () => {
         const s = wizard(LEFTOVER['Quad X']);
         await s.page.ACTIONS['build-next']();
@@ -282,12 +315,10 @@ describe('the page', () => {
         const s = wizard(FRESH, { other: quad });
         assert.deepEqual(s.page.motorPlanFor(s.W.build), { rules: FRESH, write: false, slots: 0, outputs: 4 });
         assert.doesNotMatch(s.drive(), /MotorRulesLost/);
-        // left over in the active profile, and four motors in the other one: the motor outputs stay four,
-        // the reboot page still asks, two motors of this profile go
+        // left over in the active profile, and four motors in the other one: the motor outputs stay four
+        // (the build page refuses that: OTHER_PROFILE_MOTORS)
         const both = wizard(quad, { other: quad });
         assert.deepEqual(both.page.motorPlanFor(both.W.build), { rules: FRESH, write: true, slots: 12, outputs: 4 });
-        await both.page.ACTIONS['build-next']();
-        assert.equal(both.W.page, 'reboot');
         assert.deepEqual(both.W.otherMotorRules, quad);
         const multirotor = wizard(quad, { platformType: MULTIROTOR });
         assert.equal(multirotor.page.motorPlanFor(multirotor.W.build).write, false);

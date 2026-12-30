@@ -142,7 +142,7 @@ describe('B4: only the servos of the build get rate 0, throttle on a servo is re
     });
 
     test('a throttle rule on a servo (either mixer profile) is an error before anything is written', () => {
-        const base = { platformType: 1, servoConfig: fakeFc().cfg };
+        const base = { platformType: 1, servoConfig: fakeFc().cfg, motorSlots: [] };
         for (const input of [3, 7]) {
             const p = S.preflight({ ...base, rules: [rule(1), rule(2, input)], otherRules: [] });
             assert.deepEqual(p.map((x) => [x.code, x.servos]), [['THROTTLE_ON_SERVO', [2]]]);
@@ -153,7 +153,7 @@ describe('B4: only the servos of the build get rate 0, throttle on a servo is re
     });
 
     test('PWM output off: error on a flight controller (servo pins held low), not on the SITL', () => {
-        const base = { platformType: 1, servoConfig: fakeFc().cfg, rules: [rule(1)], otherRules: [] };
+        const base = { platformType: 1, servoConfig: fakeFc().cfg, rules: [rule(1)], otherRules: [], motorSlots: [] };
         assert.deepEqual(S.preflight({ ...base, pwmOutput: false }).map((x) => x.code), ['PWM_OUTPUT_DISABLED']);
         assert.deepEqual(S.preflight({ ...base, pwmOutput: false, sitl: true }), []);
         assert.deepEqual(S.preflight({ ...base, pwmOutput: true }), []);
@@ -242,7 +242,7 @@ describe('B7: closing restores whatever was written to RAM, independent of the p
 
 describe('B8: the wizard never changes the platform', () => {
     test('FC not saved as airplane: error', () => {
-        const p = S.preflight({ platformType: 0, rules: [], otherRules: [], servoConfig: fakeFc().cfg });
+        const p = S.preflight({ platformType: 0, rules: [], otherRules: [], servoConfig: fakeFc().cfg, motorSlots: [] });
         assert.deepEqual(p.map((x) => x.code), ['NOT_AIRPLANE']);
     });
 });
@@ -283,7 +283,7 @@ describe('B11: leftover driving state is recognised before the backup', () => {
 
     test('preflight refuses it, so it never becomes the backup', () => {
         const cfg = fakeFc().cfg.map((c, i) => ({ ...c, rate: i >= 1 && i <= 5 ? 0 : c.rate }));
-        const p = S.preflight({ platformType: 1, rules: [rule(1)], otherRules: [], servoConfig: cfg });
+        const p = S.preflight({ platformType: 1, rules: [rule(1)], otherRules: [], servoConfig: cfg, motorSlots: [] });
         assert.deepEqual(p.map((x) => x.code), ['LEFTOVER']);
     });
 });

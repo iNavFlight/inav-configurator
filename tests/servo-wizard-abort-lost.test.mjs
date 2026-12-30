@@ -54,7 +54,7 @@ function wizard({ page = 'safety', cutAt = Infinity, storeFails = false } = {}) 
     const noop = () => {};
     const env = {
         ...S, W, FC, store, t: (k) => k, GUI: { log: noop }, MSPCodes: { MSP2_INAV_MIXER: 'MIXER', MSP2_INAV_SERVO_MIXER: 'SMIX', MSP2_COMMON_MOTOR_MIXER: 'MMIX' },
-        STORE_RUN: 'servoWizardRuns', fcKey: () => 'FC-1', takeMotorMixer: noop, logError: (e) => { fc.logged.push(e.message); },
+        STORE_RUN: 'servoWizardRuns', fcKey: () => 'FC-1', takeMotorMixer: noop, restoresOldMotors: () => false, logError: (e) => { fc.logged.push(e.message); },
         // storeFails: the store takes the run record before the abort, then no write any more
         writePerFc: (s, key, fcState, value) => {
             if (storeFails && s.run) return false;

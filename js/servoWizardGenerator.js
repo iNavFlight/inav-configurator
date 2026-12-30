@@ -740,13 +740,20 @@ function motorRulesFor(build, sign = 1) {
 // Yaw both ways in any order: the sides of the motors as the mixer gives them. Two or more motor
 // rules without that (no yaw, one motor only, all the same sign) do not tell which motor is on which
 // side: the wizard leaves them alone, a guess would steer against the rudder with motor 1 on the right
-const twinSidesKnown = (rules) => rules.some((r) => r.yaw > 0) && rules.some((r) => r.yaw < 0);
+const twinSidesKnown = (rules) => rules.some((r) => r.throttle > 0 && r.yaw > 0) && rules.some((r) => r.throttle > 0 && r.yaw < 0);
 
 // Motors on a wing only push: a roll or pitch weight is left over from a multirotor's mixer (a
 // preset picked and saved without loading its rules), and so is the yaw weight of an only motor.
 // Throttle does not matter, it may be tuned.
-const tilts = (r) => r.roll !== 0 || r.pitch !== 0;
-const pushOnly = (rules) => rules.map((r) => ({ ...r, roll: 0, pitch: 0, yaw: rules.length === 1 ? 0 : r.yaw }));
+const tilts = (r) => r.throttle > 0 && (r.roll !== 0 || r.pitch !== 0);
+const pushOnly = (rules) => rules.map((r) => (r.throttle > 0 ? { ...r, roll: 0, pitch: 0, yaw: running(rules) === 1 ? 0 : r.yaw } : r));
+
+/*
+ * Motor rules with a throttle weight below 0 are placeholders (docs/VTOL.md): they hold the slot of a
+ * motor that does not run in this mixer profile, for example the lift motors of a VTOL. So the slot
+ * says which motor it is, and a running motor never moves to another one.
+ */
+const running = (rules) => rules.filter((r) => r.throttle > 0).length;
 
 /*
  * The motor rules of the FC that stay for a build, each on its slot, or null if the wizard writes
@@ -759,13 +766,30 @@ const pushOnly = (rules) => rules.map((r) => ({ ...r, roll: 0, pitch: 0, yaw: ru
 function keptMotorRules(build, rules, airplane = true) {
     const { drive } = normalizeBuild(build);
     const clean = airplane ? pushOnly(rules) : rules;
-    if (drive === DRIVE.NONE) return airplane && rules.some(tilts) ? clean.map((r) => ({ ...r, yaw: 0 })) : clean;
-    if (!isTwin(drive)) return rules.length === 1 ? clean : null;
-    return rules.length === 2 || (rules.length > 2 && sameMotorRules(clean, rules)) ? clean : null;
+    if (drive === DRIVE.NONE) return airplane && rules.some(tilts) ? clean.map((r) => (r.throttle > 0 ? { ...r, yaw: 0 } : r)) : clean;
+    if (!isTwin(drive)) return running(rules) === 1 ? clean : null;
+    return running(rules) === 2 || (running(rules) > 2 && sameMotorRules(clean, rules)) ? clean : null;
 }
 
-// Differential thrust of such rules, %: the outer motors' yaw weight
-const diffThrustOf = (rules) => Math.round(100 * Math.max(...rules.map((r) => Math.abs(r.yaw))));
+/*
+ * Why the wizard cannot give the build its motor rules without a guess which motor is which, before
+ * anything is backed up: placeholders, and the rules do not stay (fresh ones start at slot 0); or the
+ * other mixer profile has motors too (a VTOL) and the rules of this one would change. Without
+ * placeholders nothing tells which of them lift. before, sign, airplane: as planMotorRules, the rules
+ * before the run count, so a continued run is judged as a new one. other: motor rules of the other
+ * mixer profile, by slot. Returns a list of problems.
+ */
+function motorRuleProblems(build, before, sign, airplane, other) {
+    const now = usedMotorRules(before);
+    if (now.some((r) => r.throttle < 0) && !keptMotorRules(build, now, airplane)) return [{ code: 'MOTOR_PLACEHOLDERS', severity: 'error' }];
+    const changes = other.some((r) => r.throttle) && planMotorRules(build, before, sign, before, airplane).write;
+    return changes ? [{ code: 'OTHER_PROFILE_MOTORS', severity: 'error' }] : [];
+}
+
+// The outer motors' yaw weight. Placeholders do not steer, whatever their weights
+const outerYaw = (rules) => Math.max(...rules.map((r) => (r.throttle > 0 ? Math.abs(r.yaw) : 0)));
+// Differential thrust of such rules, %
+const diffThrustOf = (rules) => Math.round(100 * outerYaw(rules));
 
 /*
  * Such rules set to a differential thrust of `percent`: the outer motors get it, the others the
@@ -775,8 +799,8 @@ const diffThrustOf = (rules) => Math.round(100 * Math.max(...rules.map((r) => Ma
  */
 function withDiffThrust(rules, percent) {
     if (!twinSidesKnown(rules)) return rules;
-    const outer = Math.max(...rules.map((r) => Math.abs(r.yaw)));
-    return rules.map((r) => ({ ...r, yaw: Math.round(r.yaw * percent / 100 / outer * 1000) / 1000 || 0 }));
+    const outer = outerYaw(rules);
+    return rules.map((r) => (r.throttle > 0 ? { ...r, yaw: Math.round(r.yaw * percent / 100 / outer * 1000) / 1000 || 0 } : r));
 }
 
 /*
@@ -819,14 +843,15 @@ const usedMotorRules = (rules) => {
  * writes fresh rules, and names those that change (lostMotorRules).
  * Nothing already on the FC is written again.
  * sign: -1 with motor_direction_inverted, for fresh rules only (motorRulesFor). before: the
- * motor rules before the run (backup); twins keep their sides and ratio from them (diffThrustFor).
+ * motor rules before the run (backup): what stays comes from them, on their slots, also if the run (or
+ * an earlier version of the wizard) wrote others since.
  * Returns { rules: motor rules after the run, write: the wizard writes them,
  *           slots: motor rule slots it writes (0..slots-1; unused ones get throttle 0) }.
  */
 function planMotorRules(build, current, sign = 1, before = current, airplane = true) {
     const { drive, diffThrust } = normalizeBuild(build);
     const now = usedMotorRules(current);
-    let rules = keptMotorRules(build, isTwin(drive) ? usedMotorRules(before) : now, airplane);
+    let rules = keptMotorRules(build, usedMotorRules(before), airplane);
     if (!rules) rules = motorRulesFor(build, sign);
     else if (isTwin(drive) && diffThrust !== null) rules = withDiffThrust(rules, diffThrust);
     return sameMotorRules(rules, now) ? { rules: now, write: false, slots: 0 } : { rules, write: true, slots: Math.max(now.length, rules.length) };
@@ -1813,6 +1838,7 @@ export {
     diffThrustFor,
     lostMotorRules,
     keptMotorRules,
+    motorRuleProblems,
     sameMotorRule,
     motorOutputCount,
 };

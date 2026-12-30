@@ -75,7 +75,7 @@ function wizard({ features = TELEMETRY | AUTOTRIM, pwmOutput = false, sitl = fal
         readLogicConditionsPlain: () => [], currentFcPlain: () => ({ mixer: { ...FC.MIXER_CONFIG }, servoRules: copy(fc.rules), servoConfig: copy(fc.servo), motorRules: [] }),
         motorPlanFor: () => ({ write: false, outputs: 1 }), provisionalNeeded: () => reboot,
         // the build has as many motors as the FC (servo-wizard-props-off.test.mjs)
-        motorCount: () => 1, provisionalFrees: () => null, bootedWithMore: () => false, toReboot: () => { W.page = 'reboot'; }, abortAsks: () => null,
+        motorCount: () => 1, motorSlotsKnown: () => true, motorProblems: () => [], requireMotorRules: () => {}, provisionalFrees: () => null, bootedWithMore: () => false, toReboot: () => { W.page = 'reboot'; }, abortAsks: () => null, onAirplane: () => true, motorSign: () => 1, motorRulesBefore: () => [], restoresOldMotors: () => false,
         isSitl: () => sitl, problemText: (p) => p.code, readUptime: async () => 1,
         saveBuild: () => {}, clearRun: () => { fc.runs.push({ cleared: true }); }, hideView: () => {}, GUI: { log: () => {} },
         writeServoConfigs: noop, writeLogicConditionSlots: noop, backupSlots: () => [],

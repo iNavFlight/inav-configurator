@@ -63,7 +63,7 @@ function wizard({ mixerProblems = [] } = {}) {
         ...S, W, fcIo, interval, BitHelper, FC, t: (k) => k, GUI: { log: noop }, FIRST_SERVO: 1,
         $: () => ({ toggle: noop }), logError: noop, errorText: (e) => e.message, render: noop, hideView: noop, rebootFc: noop, clearRun: noop,
         saveRun: () => { if (fc.storeError) throw new Error(fc.storeError); },
-        setBusy: (on) => { W.busy = on; }, outputOff: () => false, requireLogicConditions: noop, writeFinalToRam: async () => { fc.finalWrites++; }, releasePose: none,
+        setBusy: (on) => { W.busy = on; }, outputOff: () => false, requireMotorRules: () => {}, requireLogicConditions: noop, writeFinalToRam: async () => { fc.finalWrites++; }, releasePose: none,
         restoreBackupToFc: async () => {
             await answered();
             if (fc.restoreError) throw new Error(fc.restoreError);
@@ -71,7 +71,7 @@ function wizard({ mixerProblems = [] } = {}) {
         manualMode: { tick: () => false, offTicks: 0, sync: none, without: (fn) => fn() }, gotoPosition: async (p) => W.session.oscillate(p),
         leavePlan: (s) => ({ hold: s.sessionActive, restoreSession: s.sessionActive, restoreBackup: false }),
         planFinal: () => ({ lc: { problems: [] }, lcWrites: [], mixer: { rules: [], servos: [], problems: mixerProblems, compensation: { kept: [], dropped: [], lost: [] } } }), problemText: (p) => p.code, motorPlanFor: () => ({ write: false, outputs: 1 }),
-        readMotorRulesPlain: () => [], motorCount: () => 1, bootedWithMore: () => false, toReboot: () => { W.page = 'reboot'; }, abortAsks: () => null,
+        readMotorRulesPlain: () => [], motorCount: () => 1, bootedWithMore: () => false, toReboot: () => { W.page = 'reboot'; }, abortAsks: () => null, restoresOldMotors: () => false,
         endStopServos: () => [], runChecks: () => [], runGen: () => ({}), savedEntry: () => null,
         applyFixedWingTuning: () => new Promise((resolve) => { fc.tuning = resolve; }), tuningLog: () => [], MSPCodes: { MSP_EEPROM_WRITE: 'EEPROM', MSPV2_INAV_STATUS: 'STATUS' },
         mspCall: async (code) => {
