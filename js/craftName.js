@@ -24,11 +24,6 @@ function cleanCraftName(raw) {
     return out.replace(/^ +/, '').slice(0, CRAFT_NAME_MAX);
 }
 
-// A name the dialog accepts: at least one character that is not a space, nothing to clean
-function isValidCraftName(name) {
-    return typeof name === 'string' && name.trim().length > 0 && cleanCraftName(name) === name;
-}
-
 // For the header and the radio: the name without trailing spaces
 function craftNameForDisplay(name) {
     const text = String(name || '');
@@ -42,4 +37,4 @@ function craftNamePayload(name) {
     return Array.from(String(name || ''), (c) => c.codePointAt(0));
 }
 
-export { CRAFT_NAME_MAX, cleanCraftName, isValidCraftName, craftNameForDisplay, craftNamePayload };
+export { CRAFT_NAME_MAX, cleanCraftName, craftNameForDisplay, craftNamePayload };

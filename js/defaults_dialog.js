@@ -15,7 +15,7 @@ import defaultsDialogData from './defaults_dialog_entries.js';
 import Settings from './settings.js';
 import wizardUiBindings from './wizard_ui_bindings';
 import wizardSaveFramework from './wizard_save_framework';
-import { cleanCraftName, isValidCraftName, craftNameForDisplay, craftNamePayload } from './craftName';
+import { cleanCraftName, craftNameForDisplay, craftNamePayload } from './craftName';
 import dialog from './dialog';
 
 var savingDefaultsModal;
@@ -324,27 +324,14 @@ var defaultsDialog = (function () {
         settingsChainer.execute();        
     }
 
-    // The craft name field: cleaned while typing; the presets stay locked until it holds a name
-    privateScope.craftName = function () {
-        return craftNameForDisplay($container.find('#defaults-craft-name').val());
-    };
-
-    // original classes: main.css .default_btn a.disabled and .inputRequiredWarning
-    privateScope.updateCraftNameLock = function () {
-        const ok = isValidCraftName(privateScope.craftName());
-        $container.find('.defaults_btn a').toggleClass('disabled', !ok);
-        $container.find('#defaults-craft-name').toggleClass('inputRequiredWarning', !ok);
-    };
-
+    // The craft name field: cleaned while typing
     privateScope.bindCraftName = function () {
         const $input = $container.find('#defaults-craft-name');
         $input.val(cleanCraftName(FC.CONFIG.name));
         $input.off('input.craftName').on('input.craftName', function () {
             const clean = cleanCraftName(this.value);
             if (clean !== this.value) this.value = clean;
-            privateScope.updateCraftNameLock();
         });
-        privateScope.updateCraftNameLock();
         setTimeout(() => $input.trigger('focus'), 0);
     };
 
@@ -355,14 +342,15 @@ var defaultsDialog = (function () {
         if (privateScope.applying) {
             return;
         }
-        const name = privateScope.craftName();
-        if (!isValidCraftName(name)) {
-            privateScope.updateCraftNameLock();
-            $container.find('#defaults-craft-name').trigger('focus');
-            return;
-        }
         privateScope.applying = true;
         const { currentTarget } = event;
+        const name = craftNameForDisplay(cleanCraftName($container.find('#defaults-craft-name').val()));
+        // left empty or as it was filled in: the FC keeps the name it has, also one the field
+        // shows in upper case or cut short
+        if (!name || name === craftNameForDisplay(cleanCraftName(FC.CONFIG.name))) {
+            privateScope.applyPreset({ currentTarget });
+            return;
+        }
         // the name goes to the FC first; the preset's EEPROM save keeps it. A write the FC
         // never got (refused, or dropped after the retries) or answered as error stops here;
         // the dialog stays open
