@@ -9,6 +9,7 @@ var usbDevices =  [
     { 'vendorId': 1155, 'productId': 57105}, 
     { 'vendorId': 11836, 'productId': 57105},
     { 'vendorId': 12619, 'productId': 262}, // APM32 DFU Bootloader
+    { 'vendorId': 14698, 'productId': 57088}, // UM32 DFU Bootloader
 ];
 
 

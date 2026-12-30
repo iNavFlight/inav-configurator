@@ -16,6 +16,38 @@ import GUI from './../gui';
 import i18n from './../localization';
 import firmwareFlasherTab from '../../tabs/firmware_flasher';
 
+/**
+ * Parses one sector run of a DfuSe memory descriptor, such as "04*016Kg":
+ * the page count, the page size with its unit, and the attribute letter,
+ * 'a' + (bit0 readable | bit1 erasable | bit2 writable) - 1.
+ * Returns null when the run is malformed.
+ */
+function parseSectorRun(run) {
+    var parts = run.split('*');
+    if (parts.length !== 2) {
+        return null;
+    }
+
+    var num_pages = Number.parseInt(parts[0], 10);
+    var page_size = Number.parseInt(parts[1], 10);
+    if (!num_pages || !page_size) {
+        return null;
+    }
+
+    var unit = parts[1].slice(-2, -1);
+    if (unit === 'K' || unit === 'M') {
+        // 'M' is treated as 'K' for historical compatibility with DfuSe descriptors
+        page_size *= 1024;
+    }
+
+    var attributeText = parts[1].trim();
+    var codePoint = attributeText.length > 0 ? attributeText.codePointAt(attributeText.length - 1) : 0;
+    var attribute = (codePoint || 0) - 0x60;
+    var writable = attribute >= 1 && attribute <= 7 && (attribute & 4) !== 0;
+
+    return { num_pages: num_pages, page_size: page_size, writable: writable };
+}
+
 var STM32DFU_protocol = function () {
     this.callback = null;
     this.hex = null;
@@ -67,9 +99,26 @@ var STM32DFU_protocol = function () {
     };
 
     this.chipInfo = null; // information about chip's memory
-    this.flash_layout = { 'start_address': 0, 'total_size': 0, 'sectors': []};
+    this.flash_layout = { 'start_address': 0, 'total_size': 0, 'sectors': [] };
+    // Every memory the hex writes to, flash_layout first. Contains multiple entries when
+    // the hex spans internal Flash and an additional writable Flash (e.g. UM324xF in-package
+    // QSPI Flash at 0x38000000 alongside internal Flash at 0x08000000).
+    this.flashTargets = [];
+    this.currentAlt = 0;
+    this._configDescriptor = null;
+    this._langId = null;
     this.transferSize = 2048; // Default USB DFU transfer size for F3,F4 and F7
 };
+
+function viewToUint8Array(data) {
+    if (data instanceof Uint8Array) {
+        return data;
+    }
+    if (ArrayBuffer.isView(data)) {
+        return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    }
+    return new Uint8Array(data || 0);
+}
 
 STM32DFU_protocol.prototype.connect = function (usbDevices, hex, options, callback) {
     var self = this;
@@ -81,22 +130,26 @@ STM32DFU_protocol.prototype.connect = function (usbDevices, hex, options, callba
         exitDfu: false,
     };
 
-    if (options.exitDfu) {
+    if (options && options.exitDfu) {
         self.options.exitDfu = true;
-    } else if (options.erase_chip) {
+    } else if (options && options.erase_chip) {
         self.options.erase_chip = true;
     }
 
     // reset and set some variables before we start
     self.upload_time_start = new Date().getTime();
     self.verify_hex = [];
+    self.flashTargets = [];
+    self.currentAlt = 0;
+    self._configDescriptor = null;
+    self._langId = null;
+    self.usbDevice = null;
 
     // reset progress bar to initial state
     firmwareFlasherTab.flashingMessage(null, firmwareFlasherTab.FLASH_MESSAGE_TYPES.NEUTRAL).flashProgress(0);
 
     navigator.usb.getDevices().then(devices => {
-        var dev = null;
-        devices.forEach(device  => {
+        devices.forEach(device => {
             usbDevices.forEach(usbDev => {
                 if (device.vendorId == usbDev.vendorId && device.productId == usbDev.productId) {
                     self.usbDevice = device;
@@ -105,28 +158,27 @@ STM32DFU_protocol.prototype.connect = function (usbDevices, hex, options, callba
             });
         });
 
-        if (self.usbDevice ) {
+        if (self.usbDevice) {
             console.log('USB DFU detected');
             self.openDevice();
         } else {
             console.log('USB DFU not found');
             GUI.log(i18n.getMessage('stm32UsbDfuNotFound'));
         }
-
     });
 };
 
 STM32DFU_protocol.prototype.openDevice = function () {
     var self = this;
 
-    self.usbDevice.open().then( () => {
+    self.usbDevice.open().then(() => {
         GUI.log(i18n.getMessage('usbDeviceOpened'));
         console.log('USB-Device opened');
         self.claimInterface(0);
     }).catch(error => {
         console.log('Failed to open USB device: ' + error);
         GUI.log(i18n.getMessage('usbDeviceOpenFail'));
-        if(GUI.operating_system === 'Linux') {
+        if (GUI.operating_system === 'Linux') {
             GUI.log(i18n.getMessage('usbDeviceUdevNotice'));
         }
         GUI.connect_lock = false;
@@ -135,22 +187,28 @@ STM32DFU_protocol.prototype.openDevice = function () {
 
 STM32DFU_protocol.prototype.closeDevice = function () {
     var self = this;
+    var dev = self.usbDevice;
+    self.usbDevice = null;
+    self._configDescriptor = null;
+    self._langId = null;
 
-    self.usbDevice.close().then(() => {
+    if (!dev) {
+        return;
+    }
+
+    dev.close().then(() => {
         GUI.log(i18n.getMessage('usbDeviceClosed'));
         console.log('USB-Device closed');
-    }).catch(error => {
+    }).catch(() => {
         console.log('Failed to close USB device!');
         GUI.log(i18n.getMessage('usbDeviceCloseFail'));
     });
-    
-    self.usbDevice = null;
 };
 
 STM32DFU_protocol.prototype.claimInterface = function (interfaceNumber) {
     var self = this;
 
-    self.usbDevice.claimInterface(interfaceNumber).then( () =>  {
+    self.usbDevice.claimInterface(interfaceNumber).then(() => {
         console.log('Claimed interface: ' + interfaceNumber);
 
         if (self.options.exitDfu) {
@@ -167,161 +225,293 @@ STM32DFU_protocol.prototype.claimInterface = function (interfaceNumber) {
 STM32DFU_protocol.prototype.releaseInterface = function (interfaceNumber) {
     var self = this;
 
+    if (!self.usbDevice) {
+        return;
+    }
+
     self.usbDevice.releaseInterface(interfaceNumber).then(() => {
         console.log('Released interface: ' + interfaceNumber);
+        self.closeDevice();
+    }).catch(() => {
         self.closeDevice();
     });
 };
 
 STM32DFU_protocol.prototype.resetDevice = function (callback) {
     var self = this;
-    self.usbDevice.reset().then( () => {
+    self.usbDevice.reset().then(() => {
         console.log('Reset USB-Device');
 
         if (callback) callback();
     });
 };
 
-STM32DFU_protocol.prototype.getString = function (index, callback) {
+STM32DFU_protocol.prototype.getLangId = function (callback) {
     var self = this;
+    if (self._langId !== null) {
+        callback(self._langId);
+        return;
+    }
+
     var setup = {
-        recipient:    'device',
-        requestType:  'standard',
-        request:      6,
-        value:        0x300 | index,
-        index:        0  // specifies language
+        recipient:   'device',
+        requestType: 'standard',
+        request:     6,
+        value:       0x300,
+        index:       0
     };
     self.usbDevice.controlTransferIn(setup, 255).then(result => {
-        if (result.status == 'ok') {;
-            const  length = result.data.getUint8(0);
-            const  actualLength = result.data.byteLength;
-            // Some STM32 DFU implementations report incorrect bLength,
-            // so we must clamp it to the actual received buffer size
-            const  safeLength = Math.min(length, actualLength);
-            let descriptor = "";
-            // Ensure we don't read past buffer (UTF-16 = 2 bytes per char)
-            for (let  i = 2; i + 1 < safeLength; i += 2) {
-                const charCode = result.data.getUint16(i, true);
-                descriptor += String.fromCharCode(charCode);
+        if (result.status === 'ok') {
+            var buf = viewToUint8Array(result.data);
+            if (buf.length >= 4) {
+                self._langId = (buf[3] << 8) | buf[2];
+                callback(self._langId);
+                return;
             }
-            callback(descriptor, 0);
-        } else {
-            throw new Error(result.status);
         }
-        
+        self._langId = 0x0409;
+        callback(self._langId);
+    }).catch(() => {
+        self._langId = 0x0409;
+        callback(self._langId);
+    });
+};
+
+STM32DFU_protocol.prototype.getString = function (index, callback) {
+    var self = this;
+    if (index === 0) {
+        callback('', 0);
+        return;
+    }
+
+    self.getLangId(function (langId) {
+        var setup = {
+            recipient:   'device',
+            requestType: 'standard',
+            request:     6,
+            value:       0x300 | index,
+            index:       langId
+        };
+        self.usbDevice.controlTransferIn(setup, 255).then(result => {
+            if (result.status == 'ok') {
+                var buf = viewToUint8Array(result.data);
+                var length = buf.length > 0 ? buf[0] : 0;
+                var safeLength = Math.min(length, buf.length);
+                var descriptor = '';
+                for (var i = 2; i + 1 < safeLength; i += 2) {
+                    var charCode = buf[i] | (buf[i + 1] << 8);
+                    descriptor += String.fromCharCode(charCode);
+                }
+                callback(descriptor, 0);
+            } else {
+                throw new Error(result.status);
+            }
+        }).catch(error => {
+            console.log('USB getString failed: ' + error);
+            callback('', 1);
+        });
+    });
+};
+
+STM32DFU_protocol.prototype.getConfigDescriptor = function (callback) {
+    var self = this;
+    if (self._configDescriptor) {
+        callback(self._configDescriptor, 0);
+        return;
+    }
+
+    var setup = {
+        recipient:   'device',
+        requestType: 'standard',
+        request:     6,
+        value:       0x200,
+        index:       0
+    };
+
+    self.usbDevice.controlTransferIn(setup, 9).then(header => {
+        if (header.status !== 'ok') {
+            throw new Error(header.status);
+        }
+        var headerBuf = viewToUint8Array(header.data);
+        if (headerBuf.length < 4) {
+            throw new Error('short configuration descriptor header');
+        }
+        var totalLength = (headerBuf[3] << 8) | headerBuf[2];
+        if (totalLength < 9 || totalLength > 4096) {
+            throw new Error('implausible configuration descriptor length ' + totalLength);
+        }
+        return self.usbDevice.controlTransferIn(setup, totalLength).then(result => {
+            if (result.status !== 'ok') {
+                throw new Error(result.status);
+            }
+            var fullBuf = viewToUint8Array(result.data);
+            if (fullBuf.length < totalLength) {
+                throw new Error('truncated configuration descriptor');
+            }
+            self._configDescriptor = fullBuf;
+            callback(fullBuf, 0);
+        });
     }).catch(error => {
-         console.log('USB getString failed: ' + error);
-         callback("", 1);
+        console.log('USB getConfigDescriptor failed: ' + error);
+        callback(null, 1);
     });
 };
 
 STM32DFU_protocol.prototype.getInterfaceDescriptors = function (interfaceNum, callback) {
     var self = this;
 
-    var interfaceID = 0;
-    var descriptorStringArray = [];
+    self.getConfigDescriptor(function (configBuf, err) {
+        if (err || !configBuf) {
+            callback([], 1);
+            return;
+        }
 
-    var interfacesCount = self.usbDevice.configuration.interfaces.length;
-    var descriptorCount = 0;
-    if (interfacesCount == 0) {
-        callback(0, 1); //Error
-    } else if (interfacesCount == 1) {
-        descriptorCount =  self.usbDevice.configuration.interfaces[0].alternates.length
-    } else if (interfacesCount > 1) {
-        descriptorCount = interfacesCount;
-    }
-   
-    var getDescriptorString = function () {
-        if (interfaceID < descriptorCount) {            
-            self.getInterfaceDescriptor(interfaceID, function (descriptor, resultCode) {
+        var matchingDescriptors = [];
+        var offset = 9;
+        while (offset + 1 < configBuf.length) {
+            var bLength = configBuf[offset];
+            var bDescriptorType = configBuf[offset + 1];
+            if (bDescriptorType === 4 && offset + 9 <= configBuf.length) {
+                if (configBuf[offset + 2] === interfaceNum) {
+                    matchingDescriptors.push({
+                        bAlternateSetting: configBuf[offset + 3],
+                        iInterface: configBuf[offset + 8],
+                    });
+                }
+            }
+            offset += bLength || 1;
+        }
+
+        if (matchingDescriptors.length === 0) {
+            callback([], 1);
+            return;
+        }
+
+        var idx = 0;
+        var descriptorStringArray = [];
+        var next = function () {
+            if (idx >= matchingDescriptors.length) {
+                callback(descriptorStringArray, 0);
+                return;
+            }
+            var item = matchingDescriptors[idx++];
+            self.getString(item.iInterface, function (descriptorString, resultCode) {
                 if (resultCode) {
                     callback([], resultCode);
                     return;
                 }
-                interfaceID++;
-                self.getString(descriptor.iInterface, function (descriptorString, resultCode) {
-                    if (resultCode) {
-                        callback([], resultCode);
-                        return;
-                    }
-                    if (descriptor.bInterfaceNumber == interfaceNum) {
-                        descriptorStringArray.push(descriptorString);
-                    }
-                    getDescriptorString();
-                });
+                descriptorStringArray.push(descriptorString);
+                next();
             });
-        } else {
-            //console.log(descriptorStringArray);
-            callback(descriptorStringArray, 0);
-            return;
-        }
-    };
-    getDescriptorString();
+        };
+        next();
+    });
 };
-
 
 STM32DFU_protocol.prototype.getInterfaceDescriptor = function (_interface, callback) {
     var self = this;
-    var setup = {
-        recipient:    'device',
-        requestType:  'standard',
-        request:      6,
-        value:        0x200,
-        index:        0  
-    }
-    self.usbDevice.controlTransferIn(setup, 18 + _interface * 9).then(result => {
-        if (result.status == 'ok') {
-            var buf = new Uint8Array(result.data.buffer, 9 + _interface * 9);
-            var descriptor = {
-                'bLength':            buf[0],
-                'bDescriptorType':    buf[1],
-                'bInterfaceNumber':   buf[2],
-                'bAlternateSetting':  buf[3],
-                'bNumEndpoints':      buf[4],
-                'bInterfaceClass':    buf[5],
-                'bInterfaceSubclass': buf[6],
-                'bInterfaceProtocol': buf[7],
-                'iInterface':         buf[8]
-            };
-            callback(descriptor, 0);
-        } else {
-            throw new Error(result.status)
-        }        
-    }).catch(error => {
-        console.log('USB getInterfaceDescriptor failed: ' + error);
+    self.getConfigDescriptor(function (buf, err) {
+        if (err || !buf) {
+            callback({}, 1);
+            return;
+        }
+
+        var offset = 9;
+        var seen = 0;
+        while (offset + 1 < buf.length) {
+            var bLength = buf[offset];
+            var bDescriptorType = buf[offset + 1];
+            if (bDescriptorType === 4 && offset + 9 <= buf.length) {
+                if (seen === _interface) {
+                    callback({
+                        'bLength':           buf[offset],
+                        'bDescriptorType':   buf[offset + 1],
+                        'bInterfaceNumber':  buf[offset + 2],
+                        'bAlternateSetting': buf[offset + 3],
+                        'bNumEndpoints':     buf[offset + 4],
+                        'bInterfaceClass':   buf[offset + 5],
+                        'bInterfaceSubclass':buf[offset + 6],
+                        'bInterfaceProtocol':buf[offset + 7],
+                        'iInterface':        buf[offset + 8]
+                    }, 0);
+                    return;
+                }
+                seen++;
+            }
+            offset += bLength || 1;
+        }
+
         callback({}, 1);
-        return;
     });
 };
 
 STM32DFU_protocol.prototype.getFunctionalDescriptor = function (_interface, callback) {
     var self = this;
-    var setup = {
-        recipient:    'interface',
-        requestType:  'standard',
-        request:      6,
-        value:        0x2100,
-        index:        0
-    };
-    self.usbDevice.controlTransferIn(setup, 255).then(result => {
-        if (result.status == 'ok') {
-            var buf = new Uint8Array(result.data.buffer);
-            var descriptor = {
-                'bLength':            buf[0],
-                'bDescriptorType':    buf[1],
-                'bmAttributes':       buf[2],
-                'wDetachTimeOut':     (buf[4] << 8)|buf[3],
-                'wTransferSize':      (buf[6] << 8)|buf[5],
-                'bcdDFUVersion':      buf[7]
-            };
-            callback(descriptor, 0);
-        } else {
-            throw new Error(result.status);
+
+    var parseFromConfig = function (buf) {
+        var offset = 0;
+        var inDfuInterface = false;
+        while (offset + 1 < buf.length) {
+            var bLength = buf[offset];
+            var bDescriptorType = buf[offset + 1];
+            if (bDescriptorType === 4 && offset + 9 <= buf.length) {
+                inDfuInterface = buf[offset + 5] === 0xfe && buf[offset + 6] === 0x01;
+            } else if (inDfuInterface && bDescriptorType === 0x21 && bLength >= 9 && offset + 9 <= buf.length) {
+                var wTransferSize = (buf[offset + 6] << 8) | buf[offset + 5];
+                if (wTransferSize > 0) {
+                    return {
+                        'bLength':        buf[offset],
+                        'bDescriptorType':buf[offset + 1],
+                        'bmAttributes':   buf[offset + 2],
+                        'wDetachTimeOut': (buf[offset + 4] << 8) | buf[offset + 3],
+                        'wTransferSize':  wTransferSize,
+                        'bcdDFUVersion':  (buf[offset + 8] << 8) | buf[offset + 7]
+                    };
+                }
+            }
+            offset += bLength || 1;
         }
-    }).catch(error => {
-        console.log('USB getFunctionalDescriptor failed! ' + error);
-        callback({}, 1);
-    });
+        return null;
+    };
+
+    var queryStandalone = function () {
+        var setup = {
+            recipient:   'interface',
+            requestType: 'standard',
+            request:     6,
+            value:       0x2100,
+            index:       0
+        };
+        self.usbDevice.controlTransferIn(setup, 255).then(result => {
+            if (result.status == 'ok') {
+                var buf = viewToUint8Array(result.data);
+                var descriptor = {
+                    'bLength':        buf[0],
+                    'bDescriptorType':buf[1],
+                    'bmAttributes':   buf[2],
+                    'wDetachTimeOut': (buf[4] << 8) | buf[3],
+                    'wTransferSize':  (buf[6] << 8) | buf[5],
+                    'bcdDFUVersion':  buf[7]
+                };
+                callback(descriptor, 0);
+            } else {
+                throw new Error(result.status);
+            }
+        }).catch(error => {
+            console.log('USB getFunctionalDescriptor failed! ' + error);
+            callback({}, 1);
+        });
+    };
+
+    if (self._configDescriptor) {
+        var parsed = parseFromConfig(self._configDescriptor);
+        if (parsed) {
+            callback(parsed, 0);
+            return;
+        }
+    }
+
+    queryStandalone();
 };
 
 STM32DFU_protocol.prototype.getChipInfo = function (_interface, callback) {
@@ -333,49 +523,51 @@ STM32DFU_protocol.prototype.getChipInfo = function (_interface, callback) {
             return;
         }
 
-        // Keep this for new MCU debugging
-        // console.log('Descriptors: ' + descriptors);
-
-        var parseDescriptor = function(str) {
+        var parseDescriptor = function (str) {
             // F303: "@Internal Flash  /0x08000000/128*0002Kg"
             // F40x: "@Internal Flash  /0x08000000/04*016Kg,01*064Kg,07*128Kg"
             // F72x: "@Internal Flash  /0x08000000/04*016Kg,01*64Kg,03*128Kg"
             // F74x: "@Internal Flash  /0x08000000/04*032Kg,01*128Kg,03*256Kg"
-
             // H750 SPRacing H7 EXST: "@External Flash /0x90000000/998*128Kg,1*128Kg,4*128Kg,21*128Ka"
             // H750 SPRacing H7 EXST: "@External Flash /0x90000000/1001*128Kg,3*128Kg,20*128Ka" - Early BL firmware with incorrect string, treat as above.
-
             // AT32F435: "@Internal Flash   /0x08000000/512*002Kg,@Option byte   /0x1FFFC000/01*512 g"
+            // UM324xF: "@Internal Flash   /0x08000000/64*8Kg  @External Flash   /0x38000000/128*4Kg" or separate @Internal Flash / @QSPI Flash alts
 
-            // H750 Partitions: Flash, Config, Firmware, 1x BB Management block + x BB Replacement blocks)
-            if (str == "@External Flash /0x90000000/1001*128Kg,3*128Kg,20*128Ka") {
-                str = "@External Flash /0x90000000/998*128Kg,1*128Kg,4*128Kg,21*128Ka";
+            if (str == '@External Flash /0x90000000/1001*128Kg,3*128Kg,20*128Ka') {
+                str = '@External Flash /0x90000000/998*128Kg,1*128Kg,4*128Kg,21*128Ka';
+            }
+            if (str === '@Option byte   /0x1FFFC000/01*4096 g') {
+                str = '@Option bytes   /0x1FFFC000/01*4096 g';
+            }
+            if (str === '@Option byte   /0x1FFFC000/01*512 g') {
+                str = '@Option bytes   /0x1FFFC000/01*512 g';
+            }
+            if (str.startsWith('@InternalFlash')) {
+                str = str.replace('@InternalFlash', '@Internal Flash');
             }
 
             // split main into [location, start_addr, sectors]
-
-            var tmp0 = str.replace(/[^\x20-\x7E]+/g, "");
+            var tmp0 = str.replace(/[^\x20-\x7E]+/g, '');
             var tmp1 = tmp0.split('/');
 
             // G474 (and may be other G4 variants) returns
             // "@Option Bytes   /0x1FFF7800/01*048 e/0x1FFFF800/01*048 e"
-            // for two banks of options bytes which may be fine in terms of descriptor syntax,
-            // but as this splits into an array of size 5 instead of 3, it induces an length error.
-            // Here, we blindly trim the array length to 3. While doing so may fail to
-            // capture errornous patterns, but it is good to avoid this known and immediate
-            // error.
-            // May need to preserve the second bank if the configurator starts to really
-            // support option bytes.
-
             if (tmp1.length > 3) {
                 console.log('parseDescriptor: shrinking long descriptor "' + str + '"');
                 tmp1.length = 3;
             }
-            if (!tmp1[0].startsWith("@")) {
+            if (!tmp1[0].startsWith('@')) {
                 return null;
             }
+            if (tmp1.length < 3 || typeof tmp1[2] !== 'string') {
+                return null;
+            }
+
             var type = tmp1[0].trim().replace('@', '');
             var start_address = parseInt(tmp1[1]);
+            if (Number.isNaN(start_address)) {
+                return null;
+            }
 
             // split sectors into array
             var sectors = [];
@@ -385,47 +577,65 @@ STM32DFU_protocol.prototype.getChipInfo = function (_interface, callback) {
                 return null;
             }
             for (var i = 0; i < tmp2.length; i++) {
-                // split into [num_pages, page_size]
-                var tmp3 = tmp2[i].split('*');
-                if (tmp3.length != 2) {
+                var run = parseSectorRun(tmp2[i]);
+                if (!run) {
                     return null;
-                }
-                var num_pages = parseInt(tmp3[0]);
-                var page_size = parseInt(tmp3[1]);
-                if (!page_size) {
-                    return null;
-                }
-                var unit = tmp3[1].slice(-2, -1);
-                switch (unit) {
-                    case 'M':
-                        page_size *= 1024; //  fall through to K as well
-                    case 'K':
-                        page_size *= 1024;
-                        break;
                 }
 
                 sectors.push({
-                    'num_pages'    : num_pages,
+                    'num_pages'    : run.num_pages,
                     'start_address': start_address + total_size,
-                    'page_size'    : page_size,
-                    'total_size'   : num_pages * page_size
+                    'page_size'    : run.page_size,
+                    'total_size'   : run.num_pages * run.page_size,
+                    'writable'     : run.writable
                 });
 
-                total_size += num_pages * page_size;
+                total_size += run.num_pages * run.page_size;
             }
 
             var memory = {
                 'type'         : type,
                 'start_address': start_address,
                 'sectors'      : sectors,
-                'total_size'   : total_size
+                'total_size'   : total_size,
+                'writable'     : sectors.some(function (sector) { return sector.writable; })
             };
-        return memory;
-    };
-    var chipInfo = descriptors.map(parseDescriptor).reduce(function(o, v, i) {
-        o[v.type.toLowerCase().replace(' ', '_')] = v;
-        return o;
-    }, {});
+            return memory;
+        };
+
+        // Some bootloaders pack several regions into one string (e.g. UM324xF ROM reports
+        // "@Internal Flash   /0x08000000/64*8Kg  @External Flash   /0x38000000/128*4Kg"
+        // or AT32F435 packs ",@Option byte ..."), so split at each "@" while preserving
+        // the alternate setting index of the descriptor string each region came from.
+        var regions = [];
+        descriptors.forEach(function (descriptor, alt) {
+            if (typeof descriptor !== 'string') {
+                return;
+            }
+            descriptor.split(/(?=@)/).forEach(function (part) {
+                var trimmed = part.replace(/,\s*$/, '').trim();
+                if (trimmed.length > 0) {
+                    regions.push({ str: trimmed, alt: alt });
+                }
+            });
+        });
+
+        var chipInfo = regions.reduce(function (o, region) {
+            var memory = null;
+            try {
+                memory = parseDescriptor(region.str);
+            } catch (error) {
+                console.warn('Error parsing memory descriptor "' + region.str + '":', error);
+            }
+            if (!memory) {
+                console.warn('Skipping unparseable memory descriptor: "' + region.str + '"');
+                return o;
+            }
+            memory.alt = region.alt;
+            o[memory.type.toLowerCase().replace(/\s+/g, '_')] = memory;
+            return o;
+        }, {});
+
         callback(chipInfo, resultCode);
     });
 };
@@ -441,10 +651,10 @@ STM32DFU_protocol.prototype.controlTransfer = function (direction, request, valu
             request:      request,
             value:        value,
             index:        _interface
-        }
-        self.usbDevice.controlTransferIn(setup, length).then( result => {
+        };
+        self.usbDevice.controlTransferIn(setup, length).then(result => {
             if (result.status == 'ok') {
-                var buf = new Uint8Array(result.data.buffer);
+                var buf = viewToUint8Array(result.data);
                 callback(buf, result.resultCode);
             } else {
                 throw new Error(result.status);
@@ -456,12 +666,7 @@ STM32DFU_protocol.prototype.controlTransfer = function (direction, request, valu
         });
     } else {
         // length is ignored
-        var dataIn;
-        if (data) {
-            dataIn = new Uint8Array(data);;
-        } else {
-           dataIn = new Uint8Array(0);
-        }
+        var dataIn = data ? new Uint8Array(data) : new Uint8Array(0);
 
         var setup = {
             recipient:    'interface',
@@ -469,7 +674,7 @@ STM32DFU_protocol.prototype.controlTransfer = function (direction, request, valu
             request:      request,
             value:        value,
             index:        _interface
-        }
+        };
         self.usbDevice.controlTransferOut(setup, dataIn).then(result => {
             if (result.status == 'ok') {
                 callback(result);
@@ -478,28 +683,42 @@ STM32DFU_protocol.prototype.controlTransfer = function (direction, request, valu
             }
         }).catch(() => {
             console.log('USB controlTransfer OUT failed for request ' + request + '!');
+            self.cleanup();
         });
     }
 };
 
-// routine calling DFU_CLRSTATUS until device is in dfuIDLE state
-STM32DFU_protocol.prototype.clearStatus = function (callback) {
+// Routine that brings the device back to dfuIDLE before the next operation.
+// Uses DFU_ABORT from dfuDNLOAD_IDLE / dfuUPLOAD_IDLE and DFU_CLRSTATUS from dfuERROR
+// (or when busyIsStuck is true on wedged STM32H743 Rev.V page erases).
+STM32DFU_protocol.prototype.clearStatus = function (callback, busyIsStuck) {
     var self = this;
+    var maxAttempts = 100;
+    var attempts = 0;
 
     function check_status() {
         self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function (data) {
-            if (data[4] == self.state.dfuIDLE) {
-                callback(data);
-            } else {
-                var delay = data[1] | (data[2] << 8) | (data[3] << 16);
+            var state = data[4];
+            var delay = data.length >= 4 ? (data[1] | (data[2] << 8) | (data[3] << 16)) : 0;
 
-                setTimeout(clear_status, delay);
+            if (state === self.state.dfuIDLE) {
+                callback(data);
+            } else if (++attempts >= maxAttempts) {
+                console.log('clearStatus: device did not reach dfuIDLE after ' + maxAttempts + ' attempts (state: ' + state + ')');
+                firmwareFlasherTab.flashingMessage(i18n.getMessage('stm32ProgrammingFailed'), firmwareFlasherTab.FLASH_MESSAGE_TYPES.INVALID);
+                self.cleanup();
+            } else if (state === self.state.dfuDNLOAD_IDLE || state === self.state.dfuUPLOAD_IDLE) {
+                setTimeout(function () {
+                    self.controlTransfer('out', self.request.ABORT, 0, 0, 0, 0, check_status);
+                }, delay);
+            } else if (state === self.state.dfuERROR || (busyIsStuck && state === self.state.dfuDNBUSY)) {
+                setTimeout(function () {
+                    self.controlTransfer('out', self.request.CLRSTATUS, 0, 0, 0, 0, check_status);
+                }, delay);
+            } else {
+                setTimeout(check_status, delay);
             }
         });
-    }
-
-    function clear_status() {
-        self.controlTransfer('out', self.request.CLRSTATUS, 0, 0, 0, 0, check_status);
     }
 
     check_status();
@@ -519,7 +738,7 @@ STM32DFU_protocol.prototype.loadAddress = function (address, callback, abort) {
                             callback(data);
                         } else {
                             console.log('Failed to execute address load');
-                            if(typeof abort === "undefined" || abort) {
+                            if (typeof abort === 'undefined' || abort) {
                                 self.cleanup();
                             } else {
                                 callback(data);
@@ -551,85 +770,249 @@ STM32DFU_protocol.prototype.verify_flash = function (first_array, second_array) 
     return true;
 };
 
+STM32DFU_protocol.prototype.isBlockUsable = function (startAddress, length, layout) {
+    var targetLayout = layout || this.flash_layout;
+    var result = false;
+    var searchAddress = startAddress;
+    var remainingLength = length;
+    var restart;
+
+    if (remainingLength <= 0) {
+        return true;
+    }
+
+    do {
+        restart = false;
+
+        for (var i = 0; i < targetLayout.sectors.length; i++) {
+            var sector = targetLayout.sectors[i];
+            var sectorStart = sector.start_address;
+            var sectorLength = sector.num_pages * sector.page_size;
+            var sectorEnd = sectorStart + sectorLength - 1;
+
+            if (searchAddress >= sectorStart && searchAddress <= sectorEnd) {
+                var endAddress = searchAddress + remainingLength - 1;
+                if (endAddress <= sectorEnd) {
+                    result = true;
+                    restart = false;
+                    break;
+                }
+
+                remainingLength -= sectorEnd + 1 - searchAddress;
+                searchAddress = sectorEnd + 1;
+                restart = true;
+                break;
+            }
+        }
+    } while (restart);
+
+    return result;
+};
+
+/**
+ * Collects every writable flash memory the hex writes to: flash_layout first, plus any
+ * secondary writable flash (e.g. UM324xF QSPI / External Flash at 0x38000000) holding
+ * hex blocks outside the primary flash.
+ */
+STM32DFU_protocol.prototype.collectFlashTargets = function (chipInfo) {
+    var self = this;
+    var primary = self.flash_layout;
+    var targets = [primary];
+    var outside = self.hex.data.filter(function (block) {
+        return !self.isBlockUsable(block.address, block.bytes, primary);
+    });
+
+    Object.keys(chipInfo).forEach(function (key) {
+        var memory = chipInfo[key];
+        if (!memory || memory === primary || !memory.writable || !/flash/i.test(memory.type)) {
+            return;
+        }
+        // Only writable sectors of a secondary flash may be targeted; primary flash
+        // attributes are deliberately not filtered because bootloaders like AT32F437
+        // mark their first internal pages read-only even though firmware starts there.
+        var writableSectors = memory.sectors.filter(function (sector) {
+            return sector.writable;
+        });
+        var writableTotal = writableSectors.reduce(function (sum, sector) {
+            return sum + sector.total_size;
+        }, 0);
+        var writableOnly = {
+            type: memory.type,
+            start_address: writableSectors.length > 0 ? writableSectors[0].start_address : memory.start_address,
+            sectors: writableSectors,
+            total_size: writableTotal,
+            alt: memory.alt,
+            writable: writableSectors.length > 0,
+        };
+        if (outside.some(function (block) { return self.isBlockUsable(block.address, block.bytes, writableOnly); })) {
+            console.log('Hex also writes to ' + memory.type + ' (alternate setting ' + memory.alt + ')');
+            targets.push(writableOnly);
+        }
+    });
+
+    return targets;
+};
+
+STM32DFU_protocol.prototype.memoryFor = function (address) {
+    return this.flashTargets.find(function (memory) {
+        return address >= memory.start_address && address < memory.start_address + memory.total_size;
+    });
+};
+
+STM32DFU_protocol.prototype.canSwitchAlternateInterface = function () {
+    return Boolean(this.usbDevice && typeof this.usbDevice.selectAlternateInterface === 'function');
+};
+
+STM32DFU_protocol.prototype.needsUnsupportedAltSwitch = function () {
+    if (this.canSwitchAlternateInterface()) {
+        return false;
+    }
+    var primaryAlt = (this.flashTargets[0] && this.flashTargets[0].alt) || 0;
+    return this.flashTargets.some(function (memory) {
+        return ((memory && memory.alt) || 0) !== primaryAlt;
+    });
+};
+
+STM32DFU_protocol.prototype.selectAltFor = function (address, next) {
+    var self = this;
+    var memory = self.memoryFor(address);
+    var alt = (memory && typeof memory.alt === 'number') ? memory.alt : 0;
+
+    if (alt === self.currentAlt || !self.canSwitchAlternateInterface()) {
+        next();
+        return;
+    }
+
+    self.clearStatus(function () {
+        self.usbDevice.selectAlternateInterface(0, alt).then(function () {
+            self.currentAlt = alt;
+            next();
+        }).catch(function (error) {
+            console.log('Failed to select alternate setting ' + alt + ': ' + error);
+            self.cleanup();
+        });
+    });
+};
+
+STM32DFU_protocol.prototype.pageHoldsHexData = function (pageStart, pageSize) {
+    var pageEnd = pageStart + pageSize - 1;
+    for (var k = 0; k < this.hex.data.length; k++) {
+        var blockStart = this.hex.data[k].address;
+        var blockEnd = blockStart + this.hex.data[k].bytes - 1;
+        var startsInPage = blockStart >= pageStart && blockStart <= pageEnd;
+        var endsInPage = blockEnd >= pageStart && blockEnd <= pageEnd;
+        var spansPage = blockStart < pageStart && blockEnd > pageEnd;
+        if (startsInPage || endsInPage || spansPage) {
+            return true;
+        }
+    }
+    return false;
+};
+
 STM32DFU_protocol.prototype.upload_procedure = function (step) {
     var self = this;
 
     switch (step) {
         case 0:
             self.getChipInfo(0, function (chipInfo, resultCode) {
-                if (resultCode != 0 || typeof chipInfo === "undefined") {
+                if (resultCode != 0 || typeof chipInfo === 'undefined') {
                     console.log('Failed to detect chip info, resultCode: ' + resultCode);
                     self.cleanup();
-                } else {
-                    if (typeof chipInfo.internal_flash !== "undefined") {
-                        // internal flash
-                        self.chipInfo = chipInfo;
-
-                        self.flash_layout = chipInfo.internal_flash;
-                        self.available_flash_size = self.flash_layout.total_size - (self.hex.start_linear_address - self.flash_layout.start_address);
-
-                        GUI.log(i18n.getMessage('dfu_device_flash_info', (self.flash_layout.total_size / 1024).toString()));
-
-                        if (self.hex.bytes_total > self.available_flash_size) {
-                            GUI.log(i18n.getMessage('dfu_error_image_size',
-                                [(self.hex.bytes_total / 1024.0).toFixed(1),
-                                (self.available_flash_size / 1024.0).toFixed(1)]));
-                            self.cleanup();
-                        } else {
-                            self.getFunctionalDescriptor(0, function (descriptor, resultCode) {
-                                self.transferSize = resultCode ? 2048 : descriptor.wTransferSize;
-                                console.log('Using transfer size: ' + self.transferSize);
-                                self.clearStatus(function () {
-                                    self.upload_procedure(1);
-                                });
-                            });
-                        }
-                    } else if (typeof chipInfo.external_flash !== "undefined") {
-                        // external flash, flash to the 3rd partition.
-                        self.chipInfo = chipInfo;
-                        self.flash_layout = chipInfo.external_flash;
-
-                        var firmware_partition_index = 2;
-                        var firmware_sectors = self.flash_layout.sectors[firmware_partition_index];
-                        var firmware_partition_size = firmware_sectors.total_size;
-
-                        self.available_flash_size = firmware_partition_size;
-
-                        GUI.log(i18n.getMessage('dfu_device_flash_info', (self.flash_layout.total_size / 1024).toString()));
-
-                        if (self.hex.bytes_total > self.available_flash_size) {
-                            GUI.log(i18n.getMessage('dfu_error_image_size',
-                                [(self.hex.bytes_total / 1024.0).toFixed(1),
-                                (self.available_flash_size / 1024.0).toFixed(1)]));
-                            self.cleanup();
-                        } else {
-                            self.getFunctionalDescriptor(0, function (descriptor, resultCode) {
-                                self.transferSize = resultCode ? 2048 : descriptor.wTransferSize;
-                                console.log('Using transfer size: ' + self.transferSize);
-                                self.clearStatus(function () {
-                                    self.upload_procedure(2); // no option bytes to deal with
-                                });
-                            });
-                        }
-                    } else {
-                        console.log('Failed to detect internal or external flash');
-                        self.cleanup();
-                    }
+                    return;
                 }
+
+                var nextStep;
+                if (typeof chipInfo.internal_flash !== 'undefined') {
+                    self.chipInfo = chipInfo;
+                    self.flash_layout = chipInfo.internal_flash;
+                    self.flashTargets = self.collectFlashTargets(chipInfo);
+                    self.available_flash_size = self.flashTargets.reduce(function (total, memory) {
+                        return total + memory.total_size;
+                    }, 0);
+                    nextStep = 1;
+                } else if (typeof chipInfo.external_flash !== 'undefined') {
+                    // External-flash-only bootloaders (e.g. H750 SPRacing H7 EXST, 3rd partition)
+                    self.chipInfo = chipInfo;
+                    self.flash_layout = chipInfo.external_flash;
+                    self.flashTargets = [self.flash_layout];
+
+                    var firmware_partition_index = 2;
+                    if (self.flash_layout.sectors.length > firmware_partition_index) {
+                        self.available_flash_size = self.flash_layout.sectors[firmware_partition_index].total_size;
+                    } else {
+                        self.available_flash_size = self.flash_layout.total_size;
+                    }
+                    nextStep = 2;
+                } else {
+                    console.log('Failed to detect internal or external flash');
+                    self.cleanup();
+                    return;
+                }
+
+                var reportedTotalSize = self.flashTargets.reduce(function (total, memory) {
+                    return total + memory.total_size;
+                }, 0);
+                GUI.log(i18n.getMessage('dfu_device_flash_info', (reportedTotalSize / 1024).toString()));
+
+                if (self.needsUnsupportedAltSwitch()) {
+                    var altMsg = i18n.getMessage('dfu_hex_alt_switch_unsupported');
+                    GUI.log(altMsg);
+                    firmwareFlasherTab.flashingMessage(altMsg, firmwareFlasherTab.FLASH_MESSAGE_TYPES.INVALID);
+                    self.leave();
+                    return;
+                }
+
+                var unusableBlocks = self.hex.data.filter(function (block) {
+                    return !self.flashTargets.some(function (memory) {
+                        return self.isBlockUsable(block.address, block.bytes, memory);
+                    });
+                });
+
+                if (self.hex.bytes_total > self.available_flash_size) {
+                    var sizeMsg = i18n.getMessage('dfu_error_image_size', [
+                        (self.hex.bytes_total / 1024.0).toFixed(1),
+                        (self.available_flash_size / 1024.0).toFixed(1)
+                    ]);
+                    GUI.log(sizeMsg);
+                    firmwareFlasherTab.flashingMessage(sizeMsg, firmwareFlasherTab.FLASH_MESSAGE_TYPES.INVALID);
+                    self.cleanup();
+                    return;
+                }
+
+                if (unusableBlocks.length > 0) {
+                    var addrMsg = i18n.getMessage('dfu_hex_address_errors');
+                    GUI.log(addrMsg);
+                    firmwareFlasherTab.flashingMessage(addrMsg, firmwareFlasherTab.FLASH_MESSAGE_TYPES.INVALID);
+                    self.leave();
+                    return;
+                }
+
+                self.getFunctionalDescriptor(0, function (descriptor, fnResultCode) {
+                    var reportedTransferSize = (!fnResultCode && descriptor && descriptor.wTransferSize) ? descriptor.wTransferSize : 0;
+                    self.transferSize = reportedTransferSize > 0 ? reportedTransferSize : 2048;
+                    console.log('Using transfer size: ' + self.transferSize);
+                    self.clearStatus(function () {
+                        self.upload_procedure(nextStep);
+                    });
+                });
             });
             break;
+
         case 1:
-            // workaroud for AT32
-            if (typeof self.chipInfo.option_bytes === "undefined" && typeof self.chipInfo.option_byte !== "undefined") {
+            // workaround for AT32 singular "@Option byte"
+            if (typeof self.chipInfo.option_bytes === 'undefined' && typeof self.chipInfo.option_byte !== 'undefined') {
                 self.chipInfo.option_bytes = self.chipInfo.option_byte;
             }
 
-            if (typeof self.chipInfo.option_bytes === "undefined") {
-                console.log('Failed to detect option bytes');
-                self.cleanup();
+            if (typeof self.chipInfo.option_bytes === 'undefined') {
+                // Some ROM bootloaders (e.g. UM324xF multi-alt layout, STM32C5) do not expose
+                // an "@Option Bytes" alternate setting; skip straight to erase.
+                console.log('No option bytes region; skipping read-protection check');
+                self.upload_procedure(2);
+                return;
             }
 
-            var unprotect = function() {
+            var unprotect = function () {
                 console.log('Initiate read unprotect');
                 let messageReadProtected = i18n.getMessage('stm32ReadProtected');
                 GUI.log(messageReadProtected);
@@ -646,13 +1029,13 @@ STM32DFU_protocol.prototype.upload_procedure = function (step) {
 
                                 firmwareFlasherTab.flashProgress(Math.min(timeSpentWaiting / total_delay, 1) * 100);
 
-                                if(timeSpentWaiting < total_delay) {
+                                if (timeSpentWaiting < total_delay) {
                                     timeSpentWaiting += incr;
                                     return;
                                 }
                                 clearInterval(waitForErase);
                                 self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function (data, error) { // should stall/disconnect
-                                    if(error) { // we encounter an error, but this is expected. should be a stall.
+                                    if (error) { // we encounter an error, but this is expected. should be a stall.
                                         console.log('Unprotect memory command ran successfully. Unplug flight controller. Connect again in DFU mode and try flashing again.');
                                         GUI.log(i18n.getMessage('stm32UnprotectSuccessful'));
 
@@ -661,7 +1044,7 @@ STM32DFU_protocol.prototype.upload_procedure = function (step) {
 
                                         firmwareFlasherTab.flashingMessage(messageUnprotectUnplug, firmwareFlasherTab.FLASH_MESSAGE_TYPES.ACTION)
                                                              .flashProgress(0);
-
+                                        self.cleanup();
                                     } else { // unprotecting the flight controller did not work. It did not reboot.
                                         console.log('Failed to execute unprotect memory command');
 
@@ -673,81 +1056,50 @@ STM32DFU_protocol.prototype.upload_procedure = function (step) {
                                 }, 2000); // this should stall/disconnect anyways. so we only wait 2 sec max.
                             }, incr);
                         } else {
-                                console.log('Failed to initiate unprotect memory command');
-                                let messageUnprotectInitFailed = i18n.getMessage('stm32UnprotectInitFailed');
-                                GUI.log(messageUnprotectInitFailed);
-                                firmwareFlasherTab.flashingMessage(messageUnprotectInitFailed, firmwareFlasherTab.FLASH_MESSAGE_TYPES.INVALID);
-                                self.cleanup();
+                            console.log('Failed to initiate unprotect memory command');
+                            let messageUnprotectInitFailed = i18n.getMessage('stm32UnprotectInitFailed');
+                            GUI.log(messageUnprotectInitFailed);
+                            firmwareFlasherTab.flashingMessage(messageUnprotectInitFailed, firmwareFlasherTab.FLASH_MESSAGE_TYPES.INVALID);
+                            self.cleanup();
                         }
                     });
                 });
             };
 
-            var tryReadOB = function() {
+            var tryReadOB = function () {
                 // the following should fail if read protection is active
                 self.controlTransfer('in', self.request.UPLOAD, 2, 0, self.chipInfo.option_bytes.total_size, 0, function (ob_data, errcode) {
-                if(errcode) {
-                    console.log('USB transfer error while reading option bytes: ' + errcode1);
-                    self.cleanup();
-                    return;
-                }
-                self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function (data) {
-                    if (data[4] == self.state.dfuUPLOAD_IDLE && ob_data.length == self.chipInfo.option_bytes.total_size) {
-                        console.log('Option bytes read successfully');
-                        console.log('Chip does not appear read protected');
-                        GUI.log(i18n.getMessage('stm32NotReadProtected'));
-                        // it is pretty safe to continue to erase flash
-                        self.clearStatus(function() {
-                            self.upload_procedure(2);
-                        });
-                        /* // this snippet is to protect the flash memory (only for the brave)
-                        ob_data[1] = 0x0;
-                        var writeOB = function() {
-                            self.controlTransfer('out', self.request.DNLOAD, 2, 0, 0, ob_data, function () {
-                                self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function (data) {
-                                    if (data[4] == self.state.dfuDNBUSY) {
-                                    var delay = data[1] | (data[2] << 8) | (data[3] << 16);
-
-                                    setTimeout(function () {
-                                        self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function (data) {
-                                        if (data[4] == self.state.dfuDNLOAD_IDLE) {
-                                            console.log('Failed to write ob');
-                                            self.cleanup();
-                                        } else {
-                                            console.log('Success writing ob');
-                                            self.cleanup();
-                                        }
-                                        });
-                                    }, delay);
-                                    } else {
-                                    console.log('Failed to initiate write ob');
-                                    self.cleanup();
-                                    }
-                                });
-                            });
-                        }
-                        self.clearStatus(function () {
-                            self.loadAddress(self.chipInfo.option_bytes.start_address, function () {
-                                self.clearStatus(writeOB);
-                            });
-                        }); // */
-                    } else {
-                        console.log('Option bytes could not be read. Quite possibly read protected.');
-                        self.clearStatus(unprotect);
+                    if (errcode) {
+                        console.log('USB transfer error while reading option bytes: ' + errcode);
+                        self.cleanup();
+                        return;
                     }
+                    self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function (data) {
+                        if (data[4] == self.state.dfuUPLOAD_IDLE && ob_data.length == self.chipInfo.option_bytes.total_size) {
+                            console.log('Option bytes read successfully');
+                            console.log('Chip does not appear read protected');
+                            GUI.log(i18n.getMessage('stm32NotReadProtected'));
+                            // it is pretty safe to continue to erase flash
+                            self.clearStatus(function () {
+                                self.upload_procedure(2);
+                            });
+                        } else {
+                            console.log('Option bytes could not be read. Quite possibly read protected.');
+                            self.clearStatus(unprotect);
+                        }
                     });
-                    });
+                });
             };
 
             var initReadOB = function (loadAddressResponse) {
                 // contrary to what is in the docs. Address load should in theory work even if read protection is active
                 // if address load fails with this specific error though, it is very likely bc of read protection
-                if(loadAddressResponse[4] == self.state.dfuERROR && loadAddressResponse[0] == self.status.errVENDOR) {
+                if (loadAddressResponse[4] == self.state.dfuERROR && loadAddressResponse[0] == self.status.errVENDOR) {
                     // read protected
                     GUI.log(i18n.getMessage('stm32AddressLoadFailed'));
                     self.clearStatus(unprotect);
                     return;
-                } else if(loadAddressResponse[4] == self.state.dfuDNLOAD_IDLE) {
+                } else if (loadAddressResponse[4] == self.state.dfuDNLOAD_IDLE) {
                     console.log('Address load for option bytes sector succeeded.');
                     self.clearStatus(tryReadOB);
                 } else {
@@ -757,129 +1109,113 @@ STM32DFU_protocol.prototype.upload_procedure = function (step) {
             };
 
             self.clearStatus(function () {
-            // load address fails if read protection is active unlike as stated in the docs
-            self.loadAddress(self.chipInfo.option_bytes.start_address, initReadOB, false);
+                // load address fails if read protection is active unlike as stated in the docs
+                self.loadAddress(self.chipInfo.option_bytes.start_address, initReadOB, false);
             });
             break;
+
         case 2:
-            // erase
-                // find out which pages to erase
-                var erase_pages = [];
-                for (var i = 0; i < self.flash_layout.sectors.length; i++) {
-                    for (var j = 0; j < self.flash_layout.sectors[i].num_pages; j++) {
-                        if (self.options.erase_chip) {
-                            // full chip erase
-                            erase_pages.push({'sector': i, 'page': j});
-                        } else {
-                            // local erase
-                        var page_start = self.flash_layout.sectors[i].start_address + j * self.flash_layout.sectors[i].page_size;
-                        var page_end = page_start + self.flash_layout.sectors[i].page_size - 1;
-                        for (var k = 0; k < self.hex.data.length; k++) {
-                            var starts_in_page = self.hex.data[k].address >= page_start && self.hex.data[k].address <= page_end;
-                            var end_address = self.hex.data[k].address + self.hex.data[k].bytes - 1;
-                            var ends_in_page = end_address >= page_start && end_address <= page_end;
-                            var spans_page = self.hex.data[k].address < page_start && end_address > page_end;
-                            if (starts_in_page || ends_in_page || spans_page) {
-                                var idx = erase_pages.findIndex(function (element, index, array) {
-                                    return element.sector == i && element.page == j;
-                                });
-                                if (idx == -1)
-                                    erase_pages.push({'sector': i, 'page': j});
-                            }
+            // erase pages across every target memory (internal Flash + optional secondary QSPI/External Flash)
+            var erase_pages = [];
+            var layouts = self.flashTargets.length > 0 ? self.flashTargets : [self.flash_layout];
+            for (var l = 0; l < layouts.length; l++) {
+                var layout = layouts[l];
+                for (var i = 0; i < layout.sectors.length; i++) {
+                    var sector = layout.sectors[i];
+                    for (var j = 0; j < sector.num_pages; j++) {
+                        var page_start = sector.start_address + j * sector.page_size;
+                        if (self.options.erase_chip || self.pageHoldsHexData(page_start, sector.page_size)) {
+                            erase_pages.push({
+                                'sector': i,
+                                'page': j,
+                                'address': page_start,
+                                'size': sector.page_size
+                            });
                         }
                     }
-                  }
                 }
+            }
 
-                if (erase_pages.length === 0) {
-                    console.log('Aborting, No flash pages to erase');
-                    firmwareFlasherTab.flashingMessage(i18n.getMessage('stm32InvalidHex'), firmwareFlasherTab.FLASH_MESSAGE_TYPES.INVALID);
-                    self.cleanup();
-                    break;
+            if (erase_pages.length === 0) {
+                console.log('Aborting, No flash pages to erase');
+                firmwareFlasherTab.flashingMessage(i18n.getMessage('stm32InvalidHex'), firmwareFlasherTab.FLASH_MESSAGE_TYPES.INVALID);
+                self.cleanup();
+                break;
+            }
+
+            firmwareFlasherTab.flashingMessage(i18n.getMessage('stm32Erase'), firmwareFlasherTab.FLASH_MESSAGE_TYPES.NEUTRAL);
+            console.log('Executing local chip erase', erase_pages);
+
+            var page = 0;
+            var total_erased = 0; // bytes
+
+            var erase_page_next = function () {
+                firmwareFlasherTab.flashProgress((page + 1) / erase_pages.length * 100);
+                page++;
+
+                if (page == erase_pages.length) {
+                    console.log('Erase: complete');
+                    GUI.log(i18n.getMessage('dfu_erased_kilobytes', (total_erased / 1024).toString()));
+                    self.upload_procedure(4);
+                } else {
+                    erase_page();
                 }
+            };
 
+            var erase_selected_page = function () {
+                var page_addr = erase_pages[page].address;
+                var cmd = [0x41, page_addr & 0xff, (page_addr >> 8) & 0xff, (page_addr >> 16) & 0xff, (page_addr >> 24) & 0xff];
+                total_erased += erase_pages[page].size;
+                console.log('Erasing. sector ' + erase_pages[page].sector +
+                            ', page ' + erase_pages[page].page + ' @ 0x' + page_addr.toString(16));
 
-                firmwareFlasherTab.flashingMessage(i18n.getMessage('stm32Erase'), firmwareFlasherTab.FLASH_MESSAGE_TYPES.NEUTRAL);
-                console.log('Executing local chip erase', erase_pages);
+                self.controlTransfer('out', self.request.DNLOAD, 0, 0, 0, cmd, function () {
+                    self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function (data) {
+                        if (data[4] == self.state.dfuDNBUSY) { // completely normal
+                            var delay = data[1] | (data[2] << 8) | (data[3] << 16);
 
-                var page = 0;
-                var total_erased = 0; // bytes
+                            setTimeout(function () {
+                                self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function (data) {
+                                    if (data[4] == self.state.dfuDNBUSY) {
+                                        // H743 Rev.V remains in dfuDNBUSY after the specified delay; unstick via CLRSTATUS pair.
+                                        console.log('erase_page: dfuDNBUSY after timeout, clearing');
 
-                var erase_page_next = function() {
-                    firmwareFlasherTab.flashProgress((page + 1) / erase_pages.length * 100);
-                    page++;
-
-                    if(page == erase_pages.length) {
-                        console.log("Erase: complete");
-                        GUI.log(i18n.getMessage('dfu_erased_kilobytes', (total_erased / 1024).toString()));
-                        self.upload_procedure(4);
-                    } else {
-                        erase_page();
-                    }
-                };
-
-                var erase_page = function() {
-                    var page_addr = erase_pages[page].page * self.flash_layout.sectors[erase_pages[page].sector].page_size +
-                            self.flash_layout.sectors[erase_pages[page].sector].start_address;
-                    var cmd = [0x41, page_addr & 0xff, (page_addr >> 8) & 0xff, (page_addr >> 16) & 0xff, (page_addr >> 24) & 0xff];
-                    total_erased += self.flash_layout.sectors[erase_pages[page].sector].page_size;
-                    console.log('Erasing. sector ' + erase_pages[page].sector +
-                                ', page ' + erase_pages[page].page + ' @ 0x' + page_addr.toString(16));
-
-                    self.controlTransfer('out', self.request.DNLOAD, 0, 0, 0, cmd, function () {
-                        self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function (data) {
-                            if (data[4] == self.state.dfuDNBUSY) { // completely normal
-                                var delay = data[1] | (data[2] << 8) | (data[3] << 16);
-
-                                setTimeout(function () {
-                                    self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function (data) {
-
-                                        if (data[4] == self.state.dfuDNBUSY) {
-
-                                            //
-                                            // H743 Rev.V (probably other H7 Rev.Vs also) remains in dfuDNBUSY state after the specified delay time.
-                                            // STM32CubeProgrammer deals with behavior with an undocumented procedure as follows.
-                                            //     1. Issue DFU_CLRSTATUS, which ends up with (14,10) = (errUNKNOWN, dfuERROR)
-                                            //     2. Issue another DFU_CLRSTATUS which delivers (0,2) = (OK, dfuIDLE)
-                                            //     3. Treat the current erase successfully finished.
-                                            // Here, we call clarStatus to get to the dfuIDLE state.
-                                            //
-
-                                            console.log('erase_page: dfuDNBUSY after timeout, clearing');
-
-                                            self.clearStatus(function() {
-                                                self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function (data) {
-                                                    if (data[4] == self.state.dfuIDLE) {
-                                                        erase_page_next();
-                                                    } else {
-                                                        console.log('Failed to erase page 0x' + page_addr.toString(16) + ' (did not reach dfuIDLE after clearing');
-                                                        self.cleanup();
-                                                    }
-                                                });
+                                        self.clearStatus(function () {
+                                            self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function (data) {
+                                                if (data[4] == self.state.dfuIDLE) {
+                                                    erase_page_next();
+                                                } else {
+                                                    console.log('Failed to erase page 0x' + page_addr.toString(16) + ' (did not reach dfuIDLE after clearing');
+                                                    self.cleanup();
+                                                }
                                             });
-                                        } else if (data[4] == self.state.dfuDNLOAD_IDLE) {
-                                            erase_page_next();
-                                        } else {
-                                            console.log('Failed to erase page 0x' + page_addr.toString(16));
-                                            self.cleanup();
-                                        }
-                                    });
-                                }, delay);
-                            } else {
-                                console.log('Failed to initiate page erase, page 0x' + page_addr.toString(16));
-                                self.cleanup();
-                            }
-                        });
+                                        }, true);
+                                    } else if (data[4] == self.state.dfuDNLOAD_IDLE) {
+                                        erase_page_next();
+                                    } else {
+                                        console.log('Failed to erase page 0x' + page_addr.toString(16));
+                                        self.cleanup();
+                                    }
+                                });
+                            }, delay);
+                        } else {
+                            console.log('Failed to initiate page erase, page 0x' + page_addr.toString(16));
+                            self.cleanup();
+                        }
                     });
-                };
+                });
+            };
 
-                // start
-                erase_page();
+            var erase_page = function () {
+                self.selectAltFor(erase_pages[page].address, erase_selected_page);
+            };
+
+            // start
+            erase_page();
             break;
 
         case 4:
             // upload
-            // we dont need to clear the state as we are already using DFU_DNLOAD
             console.log('Writing data ...');
             firmwareFlasherTab.flashingMessage(i18n.getMessage('stm32Flashing'), firmwareFlasherTab.FLASH_MESSAGE_TYPES.NEUTRAL);
 
@@ -935,7 +1271,9 @@ STM32DFU_protocol.prototype.upload_procedure = function (step) {
                         bytes_flashed = 0;
                         wBlockNum = 2;
 
-                        self.loadAddress(address, write);
+                        self.selectAltFor(address, function () {
+                            self.loadAddress(address, write);
+                        });
                     } else {
                         // all blocks flashed
                         console.log('Writing: done');
@@ -947,9 +1285,12 @@ STM32DFU_protocol.prototype.upload_procedure = function (step) {
             };
 
             // start
-            self.loadAddress(address, write);
+            self.selectAltFor(address, function () {
+                self.loadAddress(address, write);
+            });
 
             break;
+
         case 5:
             // verify
             console.log('Verifying data ...');
@@ -964,22 +1305,21 @@ STM32DFU_protocol.prototype.upload_procedure = function (step) {
             var wBlockNum = 2; // required by DFU
 
             // initialize arrays
+            self.verify_hex = [];
             for (var i = 0; i <= blocks; i++) {
                 self.verify_hex.push([]);
             }
-
-            // start
-            self.clearStatus(function () {
-                self.loadAddress(address, function () {
-                    self.clearStatus(read);
-                });
-            });
 
             var read = function () {
                 if (bytes_verified < self.hex.data[reading_block].bytes) {
                     var bytes_to_read = ((bytes_verified + self.transferSize) <= self.hex.data[reading_block].bytes) ? self.transferSize : (self.hex.data[reading_block].bytes - bytes_verified);
 
                     self.controlTransfer('in', self.request.UPLOAD, wBlockNum++, 0, bytes_to_read, 0, function (data, code) {
+                        if (code) {
+                            console.log('Failed to read verify data at 0x' + address.toString(16));
+                            self.cleanup();
+                            return;
+                        }
                         for (var i = 0; i < data.length; i++) {
                             self.verify_hex[reading_block].push(data[i]);
                         }
@@ -1004,13 +1344,14 @@ STM32DFU_protocol.prototype.upload_procedure = function (step) {
                         wBlockNum = 2;
 
                         self.clearStatus(function () {
-                            self.loadAddress(address, function () {
-                                self.clearStatus(read);
+                            self.selectAltFor(address, function () {
+                                self.loadAddress(address, function () {
+                                    self.clearStatus(read);
+                                });
                             });
                         });
                     } else {
                         // all blocks read, verify
-
                         var verify = true;
                         for (var i = 0; i <= blocks; i++) {
                             verify = self.verify_flash(self.hex.data[i].data, self.verify_hex[i]);
@@ -1036,29 +1377,37 @@ STM32DFU_protocol.prototype.upload_procedure = function (step) {
                     }
                 }
             };
+
+            // start
+            self.clearStatus(function () {
+                self.selectAltFor(address, function () {
+                    self.loadAddress(address, function () {
+                        self.clearStatus(read);
+                    });
+                });
+            });
             break;
     }
 };
 
 STM32DFU_protocol.prototype.leave = function () {
     // leave DFU
-
     const self = this;
 
-    let address;
-    if (self.hex) {
-        address = self.hex.data[0].address;
-    } else {
-        // Assuming we're running off internal flash
-        address =  0x08000000;
-    }
+    const address = (self.hex && self.hex.data && self.hex.data.length > 0)
+        ? self.hex.data[0].address
+        : 0x08000000;
 
     self.clearStatus(function () {
-        self.loadAddress(address, function () {
-            // 'downloading' 0 bytes to the program start address followed by a GETSTATUS is used to trigger DFU exit on STM32
-            self.controlTransfer('out', self.request.DNLOAD, 0, 0, 0, 0, function () {
-                self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function (data) {
-                    self.cleanup();
+        // The program start address lies in the primary flash, which may not be
+        // the alternate setting that verification finished in.
+        self.selectAltFor(address, function () {
+            self.loadAddress(address, function () {
+                // 'downloading' 0 bytes to the program start address followed by a GETSTATUS triggers DFU exit
+                self.controlTransfer('out', self.request.DNLOAD, 0, 0, 0, 0, function () {
+                    self.controlTransfer('in', self.request.GETSTATUS, 0, 0, 6, 0, function () {
+                        self.cleanup();
+                    });
                 });
             });
         });
@@ -1083,4 +1432,5 @@ STM32DFU_protocol.prototype.cleanup = function () {
 
 // initialize object
 var STM32DFU = new STM32DFU_protocol();
+export { STM32DFU_protocol, parseSectorRun };
 export default STM32DFU;

@@ -29,8 +29,10 @@ function getSitlBasePath() {
 }
 
 const usbBootloaderIds =  [
-  { vendorId: 1155, productId: 57105}, 
-  { vendorId: 11836, productId: 57105}
+  { vendorId: 1155, productId: 57105 },
+  { vendorId: 11836, productId: 57105 },
+  { vendorId: 12619, productId: 262 }, // APM32 DFU Bootloader
+  { vendorId: 14698, productId: 57088 }, // UM32 DFU Bootloader
 ];
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -182,18 +184,12 @@ function createWindow() {
   
   mainWindow.webContents.session.on('select-usb-device', (event, details, callback) => {
     console.log(details.deviceList)
-    let premittedDevice = null;
-    if (details.deviceList) {
-      details.deviceList.every((device, idx) => {
-        if (device.productId == usbBootloaderIds[idx].productId && device.vendorId == usbBootloaderIds[idx].vendorId) {
-          premittedDevice = device.deviceId;
-          return;
-        }
-      });
-    } 
+    const permittedDevice = details.deviceList?.find(device =>
+      usbBootloaderIds.some(id => device.vendorId === id.vendorId && device.productId === id.productId)
+    );
 
-    if (premittedDevice) {
-      callback(premittedDevice);
+    if (permittedDevice) {
+      callback(permittedDevice.deviceId);
     } else {
       callback();
     }
