@@ -10,6 +10,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import * as generator from '../js/servoWizardGenerator.js';
 import { normalizeBuild, planMotorRules, diffThrustFor, motorRulesFor } from '../js/servoWizardGenerator.js';
 
 const m = (yaw, throttle = 1) => ({ throttle, roll: 0, pitch: 0, yaw });
@@ -164,6 +165,43 @@ describe('motor rules', () => {
     test('after the boot with the provisional mixer the build\'s rules already on the FC are not written again', () => {
         assert.deepEqual(planMotorRules(TWIN, [m(0.3), m(-0.3)], 1, [m(0)]), { rules: [m(0.3), m(-0.3)], write: false, slots: 0 });
     });
+});
+
+describe('sides found by the motor step of this run: measured is known', () => {
+    // left +, right -; motor_direction_inverted turns both round
+    const sided = (order, sign, weight) => order.map((side) => (side === 'L' ? sign * weight : -sign * weight) || 0);
+    // the step of this run found them (sidesFound); an order kept from before does nothing
+    const planMotorRules = (build, rules, sign) => {
+        assert.deepEqual(generator.planMotorRules(build, rules, sign).rules, rules);
+        return generator.planMotorRules(build, rules, sign, rules, true);
+    };
+    for (const order of [['L', 'R'], ['R', 'L']]) {
+        for (const sign of [1, -1]) {
+            const build = { ...TWIN, motorOrder: order };
+            for (const [a, b] of [[0.3, 0.3], [-0.3, -0.3], [0, 0.3], [-0.3, 0]]) {
+                test(`${a} / ${b}, motors ${order.join('')}, sign ${sign}: both sides, the old weight`, () => {
+                    assert.deepEqual(yaws(planMotorRules(build, [m(a), m(b)], sign)), sided(order, sign, 0.3));
+                    assert.deepEqual(yaws(planMotorRules({ ...build, diffThrust: 40 }, [m(a), m(b)], sign)), sided(order, sign, 0.4));
+                    // the build page comes before the step: its slider stays locked for such rules
+                    assert.deepEqual(diffThrustFor(build, [m(a), m(b)]), { percent: 0, locked: true });
+                });
+            }
+            test(`0 / 0, motors ${order.join('')}, sign ${sign}: stays 0 without a differential thrust set`, () => {
+                const off = [m(0), m(0)];
+                assert.deepEqual(planMotorRules(build, off, sign), { rules: off, write: false, slots: 0 });
+                assert.deepEqual(yaws(planMotorRules({ ...build, diffThrust: 30 }, off, sign)), sided(order, sign, 0.3));
+            });
+            test(`behind -1 placeholders, motors ${order.join('')}, sign ${sign}: on the slots of the motors`, () => {
+                const hold = m(0, -1);
+                assert.deepEqual(planMotorRules(build, [hold, hold, m(0.3), m(0.3)], sign).rules, [hold, hold, ...sided(order, sign, 0.3).map((y) => m(y))]);
+                // sides known the other way round: swapped whole, tuned weights and all, measured or not
+                const known = sided(order, sign, 1).map((s, i) => m(-s * [0.3, 0.25][i]));
+                for (const measured of [false, true]) {
+                    assert.deepEqual(generator.planMotorRules(build, [hold, ...known], sign, [hold, ...known], measured).rules, [hold, known[1], known[0]]);
+                }
+            });
+        }
+    }
 });
 
 // Functions of the tab, cut out of its source (the module needs the browser)

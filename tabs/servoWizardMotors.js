@@ -342,7 +342,12 @@ const MOTOR_ACTIONS = {
     'motors-stop': async () => emergencyStop(),
 };
 
+// The step of this run found the motors; an order kept from an earlier run is no measurement
+const sidesFound = () => S.result === 'measured';
+// A new run: the step has not been entered (resetRun)
+const forgetMotorStep = () => Object.assign(S, { phase: null, result: null });
+
 export {
-    hasMotorStep, toMotors, enterMotors, contentMotors, summaryMotors, motorLabels, motorModelState, motorDirection, pickMotor,
+    hasMotorStep, toMotors, enterMotors, contentMotors, summaryMotors, motorLabels, motorModelState, motorDirection, pickMotor, sidesFound, forgetMotorStep,
     stopMotorStep, cleanupMotorStep, bindMotors, MOTOR_ACTIONS,
 };

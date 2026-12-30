@@ -862,10 +862,11 @@ const usedMotorRules = (rules) => {
  * sign: -1 with motor_direction_inverted (motorRulesFor). before: the motor rules before the run
  * (backup); twins keep their sides and ratio from them (diffThrustFor), unless the motor step found
  * the left motor on the other output (motorOrder): then two motors are swapped, tuned weights and all.
+ * measured: the motor step of this run found the sides; an order kept from before is no measurement.
  * Returns { rules: motor rules after the run, write: the wizard writes them,
  *           slots: motor rule slots it writes (0..slots-1; unused ones get throttle 0) }.
  */
-function planMotorRules(build, current, sign = 1, before = current) {
+function planMotorRules(build, current, sign = 1, before = current, measured = false) {
     const now = usedMotorRules(current);
     const b = normalizeBuild(build);
     const base = usedMotorRules(before);
@@ -873,12 +874,35 @@ function planMotorRules(build, current, sign = 1, before = current) {
     let rules = want;
     if (!rules || (rules.length === 1 && now.length === 1)) rules = now;
     else if (rules.length === 2 && base.length >= 2) {
-        rules = b.diffThrust === null ? base : withDiffThrust(base, b.diffThrust);
-        // only rules whose sides are known (twinSidesKnown) are swapped, never a guess
-        const swapped = b.motorOrder && rules.length === 2 && rules[0].yaw * rules[1].yaw < 0 && Math.sign(rules[0].yaw) !== Math.sign(want[0].yaw);
-        if (swapped) rules = [rules[1], rules[0]];
+        rules = withMeasuredSides(b.diffThrust === null ? base : withDiffThrust(base, b.diffThrust), b, sign, measured);
     }
     return sameMotorRules(rules, now) ? { rules: now, write: false, slots: 0 } : { rules, write: true, slots: Math.max(now.length, rules.length) };
+}
+
+// Slots of the motors that run, behind any -1 placeholders
+const runningSlots = (rules) => rules.flatMap((r, i) => (r.throttle > 0 ? [i] : []));
+const twoRunning = (b, rules) => !!b.motorOrder && runningSlots(rules).length === 2;
+
+/*
+ * Two running motors and an order (motorOrder): they get its sides on their slots, left + and right -
+ * (sign: motor_direction_inverted). Rules with their sides known are swapped whole, tuned weights and
+ * all. The others only if the motor step of this run found the order (measured is known): they keep
+ * their weight, or get the build's differential thrust (0 stays 0 without one). Never a guess.
+ */
+function withMeasuredSides(rules, b, sign, measured) {
+    if (!twoRunning(b, rules)) return rules;
+    const [i, j] = runningSlots(rules);
+    const [a, c] = b.motorOrder.map((side) => (side === 'L' ? sign : -sign));
+    const out = [...rules];
+    if (twinSidesKnown([rules[i], rules[j]])) {
+        if (Math.sign(rules[i].yaw) !== a) [out[i], out[j]] = [rules[j], rules[i]];
+        return out;
+    }
+    if (!measured) return rules;
+    const weight = b.diffThrust !== null ? b.diffThrust / 100 : Math.max(Math.abs(rules[i].yaw), Math.abs(rules[j].yaw));
+    out[i] = { ...rules[i], yaw: a * weight || 0 };
+    out[j] = { ...rules[j], yaw: c * weight || 0 };
+    return out;
 }
 
 /*

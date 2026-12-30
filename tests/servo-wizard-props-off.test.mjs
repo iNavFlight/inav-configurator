@@ -113,7 +113,7 @@ function wizard({ now, plan, booted = now, backup, other = [], board = 'MATEKF40
         logError: (e) => { throw e; }, stopWatchdog: () => { log.push('watchdog off'); }, saveRun: (phase) => { log.push(`run ${phase}`); }, clearRun: () => {}, hideView: () => {}, GUI: { log: () => {} },
         restoreBackupToFc: async () => { log.push('restored'); }, saveToEeprom: async () => { fc.saved = copy({ servo: fc.servo, lc: fc.lc }); log.push('saved'); }, rebootFc: () => { log.push('reboot'); connect(); },
         // an airplane; its build and servo count stay as given above
-        isVtol: () => false, withFcWiring: (b) => b, fcWiring: () => null, generateForFc: () => W.gen,
+        isVtol: () => false, withFcWiring: (b) => b, fcWiring: () => null, generateForFc: () => W.gen, sidesFound: () => false,
         setMixerConfigForBuild: () => {}, putServoRules: () => {}, saveMixerConfig: noop, sendServoRules: noop, writePwmOutput: noop, readUptime: async () => 1,
         writeMotorRules: async (rules) => { rules.forEach(({ index, ...r }) => { fc.motors[index] = r; }); log.push('motors'); }, beginSession: async () => { log.push('session'); }, startWatchdog: () => {}, gotoPosition: noop };
     env.FC.MOTOR_RULES.setMotorCount(SLOTS);

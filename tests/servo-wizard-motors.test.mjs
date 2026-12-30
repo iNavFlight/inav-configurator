@@ -247,8 +247,9 @@ describe('airplane: two wing motors by their side', () => {
     });
 
     // two rules that do not steer both ways (no yaw, one motor only, the same sign): the FC does not
-    // say which motor is on which side, so the order of the step never turns them into a yaw
-    test('rules whose sides are not known stay as they are: neither an order found nor "Keep order and rotation" makes up a yaw', () => {
+    // say which motor is on which side. An order kept from before never turns them into a yaw; the
+    // order the step of this run found is measured, so it gives the sides (left +, right -)
+    test('rules whose sides are not known: "Keep order and rotation" never makes up a yaw, the order found gives the sides', () => {
         const unknown = [[0, 0], [0.3, 0], [0, -0.3], [0.3, 0.3], [-0.25, -0.3]].map(([a, b]) => [rule(1, 0, 0, a), rule(1, 0, 0, b)]);
         for (const fc of unknown) {
             for (const order of [undefined, ['L', 'R'], ['R', 'L']]) {
@@ -257,9 +258,13 @@ describe('airplane: two wing motors by their side', () => {
                         // Keep: the run starts from the wiring on the FC (startBuildRun), the step finds nothing
                         const kept = withFcWiring(airplane({ drive: 'twin', motorOrder: order, diffThrust }), { vtolLayout: null, hover: [], rules: fc, sign });
                         const found = withMotorResult(airplane({ drive: 'twin', diffThrust }), (order ?? ['L', 'R']).map((id) => ({ id, spin: 'cw' })));
-                        for (const b of [kept, found]) {
-                            assert.deepEqual(planMotorRules(b, fc, sign), { rules: fc, write: false, slots: 0 }, JSON.stringify({ fc, order, diffThrust, sign }));
-                        }
+                        const at = JSON.stringify({ fc, order, diffThrust, sign });
+                        assert.deepEqual(planMotorRules(kept, fc, sign), { rules: fc, write: false, slots: 0 }, at);
+                        // measured, but not by this run: as kept
+                        assert.deepEqual(planMotorRules(found, fc, sign), { rules: fc, write: false, slots: 0 }, at);
+                        const weight = diffThrust ?? Math.max(...fc.map((r) => Math.abs(r.yaw * 100)));
+                        const sided = (order ?? ['L', 'R']).map((side) => Math.round((side === 'L' ? sign : -sign) * weight * 10) / 1000 || 0);
+                        assert.deepEqual(planMotorRules(found, fc, sign, fc, true).rules.map((r) => r.yaw), sided, at);
                     }
                 }
             }
@@ -898,4 +903,16 @@ describe('motor step: the propeller disc is the click target of its motor', () =
             }
         });
     }
+});
+
+test('measured is this run\'s only: a new run forgets what the step found before', () => {
+    const page = read('tabs/servoWizardMotors.js');
+    const S = { phase: 'done', result: 'measured' };
+    const sidesFound = cut(page, 'const sidesFound = ', { S }, ';\n');
+    const forgetMotorStep = cut(page, 'const forgetMotorStep = ', { S }, ';\n');
+    const W = {};
+    const resetRun = cut(read('tabs/servoWizard.js'), 'function resetRun() {', { W, freshVtol: () => ({}), forgetMotorStep });
+    assert.equal(sidesFound(), true);
+    resetRun();
+    assert.deepEqual([sidesFound(), S.phase], [false, null]);
 });

@@ -68,7 +68,7 @@ import {
     bindVtol, VTOL_ACTIONS, VTOL_CONTENT,
 } from './servoWizardVtol.js';
 import {
-    hasMotorStep, toMotors, enterMotors, contentMotors, summaryMotors, motorLabels, motorModelState, motorDirection, pickMotor,
+    hasMotorStep, toMotors, enterMotors, contentMotors, summaryMotors, motorLabels, motorModelState, motorDirection, pickMotor, sidesFound, forgetMotorStep,
     stopMotorStep, cleanupMotorStep, bindMotors, MOTOR_ACTIONS,
 } from './servoWizardMotors.js';
 import { withFcWiring } from './../js/servoWizardMotors.js';
@@ -851,7 +851,7 @@ function motorSign() {
 function motorPlanFor(build) {
     // a VTOL has its motors in both profiles, written by js/vtolWrite.js
     if (build.vtol) return { rules: [], slots: 0, write: false, outputs: LAYOUTS[build.vtol.layout].motors.length };
-    const plan = planMotorRules(build, readMotorRulesPlain(), motorSign(), motorRulesBefore());
+    const plan = planMotorRules(build, readMotorRulesPlain(), motorSign(), motorRulesBefore(), sidesFound());
     // every slot is written, so that nothing is left behind the rules
     return { ...plan, slots: plan.write ? Math.max(plan.slots, FC.MOTOR_RULES.getMotorCount()) : 0, outputs: motorOutputCount(plan.rules, W.otherMotorRules || []) };
 }
@@ -2709,6 +2709,7 @@ function resetRun() {
         assignment: [], skipped: [], skipPick: '', checks: {}, session: null, applied: false, provisionalBoot: null, resumed: false, pose: null,
         safety: {}, stopped: false, enableOutput: false, outputEnabled: false, vtol: freshVtol(),
     });
+    forgetMotorStep();
 }
 
 /*
