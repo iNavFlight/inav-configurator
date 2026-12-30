@@ -458,27 +458,36 @@ test('Modes tab: a save that does not change the switch reads nothing more than 
         const calls = [];
         const rules = { get: () => [], getInactive: () => [] };
         const done = cut(read('tabs/vtolSwitch.js'), 'async function write(', { current: own, conditions: [], sameSwitch, vtolSwitchIo: {}, readVtolSwitch: () => own,
-            interval: { pause: () => calls.push('pause') > 0, resume: () => calls.push('resume') }, MSPCodes: { MSP2_INAV_SERVO_MIXER: 'rules', MSP_ADJUSTMENT_RANGES: 'adjustments' },
+            MSPCodes: { MSP2_INAV_SERVO_MIXER: 'rules', MSP_ADJUSTMENT_RANGES: 'adjustments' },
             FC: { MODE_RANGES: [], CONFIG: {}, RC: {}, MISC: {}, SERVO_RULES: rules }, mspCall: async (code) => calls.push(code),
             applyVtolSwitch: async () => calls.push('apply'), readConditions: () => readConditions(calls), readRanges: async () => calls.push('ranges') })(wanted, []);
         await done.catch((e) => calls.push(e.message));
         return calls;
     };
-    assert.deepEqual(await save({ ...own }), ['pause', 'apply', 'resume']);
-    // a switch to plan: against what the FC holds now, read while the status poll waits (it would reload the tab)
-    assert.deepEqual(await save({ ...own, low: 1250 }), ['pause', 'conditions', 'ranges', 'rules', 'adjustments', 'apply', 'conditions', 'resume']);
-    assert.deepEqual(await save(null), ['pause', 'conditions', 'ranges', 'apply', 'conditions', 'resume']);
+    assert.deepEqual(await save({ ...own }), ['apply']);
+    // a switch to plan: against what the FC holds now
+    assert.deepEqual(await save({ ...own, low: 1250 }), ['conditions', 'ranges', 'rules', 'adjustments', 'apply', 'conditions']);
+    assert.deepEqual(await save(null), ['conditions', 'ranges', 'apply', 'conditions']);
     const deaf = async () => { throw new Error('no answer'); };
-    assert.deepEqual(await save(null, deaf), ['pause', 'resume', 'no answer'], 'a read that fails: the poll goes on');
+    assert.deepEqual(await save(null, deaf), ['no answer']);
 });
 
 test('Modes tab: a wizard saves its switch, the tab the one in its boxes', async () => {
     const boxes = { channel: 8, low: 1300, high: 1700 };
     const save = async (...given) => {
         const calls = [];
+        let paused = false;
         const result = await cut(read('tabs/vtolSwitch.js'), 'async function save(', {
             wantedSwitch: () => boxes, SW_LIMITS: { RC_CHANNEL_MIN: 5 }, GUI: {}, i18n: { getMessage: (key) => key }, reasonText: () => '', saving: false,
-            write: async (wanted, others) => calls.push(['write', wanted, others]) })([], ...given);
+            withPollPaused: async (fn) => {
+                paused = true;
+                await fn();
+                paused = false;
+            },
+            write: async (wanted, others) => {
+                assert.ok(paused, 'the poll would reload the tab while the profiles are read');
+                calls.push(['write', wanted, others]);
+            } })([], ...given);
         return { result, calls };
     };
     assert.deepEqual(await save(), { result: null, calls: [['write', boxes, []]] });
@@ -500,7 +509,7 @@ function modesTab({ now, io }, conditions, boxes) {
         SERVO_RULES: { get: () => [], getInactive: () => [] } };
     const env = { FC, padded, io, boxes, sameSwitch, readVtolSwitch, applyVtolSwitch, SW_LIMITS: { RC_CHANNEL_MIN: 5 }, GUI: {},
         i18n: { getMessage: (key) => key }, reasonText: (e) => (e.problems ? e.problems.map((p) => p.code).join(' ') : e.message), mspCall: async () => {},
-        MSPCodes: {}, interval: { pause: () => false, resume: () => {} }, console: { error: () => {} } };
+        MSPCodes: {}, withPollPaused: (fn) => fn(), console: { error: () => {} } };
     return new Function(...Object.keys(env), 'first', `let conditions = first, current = readVtolSwitch(first, FC.MODE_RANGES), saving;
         const vtolSwitchIo = io, wantedSwitch = boxes;
         const readConditions = () => io.readConditions();

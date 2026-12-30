@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cut, cutLoose, read } from './helpers/cut.mjs';
+import interval from '../js/intervals.js';
 import { stepStates, directionsFor, profileLines } from '../js/servoWizardUi.js';
 import { EMPTY_LOGIC_CONDITION, isTailsitter, startBuild } from '../js/servoWizardGenerator.js';
 import { isProvisionalMixer, resumePlan, usedRules } from '../js/servoWizardSession.js';
@@ -463,12 +464,48 @@ test('a save of both profiles the FC would refuse while armed is an error, not d
     const fc = { armed: true, saves: 0 };
     const vtolSwitchIo = { isArmed: async () => fc.armed, readProfiles: async () => {}, save: async () => { fc.saves++; } };
     const vtolTask = cutLoose(page, 'function vtolTask(fn) {', { t, vtolSwitchIo, fcIo: {}, manualMode: { without: (fn) => fn() },
-        interval: { pause: () => true, resume: () => {} }, mixerIo: () => ({}), writeMotorRule: null });
+        withPollPaused: (fn) => fn(), mixerIo: () => ({}), writeMotorRule: null });
     await assert.rejects(vtolTask((io) => io.save()), /servoWizardArmed/);
     assert.equal(fc.saves, 0);
     fc.armed = false;
     await vtolTask((io) => io.save());
     assert.equal(fc.saves, 1);
+});
+
+test('a task that switches profiles: no status poll from its start to its last read, with its own status reads and inside a longer pause', async () => {
+    const POLL = 'global_data_refresh';
+    const paused = () => interval.list().find((i) => i.name === POLL).paused;
+    const seen = [];
+    const see = (what) => async () => { seen.push([what, paused()]); };
+    const W = { pollHolds: 0, pollPaused: false };
+    const withPollPaused = cut(wizard, 'async function withPollPaused(fn) {', { W, interval, pollRun: { fired: -1, at: 0 } });
+    // the status read as the page does it (fcIo.isArmed)
+    const status = (what) => () => withPollPaused(see(what));
+    const vtolTask = cutLoose(page, 'function vtolTask(fn) {', { t, withPollPaused, fcIo: {}, manualMode: { without: (fn) => fn() }, mixerIo: () => ({}), writeMotorRule: null,
+        vtolSwitchIo: { isArmed: status('armed'), readProfiles: status('profiles'), save: see('save'), selectProfile: see('select') } });
+    const task = async (io) => {
+        await io.isArmed();
+        await io.selectProfile(1);
+        await io.save();
+    };
+    const all = ['armed', 'select', 'armed', 'save', 'profiles'].map((what) => [what, true]);
+    interval.add(POLL, () => {}, 1e6);
+    try {
+        await vtolTask(task);
+        assert.deepEqual(seen, all);
+        assert.equal(paused(), false);
+        await assert.rejects(vtolTask(async () => { throw new Error('No answer'); }), /No answer/);
+        assert.equal(paused(), false);
+        seen.length = 0;
+        await withPollPaused(async () => {
+            await vtolTask(task);
+            await see('after')();
+        });
+        assert.deepEqual(seen, [...all, ['after', true]]);
+        assert.equal(paused(), false);
+    } finally {
+        interval.remove(POLL);
+    }
 });
 
 test('the next run plans from the servo rules of the airplane profile: positions of the Throws Wizard are kept', () => {

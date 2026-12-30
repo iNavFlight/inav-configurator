@@ -16,7 +16,6 @@ import MSPCodes from './../js/msp/MSPCodes';
 import FC from './../js/fc';
 import GUI from './../js/gui';
 import dialog from './../js/dialog';
-import interval from './../js/intervals';
 import i18n from './../js/localization';
 import { PLATFORM } from './../js/model';
 import { endStopServos, isTailsitter, planLogicConditions, provisionalMixer, TAIL, PRIMARY_ROLES, SW_LIMITS } from './../js/servoWizardGenerator';
@@ -37,7 +36,7 @@ import {
     render, box, button, redoButton, abortButton, spoilerWarnings, compensationNotes, selectRow, toggleRow, options, noteP, warningP, errorHtml, cliBlock, rebootHtml, isPosed, problemText,
     checkTable, checkRows, surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, runChecks, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck,
-    releasePose, identifyAgain, runApplied, endRun, hideView, rebootFc,
+    releasePose, identifyAgain, runApplied, endRun, hideView, rebootFc, withPollPaused,
 } from './servoWizard.js';
 
 // Part of W for a VTOL, new for every run
@@ -82,8 +81,7 @@ function problemSubject({ motor, axis, surface }) {
 
 // fn(io) changes profiles and saves: without the wizard's MANUAL slot, no servo held, no status poll
 function vtolTask(fn) {
-    return manualMode.without(async () => {
-        const paused = interval.pause('global_data_refresh');
+    return manualMode.without(() => withPollPaused(async () => {
         try {
             return await fn({ ...fcIo, ...vtolSwitchIo, ...mixerIo((code, bytes) => mspCall(code, bytes).then((r) => r.data)), writeMotorRule,
                 writeServoRules: (rules) => {
@@ -97,9 +95,8 @@ function vtolTask(fn) {
                 } });
         } finally {
             await vtolSwitchIo.readProfiles().catch(() => {});
-            if (paused) interval.resume('global_data_refresh');
         }
-    });
+    }));
 }
 
 // What the VTOL switch depends on, for the checks before the run and the notes on it. The logic

@@ -14,12 +14,11 @@ import MSPCodes from './../js/msp/MSPCodes';
 import FC from './../js/fc';
 import GUI from './../js/gui';
 import i18n from './../js/localization';
-import interval from './../js/intervals';
 import { mixer } from './../js/model';
 import { SW_LIMITS } from './../js/servoWizardGenerator.js';
 import { VTOL_BOX, VTOL_SWITCH_DEFAULTS, vtolModeRanges, isUsedRange, changesProfile, sameRange, sameSwitch, readVtolSwitch, applyVtolSwitch, differs } from './../js/vtolSwitch.js';
 import { LC_COUNT } from './../js/servoWizardLcOwners.js';
-import servoWizard, { mspCall, loadLogicConditions, readLogicConditionsPlain, writeLogicConditionSlots } from './servoWizard.js';
+import servoWizard, { mspCall, loadLogicConditions, readLogicConditionsPlain, writeLogicConditionSlots, withPollPaused, withTimeout, MSP_TIMEOUT_MS } from './servoWizard.js';
 
 const RANGE = { min: 900, max: 2100 };
 const STEP = 25;
@@ -85,7 +84,7 @@ const vtolSwitchIo = {
         return { mixer: FC.CONFIG.mixer_profile, control: FC.CONFIG.profile };
     },
     getSetting: (name) => servoWizard.fc.getSetting(name),
-    setSetting: async (name, value) => mspCall(MSPCodes.MSPV2_SET_SETTING, await mspHelper.encodeSetting(name, value)),
+    setSetting: async (name, value) => mspCall(MSPCodes.MSPV2_SET_SETTING, await withTimeout(mspHelper.encodeSetting(name, value), MSP_TIMEOUT_MS, name)),
     readConditions,
     writeConditions: (list) => writeLogicConditionSlots(list),
     readRanges,
@@ -167,7 +166,6 @@ function wantedSwitch() {
 }
 
 async function write(wanted, others) {
-    const paused = interval.pause('global_data_refresh'); // would reload the tab while the profiles are read
     let changed = false;
     try {
         // A switch to plan goes against what the FC holds now, not the conditions the tab read when it opened
@@ -189,7 +187,6 @@ async function write(wanted, others) {
     } finally {
         if (changed) conditions = await readConditions().catch(() => conditions);
         current = readVtolSwitch(conditions, FC.MODE_RANGES);
-        if (paused) interval.resume('global_data_refresh');
     }
 }
 
@@ -202,7 +199,7 @@ async function save(others, ...given) {
     saving = true;
     GUI.connect_lock = true; // no tab change, no disconnect
     try {
-        await write(wanted, others);
+        await withPollPaused(() => write(wanted, others)); // the poll would reload the tab while the profiles are read
         return null;
     } catch (e) {
         console.error(e);
