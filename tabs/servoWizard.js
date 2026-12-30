@@ -1225,8 +1225,9 @@ function contentApply() {
     const cleared = W.lc ? W.lc.clears.map((c) => c.index) : [];
     return `
     <p>${t('servoWizardApplySummary', [W.mixer.servos.length, W.mixer.rules.length, lcCount])}</p>
-    ${lcCount ? noteP(t('servoWizardApplyLogic', [W.lc.conditions.map((c) => c.index).join(', ')])) : ''}
+    ${lcCount ? noteP(t('servoWizardApplyLogic', [W.lc.conditions.map((c) => c.index).sort((a, b) => a - b).join(', ')])) : ''}
     ${cleared.length ? noteP(t('servoWizardApplyLogicCleared', [cleared.join(', ')])) : ''}
+    ${W.lc?.ungated?.length ? warningP(t('servoWizardApplyLogicNoFailsafe', [W.lc.ungated.join(', ')])) : ''}
     ${W.motorSlots > 0 ? noteP(t('servoWizardApplyMotors', [motorPlanFor(W.build).rules.length])) : ''}
     ${twinWarning()}
     ${noteP(t('servoWizardApplyNote') + (runGen().lcBuild.butterfly ? ` ${t('servoWizardApplyNoteButterfly')}` : ''))}

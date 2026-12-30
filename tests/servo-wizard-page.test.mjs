@@ -113,8 +113,9 @@ describe('CLI lines', () => {
         assert.equal(m.problems.length, 0);
         const lines = [...U.smixLines(m.rules), ...U.servoLines(m.servos), ...U.logicLines(lc.conditions)];
         assert.equal(lines.filter((l) => l.startsWith('smix ') && l !== 'smix reset').length, g.ruleCount);
-        // motor lock 4, roles 4 (camber speed / thermal / neutral, butterfly), helpers 4 (butterfly before camber)
-        assert.equal(lines.filter((l) => l.startsWith('logic ')).length, 12);
+        // motor lock 4, roles 4 (camber speed / thermal / neutral, butterfly), helpers 4 (butterfly before camber),
+        // failsafe gate 1
+        assert.equal(lines.filter((l) => l.startsWith('logic ')).length, 13);
         // the flap roll rules (2 flaps) carry the neutral condition as the last smix field
         assert.equal(lines.filter((l) => l.startsWith('smix ') && l.endsWith(` ${lc.ruleConditions.camberMid}`)).length, 2);
         lines.filter((l) => l.startsWith('smix')).forEach(cliAcceptsSmix);

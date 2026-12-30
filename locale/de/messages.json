@@ -7050,7 +7050,7 @@
         "message": "Modes-Tab: Butterfly-Bereich (oben)"
     },
     "logicWizardOwner_modes_failsafeGate": {
-        "message": "Modes-Tab: Failsafe (Butterfly aus, Wölbklappe neutral)"
+        "message": "Servo Wizard: Failsafe (Butterfly aus, Wölbklappe neutral)"
     },
     "servoWizardFlaperons": {
         "message": "Flaperons"
@@ -7641,7 +7641,7 @@
         "message": "$1 Servos, $2 Mischerregeln, $3 Logic Conditions. „Übernehmen“ schreibt sie ins EEPROM und startet den FC neu."
     },
     "servoWizardApplyLogic": {
-        "message": "Vom Wizard genutzte Logic Conditions (Motorsperre, Stellungen des Wölbklappen-Schalters): $1"
+        "message": "Vom Wizard genutzte Logic Conditions (Motorsperre, Stellungen von Wölbklappen- und Butterfly-Schalter, Failsafe: Butterfly aus, Wölbklappen neutral): $1"
     },
     "servoWizardApplyNote": {
         "message": "Feinabstimmung danach: Ausschläge (Endpunkte) im Throws Wizard, Gewichte im Mixer-Tab."
@@ -7702,6 +7702,9 @@
     },
     "servoWizardApplyLogicCleared": {
         "message": "Logic Conditions des letzten Wizard-Laufs geleert: $1"
+    },
+    "servoWizardApplyLogicNoFailsafe": {
+        "message": "Logic Conditions $1 (Wölbklappe / Butterfly) haben einen eigenen Aktivator und bleiben, wie sie sind: Im Failsafe werden sie nicht abgeschaltet."
     },
     "servoWizardSafetyProvisional": {
         "message": "Der vorläufige Mischer ist auf dem FC gespeichert: Keine Fläche folgt den Knüppeln, auch nicht nach dem Stromlos-Machen; Motoren folgen weiter dem Gas. „Abbrechen und wiederherstellen“ holt den bisherigen Mischer zurück. Reißt die Verbindung ab, neu verbinden: Der Wizard bietet Fortsetzen oder Wiederherstellen an."

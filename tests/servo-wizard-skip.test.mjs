@@ -142,13 +142,16 @@ describe('skip: logic conditions', () => {
         const b = { ailerons: 1, flaps: 1, butterfly: true, camberFlaps: true, fullSpanAilerons: true };
         const g = G.generate(b);
         assert.deepEqual(g.build.channels, { camber: 8, butterfly: 9 });
-        // camber three, butterfly, helpers notButterfly / speed / thermal / mid
-        assert.equal(G.planLogicConditions(g.build, emptyLcs(), null).conditions.length, 8);
+        // camber three, butterfly, helpers notButterfly / speed / thermal / mid, failsafe gate
+        assert.equal(G.planLogicConditions(g.build, emptyLcs(), null).conditions.length, 9);
         const r = G.skipElements(g, ['flap1L', 'flap1R']);
         assert.deepEqual(r.functions, ['butterfly']);
         const lc = G.planLogicConditions(r.lcBuild, emptyLcs(), null);
-        assert.deepEqual(lc.conditions, [{ index: 0, enabled: 1, activatorId: -1, operation: 2, operandAType: 1, operandAValue: 9,
-            operandBType: 0, operandBValue: 1666, flags: 0, role: 'butterfly' }]);
+        // NOT(FLIGHT IS_FAILSAFE) first, then butterfly on it
+        assert.deepEqual(lc.conditions, [
+            { index: 1, enabled: 1, activatorId: -1, operation: 12, operandAType: 2, operandAValue: 24, operandBType: 0, operandBValue: 0, flags: 0 },
+            { index: 0, enabled: 1, activatorId: 1, operation: 2, operandAType: 1, operandAValue: 9,
+                operandBType: 0, operandBValue: 1666, flags: 0, role: 'butterfly' }]);
         assert.deepEqual(lc.ruleConditions, { butterfly: 0 });
         // the remaining butterfly rules get that condition
         const a = [at('aileron1L'), null, at('aileron1R'), null, at('elevator'), at('rudder')];

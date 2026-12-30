@@ -1152,7 +1152,9 @@ const LC = {
     OP_DELAY: 48,
     OPERAND_VALUE: 0,
     OPERAND_RC_CHANNEL: 1,      // 1-based channel number, logic_condition.c:1117-1121
+    OPERAND_FLIGHT: 2,
     OPERAND_LC: 4,
+    FLIGHT_IS_FAILSAFE: 24,     // 1 while the failsafe phase is not idle, logic_condition.h:136, logic_condition.c:916-917
 };
 
 const MOTOR_LOCK = { THRESHOLD_US: 1700, DELAY_MS: 2000, COUNT: 4 };
@@ -1202,18 +1204,28 @@ function linkedLogicConditions(conditions, rules = []) {
  *   notButterfly = NOT(butterfly); speed / thermal / mid = AND(role, notButterfly)
  * Logic conditions run in index order (logic_condition.c:1187-1188); a reference to a later
  * one is one cycle late, which does not matter for a switch.
+ * RC failsafe (AUX channels hold their last value, rx.c:504-510): butterfly off, camber
+ * neutral. camberSpeed, camberThermal and butterfly have the failsafe gate NOT(FLIGHT
+ * IS_FAILSAFE) as activator (FAILSAFE_GATE), so it holds from Apply on: the
+ * previous roles' gate (prevGate), else a new one after the other slots, in none that anything
+ * refers to (referred, the wizard's own old slots included), first in the list (written before
+ * the roles). It is not stored: the roles' activator names it; it is
+ * never cleared (what else reads it is not known).
  *
- * fixed: role -> index of a role condition kept from the last run (planLogicConditions):
- * not taken anew and not written (the Modes tab may have set it).
+ * fixed: role -> index of a role condition kept from the last run (planLogicConditions): not
+ * taken anew; its content stays as on the FC (it may have been changed since), written only to
+ * get the gate (activator -1). A kept role on another activator (the user's) stays as it is.
  * Returns { conditions: [{ index, ...fields, role? }], roles: { camberSpeed?, camberThermal?,
  * camberMid?, butterfly? }, ruleConditions: { camberSpeed?, camberThermal?, camberMid?,
  * butterfly? } (the condition of the rules of each role, helpers where butterfly comes first),
- * keep: [index] (fixed roles, not to write), problems }.
+ * keep: [index] (fixed roles, not to write), ungated: [index] (kept roles on the user's
+ * activator, not off in failsafe), problems }.
  */
 const CAMBER_SPEED_US = 1666;
 const CAMBER_THERMAL_US = 1333;
 const BUTTERFLY_ON_US = 1666;
 const CAMBER_ROLES = ['camberSpeed', 'camberThermal', 'camberMid'];
+const GATED_ROLES = ['camberSpeed', 'camberThermal', 'butterfly'];
 
 // Roles a build needs: the camber three with any camber switch (camber flaps or flaperons)
 const wantedLogicRoles = (b) => [...(hasCamberSwitch(b) ? CAMBER_ROLES : []), ...(b.butterfly ? ['butterfly'] : [])];
@@ -1250,7 +1262,7 @@ const ROLE_CONDITION = {
     butterfly: (b) => [LC.OP_GREATER_THAN, operand.channel(b.channels.butterfly), operand.value(BUTTERFLY_ON_US)],
 };
 
-function wizardLogicConditions(build, existing, fixed = {}, linked = linkedLogicConditions(existing)) {
+function wizardLogicConditions(build, existing, fixed = {}, linked = linkedLogicConditions(existing), { prevGate, referred = linked } = {}) {
     const b = normalizeBuild(build);
     const camber = hasCamberSwitch(b);
     // full span / snap rules carry when 'camberMid' whenever there is a camber switch
@@ -1260,18 +1272,31 @@ function wizardLogicConditions(build, existing, fixed = {}, linked = linkedLogic
     // butterfly before camber: one helper per camber role with rules, plus notButterfly
     const helperRoles = camber && b.butterfly ? CAMBER_ROLES.filter((r) => mid || r !== 'camberMid') : [];
     const keepRoles = wantRoles.filter((r) => fixed[r] !== undefined && r !== 'camberMid');
+    // failsafe gate: for the new gated roles and the kept ones still without activator
+    const toGate = wantRoles.filter((r) => GATED_ROLES.includes(r) && (fixed[r] === undefined || existing[fixed[r]].activatorId === -1));
+    const newGate = toGate.length > 0 && prevGate === undefined;
+    // kept roles on an activator of the user's: left alone, not off in failsafe (told on Apply)
+    const ungated = keepRoles.filter((r) => GATED_ROLES.includes(r) && !toGate.includes(r)
+        && !isFailsafeGate(existing[existing[fixed[r]].activatorId])).map((r) => fixed[r]);
     const needed = (b.motorLock ? MOTOR_LOCK.COUNT : 0) + wantRoles.filter((r) => fixed[r] === undefined).length
         + (helperRoles.length ? helperRoles.length + 1 : 0);
     const reserved = new Set([...Object.values(fixed), ...linked]);
     const free = [];
     existing.forEach((c, i) => { if (free.length < needed && !reserved.has(i) && isFreeLogicCondition(c)) free.push(i); });
-    if (free.length < needed) {
-        return { conditions: [], roles: {}, ruleConditions: {}, keep: [], problems: [{ code: 'NO_FREE_LOGIC_CONDITIONS', severity: 'error', needed, free: free.length }] };
+    // a new gate after those, never in a slot anything refers to (it is true outside failsafe)
+    const gate = newGate ? existing.findIndex((c, i) => !reserved.has(i) && !referred.has(i) && !free.includes(i) && isFreeLogicCondition(c)) : prevGate;
+    if (free.length < needed || gate === -1) {
+        const problem = { code: 'NO_FREE_LOGIC_CONDITIONS', severity: 'error', needed: needed + (newGate ? 1 : 0), free: free.length + (gate >= 0 ? 1 : 0) };
+        return { conditions: [], roles: {}, ruleConditions: {}, keep: [], problems: [problem] };
     }
     const conditions = b.motorLock ? motorLockConditions(free.splice(0, MOTOR_LOCK.COUNT), b.channels.mast) : [];
     const roles = {};
     wantRoles.forEach((role) => { roles[role] = fixed[role] !== undefined ? fixed[role] : free.shift(); });
-    conditions.push(...wantRoles.map((role) => logicCondition(roles[role], -1, ...ROLE_CONDITION[role](b, roles), role)));
+    conditions.push(...wantRoles.map((role) => {
+        const i = roles[role];
+        if (!keepRoles.includes(role)) return logicCondition(i, toGate.includes(role) ? gate : -1, ...ROLE_CONDITION[role](b, roles), role);
+        return { ...existing[i], index: i, activatorId: toGate.includes(role) ? gate : existing[i].activatorId, role };
+    }));
     const ruleConditions = { ...roles };
     if (helperRoles.length) {
         const not = free.shift();
@@ -1282,7 +1307,9 @@ function wizardLogicConditions(build, existing, fixed = {}, linked = linkedLogic
         }
     }
     if (!mid) delete ruleConditions.camberMid;
-    return { conditions, roles, ruleConditions, keep: keepRoles.map((r) => roles[r]), problems: [] };
+    if (newGate) conditions.unshift({ index: gate, ...FAILSAFE_GATE });
+    const keep = keepRoles.filter((r) => !toGate.includes(r)).map((r) => roles[r]);
+    return { conditions, roles, ruleConditions, keep, ungated, problems: [] };
 }
 
 const EMPTY_LOGIC_CONDITION = { enabled: 0, activatorId: -1, operation: 0, operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 };
@@ -1293,10 +1320,16 @@ function sameLogicCondition(a, b) {
         && a.operandBType === b.operandBType && a.operandBValue === b.operandBValue;
 }
 
+// The failsafe gate NOT(FLIGHT IS_FAILSAFE), 1 while there is no failsafe,
+// flags included
+const FAILSAFE_GATE = Object.freeze({ enabled: 1, activatorId: -1, operation: LC.OP_NOT, operandAType: LC.OPERAND_FLIGHT,
+    operandAValue: LC.FLIGHT_IS_FAILSAFE, operandBType: LC.OPERAND_VALUE, operandBValue: 0, flags: 0 });
+const isFailsafeGate = (c) => sameLogicCondition(c, FAILSAFE_GATE) && c.flags === 0;
+
 /*
  * Is c (a slot on the FC) still the role condition role, in a form the wizard or the Modes tab
  * writes? roles: all role indexes { camberSpeed?, camberThermal?, camberMid?, butterfly? }.
- * Activator and flags are free (the Modes tab may gate the roles on NOT(FLIGHT IS_FAILSAFE)).
+ * Activator and flags are free (the roles hang on the failsafe gate, or on the user's activator).
  *   camberSpeed / camberThermal / butterfly: GREATER_THAN (2) or LOWER_THAN (3) of an RC
  *     channel (operand type 1) against a value (type 0)
  *   butterfly also: AND (7) of two other conditions (type 4), the Modes tab's helpers of a
@@ -1361,20 +1394,21 @@ function planLogicConditions(build, existing, previous, otherRules = []) {
         roleAt.forEach((role, i) => { if (!keptSlots.has(i)) ex[i] = { ...EMPTY_LOGIC_CONDITION }; });
     }
     const prevSlots = new Set([...prevLc.map((p) => p.index), ...roleAt.keys()]);
-    const linked = linkedLogicConditions(ex, otherRules);
+    const referred = linkedLogicConditions(ex, otherRules);
+    const linked = new Set(referred);
     if (prevValid) prevSlots.forEach((i) => linked.delete(i));
-    const r = wizardLogicConditions(build, ex, prevValid ? fixed : {}, linked);
+    const prevGate = prevValid ? [...roleAt.keys()].map((i) => existing[i].activatorId).find((a) => isFailsafeGate(existing[a])) : undefined;
+    const r = wizardLogicConditions(build, ex, prevValid ? fixed : {}, linked, { prevGate, referred });
     if (r.problems.length) return { conditions: [], all: [], roles: {}, ruleConditions: {}, clears: [], problems: r.problems };
     const used = new Set(r.conditions.map((c) => c.index));
     // a previous slot is cleared only when no condition of this run takes it
     const clears = prevValid
         ? [...prevSlots].filter((i) => !used.has(i)).sort((a, b) => a - b).map((i) => ({ index: i, ...EMPTY_LOGIC_CONDITION }))
         : [];
-    // kept role conditions stay as the FC has them (the Modes tab's channel and thresholds)
+    // kept role conditions come as the FC has them (channel and thresholds may have been changed since)
     const keep = new Set(r.keep);
-    const all = r.conditions.map((c) => (keep.has(c.index) ? { ...existing[c.index], index: c.index, role: c.role } : c));
-    return { conditions: r.conditions.filter((c) => !keep.has(c.index)), all, roles: r.roles, ruleConditions: r.ruleConditions,
-        clears, problems: [] };
+    return { conditions: r.conditions.filter((c) => !keep.has(c.index)), all: r.conditions.filter((c) => !isFailsafeGate(c)),
+        roles: r.roles, ruleConditions: r.ruleConditions, clears, ungated: r.ungated, problems: [] };
 }
 
 /*

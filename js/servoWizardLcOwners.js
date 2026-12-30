@@ -38,10 +38,11 @@ function storedOwner(c, lcAt, roles, roleAt, ruleAt) {
 
 /*
  * RC failsafe (AUX channels hold their last value, rx.c:504-510): butterfly
- * off and camber neutral. The Modes tab activates the butterfly, camberSpeed and
- * camberThermal roles by one gate NOT(FLIGHT IS_FAILSAFE), operation 12 on operand type
- * FLIGHT (2) value 24; a false activator gives 0 (logic_condition.c:568-597), so the NOR
- * role camberMid turns true. The gate is the Modes tab's, also on a FC with camber only.
+ * off and camber neutral. The butterfly, camberSpeed and camberThermal roles have one
+ * gate NOT(FLIGHT IS_FAILSAFE) as activator, operation 12 on operand type FLIGHT (2)
+ * value 24; a false activator gives 0 (logic_condition.c:568-597), so the NOR role
+ * camberMid turns true. Written by the wizard on Apply, it is known by the
+ * roles' activator.
  * roleOnFc(name): the owned role condition on the FC, or null.
  */
 function addFailsafeGates(owners, roleOnFc, lcAt) {

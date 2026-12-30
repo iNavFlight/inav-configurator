@@ -8090,7 +8090,7 @@
         "message": "Modes tab: butterfly range (high)"
     },
     "logicWizardOwner_modes_failsafeGate": {
-        "message": "Modes tab: failsafe (butterfly off, camber neutral)"
+        "message": "Servo wizard: failsafe (butterfly off, camber neutral)"
     },
     "servoWizardFlaperons": {
         "message": "Flaperons"
@@ -8681,7 +8681,7 @@
         "message": "$1 servos, $2 mixer rules, $3 logic conditions. Apply writes them to EEPROM and reboots the flight controller."
     },
     "servoWizardApplyLogic": {
-        "message": "Logic conditions used by the wizard (motor lock, camber switch positions): $1"
+        "message": "Logic conditions used by the wizard (motor lock, camber and butterfly switch positions, failsafe: butterfly off, camber neutral): $1"
     },
     "servoWizardApplyNote": {
         "message": "Fine tuning afterwards: throws (endpoints) in the Throws Wizard, weights on the Mixer tab."
@@ -8742,6 +8742,9 @@
     },
     "servoWizardApplyLogicCleared": {
         "message": "Logic conditions of the previous wizard run cleared: $1"
+    },
+    "servoWizardApplyLogicNoFailsafe": {
+        "message": "Logic conditions $1 (camber / butterfly) have an activator of your own and stay as they are: they are not switched off in failsafe."
     },
     "servoWizardSafetyProvisional": {
         "message": "The provisional mixer is saved on the flight controller: no surface follows the sticks, also after a power cycle; motors still follow the throttle. \"Abort and restore\" brings your previous mixer back. If the connection drops, reconnect: the wizard offers to continue or restore."
