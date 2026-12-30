@@ -52,7 +52,7 @@ export const latchingSwitches = (view) => view.rows
 
 export const hasVtolMode = (value) => cellModes(decodeCell(value)).some((id) => VTOL_MODES.includes(id));
 
-// Whether "Set Up as VTOL Switch" is offered in the dialog of a switch (openControl()): three positions that hold nothing else,
+// Whether "Set Up Manual VTOL Switch" is offered in the dialog of a switch (openControl()): three positions that hold nothing else,
 // the FC offers both modes (offered: box ids of the tab's list, null = all), and no other switch of the view has one of them.
 export function vtolOffered(dialog, view, offered = null) {
     return dialog.kind === 'switch' && dialog.latching3 && VTOL_MODES.every((id) => !offered || offered.includes(id))

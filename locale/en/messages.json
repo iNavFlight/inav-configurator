@@ -3695,7 +3695,7 @@
         "message": "Reverse Switch Direction"
     },
     "auxiliaryRadioWizardControlVtol": {
-        "message": "Set Up as VTOL Switch"
+        "message": "Set Up Manual VTOL Switch"
     },
     "auxiliaryRadioWizardVtolNote": {
         "message": "VTOL: MIXER PROFILE 2 off is the airplane, on is the multirotor (hover). Both modes together are the transition, run by hand: stay there until it is done. Automatic transition is not needed. On a tail sitter without an airspeed sensor leave it off: it may not get back to hover."
