@@ -472,6 +472,18 @@ test('a save of both profiles the FC would refuse while armed is an error, not d
     assert.equal(fc.saves, 1);
 });
 
+test('"Identify again" while armed: refused before a servo is written, the page and its pose stay', async () => {
+    const log = [];
+    const fc = { armed: true };
+    const actions = cutLoose(page, 'const VTOL_ACTIONS = ', { t, fcIo: { isArmed: async () => fc.armed },
+        restoreServos: async () => log.push('restore'), identifyAgain: async () => log.push('identify') }, '\n};');
+    await assert.rejects(actions.redo(), /servoWizardArmed/);
+    assert.deepEqual(log, []);
+    fc.armed = false;
+    await actions.redo();
+    assert.deepEqual(log, ['restore', 'identify']);
+});
+
 test('a task that switches profiles: no status poll from its start to its last read, with its own status reads and inside a longer pause', async () => {
     const POLL = 'global_data_refresh';
     const paused = () => interval.list().find((i) => i.name === POLL).paused;

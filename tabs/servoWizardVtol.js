@@ -646,6 +646,8 @@ const VTOL_ACTIONS = {
         return W.page !== 'motors' && hasMotorStep() ? toMotors() : toControl();
     },
     redo: async () => {
+        // refused while armed before anything is written: the page and its pose stay (identifyAgain)
+        if (await fcIo.isArmed()) throw new Error(t('servoWizardArmed'));
         await restoreServos();
         await identifyAgain();
     },

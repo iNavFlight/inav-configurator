@@ -554,7 +554,7 @@ test('Modes tab: a problem names the mode, by its id where this configurator doe
     const FC = { AUX_CONFIG: ['ARM', 'ANGLE'], AUX_CONFIG_IDS: [0, 1] };
     const texts = cut(read('tabs/vtolSwitch.js'), 'function problemTexts(', { FC, i18n: { getMessage: (key, [mode, free]) => `${key}:${mode}:${free}` } });
     assert.deepEqual(texts([{ code: 'CHANNEL_USED_BY_MODE', id: 1 }, { code: 'CHANNEL_USED_BY_MODE', id: 77 }, { code: 'NO_FREE_LOGIC_CONDITIONS', needed: 15, free: 14 }]),
-        ['auxiliaryVtolProblem_CHANNEL_USED_BY_MODE:ANGLE:', 'auxiliaryVtolProblem_CHANNEL_USED_BY_MODE:ID 77:', 'auxiliaryVtolProblem_NO_FREE_LOGIC_CONDITIONS:15:14']);
+        ['auxiliaryVtolProblem_CHANNEL_USED_BY_MODE:ANGLE:', 'auxiliaryVtolProblem_CHANNEL_USED_BY_MODE:#77:', 'auxiliaryVtolProblem_NO_FREE_LOGIC_CONDITIONS:15:14']);
 });
 
 test('Modes tab: the switch only on a VTOL, the profile modes only where the FC uses them', () => {
