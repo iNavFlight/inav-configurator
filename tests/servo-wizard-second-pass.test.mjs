@@ -722,7 +722,11 @@ describe('the pilot\'s own servo rules, through the page', () => {
         const { result } = first.db.entry;
         return wizard(build, { rules: [...first.fc.rules.map(tuned), ...own(result.lcRules)], lcs: first.fc.eeprom.lc, servos: first.fc.eeprom.servo, result });
     }
-    const named = (w) => w.W.lostRules.map((r) => [r.target, r.input, r.rate, r.condition]);
+    // an airplane has one mixer profile
+    const named = (w) => {
+        assert.equal(w.W.lostRules.length, 1);
+        return w.W.lostRules[0].map((r) => [r.target, r.input, r.rate, r.condition]);
+    };
     const free = { target: 10, input: 18, rate: 50, speed: 0, condition: -1 };
     const onOwnCondition = { target: 1, input: MAX, rate: -30, speed: 0, condition: 40 };
 

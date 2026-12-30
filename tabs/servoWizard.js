@@ -1254,8 +1254,11 @@ function takeFinal() {
     if (problem) throw new Error(problemText(problem));
     W.mixer = mixer;
     W.vtol.hover = hover;
+    // a VTOL replaces both mixer profiles, anything else the active one
+    const last = savedEntry()?.result;
     const { kept, dropped, lost } = mixer.compensation;
-    W.lostRules = lostServoRules(W.backup.servoRules ?? W.backup.profiles?.[0].servoRules, mixer.rules, savedEntry()?.result, [...kept, ...dropped, ...lost]);
+    W.lostRules = [lostServoRules(W.backup.servoRules ?? W.backup.profiles?.[0].servoRules, mixer.rules, last, [...kept, ...dropped, ...lost]),
+        ...(hover ? [lostServoRules(W.backup.profiles?.[1].servoRules, hover.rules, last && { ...last, rules: last.hoverRules })] : [])];
 }
 
 // Final mixer as "to control" will build it (same inputs), for the CLI preview
@@ -1353,26 +1356,35 @@ function contentControl() {
     ${cliBlock(lines, 'servoWizardCliRam')}`;
 }
 
+// Both Apply pages: role conditions failsafe does not switch off, rules on elevator / V-tail from
+// before the run (keepCompensation), and the pilot's other rules that Apply deletes (lostServoRules;
+// a VTOL has them by mixer profile). Inputs named as on the Mixer tab
+function compensationNotes() {
+    const { kept, dropped, lost } = W.mixer.compensation;
+    const ruleList = (rules) => rules.map((r) => `S${r.target}: ${FC.getServoMixInputName(r.input)} ${r.rate} %${r.condition >= 0 ? ` (LC ${r.condition})` : ''}`).join(', ');
+    const deleted = W.lostRules.map((rules, i) => (rules.length ? `${W.lostRules.length > 1 ? `${t(`servoWizardVtolProfile_${i}`)}: ` : ''}${ruleList(rules)}` : ''))
+        .filter(Boolean).join('; ');
+    const butterflyLc = W.lc?.ruleConditions.butterfly;
+    return [
+        W.lc?.ungated?.length ? warningP(t('servoWizardApplyLogicNoFailsafe', [W.lc.ungated.join(', ')])) : '',
+        dropped.length ? noteP(t('servoWizardApplyCompensationDropped')) : '',
+        lost.length ? warningP(t('servoWizardApplyCompensationLost', [ruleList(lost)])) : '',
+        deleted ? warningP(t('servoWizardApplyRulesLost', [deleted])) : '',
+        butterflyLc !== undefined && !kept.length ? noteP(t('servoWizardApplyButterflyNeutral', [butterflyLc])) : '',
+    ].join('');
+}
+
 function contentApply() {
     const lcCount = W.lc ? W.lc.conditions.length : 0;
     const cleared = W.lc ? W.lc.clears.map((c) => c.index) : [];
-    // rules on elevator / V-tail from before the run (keepCompensation), and the pilot's other
-    // rules that Apply deletes (lostServoRules), inputs named as on the Mixer tab
-    const { kept, dropped, lost } = W.mixer.compensation;
-    const ruleList = (rules) => rules.map((r) => `S${r.target}: ${FC.getServoMixInputName(r.input)} ${r.rate} %${r.condition >= 0 ? ` (LC ${r.condition})` : ''}`).join(', ');
-    const butterflyLc = W.lc?.ruleConditions.butterfly;
     return `
     <p>${t('servoWizardApplySummary', [W.mixer.servos.length, W.mixer.rules.length, lcCount])}</p>
     ${lcCount ? noteP(t('servoWizardApplyLogic', [W.lc.conditions.map((c) => c.index).sort((a, b) => a - b).join(', ')])) : ''}
     ${cleared.length ? noteP(t('servoWizardApplyLogicCleared', [cleared.join(', ')])) : ''}
-    ${W.lc?.ungated?.length ? warningP(t('servoWizardApplyLogicNoFailsafe', [W.lc.ungated.join(', ')])) : ''}
     ${W.lc ? spoilerWarnings(W.lc, W.gen.build.channels.spoiler) : ''}
     ${W.motorSlots > 0 ? noteP(t('servoWizardApplyMotors', [motorPlanFor(W.build).rules.length])) : ''}
     ${twinWarning()}
-    ${dropped.length ? noteP(t('servoWizardApplyCompensationDropped')) : ''}
-    ${lost.length ? warningP(t('servoWizardApplyCompensationLost', [ruleList(lost)])) : ''}
-    ${W.lostRules.length ? warningP(t('servoWizardApplyRulesLost', [ruleList(W.lostRules)])) : ''}
-    ${butterflyLc !== undefined && !kept.length ? noteP(t('servoWizardApplyButterflyNeutral', [butterflyLc])) : ''}
+    ${compensationNotes()}
     ${noteP(t('servoWizardApplyNote'))}
     <div class="servo-wizard-buttons">
       ${abortButton()}
@@ -2916,7 +2928,7 @@ export function servoWizardRunPending() {
 export {
     W, t, logError, fcIo, manualMode, mspCall, loadLogicConditions, readLogicConditionsPlain, writeLogicConditionSlots, putServoRules, sendServoRules,
     writeMotorRule, writeServoConfigs, savedEntry, saveBuild, generateForFc, motorPlanFor,
-    render, box, button, helpIcon, redoButton, abortButton, selectRow, toggleRow, options, noteP, warningP, errorP, errorHtml, cliBlock, rebootHtml, isPosed, problemText,
+    render, box, button, helpIcon, redoButton, abortButton, spoilerWarnings, compensationNotes, selectRow, toggleRow, options, noteP, warningP, errorP, errorHtml, cliBlock, rebootHtml, isPosed, problemText,
     checkTable, checkRows, surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, runChecks, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck,
     releasePose, identifyAgain, runApplied, endRun, hideView, rebootFc,

@@ -154,7 +154,7 @@ test('control: between the click and the position nothing is reached', async () 
 test('apply page: every confirmation is an original switch', () => {
     const toggleRow = cut(wizard, 'function toggleRow(attr, key, checked, label, help) {', { helpIcon: () => '' });
     const html = cutLoose(page, 'function contentApply() {', { W: { mixer: { servos: [], rules: [] }, vtol: { hover: { rules: [] }, accepted: { swapped: true } }, lcWrites: [] }, t, toggleRow,
-        confirmations: () => [{ key: 'experimental', text: 'one' }, { key: 'swapped', text: 'two' }], canApply: () => false, noteP: () => '', button: () => '', abortButton: () => '', cliBlock: () => '', motorTable: () => '',
+        confirmations: () => [{ key: 'experimental', text: 'one' }, { key: 'swapped', text: 'two' }], canApply: () => false, noteP: () => '', button: () => '', abortButton: () => '', compensationNotes: () => '', cliBlock: () => '', motorTable: () => '',
         switchNotes: () => '', transitionNotes: () => '', profileLines: () => [], servoLines: () => [], logicLines: () => [], sharedLines: () => [], finalProfiles: () => [], forThisFc: (p) => p, withTimers: (p) => p, runServoConfigs: () => [] })();
     assert.deepEqual([...html.matchAll(/<input type="checkbox" class="toggle" id="[\w-]+" data-accept="(\w+)" (checked)?>/g)].map((m) => [m[1], !!m[2]]), [['experimental', false], ['swapped', true]]);
     assert.match(html, /<span>one<\/span>[\s\S]*<span>two<\/span>/);

@@ -142,11 +142,12 @@ function oursOn(channel) {
 const withProfiles = (state, ...platforms) => ({ ...state, profiles: platforms.map((platform_type) => ({ settings: { platform_type } })) });
 
 // The apply page for what the FC holds now and the backup of the run
-function applyPage(now, backup, { language = 'en', preset = 38, problems = [], accepted = {}, autotransition = true, profiles = Array(2).fill({ settings: {}, motorRules: [], servoRules: [] }), airspeeds = [0, 0], timers = {}, tilt = {}, tilts } = {}) {
+function applyPage(now, backup, { language = 'en', preset = 38, problems = [], accepted = {}, autotransition = true, profiles = Array(2).fill({ settings: {}, motorRules: [], servoRules: [] }), airspeeds = [0, 0], timers = {}, tilt = {}, tilts, lc = null, compensation = { kept: [], dropped: [], lost: [] } } = {}) {
     const build = startBuild(null, preset);
     const motors = LAYOUTS[build.vtol.layout].motors.map((m) => ({ ...m, tilt: tilt[m.id] ?? m.tilt }));
-    const W = { build, gen: { problems, vtol: { motors } }, backup, vtol: { fc: { ...now, autotransition, airspeeds, timers }, accepted, hover: { rules: [] } }, mixer: { servos: [], rules: [] }, lcWrites: [] };
-    const env = { W, t, latestSwitch, hadAutotransition, isTailsitter, SW_LIMITS: { RC_CHANNEL_MIN: 5 }, ACCEPT: ['SPIN_NO_YAW'], problemText: (p) => p.code,
+    const W = { build, lc, gen: { build: { channels: { spoiler: 8 } }, problems, vtol: { motors } }, backup, vtol: { fc: { ...now, autotransition, airspeeds, timers }, accepted, hover: { rules: [] } },
+        mixer: { servos: [], rules: [], compensation }, lostRules: [], lcWrites: [] };
+    const env = { W, t, FC: { getServoMixInputName: (i) => `input ${i}` }, latestSwitch, hadAutotransition, isTailsitter, SW_LIMITS: { RC_CHANNEL_MIN: 5 }, ACCEPT: ['SPIN_NO_YAW'], problemText: (p) => p.code,
         noteP: (text) => `<note>${text}</note>`, warningP: (text) => `<warning>${text}</warning>`,
         profileLines, servoLines: () => [], logicLines: () => [], finalProfiles: () => profiles, runServoConfigs: () => [], motorTable: () => '',
         hasTilt: () => tilts ?? motors.some((m) => m.tilt && m.tilt !== TILT.NONE), motorName: (id) => id, TILT, VTOL_SWITCH_DEFAULTS,
@@ -157,11 +158,33 @@ function applyPage(now, backup, { language = 'en', preset = 38, problems = [], a
     for (const name of ['switchAfter', 'channelsOf', 'channelsOfSwitch', 'settingBefore', 'timerOf', 'sharedLines']) env[name] = cut(page, `const ${name} = `, env, ';\n');
     for (const name of ['forThisFc', 'withTimers']) env[name] = cut(page, `const ${name} = `, env, '\n});\n');
     env.noController = cut(page, 'function noController({ current }) {', env);
+    for (const name of ['spoilerWarnings', 'compensationNotes']) env[name] = cut(read('tabs/servoWizard.js'), `function ${name}(`, env);
     for (const name of ['confirmations', 'switchNotes', 'transitionNotes']) env[name] = cut(page, `function ${name}() {`, env);
     env.canApply = cut(page, 'const canApply = ', env, ';\n');
     return { html: cutLoose(page, 'function contentApply() {', env)(), keys: env.confirmations().map((c) => c.key), canApply: env.canApply(),
         apply: cutLoose(page, 'async function apply() {', { ...env, refusePlanErrors: () => { throw new Error('goes on'); } }) };
 }
+
+test('apply page: the pilot\'s own override of the spoiler channel is said here too', () => {
+    const { html } = applyPage(NONE, withProfiles(NONE, 0, 0), { lc: { overrides: [20], spoilerOverrides: [20], readers: [], ruleConditions: {} } });
+    assert.match(html, /<warning>servoWizardApplySpoilerOverride[^<]*<\/warning>/);
+    assert.doesNotMatch(applyPage(NONE, withProfiles(NONE, 0, 0), { lc: { overrides: [], spoilerOverrides: [], readers: [], ruleConditions: {} } }).html, /servoWizardApplySpoiler|servoWizardApplyOverrides/);
+});
+
+test('apply page: a condition the pilot gave its own activator is named, failsafe does not switch it off', () => {
+    const of = (ungated) => applyPage(NONE, withProfiles(NONE, 0, 0), { lc: { ungated, overrides: [], spoilerOverrides: [], readers: [], ruleConditions: {} } }).html;
+    assert.match(of([0, 7]), /<warning>servoWizardApplyLogicNoFailsafe 0, 7<\/warning>/);
+    assert.doesNotMatch(of([]), /servoWizardApplyLogicNoFailsafe/);
+});
+
+test('apply page: what became of the butterfly rules on the tail is said here too', () => {
+    const own = { target: 5, input: 29, rate: -7, condition: 3 };
+    const lc = { overrides: [], spoilerOverrides: [], readers: [], ruleConditions: { butterfly: 3 } };
+    const of = (compensation) => applyPage(NONE, withProfiles(NONE, 0, 0), { lc, compensation }).html;
+    assert.match(of({ kept: [], dropped: [own], lost: [] }), /<note>servoWizardApplyCompensationDropped[^<]*<\/note><note>servoWizardApplyButterflyNeutral/);
+    assert.match(of({ kept: [], dropped: [], lost: [own] }), /<warning>servoWizardApplyCompensationLost[^<]*<\/warning>/);
+    assert.doesNotMatch(of({ kept: [own], dropped: [], lost: [] }), /servoWizardApplyCompensation|servoWizardApplyButterflyNeutral/);
+});
 
 test('apply page: hints instead of a channel, and of ticks for centre and profile', () => {
     const none = applyPage(NONE, withProfiles(NONE, 0, 0));
@@ -393,11 +416,14 @@ test('apply: until the first write the run continues from the provisional mixer 
     await cutLoose(page, 'async function apply() {', env)();
     assert.deepEqual(saved, [['control', null, OWN]]);
 
-    // written: what was turned off is told
+    // written: what was turned off is told, and the hover rules are stored for the next run
     const log = [];
-    await cutLoose(page, 'async function apply() {', { ...env, t, GUI: { log: (m) => log.push(m) }, runApplied: () => {}, rebootFc: () => {},
+    Object.assign(W.vtol, { tilt: {}, hover: { rules: [{ target: 1, input: 29, rate: 80, speed: 0, condition: -1 }] } });
+    let stored;
+    await cutLoose(page, 'async function apply() {', { ...env, t, GUI: { log: (m) => log.push(m) }, runApplied: (more) => { stored = more; }, rebootFc: () => {},
         writeFinalVtol: async () => ({ tuning: [], airmode: false, autotransition: true, fullPower: true }) })();
     assert.deepEqual(log, ['servoWizardVtolAutotransition', 'servoWizardVtolFullPower']);
+    assert.deepEqual(stored, { tilt: {}, hoverRules: [[1, 29, 80]] });
 });
 
 test('the room for the switch is only checked when one of ours is written back; its channel may have other modes', () => {

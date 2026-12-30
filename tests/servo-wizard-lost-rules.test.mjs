@@ -75,22 +75,36 @@ describe('which servo rules a run deletes', () => {
 });
 
 describe('the Apply page names them', () => {
-    const apply = (lostRules, compensation = {}) => cut(wizard, 'function contentApply() {', {
-        W: { mixer: { servos: [], rules: [], compensation: { kept: [], dropped: [], lost: [], ...compensation } }, lostRules, lc: null, motorSlots: 0, build: {} },
+    const notes = (lostRules, compensation = {}) => cut(wizard, 'function compensationNotes() {', {
+        W: { mixer: { compensation: { kept: [], dropped: [], lost: [], ...compensation } }, lostRules },
         FC: { getServoMixInputName: (i) => ({ [RC5]: 'RC Channel 5', [RC12]: 'RC Channel 12', [MAX]: 'Fixed Value' })[i] },
         t: (k, a = []) => `[${[k, ...a].join('|')}]`, noteP: (x) => `<note>${x}</note>`, warningP: (x) => `<warn>${x}</warn>`,
-        twinWarning: () => '', abortButton: () => '', button: () => '', cliBlock: () => '', mixerSetLines: () => [], presetFor: () => 0, WIZARD_HAS_FLAPS: false,
     })();
-    // without the last note, which is always there
-    const notes = (...args) => (apply(...args).match(/<(note|warn)>.*?<\/\1>/g) ?? []).filter((n) => !n.includes('servoWizardApplyNote')).join('');
 
     test('one line with servo, input, weight and condition; no line without such rules', () => {
-        assert.equal(notes([OWN_LC, FREE]), '<warn>[servoWizardApplyRulesLost|S1: Fixed Value -30 % (LC 20), S10: RC Channel 12 50 %]</warn>');
-        assert.equal(notes([]), '');
+        assert.equal(notes([[OWN_LC, FREE]]), '<warn>[servoWizardApplyRulesLost|S1: Fixed Value -30 % (LC 20), S10: RC Channel 12 50 %]</warn>');
+        assert.equal(notes([[]]), '');
+        assert.equal(notes([[], []]), '');
+    });
+
+    test('VTOL: with the name of the mixer profile, only the profiles that lose something', () => {
+        assert.equal(notes([[FREE], [rule(3, RC5, 20)]]),
+            '<warn>[servoWizardApplyRulesLost|[servoWizardVtolProfile_0]: S10: RC Channel 12 50 %; [servoWizardVtolProfile_1]: S3: RC Channel 5 20 %]</warn>');
+        assert.equal(notes([[], [rule(3, RC5, 20)]]), '<warn>[servoWizardApplyRulesLost|[servoWizardVtolProfile_1]: S3: RC Channel 5 20 %]</warn>');
     });
 
     test('a dropped compensation keeps its own note only', () => {
-        assert.equal(notes([], { dropped: [rule(7, MAX, -4, 5)] }), '<note>[servoWizardApplyCompensationDropped]</note>');
+        assert.equal(notes([[]], { dropped: [rule(7, MAX, -4, 5)] }), '<note>[servoWizardApplyCompensationDropped]</note>');
+    });
+
+    test('VTOL plan: each profile against its own rules, before and stored', () => {
+        const airplane = [rule(1, ROLL, 100)];
+        const hover = [rule(1, MAX, 100)];
+        const W = { backup: { profiles: [{ servoRules: [...airplane, FREE] }, { servoRules: [rule(1, MAX, 60), rule(3, RC5, 20)] }] }, vtol: {} };
+        cut(wizard, 'function takeFinal() {', { W, lostServoRules, requireLogicConditions: () => {}, problemText: String,
+            savedEntry: () => ({ result: { rules: [[1, ROLL, 100]], hoverRules: [[1, MAX, 60]], lc: [] } }),
+            planFinal: () => ({ lc: { problems: [] }, lcWrites: [], mixer: { rules: airplane, problems: [], compensation: { kept: [], dropped: [], lost: [] } }, hover: { rules: hover } }) })();
+        assert.deepEqual(W.lostRules.map(short), [[[10, RC12, 50, -1]], [[3, RC5, 20, -1]]]);
     });
 
     test('the texts are there in English and German', () => {

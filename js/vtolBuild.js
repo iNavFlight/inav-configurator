@@ -92,7 +92,8 @@ function vtolMixers(generated, assignment, opts, tilt) {
         const a = assignment[s.index - (opts.firstServo ?? 1)];
         return tilt[a.surface] ? { index: s.index, ...tiltConfig(tilt[a.surface], s.rate), tilt: true } : s;
     });
-    const hover = buildMixer({ ...generated, surfaces: hoverSurfaces(generated) }, assignment, opts);
+    // butterfly and its compensation belong to the airplane
+    const hover = buildMixer({ ...generated, surfaces: hoverSurfaces(generated) }, assignment, { ...opts, before: undefined });
     return [{ ...airplane, servos }, { ...hover, servos }];
 }
 

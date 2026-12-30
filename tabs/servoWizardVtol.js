@@ -34,7 +34,7 @@ import { motorOrderOf } from './../js/servoWizardMotors.js';
 import { hasMotorStep, toMotors } from './servoWizardMotors.js';
 import {
     W, t, logError, fcIo, manualMode, mspCall, readLogicConditionsPlain, putServoRules, sendServoRules, writeMotorRule, writeServoConfigs, savedEntry,
-    render, box, button, redoButton, abortButton, selectRow, toggleRow, options, noteP, warningP, errorHtml, cliBlock, rebootHtml, isPosed, problemText,
+    render, box, button, redoButton, abortButton, spoilerWarnings, compensationNotes, selectRow, toggleRow, options, noteP, warningP, errorHtml, cliBlock, rebootHtml, isPosed, problemText,
     checkTable, checkRows, surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, runChecks, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck,
     releasePose, identifyAgain, runApplied, endRun, hideView, rebootFc,
@@ -554,6 +554,8 @@ function contentApply() {
     ${noteP(t('servoWizardVtolProfileHint'))}
     ${switchNotes()}
     ${transitionNotes()}
+    ${W.lc ? spoilerWarnings(W.lc, W.gen.build.channels.spoiler) : ''}
+    ${compensationNotes()}
     ${confirmations().map(({ key, text }) => toggleRow('data-accept', key, !!W.vtol.accepted[key], text)).join('')}
     ${noteP(`${W.mixer.servos.length ? `${t('servoWizardVtolApplyThrows')} ` : ''}${t('servoWizardVtolApplyNote')}`)}
     <div class="servo-wizard-buttons">
@@ -586,7 +588,8 @@ async function apply() {
         await writeFailed(e);
         return;
     }
-    runApplied({ tilt: W.vtol.tilt });
+    // hoverRules: as rules for the airplane, what the next run replaces (takeFinal)
+    runApplied({ tilt: W.vtol.tilt, hoverRules: W.vtol.hover.rules.map((r) => [r.target, r.input, r.rate]) });
     rebootFc();
 }
 

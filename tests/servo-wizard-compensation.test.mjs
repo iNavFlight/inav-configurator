@@ -8,9 +8,11 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { cut, cutLoose, read } from './helpers/cut.mjs';
 import {
-    generate, buildMixer, planLogicConditions, controlChecks, skipElements, provisionalMixer, EMPTY_LOGIC_CONDITION, SW_INPUT,
+    generate, buildMixer, planLogicConditions, controlChecks, skipElements, provisionalMixer, EMPTY_LOGIC_CONDITION, SW_INPUT, startBuild,
 } from '../js/servoWizardGenerator.js';
+import { generateBuild, vtolMixers, vtolChecks } from '../js/vtolBuild.js';
 
 const { MAX, STABILIZED_PITCH: PITCH, STABILIZED_YAW: YAW, STABILIZED_ROLL: ROLL } = SW_INPUT;
 const GLIDER = { ailerons: 1, flaps: 1, butterfly: true, tail: 'conventional', drive: 'none' };
@@ -310,8 +312,10 @@ describe('what cannot be matched is reported, not lost silently', () => {
 
 describe('Apply page', () => {
     const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-    const from = tab.indexOf('function contentApply() {');
-    const source = tab.slice(from, tab.indexOf('\n}', from) + 2);
+    const source = ['function compensationNotes() {', 'function contentApply() {'].map((start) => {
+        const from = tab.indexOf(start);
+        return tab.slice(from, tab.indexOf('\n}', from) + 2);
+    }).join('\n');
     const html = (compensation, ruleConditions = {}) => {
         // input names as in js/fc.js getServoMixInputNames
         const env = { FC: { getServoMixInputName: (i) => ({ 15: 'RC Channel 9', 29: 'Fixed Value' })[i] }, t: (k, a = []) => `[${[k, ...a].join('|')}]`, noteP: (x) => `<note>${x}</note>`, warningP: (x) => `<warn>${x}</warn>`,
@@ -354,5 +358,36 @@ describe('Apply page', () => {
             assert.equal(m.servoWizardApplyNoteButterfly, undefined);
             assert.doesNotMatch(m.servoWizardButterflyHelp.message, /placeholder|Platzhalter/);
         }
+    });
+});
+
+describe('VTOL', () => {
+    test('quadplane: the pilot\'s compensation is kept in the airplane profile and its check, hover has none', () => {
+        const build = { ...startBuild(null, 45), ailerons: 1, flaps: 1, butterfly: true };
+        const g = generateBuild(build);
+        const assignment = g.surfaces.map((s) => ({ surface: s.id, measured: 1 }));
+        const elevator = g.surfaces.findIndex((s) => s.id === 'elevator') + 1;
+        assert.ok(elevator > 0);
+        const first = planLogicConditions(g.lcBuild ?? skipElements(g, []).lcBuild, empty(), null);
+        const lcs = empty();
+        first.conditions.forEach(({ index, role, ...c }) => { lcs[index] = c; });
+        const condition = first.roles.butterfly;
+        const rules = [{ target: elevator, input: PITCH, rate: -100, speed: 0, condition: -1 }, max(elevator, -7, condition)];
+        const [airplane, hover] = vtolMixers(g, assignment, { servoConfig: {}, rules, conditions: first.ruleConditions,
+            before: { conditions: lcs, trigger: first.all.find((c) => c.role === 'butterfly'), role: condition, servos: { elevator } } }, {});
+        const onTail = (m) => m.rules.filter((r) => r.target === elevator && r.input === MAX).map((r) => r.rate);
+        assert.deepEqual([onTail(airplane), onTail(hover)], [[-7], []]);
+        // the check page, from the page's own list of checks, names the elevator only with the compensation
+        const page = read('tabs/servoWizardVtol.js');
+        const moves = (surfaces) => {
+            const W = { mixer: { surfaces }, reached: 'butterfly', checks: {} };
+            const runChecks = cut(read('tabs/servoWizard.js'), 'const runChecks = ', { W, isVtol: () => true, vtolChecks, runGen: () => g }, ';\n');
+            const none = Object.fromEntries(['checkTable', 'checkRows', 'warningP', 'button', 'redoButton', 'abortButton', 'cliBlock', 'servoLines', 'runServoConfigs'].map((name) => [name, () => '']));
+            return cutLoose(page, 'function contentControl() {', { ...none, W, runChecks, t: (k, a = []) => [k, ...a].join(' '), isPosed: () => true, hasTilt: () => false,
+                surfaceById: (id) => id, surfaceName: (id) => id, dirsFor: () => [[1, 'up'], [-1, 'down']] })().match(/servoWizardVtolExpected ([^<]*)/)[1];
+        };
+        assert.match(moves(airplane.surfaces), /elevator: down/);
+        assert.doesNotMatch(moves(g.surfaces), /elevator/);
+        assert.match(page, /await showCheck\(runChecks\(\)\[0\]\.id\);/);
     });
 });
