@@ -10,7 +10,7 @@
  * INAV_ETHOS_SIM_CHILD_SCRIPT may name the bundled child script to run instead of the source.
  */
 
-import { test, describe, beforeEach, afterEach } from 'node:test';
+import { test, describe, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import * as realFs from 'node:fs/promises';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readdirSync, readFileSync, existsSync } from 'node:fs';
@@ -256,16 +256,20 @@ describe('the run', () => {
         assert.equal(instance.hasVerified('n1', 'model02.bin', 'T1'), false);
     });
 
-    test('no answer in time: killed, TIMEOUT; the child ending early: SIMULATOR; an error answer: SIMULATOR', async () => {
-        const { instance, seen } = sim({ zip, fetch: served(zip), timeoutMs: 30 });
+    test('no answer in time: killed, TIMEOUT; the child ending early: SIMULATOR; an error answer: SIMULATOR', async (t) => {
+        // The clock only moves here, and only once the child has its request: no race with the speed of the machine
+        mock.timers.enable({ apis: ['setTimeout'] });
+        t.after(() => mock.timers.reset());
+        const killed = [];
+        const { instance, seen } = sim({ zip, fetch: served(zip), timeoutMs: 30, answer: () => {
+            [29, 1].forEach((ms) => { mock.timers.tick(ms); killed.push([...seen.forks[0].child.killed]); });
+        } });
         await instance.download('T1');
         assert.equal((await instance.makeModel(request)).code, 'TIMEOUT');
-        assert.deepEqual(seen.forks[0].child.killed, ['SIGKILL']);
-        const early = sim({ zip, fetch: served(zip), answer: () => undefined });
+        assert.deepEqual(killed, [[], ['SIGKILL']]);
+        const early = sim({ zip, fetch: served(zip), answer: () => { early.seen.forks[0].child.emit('exit', 1, null); } });
         await early.instance.download('T1');
-        const running = early.instance.makeModel(request);
-        setTimeout(() => early.seen.forks[0].child.emit('exit', 1, null), 10);
-        assert.equal((await running).code, 'SIMULATOR');
+        assert.equal((await early.instance.makeModel(request)).code, 'SIMULATOR');
         const error = sim({ zip, fetch: served(zip), answer: () => ({ type: 'error', message: 'abort' }) });
         await error.instance.download('T1');
         assert.deepEqual(await error.instance.makeModel(request), { ok: false, code: 'SIMULATOR', message: 'abort' });

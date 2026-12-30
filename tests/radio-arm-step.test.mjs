@@ -539,7 +539,7 @@ describe('the notice', () => {
         const take = (next) => { now = next; h.order.push('set'); };
         const scope = {
             BOX, TEMPLATES, PROFILES, armOnSlowElement, armNoticeDue, applyControl, setKnobStep, radioWizardShown: true,
-            radioWizardAssignment: () => now, setRadioWizardAssignment: take, radioWizardPlainMessage: (key) => key,
+            radioWizardAssignment: () => now, setRadioWizardAssignment: take, radioWizardPlainMessage: (key) => key, radioWizardFailed: (err) => { throw err; },
             radioWizardNotice: async (title, what) => { h.shown.push([title, what.intro]); h.order.push('notice'); }, ...extra(() => now, take, h),
         };
         await evaluate([source('radioWizardArmNotice'), ...sources.map((s) => source(s))], scope, sources[0])(...act);

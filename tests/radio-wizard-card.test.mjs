@@ -103,6 +103,13 @@ describe('search while the dialog is open', () => {
             assert.equal(rounds.length, 4);
             assert.equal(error.mock.callCount(), 1);
             watch.stop();
+            // nor does a result that cannot be shown
+            let looks = 0;
+            const broken = watchCards({ look: async () => { looks++; return 'card'; }, show: () => { throw new Error('draw'); } });
+            await settle();
+            mock.timers.tick(CARD_POLL_MS);
+            assert.deepEqual([looks, error.mock.callCount()], [2, 2]);
+            broken.stop();
         } finally {
             error.mock.restore();
             mock.timers.reset();

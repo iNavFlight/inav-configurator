@@ -152,7 +152,8 @@ describe('the video system is the one of this aircraft', () => {
     test('yes to "Save settings to radio?" takes the radio button\'s way and tells its failure under its title', async () => {
         const run = async (answer, applyRadioWizardToRadio = async () => {}) => {
             const ran = [];
-            await evaluate([source('askRadioWizardRadioToo')], {
+            await evaluate(['radioWizardFailed', 'askRadioWizardRadioToo'].map(source), {
+                radioWizardProgressDialog: { close: () => ran.push('progress closed') },
                 radioWizardPlainMessage: text, radioWizardCancelOr: (key) => key, radioWizardAsk: async () => answer, radioWizardSdText: (code) => code, console: { error() {} },
                 applyRadioWizardToRadio: async (title) => { ran.push(title); await applyRadioWizardToRadio(); },
                 radioWizardNotice: (title, o) => ran.push([title, o.error]),
@@ -161,7 +162,7 @@ describe('the video system is the one of this aircraft', () => {
         };
         assert.deepEqual(await run(true), ['Radio']);
         assert.deepEqual(await run(null), []);
-        assert.deepEqual(await run(true, async () => { throw new Error(); }), ['Radio', ['Radio', 'FAILED']]);
+        assert.deepEqual(await run(true, async () => { throw new Error(); }), ['Radio', 'progress closed', ['Radio', 'FAILED']]);
     });
 
     test('a choice is written after the modes, with the reboot; the FC\'s own value is not', async () => {
@@ -286,7 +287,7 @@ describe('the OSD layouts ALT 1-3 of a preset', () => {
             radioWizardProgress: () => ({ close() {} }), setRadioWizardSliders: () => {},
             radioWizardAsk: async (o) => { seen.push({ rows: o.rows, findings: o.findings }); return true; },
             radioWizardNotice: (_, o) => { seen.push(o); },
-            askRadioWizardRadioToo: async () => {},
+            askRadioWizardRadioToo: async () => {}, radioWizardFailed: (err) => { throw err; },
             GUI: { log() {}, tab_switch_cleanup: () => seen.push('reboot') }, console: { error() {} },
         };
         // A preset with these modes; its OSD plan as radioWizardCompute() makes it

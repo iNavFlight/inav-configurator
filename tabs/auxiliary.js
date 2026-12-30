@@ -700,6 +700,8 @@ let radioWizardVideo = null;
 let radioWizardBusy = false;
 // Open dialog about the assignment of this tab, closed when the tab is left
 let radioWizardTabDialog = null;
+// The progress dialog that is open (it has no button of its own), or null
+let radioWizardProgressDialog = null;
 // Called with the live state while the dialog of a control is open, and on every render while a model is chosen
 let radioWizardControlLive = null;
 let radioWizardLoadRefresh = null;
@@ -991,7 +993,7 @@ function readServoMixRules(done) {
         if (read) {
             done();
         }
-    });
+    }).catch(radioWizardFailed);
 }
 
 function loadRadioWizardServoChannels() {
@@ -1237,7 +1239,7 @@ function initRadioWizardRadios() {
             try {
                 await action();
             } catch (err) {
-                console.error(err);
+                radioWizardFailed(err, i18n.getMessage('auxiliaryRadioWizardRadioEdit'));
             } finally {
                 radioWizardBusy = false;
             }
@@ -1316,13 +1318,17 @@ function initRadioWizard(tab) {
     radioWizardNoPresetOnCustom();
     initRadioWizardRadios();
     $('#radio-wizard-transmitter').on('change', function () {
-        chooseRadioWizardTransmitter($(this).val());
+        chooseRadioWizardTransmitter($(this).val()).catch(function (err) {
+            radioWizardFailed(err, i18n.getMessage('auxiliaryRadioWizardTransmitter'));
+        });
     });
 
     // Filled by renderRadioWizardCustom(): Custom and the saved Custom models of this transmitter, the presets and
     // the saved preset models
     $('#radio-wizard-model').on('change', function () {
-        chooseRadioWizardModel($(this).val());
+        chooseRadioWizardModel($(this).val()).catch(function (err) {
+            radioWizardFailed(err, i18n.getMessage('auxiliaryRadioWizardModel'));
+        });
     });
     // While typing only the Model dropdown follows the name; it is stored when the field is left (change)
     $('#radio-wizard-custom-name').on('input', function () {
@@ -1364,6 +1370,10 @@ function initRadioWizard(tab) {
     const editingPositions = function () {
         return positionEditActive(radioWizardPositionEdit, radioWizardTemplateId());
     };
+    const openControlOf = function (part) {
+        const sw = controlOf(part);
+        openRadioWizardControl(sw).catch(function (err) { radioWizardFailed(err, sw); });
+    };
     const $avatar = $('.tab-auxiliary .radio-wizard-avatar');
     radioWizardAvatarDrag = createPointerDrag({
         $area: $avatar,
@@ -1388,13 +1398,13 @@ function initRadioWizard(tab) {
             if (radioWizardAvatarDrag.consumeClick() || editingPositions()) {
                 return;
             }
-            openRadioWizardControl(controlOf(this));
+            openControlOf(this);
         })
         .on('keydown', '.editable', function (e) {
             if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 if (!editingPositions()) {
-                    openRadioWizardControl(controlOf(this));
+                    openControlOf(this);
                 }
             }
         })
@@ -1462,7 +1472,7 @@ function initRadioWizard(tab) {
                 $voice.append($('<option>').val(id).text(name));
             });
             $voice.val(radioWizardState.voice || '');
-        });
+        }).catch(radioWizardFailed);
     }
     $voice.on('change', function () {
         radioWizardState.voice = $(this).val() || false;
@@ -1510,7 +1520,22 @@ function initRadioWizard(tab) {
     showOptions();
 }
 
-// One button at a time. An error on the way is told like any other end.
+// A promise nobody waits for ends here when it goes wrong: with the title of what the pilot did as a notice, without one
+// (the tab reading on its own) as a line in the log
+function radioWizardFailed(err, title) {
+    console.error(err);
+    if (title) {
+        // The progress dialog of the action has no button of its own
+        if (radioWizardProgressDialog) {
+            radioWizardProgressDialog.close();
+        }
+        radioWizardNotice(title, { error: radioWizardSdText('FAILED') });
+    } else {
+        GUI.log(radioWizardPlainMessage('auxiliaryRadioWizard') + ': ' + radioWizardSdText('FAILED'));
+    }
+}
+
+// One button at a time. An error on the way is told like any other end, and leaves no progress dialog behind.
 async function runRadioWizardAction($button, action) {
     if (radioWizardBusy || $button.hasClass('disabled')) {
         return;
@@ -1520,8 +1545,7 @@ async function runRadioWizardAction($button, action) {
     try {
         await action(title);
     } catch (err) {
-        console.error(err);
-        radioWizardNotice(title, { error: radioWizardSdText('FAILED') });
+        radioWizardFailed(err, title);
     } finally {
         radioWizardBusy = false;
     }
@@ -1531,12 +1555,17 @@ async function runRadioWizardAction($button, action) {
 async function radioWizardAsk(options, setUp) {
     const dialogHandle = radioWizardDialog(options);
     radioWizardTabDialog = dialogHandle;
-    if (setUp) {
-        setUp(dialogHandle);
+    try {
+        if (setUp) {
+            setUp(dialogHandle);
+        }
+        return await dialogHandle.closed;
+    } catch (err) {
+        dialogHandle.close();
+        throw err;
+    } finally {
+        radioWizardTabDialog = null;
     }
-    const answer = await dialogHandle.closed;
-    radioWizardTabDialog = null;
-    return answer;
 }
 
 // The buttons of a question: Cancel (null) and the main button with its locale key
@@ -1581,7 +1610,8 @@ async function radioWizardArmNotice(before) {
 
 // Something is running: no button, ends with close().
 function radioWizardProgress(title, text) {
-    return radioWizardDialog({ title: title, intro: text });
+    radioWizardProgressDialog = radioWizardDialog({ title: title, intro: text, onClose: function () { radioWizardProgressDialog = null; } });
+    return radioWizardProgressDialog;
 }
 
 // The video systems come from the FC's own osd_video_system lookup table, so names and indexes
@@ -2304,7 +2334,7 @@ function setRadioWizardCell(sw, pos, encoded) {
     radioWizardSetup.overrides[tx] = setCellOverride(TEMPLATES[tx], PROFILES[tx], radioWizardSetup.overrides[tx], sw, pos, encoded);
     saveRadioWizardSetup();
     renderRadioWizard();
-    radioWizardArmNotice(armBefore);
+    radioWizardArmNotice(armBefore).catch(radioWizardFailed);
 }
 
 // What a channel of the servo rules moves: "Spoiler (CH9)" while the Servo Wizard's plan fits the FC,
@@ -2343,7 +2373,7 @@ function setRadioWizardKnob(name, pos, value) {
         : setKnobStep(TEMPLATES[tx], radioWizardKnobs[tx], name, pos, value);
     saveRadioWizardKnobs();
     renderRadioWizard();
-    radioWizardArmNotice(armBefore);
+    radioWizardArmNotice(armBefore).catch(radioWizardFailed);
 }
 
 // "Edit Physical Switch Positions" (while on "Done", in the same button) between the front and the shoulder drawing,
@@ -2802,8 +2832,7 @@ async function askRadioWizardRadioToo(title) {
         await applyRadioWizardToRadio(title);
     } catch (err) {
         // Told under the radio's title, the save to the FC was complete
-        console.error(err);
-        radioWizardNotice(title, { error: radioWizardSdText('FAILED') });
+        radioWizardFailed(err, title);
     }
 }
 
@@ -3074,7 +3103,7 @@ async function askRadioWizardCard(title, templateId) {
                     selected = null;
                     watch.cards.again();
                 }
-            }).catch(console.error);
+            }).catch(function (err) { radioWizardFailed(err, radioWizardPlainMessage('auxiliaryRadioWizardSdSelect')); });
         });
     });
     if (answer !== 'next' || !choice.usable) {
@@ -3501,9 +3530,7 @@ function loadRadioWizardRangeLogic() {
         }
         radioWizardRangeLogic = result?.setting?.table?.values?.[result.value] || null;
         renderRadioWizard();
-    }).catch(function (err) {
-        console.error(err);
-    });
+    }).catch(radioWizardFailed);
 }
 
 // Whether INAV can arm from the throttle alone: then the button chain of a preset gets no stick commands.
@@ -3523,9 +3550,7 @@ function loadRadioWizardArming() {
             autoArm: autoArm ? autoArm.value : null,
         });
         renderRadioWizard();
-    }).catch(function (err) {
-        console.error(err);
-    });
+    }).catch(radioWizardFailed);
 }
 
 // The FC's adjustment ranges, for the in-flight tuning of a preset; only read. Taken only when all of them came.
@@ -3546,7 +3571,7 @@ function loadRadioWizardAdjustments() {
         }
         radioWizardAdjustments = list;
         renderRadioWizard();
-    });
+    }).catch(radioWizardFailed);
 }
 
 // The channel the receiver's RSSI is on, for radioWizardReservedChannels(); only read
@@ -3575,9 +3600,7 @@ function loadRadioWizardSettingChannels() {
         radioWizardSettingChannels = results.map(function (result, i) { return { name: CHANNEL_SETTINGS[i], channel: result ? result.value : 0 }; })
             .filter(function (setting) { return setting.channel >= FIRST_AUX_CHANNEL; });
         renderRadioWizard();
-    }).catch(function (err) {
-        console.error(err);
-    });
+    }).catch(radioWizardFailed);
 }
 
 // The FC's OSD layouts 0 to ALT 3 (MSP2_INAV_OSD_LAYOUTS, fc_msp.c:4851-4877); only read. OSD_NONE when the FC answers
@@ -3607,13 +3630,16 @@ async function readRadioWizardOsdLayouts() {
 
 function loadRadioWizardOsd() {
     const fc = FC.CONFIG;
-    readRadioWizardOsdLayouts().catch(function () { return null; }).then(function (current) {
+    readRadioWizardOsdLayouts().catch(function (err) {
+        radioWizardFailed(err);
+        return null;
+    }).then(function (current) {
         if (fc !== FC.CONFIG) {
             return;
         }
         radioWizardOsd = current;
         renderRadioWizard();
-    });
+    }).catch(radioWizardFailed);
 }
 
 // The OSD layouts ALT 1-3, after the adjustment ranges (js/radioWizardApply.js writeOsdLayouts())
@@ -3958,6 +3984,18 @@ function loadGliderTriggers() {
             camber: camber ? camber.channel - FIRST_AUX_CHANNEL : -1,
             butterfly: butterfly ? butterfly.channel - FIRST_AUX_CHANNEL : -1,
         };
+        renderGliderTriggers();
+        renderRadioWizard();
+    }).catch(function (err) {
+        radioWizardFailed(err);
+        if (seq !== glider.seq || !glider.shown) {
+            return;
+        }
+        // Not read, instead of being read for ever
+        glider.loading = false;
+        glider.conditions = null;
+        glider.read = null;
+        glider.model = null;
         renderGliderTriggers();
         renderRadioWizard();
     });
@@ -4412,7 +4450,7 @@ function runGliderSave(prepared, modesSave) {
         },
     }).then(function (result) {
         finishGliderSave(result, modesSave, accepted);
-    });
+    }).catch(radioWizardFailed);
 }
 
 function finishGliderSave(result, modesSave, accepted) {

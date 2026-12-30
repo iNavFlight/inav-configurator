@@ -371,6 +371,7 @@ describe('tab: what the wizard and Save say about the FC', () => {
                 readGliderConditions: async () => [], readTriggers: () => null, sameReading: () => true,
                 planTriggerWrites: () => ({ writes: [], problems: [] }), encodeLogicConditionWrite: () => [],
                 gliderText: (key) => key, gliderNotice: () => { h.dialogs++; }, renderGliderTriggers: () => {}, loadGliderTriggers: () => {},
+                radioWizardFailed: (err) => { throw err; },
             },
             'let radioWizardStoredRanges = null; let radioWizardPendingSave = null;',
             `{ click: () => (${handler})(), wizard: ${handler}, open: loadRadioWizardStoredRanges, stored: () => radioWizardStoredRanges }`,
@@ -657,7 +658,7 @@ describe('the servo rules of the FC: one read per opening of the tab', () => {
         let reads = 0;
         const answers = [];
         const mspHelper = { loadServoMixRules: (done) => { reads++; answers.push(done); } };
-        const { read, reopen } = tabFunctions(['mspAccepted', 'readServoMixRules'], { mspHelper }, 'let servoRulesRead = null;',
+        const { read, reopen } = tabFunctions(['mspAccepted', 'readServoMixRules'], { mspHelper, radioWizardFailed: (err) => { throw err; } }, 'let servoRulesRead = null;',
             '{ read: readServoMixRules, reopen: () => { servoRulesRead = null; } }');
         const got = [];
         read(() => got.push('wizard'));
@@ -703,7 +704,7 @@ describe('the settings of the FC with an RC channel', () => {
         const FC = { CONFIG: {} };
         const failed = [];
         const scope = {
-            FC, FIRST_AUX_CHANNEL: 5, renderRadioWizard: () => {}, console: { error: (err) => failed.push(err.message) },
+            FC, FIRST_AUX_CHANNEL: 5, renderRadioWizard: () => {}, radioWizardFailed: (err) => failed.push(err.message),
             mspHelper: { getSetting: async (name) => {
                 if (values[name] instanceof Error) throw values[name];
                 return name in values ? { setting: {}, value: values[name] } : null;   // null: not in this firmware

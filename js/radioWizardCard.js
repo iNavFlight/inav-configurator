@@ -55,14 +55,13 @@ export function watchCards({ look, show, intervalMs = CARD_POLL_MS }) {
     const next = async () => {
         const mine = ++round;
         clearTimeout(timer);
-        let result = null;
         try {
-            result = await look();
+            const result = await look();
+            if (mine === round && result) show(result);
         } catch (err) {
             console.error(err);
         }
         if (mine !== round) return;
-        if (result) show(result);
         timer = setTimeout(next, intervalMs);
     };
     next();
