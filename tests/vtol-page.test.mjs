@@ -456,3 +456,13 @@ test('the next run plans from the servo rules of the airplane profile: positions
     run({ servoRules: ['plain'] }, false);
     assert.deepEqual(seen, [['airplane'], ['plain']]);
 });
+
+test('help texts of the VTOL and motor pages: in English and German, and used where they belong', () => {
+    const texts = Object.fromEntries(['en', 'de'].map((l) => [l, JSON.parse(read(`locale/${l}/messages.json`))]));
+    const used = { servoWizardVtolTailHelp: 'tabs/servoWizardVtol.js', servoWizardVtolSafetyTiltHelp: 'tabs/servoWizardVtol.js',
+        servoWizardMotorsKeepHelp: 'tabs/servoWizardMotors.js', servoWizardMotorsCancelHelp: 'tabs/servoWizardMotors.js' };
+    for (const [key, file] of Object.entries(used)) {
+        for (const l of ['en', 'de']) assert.ok(texts[l][key]?.message, `${l} ${key}`);
+        assert.ok(read(file).includes(`t('${key}')`), `${file} ${key}`);
+    }
+});

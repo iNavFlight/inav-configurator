@@ -115,6 +115,8 @@ describe('safety page and step buttons', () => {
         // only the shared helpers make these buttons
         assert.equal(count(wizard, /t\('servoWizardAbortRestore'\)/g), 1);
         assert.equal(count(wizard, /t\('servoWizardRedo'\)/g), 1);
+        // on the VTOL pages too
+        assert.equal(count(read('tabs/servoWizardVtol.js'), /button\('(abort|redo)'/g), 0);
     });
 
     test('a button and its icon stay together', () => {

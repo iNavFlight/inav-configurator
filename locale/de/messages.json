@@ -8207,8 +8207,14 @@
     "servoWizardMotorsKeep": {
         "message": "Reihenfolge und Drehrichtung behalten"
     },
+    "servoWizardMotorsKeepHelp": {
+        "message": "Überspringt den Motortest. Der Wizard nutzt die Reihenfolge und Drehrichtung, die er schon hat. Er prüft nicht, ob sie stimmen. Nimm das nur, wenn du die Motoren schon ohne Propeller getestet hast."
+    },
     "servoWizardMotorsCancel": {
         "message": "Motorschritt abbrechen"
+    },
+    "servoWizardMotorsCancelHelp": {
+        "message": "Beendet nur den Motortest und verwirft, was er gefunden hat. Die zugeordneten Servos bleiben. Du kannst den Motortest neu starten. Den ganzen Wizard beendest du mit dem Abbruch-Knopf."
     },
     "servoWizardMotorsAbortRun": {
         "message": "Ganzen Lauf abbrechen und wiederherstellen"
@@ -8339,6 +8345,9 @@
     "servoWizardVtolTail": {
         "message": "Leitwerk"
     },
+    "servoWizardVtolTailHelp": {
+        "message": "Das Leitwerk, das dein Modell im Flugzeugflug hat. Der Wizard ordnet dann nur diesen Rudern Servos zu. Wähle „flying wing“, wenn die Elevons an der Fläche das übernehmen. Die Motoren stellst du damit nicht ein, das geht weiter unten. Lässt sich eine Richtung mit deiner Auswahl nicht steuern, sagt es der Wizard unten."
+    },
     "servoWizardVtolTail_conventional": {
         "message": "Höhen- und Seitenruder"
     },
@@ -8368,6 +8377,9 @@
     },
     "servoWizardVtolSafetyTilt": {
         "message": "Tilt-Servos in Mittelstellung, Motoren bei etwa 45 Grad, ±$1 µs nach beiden Seiten frei"
+    },
+    "servoWizardVtolSafetyTiltHelp": {
+        "message": "Steht der Servo in der Mitte, soll der Motor halb nach vorn und halb nach oben zeigen. Dann erreicht der Servo beide Stellungen. Der Wizard sieht das nicht und gleicht ein falsch sitzendes Servohorn nicht aus. Nimm die Propeller ab und prüfe, dass nichts die Bewegung blockiert."
     },
     "servoWizardVtolPick": {
         "message": "Nicht am Modell zu sehen, hier wählen, wenn es sich bewegt:"

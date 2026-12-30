@@ -2916,7 +2916,7 @@ export function servoWizardRunPending() {
 export {
     W, t, logError, fcIo, manualMode, mspCall, loadLogicConditions, readLogicConditionsPlain, writeLogicConditionSlots, putServoRules, sendServoRules,
     writeMotorRule, writeServoConfigs, savedEntry, saveBuild, generateForFc, motorPlanFor,
-    render, box, button, redoButton, abortButton, selectRow, toggleRow, options, noteP, warningP, errorP, errorHtml, cliBlock, rebootHtml, isPosed, problemText,
+    render, box, button, helpIcon, redoButton, abortButton, selectRow, toggleRow, options, noteP, warningP, errorP, errorHtml, cliBlock, rebootHtml, isPosed, problemText,
     checkTable, checkRows, surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, runChecks, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck,
     releasePose, identifyAgain, runApplied, endRun, hideView, rebootFc,

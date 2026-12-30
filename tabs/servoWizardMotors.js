@@ -27,7 +27,7 @@ import {
 import { SPIN } from './../js/vtolMixer.js';
 import { isTailsitter } from './../js/servoWizardGenerator.js';
 import {
-    W, t, fcIo, render, button, toggleRow, noteP, warningP, errorP, problemText, saveBuild, saveRun, generateForFc, motorPlanFor, endSession, startWatchdog,
+    W, t, fcIo, render, button, helpIcon, toggleRow, noteP, warningP, errorP, problemText, saveBuild, saveRun, generateForFc, motorPlanFor, endSession, startWatchdog,
 } from './servoWizard.js';
 
 const S = {
@@ -262,16 +262,16 @@ function locatingHtml() {
       </div>`;
 }
 
-const cancelButton = () => button('motors-cancel', t('servoWizardMotorsCancel'));
+const cancelButton = () => button('motors-cancel', t('servoWizardMotorsCancel')) + helpIcon(t('servoWizardMotorsCancelHelp'));
 
 const planError = () => W.gen.problems.some((p) => p.severity === 'error');
 
 // Next: never on while the plan has an error, in any phase (the action refuses it too: refusePlanErrors).
 // The abort of the whole run says so here, next to the button that only cancels the step.
-const nextButtons = (next) => `<div class="servo-wizard-buttons">
+const nextButtons = (next, help = '') => `<div class="servo-wizard-buttons">
       ${W.gen.servoCount ? button('redo', t('servoWizardRedo')) : ''}
       ${button('abort', t('servoWizardMotorsAbortRun'), 'modal__button--warning')}
-      ${button('to-control', next, 'modal__button--main', planError())}
+      ${button('to-control', next, 'modal__button--main', planError())}${helpIcon(help)}
     </div>`;
 
 function contentMotors() {
@@ -288,7 +288,7 @@ function contentMotors() {
               ${toggleRow('data-motors-props', 'off', S.propsOff, t('motorReorderPropsOff'))}
               <div class="servo-wizard-buttons">${button('motors-start', t('servoWizardStart'), 'modal__button--main', !S.propsOff)}
                 ${S.phase === 'error' ? cancelButton() : ''}</div>
-              ${nextButtons(t('servoWizardMotorsKeep'))}`;
+              ${nextButtons(t('servoWizardMotorsKeep'), t('servoWizardMotorsKeepHelp'))}`;
         case 'locating':
             return intro + locatingHtml();
         case 'done':

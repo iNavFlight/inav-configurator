@@ -9247,8 +9247,14 @@
     "servoWizardMotorsKeep": {
         "message": "Keep order and rotation"
     },
+    "servoWizardMotorsKeepHelp": {
+        "message": "Skips the motor test. The wizard uses the motor order and rotation it already has. It does not check whether they are right. Choose this only if you have tested the motors before, without propellers."
+    },
     "servoWizardMotorsCancel": {
         "message": "Cancel motor step"
+    },
+    "servoWizardMotorsCancelHelp": {
+        "message": "Stops only the motor test and forgets what it has found. The servos you identified stay. You can start the motor test again. To end the whole wizard, use the abort button instead."
     },
     "servoWizardMotorsAbortRun": {
         "message": "Abort the whole run and restore"
@@ -9379,6 +9385,9 @@
     "servoWizardVtolTail": {
         "message": "Tail"
     },
+    "servoWizardVtolTailHelp": {
+        "message": "The tail your model has for airplane flight. The wizard then assigns servos only to these surfaces. Choose \"flying wing\" if the elevons on the wing do the job. It does not set the motors: you do that further down. If a direction cannot be controlled with your choice, the wizard tells you below."
+    },
     "servoWizardVtolTail_conventional": {
         "message": "elevator and rudder"
     },
@@ -9408,6 +9417,9 @@
     },
     "servoWizardVtolSafetyTilt": {
         "message": "Tilt servos centered with the motors at about 45 degrees, ±$1 µs free to both sides"
+    },
+    "servoWizardVtolSafetyTiltHelp": {
+        "message": "With the servo in its middle, the motor should point halfway between forward and up. Then the servo can reach both positions. The wizard cannot see this and does not correct a servo horn that sits wrong. Take off the propellers and check that nothing blocks the movement."
     },
     "servoWizardVtolPick": {
         "message": "Not on the model, pick it here if it moves:"

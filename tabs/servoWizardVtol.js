@@ -166,7 +166,7 @@ const TAIL_NAMES = [[TAIL.CONVENTIONAL, 'servoWizardVtolTail_conventional'], [TA
     [TAIL.NO_RUDDER, 'servoWizardVtolTail_noRudder'], [TAIL.NONE, 'servoWizardVtolTail_none'], [TAIL.WING_RUDDER, 'servoWizardVtolTail_wingRudder']];
 const named = (entries) => entries.map(([value, key]) => [value, t(key)]);
 
-const tailRow = () => selectRow('tail', options(W.build.tail, named(TAIL_NAMES)), t('servoWizardVtolTail'));
+const tailRow = () => selectRow('tail', options(W.build.tail, named(TAIL_NAMES)), t('servoWizardVtolTail'), t('servoWizardVtolTailHelp'));
 
 // Control surfaces a tail sitter can do without
 function surfaceRows() {
@@ -202,7 +202,7 @@ function motorRows() {
 
 /* ---------------- safety, identify ---------------- */
 
-const tiltSafetyRow = () => (hasTilt() ? toggleRow('data-safety', 'tilt', !!W.safety.tilt, t('servoWizardVtolSafetyTilt', [W.driveOffset])) : '');
+const tiltSafetyRow = () => (hasTilt() ? toggleRow('data-safety', 'tilt', !!W.safety.tilt, t('servoWizardVtolSafetyTilt', [W.driveOffset]), t('servoWizardVtolSafetyTiltHelp')) : '');
 
 // The model shows neither the tilting motors nor the wings of an X-wing: buttons instead
 const hiddenSurfaces = () => (isVtol() ? W.gen.surfaces.filter((s) => ['motor', 'xwing'].includes(s.avatar?.zone)) : []);
