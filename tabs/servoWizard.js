@@ -1413,7 +1413,7 @@ async function restoreRunRam() {
 const abortAsks = (asked, confirmed = !!W.safety.prop) => (asked && confirmed ? null : abortFrees());
 
 async function holdAbort(freed, asked) {
-    W.stopped = true;
+    W.stopped = 'servoWizardStopped';
     await restoreRunRam();
     if (asked) throw new Error(freedText(freed));
 }
@@ -1785,7 +1785,7 @@ function contentApply() {
 function contentInterrupted() {
     const freed = abortFrees();
     const [refused] = W.backup ? motorProblems() : [];
-    return `<p>${t(W.stopped ? 'servoWizardStopped' : 'servoWizardInterrupted')} ${t('servoWizardContinueOverwrites')}</p>
+    return `<p>${t(W.stopped || 'servoWizardInterrupted')} ${t('servoWizardContinueOverwrites')}</p>
     ${isVtol() ? noteP(t('servoWizardVtolRestoreModes')) : ''}
     ${refused ? errorP(t('servoWizardContinueRefused', [problemText(refused, plain)])) : ''}
     ${freed ? warningP(freedText(freed)) + propRow() : ''}
@@ -2658,6 +2658,7 @@ const ACTIONS = {
         }
         // the backup is the run's: no way back to the build, which would take a new one
         W.resumed = true;
+        W.stopped = false;
         const page = await continueTarget();
         if (page === 'reboot') toReboot();
         else W.page = page;
@@ -2825,12 +2826,13 @@ function endRun() {
 }
 
 /*
- * Before "Abort and restore" and "Continue" write anything: a session or pose lets go of the servos,
- * always and first, so the surfaces follow the mixer again. Armed, nothing else is written: the FC
+ * Before "Abort and restore", "Continue" and leaving write anything: a session, a pose or held tilt servos
+ * let go, always and first, so the surfaces follow the mixer again. Armed, nothing else is written: the FC
  * takes a mixer in flight too, and refuses only the save.
  */
 async function freeServosDisarmed() {
     const free = W.session && W.session.pending ? await W.session.restore() : true;
+    if (isVtol()) await W.vtol.holder.release();
     await releasePose();
     if (!(await fcIo.isArmed())) return;
     const held = free ? '' : ` ${t('servoWizardRestoreMismatch', [t('servoWizardPart_servoConfig')])}`;
@@ -2896,7 +2898,7 @@ async function undoRun() {
     else if (plan.restoreBackup || plan.restoreSession) GUI.log(t('servoWizardRamRestored'));
     // Nothing was saved on the FC: no interrupted run to offer next time
     if (!W.provisionalSaved) clearRun();
-    else if (!W.applied && W.page !== 'reboot') GUI.log(t('servoWizardProvisionalStillSaved'));
+    else if (!W.applied && W.page !== 'reboot' && W.stopped !== 'servoWizardStoppedSaved') GUI.log(t('servoWizardProvisionalStillSaved'));
 }
 
 // Resolves once no action and no watchdog tick talks to the FC (or after timeoutMs)
@@ -3534,14 +3536,14 @@ export function servoWizardRunPending() {
     return !!readRun();
 }
 
-// For tabs/servoWizardVtol.js, tabs/servoWizardMotors.js and tabs/vtolSwitch.js
+// For tabs/servoWizardVtol.js, tabs/servoWizardMotors.js, tabs/vtolSwitch.js, tabs/vtolReorder.js and js/motorReorderOutputs.js
 export {
     W, t, plain, esc, logError, fcIo, manualMode, mspCall, loadLogicConditions, readLogicConditionsPlain, writeLogicConditionSlots, putServoRules, sendServoRules,
-    writeMotorRule, writeServoConfigs, savedEntry, saveBuild, generateForFc, motorPlanFor, otherMotors,
+    plainMotorRule, readMotorRulesPlain, motorPlanWrites, writeMotorRule, writeMotorRules, readBesidePage, writeServoConfigs, savedEntry, saveBuild, generateForFc, motorPlanFor, otherMotors,
     render, box, button, helpButton, redoButton, abortButton, spoilerWarnings, compensationNotes, selectRow, toggleRow, options, noteP, warningP, errorP, errorHtml, cliBlock, rebootHtml, isPosed, problemText,
     checkTable, checkRows, surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, runChecks, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck,
-    releasePose, identifyAgain, runApplied, endRun, hideView, rebootFc, withPollPaused, withTimeout, MSP_TIMEOUT_MS,
+    releasePose, freeServosDisarmed, identifyAgain, runApplied, endRun, hideView, rebootFc, withPollPaused, withTimeout, MSP_TIMEOUT_MS,
     toReboot, provisionalReady, motorsFreed, motorCount, freedText, abortAsks, writing, refuseMixedThrows, readUptime,
 };
 export default servoWizard;

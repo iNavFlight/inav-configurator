@@ -63,7 +63,7 @@ function wizard({ mixerProblems = [] } = {}) {
         ...S, W, fcIo, interval, BitHelper, FC, t: (k) => k, GUI: { log: noop }, FIRST_SERVO: 1,
         $: () => ({ toggle: noop }), logError: noop, errorText: (e) => e.message, render: noop, hideView: noop, endRun: noop, rebootFc: noop, clearRun: noop,
         saveRun: () => { if (fc.storeError) throw new Error(fc.storeError); },
-        setBusy: (on) => { W.busy = on; }, outputOff: () => false, requireMotorRules: () => {}, requireRunProfile: none, requireLogicConditions: noop, writeFinalToRam: async () => { fc.finalWrites++; }, releasePose: none,
+        setBusy: (on) => { W.busy = on; }, isVtol: () => false, outputOff: () => false, requireMotorRules: () => {}, requireRunProfile: none, requireLogicConditions: noop, writeFinalToRam: async () => { fc.finalWrites++; }, releasePose: none,
         restoreBackupToFc: async () => {
             await answered();
             if (fc.restoreError) throw new Error(fc.restoreError);

@@ -2,7 +2,8 @@
 /**
  * VTOL wizard: "Continue" after an interruption (ACTIONS.resume in tabs/servoWizard.js). A VTOL run
  * switches the mixer profiles itself (js/vtolWrite.js): its servo configs go back in either profile,
- * once, and nothing is written while armed or while the motor rules are not known.
+ * once, and nothing is written while armed or while the motor rules are not known. Held tilt servos
+ * are let go first in any case (freeServosDisarmed).
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -39,18 +40,18 @@ test('in either mixer profile: the servo configs go back once, then the reboot p
     for (const active of [0, 1]) {
         const s = interrupted({ active });
         await s.resume();
-        assert.deepEqual([s.log, s.fc.servo, s.W.page, s.W.ramDirty], [['holder', 'servo configs'], s.before, 'reboot', false], `profile ${active}`);
+        assert.deepEqual([s.log, s.fc.servo, s.W.page, s.W.ramDirty], [['holder', 'holder', 'servo configs'], s.before, 'reboot', false], `profile ${active}`);
     }
 });
 
-test('armed: nothing written, the page stays', async () => {
+test('armed: the tilt servos let go, nothing written, the page stays', async () => {
     const s = interrupted({ armed: true });
     await assert.rejects(s.resume(), { message: 'servoWizardArmed' });
-    assert.deepEqual([s.log, s.W.page], [[], 'interrupted']);
+    assert.deepEqual([s.log, s.W.page], [['holder'], 'interrupted']);
 });
 
-test('motor rules not known: refused before anything is written', async () => {
+test('motor rules not known: refused, only the tilt servos let go', async () => {
     const s = interrupted({ known: false });
     await assert.rejects(s.resume(), { message: 'MOTOR_RULES_UNKNOWN' });
-    assert.deepEqual(s.log, []);
+    assert.deepEqual(s.log, ['holder']);
 });

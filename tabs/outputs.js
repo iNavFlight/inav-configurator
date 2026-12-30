@@ -1068,7 +1068,7 @@ outputsTab.initialize = function (callback) {
 
 outputsTab.cleanup = function (callback) {
     // Stops a motor the reorder dialog may have running and removes the dialog
-    motorReorderOutputs.cleanup();
+    const saving = motorReorderOutputs.cleanup();
 
     /*
      * Leaving the tab takes the Abort button with it, so the sequence it would
@@ -1083,7 +1083,19 @@ outputsTab.cleanup = function (callback) {
         });
         return;
     }
-    if (callback) callback();
+    if (callback && saving) {
+        // no other tab may save motor rules that are written in part; no second disconnect meanwhile
+        GUI.connect_lock = true;
+        saving.then(() => {
+            GUI.connect_lock = false;
+            callback();
+        });
+    } else if (callback) {
+        callback();
+    }
 };
+
+// While true a disconnect waits for cleanup() and no profile can be changed
+outputsTab.holdsConnection = motorReorderOutputs.isSaving;
 
 export default outputsTab;

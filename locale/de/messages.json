@@ -2465,6 +2465,9 @@
     "motorReorderSaveFailed": {
         "message": "Speichern fehlgeschlagen. Schließe den Dialog, prüfe den Mixer und beginne neu."
     },
+    "motorReorderPowerOff": {
+        "message": "Speichern fehlgeschlagen, und es ist nicht sicher, welche Motorregeln der Flight Controller jetzt hat. Trenne den Flight Controller von USB und Akku, bevor du etwas speicherst oder fliegst. Verbinde dann neu und führe Motoren umbelegen noch einmal aus."
+    },
     "motorReorderReasonCheckingFirmware": {
         "message": "Prüfe, ob die Firmware das Umbelegen kann ..."
     },
@@ -2502,13 +2505,16 @@
         "message": "Speichern fehlgeschlagen. Beide Mixer-Profile sind wieder wie vorher. Schließe den Dialog und beginne neu."
     },
     "motorReorderVtolRestoreFailed": {
-        "message": "Speichern fehlgeschlagen, und der vorherige Mixer konnte noch nicht zurückgeschrieben werden. Er wird bei der nächsten Verbindung zurückgeschrieben."
+        "message": "Speichern fehlgeschlagen, und der vorherige Mixer konnte noch nicht zurückgeschrieben werden. Flieg nicht und speichere nichts. Bei der nächsten Verbindung wirst du gefragt, ob er zurückgeschrieben werden soll."
     },
     "motorReorderVtolPending": {
-        "message": "Ein abgebrochenes Umbelegen ist noch nicht rückgängig gemacht. Verbinde neu: Dann wird der Mixer von vorher zurückgeschrieben."
+        "message": "Ein abgebrochenes Umbelegen ist noch nicht rückgängig gemacht. Flieg nicht und speichere nichts. Bei der nächsten Verbindung wirst du gefragt, ob der Mixer von vorher zurückgeschrieben werden soll."
     },
     "motorReorderVtolNoId": {
         "message": "Der Flight Controller meldet keine eindeutige ID, deshalb kann keine Sicherung gehalten werden. Nichts wurde gespeichert."
+    },
+    "motorReorderVtolRecoveryConfirm": {
+        "message": "Das letzte Umbelegen der Motoren wurde abgebrochen. Den Mixer von vorher jetzt zurückschreiben?\n\nYes (Ja): Jede Änderung seitdem an Mixer, Modi, Servos und Logic Conditions wird überschrieben. Der Flight Controller startet dann neu und die Servos bewegen sich, auch Tilt-Servos. Vorher alle Propeller abnehmen.\n\nNo (Nein): Flieg nicht und speichere nichts. Bei der nächsten Verbindung wirst du wieder gefragt."
     },
     "motorReorderVtolRecovered": {
         "message": "Motoren umbelegen: Das letzte Umbelegen wurde abgebrochen. Beide Mixer-Profile und die Modi sind wieder wie vorher. Führe Motoren umbelegen noch einmal aus."
@@ -7969,6 +7975,9 @@
     },
     "servoWizardStopped": {
         "message": "Gestoppt. Der Mischer von vor dem Lauf ist noch nicht wiederhergestellt, denn der Neustart dafür braucht deine Bestätigung. Jetzt wiederherstellen oder den Lauf fortsetzen?"
+    },
+    "servoWizardStoppedSaved": {
+        "message": "Gestoppt. Der Mischer von vor dem Lauf ist schon wiederhergestellt und gespeichert, nur der Neustart fehlt: Nimm die Propeller ab, bevor der FC neu startet oder stromlos wird. Jetzt mit „Abbrechen und wiederherstellen“ neu starten oder den Lauf fortsetzen?"
     },
     "servoWizardContinueOverwrites": {
         "message": "Das Fortsetzen dieses Laufs überschreibt jede Änderung am Mischer seit Beginn des Laufs, auch im Mixer-Tab."

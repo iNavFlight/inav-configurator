@@ -7,20 +7,21 @@
 
 import MSP from './msp';
 import MSPCodes from './msp/MSPCodes';
-import mspHelper from './msp/MSPHelper';
 import GUI from './gui';
 import FC from './fc';
 import i18n from './localization';
 import { mixer, PLATFORM } from './model';
 import { getMotorPositions } from './motorPositions';
 import {
-    getReorderAvailability, reorderMotorRules, matchRulesToPositions, motorRuleWireValues,
-    motorSpinDirection,
+    getReorderAvailability, reorderMotorRules, motorSpinDirection, REORDER_REASON,
 } from './motorReorder';
 import motorReorderDialog from './motorReorderDialog';
+import { profileChanges, sameMixerFields } from './servoWizardSession';
 import { vtolReorderAvailability, vtolReorderSource } from './../tabs/vtolReorder';
+import { fcIo, motorPlanWrites, mspCall, readBesidePage, readMotorRulesPlain, writeMotorRules, writing } from './../tabs/servoWizard';
 
 let hooks = null;      // callbacks from the Outputs tab
+let saving = null;     // settles when a save under way is through or taken back
 
 function motorRules() {
     return FC.MOTOR_RULES.get();
@@ -60,52 +61,81 @@ function refreshButton() {
     }
 }
 
-function snapshotFc() {
+function snapshotFc(positionToCurrent) {
     return {
-        presetId: FC.MIXER_CONFIG.appliedMixerPreset,
-        platformType: FC.MIXER_CONFIG.platformType,
-        rules: motorRules().map(motorRuleWireValues),
+        profile: FC.CONFIG.mixer_profile,
+        mixer: { ...FC.MIXER_CONFIG },
+        rules: readMotorRulesPlain(),
+        positionToCurrent,
     };
 }
 
-function fcUnchangedSince(snapshot) {
-    const now = snapshotFc();
-    return now.presetId === snapshot.presetId && now.platformType === snapshot.platformType &&
-        JSON.stringify(now.rules) === JSON.stringify(snapshot.rules);
+// found: both mixer profiles as read now, null if another one is active than at the snapshot.
+// Motors in the other profile are none of the pilot's: the button is not offered with them.
+function fcUnchangedSince(snapshot, found) {
+    return found !== null && sameMixerFields(found.own.mixer, snapshot.mixer) &&
+        JSON.stringify(found.own.motorRules.filter(r => r.throttle)) === JSON.stringify(snapshot.rules) &&
+        !found.other.motorRules.some(r => r.throttle);
 }
 
-// Reads the mixer back first: if the preset or the rules changed on the FC while
-// the dialog was open (CLI, another tool), the clicks no longer fit.
+// key: of the message for the dialog
+const failure = (key, more) => Object.assign(new Error(i18n.getMessage(key)), { key, ...more });
+// Not known what the FC has. mixed: writing() says it in a message box too, for the dialog may be gone
+const powerOff = () => failure('motorReorderPowerOff', { mixed: true });
+
+/*
+ * The new order into the RAM of the FC, saved only once both mixer profiles read back as they
+ * have to be, disarmed. Else the old rules go back and are read back too; if that fails, or the
+ * save gets no answer (a late one still finds the complete new order), only a power cycle helps.
+ */
+async function writeReordered(snapshot, assignment, stillSaving) {
+    const connection = FC.CONFIG; // a new one makes a new object
+    const before = await readBesidePage(snapshot.profile);
+    const reordered = fcUnchangedSince(snapshot, before) ?
+        reorderMotorRules(snapshot.rules, snapshot.positionToCurrent, assignment) : null;
+    if (reordered === null) throw failure('motorReorderFcChanged');
+    if (await fcIo.isArmed()) throw failure(REORDER_REASON.ARMED);
+    if (!stillSaving()) return;
+
+    const slots = before.own.motorRules.length;
+    const write = async (rules) => {
+        const writes = motorPlanWrites({ rules, slots });
+        await writeMotorRules(writes);
+        const now = await readBesidePage(snapshot.profile);
+        if (!now || profileChanges(now, { ...before, own: { ...before.own, motorRules: writes } }).length) throw new Error('motor rules read back differently');
+    };
+    try {
+        await write(reordered);
+        if (await fcIo.isArmed()) throw failure(REORDER_REASON.ARMED);
+        if (!stillSaving()) throw new Error('dialog closed');
+    } catch (error) {
+        try {
+            if (FC.CONFIG !== connection || await fcIo.mixerProfile() !== snapshot.profile) throw error;
+            await write(before.own.motorRules);
+        } catch {
+            throw powerOff();
+        }
+        throw error.key ? error : failure('motorReorderVtolRestored');
+    }
+    await mspCall(MSPCodes.MSP_EEPROM_WRITE).catch(() => { throw powerOff(); });
+    GUI.log(i18n.getMessage('configurationEepromSaved'));
+}
+
+// As the dialog wants it: rejects with a message key
 function saveReordered(snapshot, assignment, stillSaving) {
-    return new Promise(function (resolve, reject) {
-        mspHelper.loadMixerConfig(function () {
-            mspHelper.loadMotorMixRules(function () {
-                if (!stillSaving()) {
-                    resolve();
-                    return;
-                }
-                const current = motorRules();
-                const preset = currentPreset();
-                const positionToCurrent = preset ? matchRulesToPositions(preset.motorMixer, current) : null;
-                const reordered = fcUnchangedSince(snapshot) && positionToCurrent !== null ?
-                    reorderMotorRules(current, positionToCurrent, assignment) : null;
-                if (reordered === null) {
-                    reject('motorReorderFcChanged');
-                    return;
-                }
-
-                FC.MOTOR_RULES.flush();
-                reordered.forEach(rule => FC.MOTOR_RULES.put(rule));
-
-                mspHelper.sendMotorMixer(function () {
-                    mspHelper.saveToEeprom(function () {
-                        GUI.log(i18n.getMessage('configurationEepromSaved'));
-                        resolve();
-                    });
-                });
-            });
-        });
+    return writing(() => writeReordered(snapshot, assignment, stillSaving)).catch((error) => {
+        throw error.key ?? (error.mixed ? 'motorReorderPowerOff' : 'motorReorderSaveFailed');
     });
+}
+
+// Opens the dialog; save: as motorReorderDialog.open() takes it
+function open({ save, ...source }) {
+    motorReorderDialog.open({ ...source, rerunNoteKey: 'motorReorderRerunNote', afterSave: reboot, onOpen: hooks.onOpen, onClose: hooks.onClose,
+        save(...args) {
+            const done = save(...args);
+            saving = done.catch(() => {}).then(() => { saving = null; });
+            return done;
+        } });
 }
 
 function reboot() {
@@ -136,25 +166,20 @@ function openDialog() {
         return;
     }
     if (hasTwoProfiles()) {
-        motorReorderDialog.open({ ...vtolReorderSource(), rerunNoteKey: 'motorReorderRerunNote', afterSave: reboot,
-            onOpen: hooks.onOpen, onClose: hooks.onClose });
+        open(vtolReorderSource());
         return;
     }
     const preset = currentPreset();
-    const snapshot = snapshotFc();
-    motorReorderDialog.open({
+    const snapshot = snapshotFc(result.positionToCurrent);
+    open({
         positions: getMotorPositions(preset.image),
         image: $('#motor-mixer-preview-img').attr('src'),
         saveStepKey: 'motorReorderStep4',
         explanationKey: 'motorReorderExplanation',
-        rerunNoteKey: 'motorReorderRerunNote',
         // The picture is the one the tab shows, with the propeller arrows for
         // motor_direction_inverted (props-out pictures end in _reverse).
         directions: directionsFor(result.positionToCurrent),
         save: (assignment, stillSaving) => saveReordered(snapshot, assignment, stillSaving),
-        afterSave: reboot,
-        onOpen: hooks.onOpen,
-        onClose: hooks.onClose,
     });
 }
 
@@ -186,10 +211,13 @@ motorReorderOutputs.refresh = function () {
 };
 
 motorReorderOutputs.isOpen = motorReorderDialog.isOpen;
+motorReorderOutputs.isSaving = () => !!saving;
 
+// Returns a promise while a save is under way: the tab waits with leaving until it is through
 motorReorderOutputs.cleanup = function () {
     hooks = null;
     motorReorderDialog.cleanup();
+    return saving;
 };
 
 export default motorReorderOutputs;

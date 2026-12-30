@@ -36,7 +36,7 @@ import {
     render, box, button, redoButton, abortButton, spoilerWarnings, compensationNotes, selectRow, toggleRow, options, noteP, warningP, errorHtml, cliBlock, rebootHtml, isPosed, problemText,
     checkTable, checkRows, surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, runChecks, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck,
-    releasePose, identifyAgain, runApplied, endRun, hideView, rebootFc, withPollPaused,
+    releasePose, freeServosDisarmed, identifyAgain, runApplied, endRun, hideView, rebootFc, withPollPaused,
     toReboot, provisionalReady, motorsFreed, motorCount, freedText, abortAsks, writing, refuseMixedThrows, readUptime,
 } from './servoWizard.js';
 
@@ -283,17 +283,24 @@ const forThisFc = (profiles) => profiles.map((p, i) => {
 const contentReboot = () => (W.backup ? warningP(t('servoWizardVtolContinued')) : '') + rebootHtml(t('servoWizardVtolRebootIntro', [W.gen.servoCount, W.gen.vtol.motors.length]),
     [...profileLines(forThisFc(provisionalProfiles())), 'save']);
 
-// A write went wrong. Restored: the run is over, the FC boots with its former outputs. Not
-// restored: the run stays and offers to continue or restore, now and on the next connection.
+// A write went wrong. Restored: the run is over, the FC boots with its former outputs, after
+// "Propeller removed" on the page of "Abort and restore" if motors lose theirs. Not restored:
+// the run stays and offers to continue or restore, now and on the next connection.
 async function writeFailed(e) {
     const text = reasonText(e);
     if (e.restored) {
         // the reboot that follows gives the backup's outputs back: an ESC on an output that drives a
         // motor since the last boot, and no more after it, says so; without its backup nothing was written
         const freed = W.backup?.profiles ? motorsFreed([], backupOutputs()) : null;
+        if (freed) {
+            Object.assign(W, { stopped: 'servoWizardStoppedSaved', page: 'interrupted' });
+            W.safety.prop = false;
+            try { saveRun('restore'); } catch (failed) { logError(failed); }
+            throw new Error(text);
+        }
         endRun();
         GUI.log(t('servoWizardVtolNotWritten', [text]));
-        await dialog.alert(plain('servoWizardVtolNotWritten', [text]) + (freed ? ` ${freedText(freed)}` : ''));
+        await dialog.alert(plain('servoWizardVtolNotWritten', [text]));
         hideView();
         rebootFc();
         return;
@@ -667,6 +674,7 @@ async function abort() {
     try { saveRun('restore'); } catch (e) { logError(e); }
     try {
         await endSession();
+        await freeServosDisarmed();
         await restoreServos();
     } catch (e) {
         // tilt servos still held: the page stays with the watchdog that lets them go once armed;
@@ -679,11 +687,12 @@ async function abort() {
     // "Propellers removed", ticked on that page; stopping never waits
     const asks = abortAsks(asked, confirmed);
     if (asks) {
-        W.stopped = true;
+        W.stopped ||= 'servoWizardStopped';
         W.page = 'interrupted';
         if (asked) throw new Error(freedText(asks));
         return;
     }
+    W.stopped = false; // if this fails, the FC has neither mixer complete
     await vtolTask((io) => restoreVtol(W.backup, io)).catch((e) => {
         W.page = 'interrupted';
         throw new Error(plain('servoWizardVtolRestoreFailed', [t('servoWizardAbortRestore'), reasonText(e)]));

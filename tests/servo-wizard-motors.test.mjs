@@ -786,7 +786,7 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
                 if (!store) throw new Error('quota');
                 run = { ...run, phase, provisionalBoot: W.provisionalBoot };
             };
-            const abort = cutLoose(source, 'async function abort() {', { W, endSession: async () => {}, restoreServos: async () => {
+            const abort = cutLoose(source, 'async function abort() {', { W, endSession: async () => {}, freeServosDisarmed: async () => {}, restoreServos: async () => {
                 during = run;
                 log.push('servos');
                 if (servos) throw new Error('not released');

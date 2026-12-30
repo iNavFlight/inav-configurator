@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cut, cutLoose, read } from './helpers/cut.mjs';
+import { ServoHolder } from '../js/servoDeflections.js';
+import { leavePlan } from '../js/servoWizardUi.js';
 import interval from '../js/intervals.js';
 import { stepStates, directionsFor, profileLines } from '../js/servoWizardUi.js';
 import { EMPTY_LOGIC_CONDITION, isTailsitter, startBuild } from '../js/servoWizardGenerator.js';
-import { isProvisionalMixer, resumePlan, usedRules } from '../js/servoWizardSession.js';
+import { ControlPose, isProvisionalMixer, resumePlan, sameConfig, usedRules } from '../js/servoWizardSession.js';
 import { helperChannel, planVtolSwitch, readVtolSwitch, transitionTimer, shortestTimer, VTOL_SWITCH_DEFAULTS } from '../js/vtolSwitch.js';
 import { fixedWingKind } from '../js/fixedWingTuning.js';
 import { latestSwitch, hadAutotransition, hasTransitionMotor, fitTransition, FULL_POWER, TRANSITION_RAMP, TRANSITION_TIMER_SETTING } from '../js/vtolWrite.js';
@@ -51,7 +53,7 @@ test('every text the page builds from an id exists in English and German', () =>
         ...ids('servoWizardPart', ['mixer', 'motorRules', 'servoRules', 'servoConfig', 'logicConditions', 'modes', 'profile']),
         ...ids('fixedWingKind', ['tail', 'wing', 'hover']),
         ...[...page.matchAll(/\bt\('([A-Za-z_]+)'[,)]/g)].map((m) => m[1]), // a prefix (t('x_' + id)): ids above
-        'servoWizardPage_tilt', 'servoWizardDirThrustForward', 'servoWizardDirThrustUp', 'mixerVtolOneProfile', 'mixerVtolUseWizard',
+        'servoWizardStopped', 'servoWizardStoppedSaved', 'servoWizardPage_tilt', 'servoWizardDirThrustForward', 'servoWizardDirThrustUp', 'mixerVtolOneProfile', 'mixerVtolUseWizard',
     ];
     for (const locale of ['en', 'de']) {
         const texts = JSON.parse(read(`locale/${locale}/messages.json`));
@@ -565,4 +567,41 @@ test('"Continue" after a stop: a VTOL gets its servo configs back, its backup ha
         W: { backup: { servoConfig: [], profiles: [{ servoRules: [] }, { servoRules: [] }] }, lcTouched: [] } });
     await restoreRunRam();
     assert.deepEqual(log, ['servos']);
+});
+
+test('armed: "Abort and restore" and leaving let the servos go and write nothing else', async () => {
+    const config = (middle) => ({ min: 1000, max: 2000, middle, rate: 100 });
+    // before the run; the wizard changed servo 0 since, servo 1 is held, servo 2 posed
+    const before = [config(1500), config(1510), config(1520)];
+    for (const way of ['abort']) { // LEAVE-AFTER-2862
+        const fc = { servo: [config(1600), ...structuredClone(before.slice(1))], armed: false, written: [] };
+        const log = [];
+        const fcIo = { isArmed: async () => fc.armed, readServoConfig: async () => structuredClone(fc.servo), readOutputs: async () => [1500, 1510, 1520],
+            writeServoConfig: async (i, { index, ...c }) => { fc.written.push(i); fc.servo[i] = c; } };
+        const sleep = async () => {};
+        const holder = new ServoHolder(fcIo, { sleep });
+        const pose = new ControlPose(fcIo, [{ index: 2, ...before[2] }], { sleep });
+        const W = { page: 'control', ramDirty: true, session: null, pose, provisionalSaved: true, safety: {}, backup: { servoConfig: before }, vtol: { holder } };
+        const env = { W, t, plain: t, fcIo, sameConfig, leavePlan, isVtol: () => true, stopWatchdog: () => {}, startWatchdog: () => log.push('watchdog'), saveRun: () => log.push('run kept'), clearRun: () => log.push('run gone'), logError: () => {},
+            abortAsks: () => null, GUI: { log: () => {} }, endRun: () => log.push('run gone'), hideView: () => {}, rebootFc: () => log.push('reboot'), restoreVtol: () => {}, vtolTask: async () => log.push('mixer back') };
+        for (const name of ['writeServoConfigs', 'endSession', 'releasePose', 'freeServosDisarmed', 'restoreBackupToFc']) env[name] = cutLoose(wizard, `async function ${name}(`, env);
+        env.leaveState = cutLoose(wizard, 'function leaveState(', env);
+        env.restoreServos = cutLoose(page, 'async function restoreServos(', env);
+        env.undoRun = cutLoose(wizard, 'async function undoRun(', env);
+        // the button "Back to the mixer", and what it runs
+        const leave = way === 'abort' ? cutLoose(page, 'async function abort(', env) : cutLoose(wizard.replace('leave: async', 'const leave = async'), 'const leave = async', env, '\n    }');
+
+        assert.equal(await holder.hold([{ index: 1, us: 1530 }], before), 'held');
+        await pose.show({ rules: [], servos: [] }, {});
+        assert.deepEqual([holder.held, pose.posed, fc.servo[1].rate, fc.servo[2].rate], [true, true, 0, 0]);
+        Object.assign(fc, { armed: true, written: [] });
+        await assert.rejects(leave(), { message: 'servoWizardArmed' }, way);
+        assert.deepEqual([holder.held, pose.posed, fc.servo.slice(1)], [false, false, before.slice(1)], 'they follow the sticks again');
+        assert.deepEqual([fc.written.includes(0), fc.servo[0].middle, W.ramDirty], [false, 1600, true], 'nothing else is written');
+        assert.deepEqual([W.page, log], way === 'abort' ? ['interrupted', ['run kept']] : ['control', ['watchdog']], 'a page that stays has its watchdog again');
+
+        fc.armed = false;
+        await leave();
+        assert.deepEqual([fc.servo, W.ramDirty], [before, false], 'disarmed it goes on');
+    }
 });

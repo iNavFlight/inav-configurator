@@ -38,7 +38,7 @@ function run({ layout, fc, motors, backup = null, saved = false, resumed = false
         abortButton: () => '<abort>', cliBlock: () => '', startBuildRun: () => {}, saveRun: () => {},
         // the check for profiles the Throws Wizard left mixed: servo-wizard-profile-switch.test.mjs
         readUptime: async () => 1, writing: (fn) => fn(), refuseMixedThrows: async () => {}, logError: () => {}, startWatchdog: () => {},
-        endSession: async () => {}, restoreServos: async () => log.push('tilt servos free'), vtolTask: (fn) => fn({}), reasonText: (e) => e.message,
+        endSession: async () => {}, freeServosDisarmed: async () => {}, restoreServos: async () => log.push('tilt servos free'), vtolTask: (fn) => fn({}), reasonText: (e) => e.message,
         restoreVtol: async () => log.push('restored'), writeProvisionalVtol: async () => log.push('written'), markBoot: async () => {},
         endRun: () => log.push('ended'), hideView: () => {}, GUI: { log: () => {} }, rebootFc: () => log.push('reboot'),
         dialog: { alert: async (text) => log.push(text) }, lostMotorsNote: () => '', motorPlanFor: () => ({ write: false }),
@@ -108,7 +108,7 @@ describe('"Abort and restore"', () => {
         assert.deepEqual(env.abortFrees(), { pads: ['S4'] });
         // ticked on another page: asked anew
         await env.abort();
-        assert.deepEqual([log, W.page, W.stopped, W.safety.prop], [['tilt servos free'], 'interrupted', true, false]);
+        assert.deepEqual([log, W.page, W.stopped, W.safety.prop], [['tilt servos free'], 'interrupted', 'servoWizardStopped', false]);
         await assert.rejects(env.abort(), (e) => e.message === pads('S4'));
         assert.deepEqual(log, ['tilt servos free', 'tilt servos free'], 'nothing restored without the tick');
         W.safety.prop = true;
@@ -127,10 +127,16 @@ describe('"Abort and restore"', () => {
         assert.ok(!log.includes('restored'));
     });
 
-    test('a write that failed and was restored: the reboot back says which output loses its motor', async () => {
-        const { log, env } = run({ layout: 'tiltQuad', fc: provisional('tiltQuad'), motors: 4, backup: backupOf(TRI, EMPTY), saved: true, at: 'apply' });
-        await env.writeFailed(Object.assign(new Error('x'), { restored: true }));
-        assert.deepEqual(log, ['ended', `[servoWizardVtolNotWritten|x] ${pads('S4')}`, 'reboot']);
+    test('a write that failed and was restored: a reboot back that takes a motor from an output waits for the page\'s own tick', async () => {
+        const { W, log, env } = run({ layout: 'tiltQuad', fc: provisional('tiltQuad'), motors: 4, backup: backupOf(TRI, EMPTY), saved: true, at: 'apply' });
+        await assert.rejects(env.writeFailed(Object.assign(new Error('x'), { restored: true })), { message: 'x' });
+        // the page of "Abort and restore"; the run stays for the next connection
+        assert.deepEqual([W.page, W.stopped, W.safety.prop, log], ['interrupted', 'servoWizardStoppedSaved', false, []]);
+        await assert.rejects(env.abort(), (e) => e.message === pads('S4'));
+        assert.equal(W.stopped, 'servoWizardStoppedSaved', 'its mixer is saved, only the reboot is missing');
+        W.safety.prop = true;
+        await env.abort();
+        assert.deepEqual(log.slice(-3), ['restored', 'ended', 'reboot']);
     });
 
     test('a first write that failed and was restored: the FC never booted with the build\'s motors, nothing to say', async () => {

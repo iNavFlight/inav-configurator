@@ -6,13 +6,14 @@
  * found once and written to both profiles (js/vtolWrite.js reorderVtolMotors): with only one of
  * them reordered, an output would drive another motor after the transition. Its backup stays in
  * the configurator store until the reorder is through; after a lost connection the next one
- * restores it (vtolReorderRecovery).
+ * asks to restore it (vtolReorderRecovery).
  */
 
 import MSP from './../js/msp';
 import MSPCodes from './../js/msp/MSPCodes';
 import FC from './../js/fc';
 import GUI from './../js/gui';
+import dialog from './../js/dialog';
 import i18n from './../js/localization';
 import store from './../js/store';
 import { readPerFc, writePerFc } from './../js/fcIdentity';
@@ -21,6 +22,7 @@ import { REORDER_REASON } from './../js/motorReorder';
 import { LAYOUTS, vtolMotorPositions, wiredMotors } from './../js/vtolMixer.js';
 import { isTiltLayout } from './../js/servoWizardGenerator.js';
 import { reorderVtolMotors, restoreVtol } from './../js/vtolWrite.js';
+import { plainMotorRule } from './servoWizard.js';
 import { vtolTask } from './servoWizardVtol.js';
 
 const STORE_BACKUPS = 'vtolReorderBackups';
@@ -33,10 +35,9 @@ const forget = () => writePerFc(store, STORE_BACKUPS, FC, null);
 // The layout of the VTOL preset in the active profile. The hover profile reports it too (older
 // builds: a multirotor preset), so only the profile tells which one is active.
 const layoutId = () => mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset)?.vtol;
-const plainRule = (r) => ({ throttle: r.getThrottle(), roll: r.getRoll(), pitch: r.getPitch(), yaw: r.getYaw() });
 // Layout motor of each FC motor rule (the airplane profile is active, hover is the other one):
 // after the wizard's motor step rule p is not layout motor p
-const wired = (id) => wiredMotors(id, FC.MOTOR_RULES.getInactive().map(plainRule));
+const wired = (id) => wiredMotors(id, FC.MOTOR_RULES.getInactive().map(plainMotorRule));
 
 // The motors on the frame, drawn like resources/motor_order/*.svg: arms, propellers, the direction
 // of flight for a tilt rotor
@@ -81,7 +82,7 @@ function failure(e) {
 function vtolReorderSource() {
     const id = layoutId();
     // The airplane profile is active (vtolReorderAvailability)
-    const expected = [FC.MOTOR_RULES.get(), FC.MOTOR_RULES.getInactive()].map((rules) => rules.map(plainRule));
+    const expected = [FC.MOTOR_RULES.get(), FC.MOTOR_RULES.getInactive()].map((rules) => rules.map(plainMotorRule));
     return {
         positions: wired(id).map((i) => vtolMotorPositions(id)[i]),
         image: picture(id),
@@ -98,12 +99,20 @@ function vtolReorderSource() {
 
 /*
  * On connect: what a reorder cut off left on this FC goes back to its backup, then the FC reboots,
- * because it takes the motor rules into its mixer only at boot (fc_init.c mixerConfigInit).
- * Resolves true while it reboots; never rejects.
+ * because it takes the motor rules into its mixer only at boot (fc_init.c mixerConfigInit). Servos
+ * move, so the pilot confirms first; else the backup stays and the next connection asks again.
+ * Resolves true while it reboots, or if the connection asked about is gone; never rejects.
  */
 async function vtolReorderRecovery() {
     const backup = readPerFc(store, STORE_BACKUPS, FC);
     if (!backup) return false;
+    const connection = FC.CONFIG; // a new one makes a new object
+    const confirmed = await dialog.confirm(i18n.getMessage('motorReorderVtolRecoveryConfirm'));
+    if (FC.CONFIG !== connection) return true;
+    if (!confirmed) {
+        GUI.log(i18n.getMessage('motorReorderVtolPending'));
+        return false;
+    }
     try {
         await vtolTask((io) => restoreVtol(backup, io));
     } catch (e) {

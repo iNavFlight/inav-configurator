@@ -174,7 +174,7 @@ if (inav.flight.homeDistance > 100) {
 
         // Clear button
         $('.tab-programming .clear').click(async function() {
-            // A tab switch during the non-modal dialog disposes or replaces the editor
+            // A tab switch during the dialog disposes or replaces the editor
             const editor = self.editor;
             if (await dialog.confirm('Clear editor? This cannot be undone.') && editor && self.editor === editor) {
                 editor.setValue(self.getDefaultCode());
@@ -793,7 +793,7 @@ if (inav.flight.homeDistance > 100) {
         // Confirm save
         const confirmMsg = i18n.getMessage('confirmSaveLogicConditions', [result.logicConditionCount]) ||
             `Save ${result.logicConditionCount} logic conditions to flight controller?`;
-        // The dialog is non-modal: the tab may have been left or the script edited meanwhile
+        // The tab may have been left or the script edited meanwhile
         if (!await dialog.confirm(confirmMsg) || self.editor !== editor || editor.getValue() !== code) {
             return;
         }

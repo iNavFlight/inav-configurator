@@ -2929,6 +2929,9 @@
     "motorReorderSaveFailed": {
         "message": "Saving failed. Close the dialog, check the mixer and start again."
     },
+    "motorReorderPowerOff": {
+        "message": "Saving failed, and it is not certain which motor rules the flight controller has now. Take USB and battery off the flight controller before you save anything or fly. Then connect again and run Reorder motors once more."
+    },
     "motorReorderReasonCheckingFirmware": {
         "message": "Checking whether the firmware supports reordering..."
     },
@@ -2969,16 +2972,19 @@
         "message": "Saving failed. Both mixer profiles are back as they were. Close the dialog and start again."
     },
     "motorReorderVtolRestoreFailed": {
-        "message": "Saving failed and the previous mixer could not be written back yet. It is written back on the next connection."
+        "message": "Saving failed and the previous mixer could not be written back yet. Do not fly and save nothing. The next connection asks whether to write it back."
     },
     "motorReorderVtolUnknown": {
         "message": "The motor rules on the flight controller do not match the motors of this VTOL preset. Set up the motors with the Servo Wizard."
     },
     "motorReorderVtolPending": {
-        "message": "A cut off reorder is not undone yet. Reconnect: the mixer before it is then written back."
+        "message": "A cut off reorder is not undone yet. Do not fly and save nothing. The next connection asks whether to write back the mixer from before it."
     },
     "motorReorderVtolNoId": {
         "message": "The flight controller reports no unique ID, so no backup can be kept. Nothing was saved."
+    },
+    "motorReorderVtolRecoveryConfirm": {
+        "message": "The last motor reorder was cut off. Write back the mixer from before it now?\n\nYes: every change made since then to the mixer, the modes, the servos and the logic conditions is overwritten. The flight controller then reboots and the servos move, tilt servos too. Remove all propellers first.\n\nNo: do not fly and save nothing. The next connection asks again."
     },
     "motorReorderVtolRecovered": {
         "message": "Reorder motors: the last reorder was cut off. Both mixer profiles and the modes are back as before. Run Reorder motors once more."
@@ -9009,6 +9015,9 @@
     },
     "servoWizardStopped": {
         "message": "Stopped. The mixer from before the run is not restored yet, because the reboot for it needs your confirmation. Restore it now, or continue the run?"
+    },
+    "servoWizardStoppedSaved": {
+        "message": "Stopped. The mixer from before the run is already restored and saved, only the reboot is missing: remove the propellers before any restart or power cycle. Reboot now with \"Abort and restore\", or continue the run?"
     },
     "servoWizardContinueOverwrites": {
         "message": "Continuing this run overwrites any change made to the mixer since the run began, also in the Mixer tab."
