@@ -8294,10 +8294,10 @@
         "message": "Differential thrust"
     },
     "servoWizardDiffThrustHelp": {
-        "message": "How strongly the wing motors help to steer. Right rudder makes the left motor faster and the right one slower. At part throttle and full rudder the inner motor can drop to idle. 0 % switches this off, and after Apply the mixer no longer knows the motors' sides: with two motors the wizard then takes motor 1 as the left one, with three or more this slider is locked. With the throttle closed it does nothing. Check the direction without propellers."
+        "message": "How strongly the wing motors help to steer. Right rudder makes the left motor faster and the right one slower. At part throttle and full rudder the inner motor can drop to idle. 0 % switches this off, and after Apply the mixer no longer knows the motors' sides: this slider then stays locked until you enter yaw values in the Mixer tab. With the throttle closed it does nothing. Check the direction without propellers."
     },
     "servoWizardDiffThrustLocked": {
-        "message": "The slider is locked because the wizard does not know which motor is on which side. Enter the yaw values in the Mixer tab first: opposite signs for left and right. Then open the wizard again."
+        "message": "The slider is locked because the wizard does not know which motor is on which side. Enter the yaw values in the Mixer tab first, one for the left and one for the right motor: opposite signs, with normal motor direction positive for the left motor, and choose Save and Reboot. Then open the wizard again: it takes the sides from them."
     },
     "servoWizardResult": {
         "message": "Result"

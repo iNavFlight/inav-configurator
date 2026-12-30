@@ -46,10 +46,13 @@ describe('the value the slider shows', () => {
         assert.equal(diffThrustFor({ ...TWIN, diffThrust: 55 }, [m(0.22), m(-0.22)]).percent, 55);
     });
 
-    test('three or more motors without yaw: locked, the mixer must give the sides first; two are not', () => {
+    test('motors without yaw: locked, the mixer must give the sides first', () => {
         assert.deepEqual(diffThrustFor(TWIN, [m(0), m(0), m(0), m(0)]), { percent: 0, locked: true });
         assert.deepEqual(diffThrustFor({ ...TWIN, diffThrust: 40 }, [m(0), m(0), m(0)]), { percent: 0, locked: true });
-        assert.deepEqual(diffThrustFor(TWIN, [m(0), m(0)]), { percent: 0, locked: false });
+        assert.deepEqual(diffThrustFor(TWIN, [m(0), m(0)]), { percent: 0, locked: true });
+        assert.deepEqual(diffThrustFor({ ...TWIN, diffThrust: 30 }, [m(0), m(0)]), { percent: 0, locked: true });
+        // one motor or none: new rules, their sides are the wizard's
+        for (const rules of [[], [m(0)]]) assert.equal(diffThrustFor(TWIN, rules).locked, false);
     });
 
     test('rules that steer both ways give their value in any order, also with motor_direction_inverted', () => {
@@ -76,12 +79,35 @@ describe('motor rules', () => {
         assert.deepEqual(planMotorRules({ ...TWIN, diffThrust: 40 }, [m(0.22), m(-0.22)]), { rules: [m(0.4), m(-0.4)], write: true, slots: 2 });
     });
 
-    test('0 stays 0; two motors from 0 get the value on motor 1 and 2', () => {
+    test('0 stays 0, also of two motors: their sides are not known', () => {
         const off = [m(0), m(0)];
         assert.deepEqual(planMotorRules(TWIN, off), { rules: off, write: false, slots: 0 });
-        assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 30 }, off)), [0.3, -0.3]);
-        assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 30 }, off, -1)), [-0.3, 0.3]);
+        for (const sign of [1, -1]) {
+            assert.deepEqual(planMotorRules({ ...TWIN, diffThrust: 30 }, off, sign), { rules: off, write: false, slots: 0 });
+        }
         assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 0 }, [m(0.3), m(-0.3)])), [0, 0]);
+    });
+
+    // the wizard would put the thrust on the wrong side: right rudder, left turn
+    for (const sign of [1, -1]) {
+        test(`motor 1 on the right, set to 0 % and applied: the next run at 30 % writes no yaw (sign ${sign})`, () => {
+            const first = planMotorRules({ ...TWIN, diffThrust: 0 }, [m(-0.3 * sign), m(0.3 * sign)], sign);
+            assert.deepEqual([yaws(first), first.write], [[0, 0], true]);
+            assert.deepEqual(diffThrustFor({ ...TWIN, diffThrust: 30 }, first.rules), { percent: 0, locked: true });
+            const second = planMotorRules({ ...TWIN, diffThrust: 30 }, first.rules, sign);
+            assert.deepEqual([yaws(second), second.write], [[0, 0], false]);
+            // the way out: yaw values from the Mixer tab give the sides
+            const entered = [m(-0.2 * sign), m(0.2 * sign)];
+            assert.deepEqual(diffThrustFor(TWIN, entered), { percent: 20, locked: false });
+            assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 30 }, entered, sign)), [-0.3 * sign, 0.3 * sign]);
+        });
+    }
+
+    test('new rules of an FC with one motor or none: motor 1 is the left one, at the value set', () => {
+        for (const now of [[], [m(0)]]) {
+            assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 30 }, now)), [0.3, -0.3]);
+            assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 30 }, now, -1)), [-0.3, 0.3]);
+        }
     });
 
     test('three or more motors without yaw stay as they are, whatever the build says', () => {
@@ -120,10 +146,20 @@ describe('motor rules', () => {
         assert.deepEqual(yaws(planMotorRules({ ...TWIN, diffThrust: 40 }, corrected, -1)), [0.4, -0.4]);
     });
 
-    test('rules that steer one way only are replaced by the preset rules', () => {
-        assert.deepEqual(planMotorRules(TWIN, [m(0.3), m(0.3)]), { rules: [m(0.3), m(-0.3)], write: true, slots: 2 });
-        assert.deepEqual(planMotorRules(TWIN, [m(0.3), m(0.3)], -1).rules, [m(-0.3), m(0.3)]);
-    });
+    // yaw entered for one motor only, or with the same sign: the preset rules could turn round the
+    // side the pilot entered
+    for (const [a, b] of [[0, 0.3], [-0.3, 0], [0.3, 0.3]]) {
+        test(`rules that do not steer both ways (${a} / ${b}) stay as they are, the slider is locked`, () => {
+            const rules = [m(a), m(b)];
+            for (const sign of [1, -1]) {
+                for (const diffThrust of [null, 0, 30]) {
+                    assert.deepEqual(planMotorRules({ ...TWIN, diffThrust }, rules, sign), { rules, write: false, slots: 0 });
+                }
+            }
+            assert.deepEqual(diffThrustFor(TWIN, rules), { percent: 0, locked: true });
+            assert.deepEqual(diffThrustFor({ ...TWIN, diffThrust: 30 }, rules), { percent: 0, locked: true });
+        });
+    }
 
     test('after the boot with the provisional mixer the build\'s rules already on the FC are not written again', () => {
         assert.deepEqual(planMotorRules(TWIN, [m(0.3), m(-0.3)], 1, [m(0)]), { rules: [m(0.3), m(-0.3)], write: false, slots: 0 });

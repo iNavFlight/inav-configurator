@@ -857,7 +857,7 @@ const DRIVE_NAMES = {
 };
 
 // Differential thrust of two wing motors, 0..100 %; the label shows the value while dragging.
-// state: diffThrustFor(); locked: three or more motors whose sides the mixer does not give.
+// state: diffThrustFor(); locked: motors whose sides the mixer does not give.
 function diffThrustRow({ percent, locked }) {
     const id = 'servo-wizard-diffThrust';
     const slider = inputRow(`<input type="range" id="${id}" data-field="diffThrust" value="${percent}" min="0" max="100" step="1" ${locked ? 'disabled' : ''}>`,

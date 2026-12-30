@@ -7254,10 +7254,10 @@
         "message": "Differenzschub"
     },
     "servoWizardDiffThrustHelp": {
-        "message": "So stark helfen die Motoren an der Fläche beim Lenken. Seitenruder rechts macht den linken Motor schneller und den rechten langsamer. Bei Teilgas und vollem Seitenruder kann der innere Motor bis auf Leerlauf fallen. 0 % schaltet das aus. Nach dem Anwenden kennt der Mixer die Seiten der Motoren nicht mehr: Bei zwei Motoren gilt dann Motor 1 als der linke, ab drei Motoren ist der Schieber gesperrt. Ohne Gas passiert nichts. Prüfe die Richtung ohne Propeller."
+        "message": "So stark helfen die Motoren an der Fläche beim Lenken. Seitenruder rechts macht den linken Motor schneller und den rechten langsamer. Bei Teilgas und vollem Seitenruder kann der innere Motor bis auf Leerlauf fallen. 0 % schaltet das aus. Nach dem Anwenden kennt der Mixer die Seiten der Motoren nicht mehr: Der Schieber bleibt dann gesperrt, bis du im Mixer-Tab Yaw-Werte einträgst. Ohne Gas passiert nichts. Prüfe die Richtung ohne Propeller."
     },
     "servoWizardDiffThrustLocked": {
-        "message": "Der Schieber ist gesperrt, weil der Wizard nicht weiß, welcher Motor auf welcher Seite sitzt. Trage zuerst im Mixer-Tab die Yaw-Werte ein, links und rechts mit umgekehrtem Vorzeichen. Öffne dann den Wizard neu."
+        "message": "Der Schieber ist gesperrt, weil der Wizard nicht weiß, welcher Motor auf welcher Seite sitzt. Trage zuerst im Mixer-Tab die Yaw-Werte ein, je einen für den linken und den rechten Motor, mit umgekehrtem Vorzeichen, bei normaler Motorrichtung links positiv, und wähle „Speichern und Neustarten“. Öffne dann den Wizard neu: Er übernimmt die Seiten daraus."
     },
     "servoWizardResult": {
         "message": "Ergebnis"

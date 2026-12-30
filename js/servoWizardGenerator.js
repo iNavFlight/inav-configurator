@@ -737,31 +737,24 @@ function motorRulesFor(build, sign = 1) {
     return [{ throttle: 1, roll: 0, pitch: 0, yaw: 0 }];
 }
 
-// Motor rules of two or more motors that steer like twins: yaw both ways in any order (the
-// wizard never turns round what the pilot did not touch), or no yaw at all (0 stays 0)
-function twinRulesFit(rules) {
-    const yaws = rules.map((r) => r.yaw);
-    return rules.length >= 2 && (yaws.every((y) => y === 0) || (yaws.some((y) => y > 0) && yaws.some((y) => y < 0)));
-}
+// Yaw both ways in any order: the sides of the motors as the mixer gives them. Two or more motor
+// rules without that (no yaw, one motor only, all the same sign) do not tell which motor is on which
+// side: the wizard leaves them alone, a guess would steer against the rudder with motor 1 on the right
+const twinSidesKnown = (rules) => rules.some((r) => r.yaw > 0) && rules.some((r) => r.yaw < 0);
 
 // Differential thrust of such rules, %: the outer motors' yaw weight
 const diffThrustOf = (rules) => Math.round(100 * Math.max(...rules.map((r) => Math.abs(r.yaw))));
 
-// Three or more motors without any yaw: which side each one is on is not known, so no
-// differential thrust can be set (the yaw weights in the mixer must give the sides)
-const twinSidesUnknown = (rules) => rules.length > 2 && rules.every((r) => r.yaw === 0);
-
 /*
  * Such rules set to a differential thrust of `percent`: the outer motors get it, the others the
- * same share of it as before (a middle motor stays at 0). Two motors without yaw get it as the
- * presets, motor 1 with `sign`; more motors without yaw stay as they are (twinSidesUnknown).
+ * same share of it as before (a middle motor stays at 0). Rules whose sides
+ * are not known stay as they are (twinSidesKnown).
  * 3 decimals, as the configurator reads them (MotorMixRule.fromMsp).
  */
-function withDiffThrust(rules, percent, sign = 1) {
+function withDiffThrust(rules, percent) {
+    if (!twinSidesKnown(rules)) return rules;
     const outer = Math.max(...rules.map((r) => Math.abs(r.yaw)));
-    if (outer === 0 && rules.length > 2) return rules;
-    const yaw = (r, i) => (outer > 0 ? r.yaw * percent / 100 / outer : [sign, -sign][i] * percent / 100);
-    return rules.map((r, i) => ({ ...r, yaw: Math.round(yaw(r, i) * 1000) / 1000 || 0 }));
+    return rules.map((r) => ({ ...r, yaw: Math.round(r.yaw * percent / 100 / outer * 1000) / 1000 || 0 }));
 }
 
 /*
@@ -772,10 +765,10 @@ function withDiffThrust(rules, percent, sign = 1) {
 function diffThrustFor(build, before) {
     const b = normalizeBuild(build);
     const base = usedMotorRules(before);
-    const fit = twinRulesFit(base);
-    if (fit && twinSidesUnknown(base)) return { percent: 0, locked: true };
+    const twin = base.length >= 2;
+    if (twin && !twinSidesKnown(base)) return { percent: 0, locked: true };
     if (b.diffThrust !== null) return { percent: b.diffThrust, locked: false };
-    return { percent: fit ? diffThrustOf(base) : defaultDiffThrust(b), locked: false };
+    return { percent: twin ? diffThrustOf(base) : defaultDiffThrust(b), locked: false };
 }
 
 // Motor rules as the configurator reads them back: 3 decimals (MotorMixRule.fromMsp)
@@ -798,8 +791,8 @@ const usedMotorRules = (rules) => {
  * What the wizard does with the motor rules of the current mixer profile.
  * current: the FC's motor rules of this profile [{ throttle, roll, pitch, yaw }] (used ones first).
  * Rules that already fit the build are kept, so a tuned mix survives a second run:
- * one motor for a one-motor build; for TWIN two or more motors that steer like twins
- * (twinRulesFit), set to the build's differential thrust once the pilot set one.
+ * one motor for a one-motor build; for TWIN two or more motors, set to the build's
+ * differential thrust once the pilot set one, if their sides are known (twinSidesKnown).
  * Nothing already on the FC is written again.
  * sign: -1 with motor_direction_inverted, for fresh rules only (motorRulesFor). before: the
  * motor rules before the run (backup); twins keep their sides and ratio from them (diffThrustFor).
@@ -811,9 +804,9 @@ function planMotorRules(build, current, sign = 1, before = current) {
     const base = usedMotorRules(before);
     let rules = motorRulesFor(build, sign);
     if (!rules || (rules.length === 1 && now.length === 1)) rules = now;
-    else if (rules.length === 2 && twinRulesFit(base)) {
+    else if (rules.length === 2 && base.length >= 2) {
         const thrust = normalizeBuild(build).diffThrust;
-        rules = thrust === null ? base : withDiffThrust(base, thrust, sign);
+        rules = thrust === null ? base : withDiffThrust(base, thrust);
     }
     return sameMotorRules(rules, now) ? { rules: now, write: false, slots: 0 } : { rules, write: true, slots: Math.max(now.length, rules.length) };
 }
