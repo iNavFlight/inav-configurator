@@ -49,9 +49,9 @@ outputsTab.initialize = function (callback) {
         mspHelper.loadFeatures,
         mspHelper.load3dConfig,
         mspHelper.loadMotors,
+        mspHelper.loadMixerConfig, // its counts split the rules of both mixer profiles
         mspHelper.loadMotorMixRules,
         mspHelper.loadServoMixRules,
-        mspHelper.loadMixerConfig,
         mspHelper.loadServoConfiguration,
         mspHelper.loadOutputMappingExt,
         mspHelper.loadRcData,

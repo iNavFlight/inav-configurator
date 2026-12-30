@@ -23,14 +23,14 @@ const max = (target, rate, condition = BUTTERFLY, speed = 0) => ({ target, input
 const empty = () => Array.from({ length: 64 }, () => ({ ...EMPTY_LOGIC_CONDITION }));
 
 // One run on the FC as it is: { lcs, rules, stored }; stored: what the run before saved, or null
-function run(build, { lcs = empty(), rules = [], stored = null, measured = {}, skipped = [], assignment } = {}) {
+function run(build, { lcs = empty(), rules = [], stored = null, measured = {}, skipped = [], assignment, maxRules } = {}) {
     const g = skipElements(generate(build), skipped);
     const all = generate(build).surfaces;
     const lc = planLogicConditions(g.lcBuild, lcs, stored && { lc: stored.lc, roles: stored.lcRoles });
     assert.deepEqual(lc.problems, []);
     const a = assignment || all.map((s) => (skipped.includes(s.id) ? null : { surface: s.id, measured: measured[s.id] || 1 }));
     const servoConfig = Object.fromEntries(a.map((_, i) => [i + 1, { min: 1000, max: 2000, middle: 1500, rate: 100 }]));
-    const m = buildMixer(g, a, { servoConfig, rules, conditions: lc.ruleConditions, before: { conditions: lcs,
+    const m = buildMixer(g, a, { servoConfig, rules, maxRules, conditions: lc.ruleConditions, before: { conditions: lcs,
         trigger: lc.all.find((c) => c.role === 'butterfly'), role: stored?.lcRoles?.butterfly, servos: stored?.servos } });
     const after = lcs.map((c) => ({ ...c }));
     [...lc.conditions, ...lc.clears].forEach(({ index, role, ...c }) => { after[index] = c; });
@@ -277,6 +277,9 @@ describe('what cannot be matched is reported, not lost silently', () => {
         assert.deepEqual([one.m.rules.length, told(one).kept], [36, [servo]]);
         const none = run(build(2), flown(build(2), max(servo, -7)));
         assert.deepEqual([none.m.rules.length, lostOf(none)], [36, [[servo, -7, BUTTERFLY]]]);
+        // an FC that reports 72 rules a profile has the room
+        const h7 = run(build(2), { ...flown(build(2), max(servo, -7)), maxRules: 72 });
+        assert.deepEqual([h7.m.rules.length, told(h7).kept], [37, [servo]]);
         // nothing on servo 1 (flap1L skipped, 4 rules less): one rule goes to keep the lowest servo
         const four = run(build(4), { ...flown(build(4), max(servo, -7)), skipped: ['flap1L'] });
         assert.deepEqual([four.m.rules.length, told(four).kept], [36, [servo]]);

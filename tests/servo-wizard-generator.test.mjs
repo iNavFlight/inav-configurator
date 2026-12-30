@@ -159,6 +159,12 @@ describe('Ventus 3 example', () => {
         assert.equal(g2.ok, true);
     });
 
+    test('the rule count of the FC is the limit: 40 rules fit on 40, 42 and 72, 36 without a count', () => {
+        const big = { ...VENTUS, ailerons: 4, aileronFactors: [40, 60, 80, 100], snapFlaps: true };
+        const limit = (maxRules) => generate(big, { maxRules }).problems.find((x) => x.code === 'TOO_MANY_RULES')?.limit;
+        assert.deepEqual([undefined, 39, 40, 42, 72].map(limit), [36, 39, undefined, undefined, undefined]);
+    });
+
     test('plus 3-axis gimbal and 2 free channels: 19 servos, too many', () => {
         const g = generate({ ...VENTUS, gimbal: { axes: 3, source: GIMBAL_SOURCE.HEADTRACKER }, free: ['Licht', 'Pilot'] });
         assert.equal(g.servoCount, 19);

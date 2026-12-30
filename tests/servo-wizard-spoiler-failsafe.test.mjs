@@ -583,7 +583,7 @@ describe('who reads the conditions and the rules', () => {
             const gen = generate({ ...WING, gear: true });
             const W = { gen, assignment, lcTouched: [], backup: { logicConditions: empty(), servoConfig: {}, servoRules: [] },
                 otherRules: targets.map((target) => ({ target, input: 11, rate: 100, condition: -1 })) };
-            const env = { W, FIRST_SERVO: 1, planLogicConditions, endStopServos, savedEntry: () => null, runGen: () => skipElements(gen, skipped),
+            const env = { W, FC: { SERVO_RULES: { getServoRulesCount: () => 36 } }, FIRST_SERVO: 1, planLogicConditions, endStopServos, savedEntry: () => null, runGen: () => skipElements(gen, skipped),
                 readLogicConditionsPlain: empty, logicBeforeRun: (now) => now, logicRestoreWrites: () => [], buildMixer: () => ({}) };
             return page(['planLogic', 'planFinal'], env).planFinal().lc;
         };

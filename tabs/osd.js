@@ -3823,7 +3823,7 @@ HARDWARE.update = function(callback) {
 const osdTab = {};
 osdTab.initialize = function (callback) {
 
-    mspHelper.loadServoMixRules();
+    mspHelper.loadMixerConfig(() => mspHelper.loadServoMixRules());
 
     if (GUI.active_tab !== this) {
         GUI.active_tab = this;

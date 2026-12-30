@@ -57,7 +57,7 @@ const BOX_ARM = 0;
 
 const SW_LIMITS = {
     MAX_SERVOS: 18,          // MAX_SUPPORTED_SERVOS, src/main/flight/servos.h:23
-    MAX_RULES: 36,           // MAX_SERVO_RULES per mixer profile, servos.h:150, mixer_profile.h:35
+    MAX_RULES: 36,           // per mixer profile, where the FC does not say (FC.SERVO_RULES.getServoRulesCount())
     SBUS_PROPORTIONAL: 16,   // channels 0..15; 16 and 17 are digital (on/off), io/servo_sbus.c:93-114
     RC_CHANNEL_MIN: 5,
     RC_CHANNEL_MAX: 24,      // INPUT_RC_CH24 = 49
@@ -533,11 +533,11 @@ function channelProblems(b, modeRanges) {
 }
 
 // More rules than a mixer profile holds: the problem with what would save rules
-function ruleLimitProblem(b, ruleCount) {
-    const p = { code: 'TOO_MANY_RULES', severity: 'error', count: ruleCount, limit: SW_LIMITS.MAX_RULES, suggestions: [] };
+function ruleLimitProblem(b, ruleCount, maxRules) {
+    const p = { code: 'TOO_MANY_RULES', severity: 'error', count: ruleCount, limit: maxRules, suggestions: [] };
     if (b.differential === DIFFERENTIAL.RULES && b.ailerons > 0) {
         const saved = 2 * b.ailerons;
-        p.suggestions.push({ code: 'USE_ENDPOINT_DIFFERENTIAL', saves: saved, fits: ruleCount - saved <= SW_LIMITS.MAX_RULES });
+        p.suggestions.push({ code: 'USE_ENDPOINT_DIFFERENTIAL', saves: saved, fits: ruleCount - saved <= maxRules });
     }
     if (b.gimbal.axes > 0) p.suggestions.push({ code: 'GIMBAL_OFF_FC', saves: b.gimbal.axes });
     return p;
@@ -555,6 +555,7 @@ function outputBudget(servoCount, servoOutputs, sbus) {
  * Full generation with limit check.
  * opts.servoOutputs: PWM outputs available for servos (from MSP2_INAV_OUTPUT_MAPPING),
  *                    undefined = not known yet, no output check
+ * opts.maxRules:     servo rules a mixer profile of the FC holds, undefined = SW_LIMITS.MAX_RULES
  * opts.sbus:         SBUS servo output allowed (servo_protocol SBUS_PWM)
  * opts.modeRanges:   used mode ranges [{ channel (RC channel 5..), permanentId, name }], null = could not be read
  * opts.throttleIdle: setting throttle_idle in percent, undefined = not known
@@ -570,7 +571,8 @@ function generate(build, opts = {}) {
     if (servoCount > SW_LIMITS.MAX_SERVOS) {
         problems.push({ code: 'TOO_MANY_SERVOS', severity: 'error', count: servoCount, limit: SW_LIMITS.MAX_SERVOS });
     }
-    if (ruleCount > SW_LIMITS.MAX_RULES) problems.push(ruleLimitProblem(b, ruleCount));
+    const maxRules = opts.maxRules ?? SW_LIMITS.MAX_RULES;
+    if (ruleCount > maxRules) problems.push(ruleLimitProblem(b, ruleCount, maxRules));
 
     const outputs = outputBudget(servoCount, opts.servoOutputs, opts.sbus);
     if (outputs.missing > 0) {
@@ -1100,6 +1102,7 @@ function keepCompensation(identified, rules, before, room) {
  *                    the FC's logic conditions before the run by index, trigger: this run's
  *                    butterfly condition or undefined, role: index of the last run's, servos:
  *                    servo number by surface of the last run }; default: nothing is kept or told
+ * opts.maxRules:     as for generate(), the room for that compensation
  * Returns { rules: [{ target, input, rate, speed, condition, whenInput?, whenSign? }],
  *           servos: [{ index, min, max, middle, rate, source: { min, max } }], problems,
  *           throws: opts.throws as it is after this run (throwsAfterRun),
@@ -1124,7 +1127,7 @@ function buildMixer(generated, assignment, opts = {}) {
     // rules the surfaces need, one more to keep the lowest servo (below)
     const needed = identified.reduce((n, x) => n + x.surface.rules.length, 0)
         + (identified.some((x) => x.index === firstServo && x.surface.rules.length) ? 0 : 1);
-    const compensation = keepCompensation(identified, opts.rules || [], opts.before, SW_LIMITS.MAX_RULES - needed);
+    const compensation = keepCompensation(identified, opts.rules || [], opts.before, (opts.maxRules ?? SW_LIMITS.MAX_RULES) - needed);
     identified.forEach((x) => {
         const own = compensation.kept.filter((r) => r.target === x.index).map((r) => ({ input: SW_INPUT.MAX, weight: r.rate, speed: r.speed,
             ...switchRules(generated.build).butterfly }));

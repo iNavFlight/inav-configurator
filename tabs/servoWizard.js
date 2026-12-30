@@ -795,7 +795,7 @@ function motorPlanFor(build) {
 function generateForFc(build) {
     // Servo capacity with the build's motors: two wing motors take one output more
     const motors = motorPlanFor(build).outputs;
-    return generate(build, { servoOutputs: servoOutputs(0, motors).available, sbus: W.sbus, modeRanges: W.modeRanges, throttleIdle: W.throttleIdle });
+    return generate(build, { servoOutputs: servoOutputs(0, motors).available, maxRules: FC.SERVO_RULES.getServoRulesCount(), sbus: W.sbus, modeRanges: W.modeRanges, throttleIdle: W.throttleIdle });
 }
 
 const buildIndexes = () => Array.from({ length: W.gen.servoCount }, (_, p) => FIRST_SERVO + p);
@@ -926,9 +926,10 @@ function resultRows(g, plan, errors) {
     const warnings = g.problems.filter((p) => p.severity !== 'error');
     // servo outputs after the build's motors
     const outputs = outputsText(g.outputs, servoOutputs(0, plan.outputs));
+    const maxRules = FC.SERVO_RULES.getServoRulesCount();
     return [
         valueRow(`${g.servoCount} / ${SW_LIMITS.MAX_SERVOS}`, t('servoWizardBudgetServos'), budgetState(g.servoCount <= SW_LIMITS.MAX_SERVOS)),
-        valueRow(`${g.ruleCount} / ${SW_LIMITS.MAX_RULES}`, t('servoWizardBudgetRules'), budgetState(g.ruleCount <= SW_LIMITS.MAX_RULES)),
+        valueRow(`${g.ruleCount} / ${maxRules}`, t('servoWizardBudgetRules'), budgetState(g.ruleCount <= maxRules)),
         valueRow(outputs, t('servoWizardBudgetOutputs'), budgetState(!g.outputs.missing), t('servoWizardSbusState', [W.servoProtocol || '?'])),
         servoOutputs(0).known ? '' : warningP(t('servoWizardOutputsUnknown')),
         outputRow(),
@@ -1167,7 +1168,8 @@ function planFinal() {
     const lc = planLogic(rg.lcBuild, lcBefore, spoilerServos);
     const planned = [...lc.conditions, ...lc.clears];
     const mixer = buildMixer(rg, W.assignment.slice(0, W.gen.servoCount), { servoConfig: { ...W.backup.servoConfig },
-        previous: result?.endpoints, throws: result?.throws, rules: W.backup.servoRules, conditions: lc.ruleConditions,
+        previous: result?.endpoints, throws: result?.throws, rules: W.backup.servoRules,
+        maxRules: FC.SERVO_RULES.getServoRulesCount(), conditions: lc.ruleConditions,
         before: { conditions: lcBefore, trigger: lc.all.find((c) => c.role === 'butterfly'), role: result?.lcRoles?.butterfly, servos: result?.servos } });
     return { lc, lcWrites: [...logicRestoreWrites(lcBackup, W.lcTouched, planned), ...planned], mixer };
 }
