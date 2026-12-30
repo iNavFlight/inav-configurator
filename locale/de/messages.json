@@ -7208,8 +7208,23 @@
     "servoWizardMotorRulesRewrite": {
         "message": "Der Wizard schreibt die Motorregeln neu: eine je Motor, das Yaw-Gewicht aus dem Differenzschub."
     },
+    "servoWizardMotorRulesLost": {
+        "message": "Roll- und Pitch-Gewichte fallen weg, ohne zwei Motoren an der Fläche auch Yaw: Der Wizard ändert oder entfernt diese Motorregeln, weil sie nicht zum gewählten Antrieb passen (vorher: $1)."
+    },
+    "servoWizardMotorSidesKept": {
+        "message": "Beide Motoren behalten ihre Ausgänge und ihre Seiten."
+    },
+    "servoWizardMotorRulesLeft": {
+        "message": "Der Aufbau hat keinen Motor, aber die Motorregeln bleiben auf dem FC: Das Gas steuert diese Motor-Ausgänge weiter an."
+    },
+    "servoWizardMotorRulesLeftYaw": {
+        "message": "Der Aufbau hat keinen Motor, aber die Motorregeln bleiben auf dem FC: Das Gas und das Seitenruder steuern diese Motor-Ausgänge weiter an."
+    },
     "servoWizardControlTwin": {
-        "message": "Den Differenzschub kann der Wizard hier nicht prüfen: Die Motoren laufen nur scharfgeschaltet, und der Wizard treibt nie einen Motor an. Prüfe ihn am Bench ohne Propeller: scharfgeschaltet muss Gieren rechts den linken Motor schneller machen."
+        "message": "Den Differenzschub kann der Wizard hier nicht prüfen: Die Motoren laufen nur scharfgeschaltet, und der Wizard treibt nie einen Motor an. Prüfe ihn am Bench ohne Propeller: scharfgeschaltet muss Gieren rechts den linken Motor (Motor $1) schneller machen."
+    },
+    "servoWizardControlTwinOneWay": {
+        "message": "Die Motorregeln haben Yaw-Gewichte, aber nicht in beide Richtungen. Prüfe am Bench ohne Propeller, was das Seitenruder mit den Motoren macht."
     },
     "servoWizardApplyMotors": {
         "message": "Der Motormischer wird mit $1 Motor(en) gespeichert."

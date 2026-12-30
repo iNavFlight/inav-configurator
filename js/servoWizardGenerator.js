@@ -742,6 +742,28 @@ function motorRulesFor(build, sign = 1) {
 // side: the wizard leaves them alone, a guess would steer against the rudder with motor 1 on the right
 const twinSidesKnown = (rules) => rules.some((r) => r.yaw > 0) && rules.some((r) => r.yaw < 0);
 
+// Motors on a wing only push: a roll or pitch weight is left over from a multirotor's mixer (a
+// preset picked and saved without loading its rules), and so is the yaw weight of an only motor.
+// Throttle does not matter, it may be tuned.
+const tilts = (r) => r.roll !== 0 || r.pitch !== 0;
+const pushOnly = (rules) => rules.map((r) => ({ ...r, roll: 0, pitch: 0, yaw: rules.length === 1 ? 0 : r.yaw }));
+
+/*
+ * The motor rules of the FC that stay for a build, each on its slot, or null if the wizard writes
+ * fresh ones (motorRulesFor): all of them without a drive, one for one motor, two or more for two wing
+ * motors. Leftover weights go (pushOnly), but more than two motors with roll or pitch are a
+ * multirotor's, not two wing motors. Without a drive the yaw weights of a multirotor go too: they stand
+ * for the spin of its propellers, not for a side. airplane: the mixer profile the rules are from is an airplane's;
+ * the weights of any other are none of the wizard's business.
+ */
+function keptMotorRules(build, rules, airplane = true) {
+    const { drive } = normalizeBuild(build);
+    const clean = airplane ? pushOnly(rules) : rules;
+    if (drive === DRIVE.NONE) return airplane && rules.some(tilts) ? clean.map((r) => ({ ...r, yaw: 0 })) : clean;
+    if (!isTwin(drive)) return rules.length === 1 ? clean : null;
+    return rules.length === 2 || (rules.length > 2 && sameMotorRules(clean, rules)) ? clean : null;
+}
+
 // Differential thrust of such rules, %: the outer motors' yaw weight
 const diffThrustOf = (rules) => Math.round(100 * Math.max(...rules.map((r) => Math.abs(r.yaw))));
 
@@ -761,14 +783,14 @@ function withDiffThrust(rules, percent) {
  * The Drive box's slider: { percent, locked }. percent: the build's value, else the twin rules',
  * else the preset's. before: the motor rules before the run (backup), which give sides and ratio,
  * also once the run wrote others (a slider pulled to 0 and up again gets the old ratio back).
+ * airplane: see keptMotorRules; rules that go do not count.
  */
-function diffThrustFor(build, before) {
+function diffThrustFor(build, before, airplane = true) {
     const b = normalizeBuild(build);
-    const base = usedMotorRules(before);
-    const twin = base.length >= 2;
-    if (twin && !twinSidesKnown(base)) return { percent: 0, locked: true };
+    const twin = keptMotorRules(b, usedMotorRules(before), airplane);
+    if (twin && !twinSidesKnown(twin)) return { percent: 0, locked: true };
     if (b.diffThrust !== null) return { percent: b.diffThrust, locked: false };
-    return { percent: twin ? diffThrustOf(base) : defaultDiffThrust(b), locked: false };
+    return { percent: twin ? diffThrustOf(twin) : defaultDiffThrust(b), locked: false };
 }
 
 // Motor rules as the configurator reads them back: 3 decimals (MotorMixRule.fromMsp)
@@ -793,22 +815,33 @@ const usedMotorRules = (rules) => {
  * Rules that already fit the build are kept, so a tuned mix survives a second run:
  * one motor for a one-motor build; for TWIN two or more motors, set to the build's
  * differential thrust once the pilot set one, if their sides are known (twinSidesKnown).
+ * Roll and pitch weights do not fit an airplane (keptMotorRules): the wizard takes them out, or
+ * writes fresh rules, and names those that change (lostMotorRules).
  * Nothing already on the FC is written again.
  * sign: -1 with motor_direction_inverted, for fresh rules only (motorRulesFor). before: the
  * motor rules before the run (backup); twins keep their sides and ratio from them (diffThrustFor).
  * Returns { rules: motor rules after the run, write: the wizard writes them,
  *           slots: motor rule slots it writes (0..slots-1; unused ones get throttle 0) }.
  */
-function planMotorRules(build, current, sign = 1, before = current) {
+function planMotorRules(build, current, sign = 1, before = current, airplane = true) {
+    const { drive, diffThrust } = normalizeBuild(build);
     const now = usedMotorRules(current);
-    const base = usedMotorRules(before);
-    let rules = motorRulesFor(build, sign);
-    if (!rules || (rules.length === 1 && now.length === 1)) rules = now;
-    else if (rules.length === 2 && base.length >= 2) {
-        const thrust = normalizeBuild(build).diffThrust;
-        rules = thrust === null ? base : withDiffThrust(base, thrust);
-    }
+    let rules = keptMotorRules(build, isTwin(drive) ? usedMotorRules(before) : now, airplane);
+    if (!rules) rules = motorRulesFor(build, sign);
+    else if (isTwin(drive) && diffThrust !== null) rules = withDiffThrust(rules, diffThrust);
     return sameMotorRules(rules, now) ? { rules: now, write: false, slots: 0 } : { rules, write: true, slots: Math.max(now.length, rules.length) };
+}
+
+/*
+ * The motor rules from before the run that the wizard's replace, with their motor number (1-based):
+ * [{ motor, throttle, roll, pitch, yaw }]. Of rules that stay, those that lose a weight. None if all
+ * of them have full throttle and nothing else: nothing set by hand goes then.
+ */
+function lostMotorRules(build, before, airplane = true) {
+    const base = usedMotorRules(before).map((r, i) => ({ motor: i + 1, ...r }));
+    const kept = keptMotorRules(build, usedMotorRules(before), airplane);
+    if (kept) return base.filter((r, i) => !sameMotorRule(r, kept[i]));
+    return base.every((r) => r.throttle === 1 && !r.roll && !r.pitch && !r.yaw) ? [] : base;
 }
 
 /*
@@ -1778,6 +1811,8 @@ export {
     usedMotorRules,
     planMotorRules,
     diffThrustFor,
+    lostMotorRules,
+    keptMotorRules,
     sameMotorRule,
     motorOutputCount,
 };

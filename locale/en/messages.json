@@ -8248,8 +8248,23 @@
     "servoWizardMotorRulesRewrite": {
         "message": "The wizard rewrites the motor rules: one per motor, the yaw weight from the differential thrust."
     },
+    "servoWizardMotorRulesLost": {
+        "message": "Roll and pitch weights go, and yaw too unless the build has two wing motors: the wizard changes or removes these motor rules, they do not fit the chosen drive (before: $1)."
+    },
+    "servoWizardMotorSidesKept": {
+        "message": "Both motors keep their outputs and their sides."
+    },
+    "servoWizardMotorRulesLeft": {
+        "message": "The build has no motor, but the motor rules stay on the flight controller: the throttle keeps driving these motor outputs."
+    },
+    "servoWizardMotorRulesLeftYaw": {
+        "message": "The build has no motor, but the motor rules stay on the flight controller: the throttle and the rudder keep driving these motor outputs."
+    },
     "servoWizardControlTwin": {
-        "message": "Differential thrust cannot be checked here: the motors only run when armed, and the wizard never drives a motor. Check it on the bench with the propellers removed: armed, yaw right must speed up the left motor."
+        "message": "Differential thrust cannot be checked here: the motors only run when armed, and the wizard never drives a motor. Check it on the bench with the propellers removed: armed, yaw right must speed up the left motor (motor $1)."
+    },
+    "servoWizardControlTwinOneWay": {
+        "message": "The motor rules have yaw weights, but not in both directions. Check on the bench with the propellers removed what the rudder does to the motors."
     },
     "servoWizardApplyMotors": {
         "message": "The motor mixer is saved with $1 motor(s)."

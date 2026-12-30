@@ -106,7 +106,7 @@ function wizard({ now, plan, booted = now, backup, other = [], board = 'MATEKF40
         PLATFORM: { AIRPLANE: 1 }, writeServoConfigs: async (c) => { fc.servo = copy(c); log.push('servos back'); }, backupSlots: (slots) => slots.map((index) => ({ index, ...W.backup.logicConditions[index] })),
         writeLogicConditionSlots: async (list) => { list.forEach(({ index, ...c }) => { fc.lc[index] = c; }); }, loadLogicConditions: async () => { lcRead = copy(fc.lc); }, readLogicConditionsPlain: () => lcRead,
         continueTarget: async () => 'reboot', makeBackup: () => { log.push('backup'); return { motorRules: own.readMotorRulesPlain() }; }, currentFcPlain: () => ({}), isSitl: () => !board, problemText: (p) => `${p.code} ${p.count} ${p.limit}`, readServoRulesPlain: () => G.provisionalMixer(3), saveBuild: () => {},
-        t: (k, a = []) => `[${[k, ...a].join('|')}]`, warningP: (x) => `<warn>${x}</warn>`, helpIcon: () => '',
+        t: (k, a = []) => `[${[k, ...a].join('|')}]`, warningP: (x) => `<warn>${x}</warn>`, lostMotorsNote: () => '', helpIcon: () => '',
         toggleRow: (attr, name, on) => `<toggle ${name} ${on}>`, button: (action, label, cls, disabled = false) => `<button ${action}${disabled ? ' off' : ''}>`,
         smixLines: () => [], mmixLines, mixerSetLines: () => [], presetFor: () => 0, cliBlock: (lines) => lines.join(';'),
         ...(drive ? {} : { motorPlanFor: () => ({ rules: motors(plan), write: plan !== now, slots: 12, outputs: G.motorOutputCount(motors(plan), other ?? []) }) }),
@@ -118,7 +118,7 @@ function wizard({ now, plan, booted = now, backup, other = [], board = 'MATEKF40
     const functions = ['function readMotorRulesPlain(', 'function takeMotorMixer(', 'function preflightProblems(', 'function motorPlanLines(', 'function helpButton(', 'function backupMotorCount(', 'function motorPads(', 'function motorsFreed(', 'function abortFrees(', 'function abortAsks(', 'async function holdAbort(', 'function contentReboot(', 'function contentInterrupted(',
         'async function abortAndRestore(',
         'function provisionalFrees(', 'function toReboot(', 'async function restoreRunRam(', 'function motorPlanWrites(', ...(drive ? ['function motorSign(', 'function motorPlanFor('] : [])];
-    const constants = ['const motorCount = ', 'const freedText = ', 'const bootedWithMore = ', 'const fewerMotorRules = ', 'const plainMotorRule = ', 'const motorRulesBefore = ', 'const provisionalReady = ', 'const propRow = ', 'const abortButton = '];
+    const constants = ['const motorCount = ', 'const freedText = ', 'const bootedWithMore = ', 'const fewerMotorRules = ', 'const plainMotorRule = ', 'const motorRulesBefore = ', 'const onAirplane = ', 'const provisionalReady = ', 'const propRow = ', 'const abortButton = '];
     const source = [...functions.map((s) => part(s, '\n}')), ...constants.map((s) => part(s, ';\n')),
         `const ACTIONS = { ${["    'build-next': async () => {", "    'write-provisional': async () => {", '    start: async () => {', '    resume: async () => {'].map((s) => part(s, '\n    },')).join('\n')} };`].join('\n');
     const own = new Function(...Object.keys(env), `${source}; return { ACTIONS, contentReboot, contentInterrupted, abortAndRestore, motorPlanFor, takeMotorMixer, readMotorRulesPlain, motorPlanLines };`)(...Object.values(env));

@@ -43,7 +43,7 @@ import {
     generate, buildMixer, checkAssignment, controlChecks, endStopServos, isEndStop, provisionalMixer, planLogicConditions, endpointMemory,
     radioChannelPlan, rcChannelsInRules, skipElements, skipChoices, gimbalAxisChoices, throwsMemory, differentialOf,
     normalizeBuild, DIFFERENTIAL, TAIL, isFlyingWing, SPOILER, DRIVE, GIMBAL_SOURCE, SW_LIMITS,
-    presetFor, presetAirframe, startBuild, planMotorRules, diffThrustFor, usedMotorRules, motorOutputCount, drivesFor, isTwin, isMast,
+    presetFor, presetAirframe, startBuild, planMotorRules, diffThrustFor, lostMotorRules, keptMotorRules, usedMotorRules, motorOutputCount, drivesFor, isTwin, isMast,
 } from './../js/servoWizardGenerator';
 import { renderAvatar } from './../js/servoWizardAvatar';
 import {
@@ -800,9 +800,13 @@ function motorSign() {
     return FC.MIXER_CONFIG.yawMotorDirection ? -1 : 1;
 }
 
+// The active mixer profile is an airplane's (the wizard opens on no other): only there a motor rule
+// with a roll or pitch weight is a leftover
+const onAirplane = () => FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE;
+
 // Motor plan of a build against the FC's current motor rules, and the motor outputs at boot after it
 function motorPlanFor(build) {
-    const plan = planMotorRules(build, readMotorRulesPlain(), motorSign(), motorRulesBefore());
+    const plan = planMotorRules(build, readMotorRulesPlain(), motorSign(), motorRulesBefore(), onAirplane());
     // every slot is written, so that nothing is left behind the rules
     return { ...plan, slots: plan.write ? Math.max(plan.slots, FC.MOTOR_RULES.getMotorCount()) : 0, outputs: motorOutputCount(plan.rules, W.otherMotorRules || []) };
 }
@@ -877,11 +881,29 @@ function diffThrustRow({ percent, locked }) {
     return slider + (locked ? noteP(t('servoWizardDiffThrustLocked')) : '');
 }
 
+// The motor rules that change or go away as they were before the run, named as on the Mixer tab, and what
+// becomes of the sides of two wing motors: kept, or motor 1 on the left in new rules. The check without
+// propellers is with it (twinWarning)
+function lostMotorsNote(build) {
+    const lost = lostMotorRules(build, motorRulesBefore(), onAirplane());
+    const fresh = freshTwins(build);
+    const sides = fresh ? noteP(t('servoWizardTwinNote')) : '';
+    if (!lost.length) return sides;
+    const axes = [['controlAxisThrottle', 'throttle'], ['controlAxisRoll', 'roll'], ['controlAxisPitch', 'pitch'], ['controlAxisYaw', 'yaw']];
+    const list = lost.map((r) => `M${r.motor}: ${axes.map(([key, field]) => `${t(key)} ${r[field]}`).join(', ')}`).join('; ');
+    return warningP(t('servoWizardMotorRulesLost', [list])) + (isTwin(build.drive) && !fresh ? noteP(t('servoWizardMotorSidesKept')) : sides);
+}
+
+// Two wing motors with new rules, motor 1 on the left: the rules before do not stay for them
+const freshTwins = (build) => isTwin(build.drive) && !keptMotorRules(build, motorRulesBefore(), onAirplane());
+
 // plan: motorPlanFor(b)
 function driveRows(b, plan) {
-    const motorsNow = readMotorRulesPlain().length;
-    const thrust = isTwin(b.drive) ? diffThrustFor(b, motorRulesBefore()) : null;
+    const now = readMotorRulesPlain();
+    const motorsNow = now.length;
+    const thrust = isTwin(b.drive) ? diffThrustFor(b, motorRulesBefore(), onAirplane()) : null;
     const sameCount = plan.rules.length === motorsNow;
+    const driven = plan.rules.filter((r) => r.throttle > 0);
     return [
         // only the drives that keep the mixer tab's preset (one motor or two)
         selectRow('drive', options(b.drive, drivesFor(b).map((d) => [d, t(DRIVE_NAMES[d])])),
@@ -889,7 +911,10 @@ function driveRows(b, plan) {
         isMast(b.drive) ? toggleRow('data-field', 'motorLock', b.motorLock, t('servoWizardMotorLock'), t('servoWizardMotorLockNote')) : '',
         thrust ? diffThrustRow(thrust) : '',
         plan.write && !sameCount ? warningP(t('servoWizardMotorRulesChange', [motorsNow, plan.rules.length])) : '',
-        plan.write && sameCount ? noteP(t('servoWizardMotorRulesRewrite')) : '',
+        plan.write && sameCount && isTwin(b.drive) && plan.rules.some((r, i) => r.yaw !== now[i].yaw) ? noteP(t('servoWizardMotorRulesRewrite')) : '',
+        lostMotorsNote(b),
+        b.drive === DRIVE.NONE && driven.length ? noteP(t(driven.some((r) => r.yaw) ? 'servoWizardMotorRulesLeftYaw' : 'servoWizardMotorRulesLeft')) : '',
+        freshTwins(b) ? twinWarning(b) : '',
     ].join('');
 }
 
@@ -994,6 +1019,7 @@ function contentReboot() {
     const output = (W.enableOutput ? warningP(t('servoWizardOutputOnReboot')) : '') + (freed ? warningP(freedText(freed)) : '')
         + (W.enableOutput || freed ? propRow() : '');
     return `${W.resumed ? warningP(t('servoWizardRebootMissing')) : ''}
+    ${W.resumed ? lostMotorsNote(W.build) : ''}
     <p>${t('servoWizardRebootIntro', [W.gen.servoCount])}</p>
     ${output}
     <div class="servo-wizard-buttons">
@@ -1160,6 +1186,7 @@ function contentSafety() {
     const offsets = DRIVE_OFFSETS_US.map((us) => opt(us, W.driveOffset, t('servoWizardDriveOffset_' + us))).join('');
     // Still off after the boot (the FC did not keep it): nothing would move
     return `${outputOff() ? errorP(t('servoWizardOutputStillOff')) : ''}
+    ${W.resumed && motorPlanFor(W.build).write ? lostMotorsNote(W.build) : ''}
     <p>${t('servoWizardSafetyIntro')}</p>
     ${selectRow('driveOffset', offsets, t('servoWizardDriveOffset'), t('servoWizardDriveOffsetHelp'), 'data-offset')}
     ${propRow()}
@@ -1356,7 +1383,17 @@ function contentReview() {
 }
 
 // Two motors on the wing: differential thrust is not part of the checks
-const twinWarning = () => (isTwin(W.gen.build.drive) ? warningP(t('servoWizardControlTwin')) : '');
+// Differential thrust to be checked on the bench. The left motors by the rules after the run: yaw right
+// speeds them up (motor 1 in new rules). Rules that steer one way only do not tell the sides, but the
+// rudder still changes the motors. Without yaw there is nothing to check
+function twinWarning(build = W.gen.build) {
+    if (!isTwin(build.drive)) return '';
+    const yaws = motorPlanFor(build).rules.map((r) => (r.throttle > 0 ? r.yaw * motorSign() : 0));
+    if (yaws.every((y) => !y)) return '';
+    const left = yaws.flatMap((y, i) => (y > 0 ? [i + 1] : []));
+    const known = left.length > 0 && yaws.some((y) => y < 0);
+    return warningP(known ? t('servoWizardControlTwin', [left.join(', ')]) : t('servoWizardControlTwinOneWay'));
+}
 
 // rows: [{ move, moving, label, ok, confirmed, text, locked }], move and ok: data attributes. The
 // button moves the servos, the switch next to it confirms what they did: only once they show it
@@ -1407,6 +1444,7 @@ function contentApply() {
     ${W.lc?.ungated?.length ? warningP(t('servoWizardApplyLogicNoFailsafe', [W.lc.ungated.join(', ')])) : ''}
     ${W.lc ? spoilerWarnings(W.lc, W.gen.build.channels.spoiler) : ''}
     ${W.motorSlots > 0 ? noteP(t('servoWizardApplyMotors', [motorPlanFor(W.build).rules.length])) : ''}
+    ${lostMotorsNote(W.build)}
     ${twinWarning()}
     ${dropped.length ? noteP(t('servoWizardApplyCompensationDropped')) : ''}
     ${lost.length ? warningP(t('servoWizardApplyCompensationLost', [ruleList(lost)])) : ''}

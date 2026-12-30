@@ -79,7 +79,7 @@ describe('the Apply page names them', () => {
         W: { mixer: { servos: [], rules: [], compensation: { kept: [], dropped: [], lost: [], ...compensation } }, lostRules, lc: null, motorSlots: 0, build: {} },
         FC: { getServoMixInputName: (i) => ({ [RC5]: 'RC Channel 5', [RC12]: 'RC Channel 12', [MAX]: 'Fixed Value' })[i] },
         t: (k, a = []) => `[${[k, ...a].join('|')}]`, noteP: (x) => `<note>${x}</note>`, warningP: (x) => `<warn>${x}</warn>`,
-        twinWarning: () => '', abortButton: () => '', button: () => '', cliBlock: () => '', mixerSetLines: () => [], presetFor: () => 0, WIZARD_HAS_FLAPS: false,
+        lostMotorsNote: () => '', twinWarning: () => '', abortButton: () => '', button: () => '', cliBlock: () => '', mixerSetLines: () => [], presetFor: () => 0, WIZARD_HAS_FLAPS: false,
     })();
     // without the last note, which is always there
     const notes = (...args) => (apply(...args).match(/<(note|warn)>.*?<\/\1>/g) ?? []).filter((n) => !n.includes('servoWizardApplyNote')).join('');
