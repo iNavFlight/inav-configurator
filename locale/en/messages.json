@@ -8836,6 +8836,12 @@
     "servoWizardContinueRefused": {
         "message": "This run cannot go on, only \"Abort and restore\" is left. $1"
     },
+    "servoWizardOtherMixerProfile": {
+        "message": "Another mixer profile is active, so nothing was written. Switch back to mixer profile $1 of this run and try again."
+    },
+    "servoWizardNoAirplaneProfile": {
+        "message": "The active mixer profile is not saved as an airplane, so it cannot be the one of this run, and nothing was written. Switch back to the mixer profile of this run and try again."
+    },
     "servoWizardOutputRefused": {
         "message": "The flight controller did not take the change of PWM output (feature PWM_OUTPUT_ENABLE). Nothing was saved; try again."
     },

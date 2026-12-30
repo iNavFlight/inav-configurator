@@ -47,14 +47,14 @@ function wizard({ page = 'safety', cutAt = Infinity, storeFails = false } = {}) 
         if (fc.requests++ >= cutAt) throw new Error('lost');
         return apply();
     };
-    const W = { page, build: { ailerons: 1 }, backup: copy(BACKUP), provisionalSaved: true, provisionalBoot: { uptime: 30, at: 1000 },
+    const W = { page, safety: {}, build: { ailerons: 1 }, backup: copy(BACKUP), provisionalSaved: true, provisionalBoot: { uptime: 30, at: 1000 },
         lcTouched: [], motorSlots: 0, outputEnabled: false, ramDirty: true,
         session: page === 'identify' ? { pending: true, restore: async () => request(() => { fc.ram.servo = copy(BACKUP.servoConfig); }) } : null };
     const FC = { MIXER_CONFIG: { ...fc.ram.mixer } };
     const noop = () => {};
     const env = {
         ...S, W, FC, store, t: (k) => k, GUI: { log: noop }, MSPCodes: { MSP2_INAV_MIXER: 'MIXER', MSP2_INAV_SERVO_MIXER: 'SMIX', MSP2_COMMON_MOTOR_MIXER: 'MMIX' },
-        STORE_RUN: 'servoWizardRuns', fcKey: () => 'FC-1', takeMotorMixer: noop, restoresOldMotors: () => false, logError: (e) => { fc.logged.push(e.message); },
+        STORE_RUN: 'servoWizardRuns', fcKey: () => 'FC-1', takeMotorMixer: noop, requireRunProfile: async () => {}, restoresOldMotors: () => false, logError: (e) => { fc.logged.push(e.message); },
         // storeFails: the store takes the run record before the abort, then no write any more
         writePerFc: (s, key, fcState, value) => {
             if (storeFails && s.run) return false;

@@ -140,6 +140,7 @@ const W = {
     modeRanges: null,    // used mode ranges, null = not read (loadState)
     throttleIdle: undefined,
     provisionalSaved: false,
+    mixerProfile: null,  // mixer profile the build and the backup are from, 0-based; null: a run of an earlier version (requireRunProfile)
     provisionalBoot: null, // { uptime, at } right after saving the provisional mixer (bootedSince)
     resumed: false,      // the run was continued after an interruption
     ramDirty: false,     // mixer, servo config or logic conditions written to RAM since the backup
@@ -529,6 +530,11 @@ const fcIo = {
         await mspCall(MSPCodes.MSPV2_INAV_STATUS);
         return BitHelper.bit_check(FC.CONFIG.armingFlags, ARMED_BIT);
     }),
+    // the active one, 0-based; a switch can change it at any time
+    mixerProfile: () => withPollPaused(async () => {
+        await mspCall(MSPCodes.MSPV2_INAV_STATUS);
+        return FC.CONFIG.mixer_profile;
+    }),
 };
 
 function logicConditionPayload(c) {
@@ -591,7 +597,7 @@ function servoOutputs(count, motorOutputs) {
 /* ---------------- run state (survives reboot and restart) ---------------- */
 
 function saveRun(phase) {
-    const ok = writePerFc(store, STORE_RUN, FC, { fc: fcKey(), phase, build: W.build, backup: W.backup, provisionalSaved: W.provisionalSaved,
+    const ok = writePerFc(store, STORE_RUN, FC, { fc: fcKey(), phase, build: W.build, backup: W.backup, mixerProfile: W.mixerProfile, provisionalSaved: W.provisionalSaved,
         provisionalBoot: W.provisionalBoot, lcTouched: W.lcTouched, motorSlots: W.motorSlots, outputEnabled: W.outputEnabled, date: new Date().toISOString() });
     // without the run record there is no way back after a reboot: never go on without it
     if (!ok) throw new Error(t('servoWizardNoFcId'));
@@ -778,6 +784,19 @@ const motorSlotsKnown = () => Array.isArray(W.ownMotorRules) && Array.isArray(W.
 function motorProblems() {
     if (!motorSlotsKnown()) return [{ code: 'MOTOR_RULES_UNKNOWN', severity: 'error' }];
     return motorRuleProblems(motorBuild(W.build), motorRulesBefore(), motorSign(), onAirplane(), W.otherMotorRules);
+}
+
+// Right before the run writes: MSP writes the active mixer profile, and after a change the run's rules
+// would replace those of the other one. A run record of an earlier version does not name its profile:
+// one that is no airplane's cannot be the run's
+async function requireRunProfile() {
+    const active = await fcIo.mixerProfile();
+    if (Number.isInteger(W.mixerProfile)) {
+        if (active !== W.mixerProfile) throw new Error(t('servoWizardOtherMixerProfile', [W.mixerProfile + 1]));
+        return;
+    }
+    await mspCall(MSPCodes.MSP2_INAV_MIXER);
+    if (!onAirplane()) throw new Error(t('servoWizardNoAirplaneProfile'));
 }
 
 // Before a run goes on: one of an earlier version may have started with rules that are refused now
@@ -1145,15 +1164,11 @@ async function restoreRunRam() {
 
 /*
  * "Abort and restore" stops at once, but its reboot waits for "Propeller removed" if it frees motor
- * outputs (abortFrees). asked: the page before was the one that asks.
+ * outputs (abortFrees). confirmed: ticked on the page that asks.
  */
-function abortAsks(asked) {
-    const freed = abortFrees();
-    return asked && W.safety.prop ? null : freed;
-}
+const abortAsks = (confirmed) => (confirmed ? null : abortFrees());
 
 async function holdAbort(freed, asked) {
-    W.safety.prop = false; // confirmed for something else
     W.stopped = true;
     await restoreRunRam();
     if (asked) throw new Error(freedText(freed));
@@ -1932,6 +1947,8 @@ async function loadState() {
     W.otherRules = [];
     W.ownMotorRules = null;
     W.otherMotorRules = null;
+    const mixerProfile = await fcIo.mixerProfile();
+    if (!W.backup) W.mixerProfile = mixerProfile; // else the run's
     await mspCall(MSPCodes.MSP2_INAV_MIXER);
     // PWM_OUTPUT_ENABLE (preflight): unknown if the FC does not answer
     try {
@@ -2101,6 +2118,7 @@ const ACTIONS = {
     'build-next': async () => {
         const problems = preflightProblems();
         if (problems.length) throw new Error(problemText(problems[0]));
+        await requireRunProfile();
         saveBuild(W.build);
         W.backup = makeBackup(currentFcPlain());
         const saved = readServoRulesPlain();
@@ -2124,6 +2142,7 @@ const ACTIONS = {
     'write-provisional': async () => {
         // the FC takes the rules while armed and refuses only the EEPROM write: no surface would follow the sticks
         if (await fcIo.isArmed()) throw new Error(t('servoWizardArmed'));
+        await requireRunProfile();
         requireMotorRules();
         if (!provisionalReady()) throw new Error(W.enableOutput ? t('servoWizardOutputOnReboot') : freedText(provisionalFrees()));
         W.provisionalSaved = true;
@@ -2142,6 +2161,8 @@ const ACTIONS = {
             await saveMixerConfig();
             if (plan.write) await writeMotorRules(motorPlanWrites(plan));
             await sendServoRules();
+            // the mixer profile switch may have been flipped during the writes
+            await requireRunProfile();
             await saveToEeprom();
             // Marks the boot that must follow: "continue" checks the on time against it
             W.provisionalBoot = { uptime: await readUptime(), at: Date.now() };
@@ -2157,6 +2178,7 @@ const ACTIONS = {
     },
     start: async () => {
         if (outputOff()) throw new Error(t('servoWizardOutputStillOff'));
+        await requireRunProfile();
         requireMotorRules();
         // Motor outputs only change at boot. If the build has another number of them than the mixer the
         // FC runs (a run continued after an update), the reboot page comes first: the servo outputs
@@ -2222,6 +2244,7 @@ const ACTIONS = {
         // before the watchdog stops: a session still running keeps it
         if (await fcIo.isArmed()) throw new Error(t('servoWizardArmed'));
         requireLogicConditions();
+        await requireRunProfile();
         // Back to the saved servo config first, then the final mixer in RAM
         await endSession();
         takeFinal();
@@ -2251,9 +2274,11 @@ const ACTIONS = {
     apply: async () => {
         // the final servo config, never a pose, goes to the EEPROM: release (throws while a
         // servo could not be released), then the final configs once more over whatever is in RAM
+        await requireRunProfile();
         await releasePose();
         stopWatchdog();
         await writeRunServoConfigs();
+        await requireRunProfile();
         setMixerConfigForBuild();
         await saveMixerConfig();
         // the checked mixer is saved first; from here on the run is applied, never undone
@@ -2303,7 +2328,9 @@ const ACTIONS = {
     },
     abort: async () => { await abortAndRestore(); },
     resume: async () => {
+        W.safety.prop = false; // ticked for the abort, the pages after it ask anew
         if (W.backup) {
+            await requireRunProfile();
             requireMotorRules();
             await restoreRunRam();
         }
@@ -2364,6 +2391,7 @@ async function releasePose() {
 }
 
 async function writeFinalToRam() {
+    await requireRunProfile();
     W.ramDirty = true;
     // hasFlaps takes effect after the next boot only (see build-next); set here so the saved value matches
     setMixerConfigForBuild();
@@ -2391,6 +2419,7 @@ const backupSlots = (indexes) => logicRestoreWrites(W.backup.logicConditions, in
 async function restoreBackupToFc() {
     const b = W.backup;
     if (!b) throw new Error(t('servoWizardNoBackup'));
+    await requireRunProfile();
     Object.assign(FC.MIXER_CONFIG, b.mixer);
     putServoRules(b.servoRules.filter((r) => r.rate !== 0));
     await saveMixerConfig();
@@ -2422,16 +2451,26 @@ async function restoreBackupToFc() {
 // On any error nothing is saved and the run stays, the user sees the error and can try again
 async function abortAndRestore() {
     stopWatchdog();
+    // "Propeller removed" counts for this try only, and only from the page that asks for it
+    const asked = W.page === 'interrupted';
+    const confirmed = asked && !!W.safety.prop;
+    W.safety.prop = false;
     // First of all: cut off anywhere from here, the next connection offers to restore (resumePlan;
     // as 'safety' it would open the run as if it went on), and "continue" reboots first. A store
     // that cannot write must not hold up the stop: the run record of the earlier phase stays then.
     W.provisionalBoot = null;
     try { saveRun('restore'); } catch (e) { logError(e); }
     // a step below that fails leaves only "abort" and "continue", never the old page with its "apply"
-    const asked = W.page === 'interrupted';
     W.page = 'interrupted';
     if (W.session && W.session.pending) await W.session.restore();
-    const asks = abortAsks(asked);
+    // in another mixer profile the servos are free again (their settings are the same for both), the mixer stays
+    try {
+        await requireRunProfile();
+    } catch (e) {
+        if (W.backup) await holdAbort(null, false);
+        throw e;
+    }
+    const asks = abortAsks(confirmed);
     if (asks) {
         await holdAbort(asks, asked);
         return;
@@ -2614,7 +2653,7 @@ function resetRun() {
     Object.assign(W, {
         provisionalSaved: false, backup: null, lc: null, lcWrites: [], lcTouched: [], motorSlots: 0, motorPlan: null, ramDirty: false, mixer: null, lostRules: [],
         assignment: [], skipped: [], skipPick: '', checks: {}, session: null, applied: false, provisionalBoot: null, resumed: false, pose: null,
-        safety: {}, stopped: false, enableOutput: false, outputEnabled: false,
+        safety: {}, stopped: false, mixerProfile: null, enableOutput: false, outputEnabled: false,
     });
 }
 
@@ -2739,6 +2778,7 @@ const servoWizard = {
             if (!plan.page) return;
             resetRun();
             W.backup = run.backup;
+            W.mixerProfile = Number.isInteger(run.mixerProfile) ? run.mixerProfile : null;
             W.lcTouched = plan.restoreLogicConditions;
             // Motor rule slots the run wrote (saved with the provisional mixer or in RAM):
             // "abort" writes the backup's back and compares, "continue" plans them anew

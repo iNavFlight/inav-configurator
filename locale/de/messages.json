@@ -7796,6 +7796,12 @@
     "servoWizardContinueRefused": {
         "message": "Dieser Lauf kann nicht weitergehen, es bleibt nur „Abbrechen und wiederherstellen“. $1"
     },
+    "servoWizardOtherMixerProfile": {
+        "message": "Ein anderes Mischerprofil ist aktiv, deshalb wurde nichts geschrieben. Schalte zurück auf Mischerprofil $1 dieses Laufs und versuche es noch einmal."
+    },
+    "servoWizardNoAirplaneProfile": {
+        "message": "Das aktive Mischerprofil ist nicht als Flugzeug gespeichert, kann also nicht das dieses Laufs sein, und es wurde nichts geschrieben. Schalte zurück auf das Mischerprofil dieses Laufs und versuche es noch einmal."
+    },
     "servoWizardOutputRefused": {
         "message": "Der Flugcontroller hat die Änderung der PWM-Ausgabe nicht übernommen (Feature PWM_OUTPUT_ENABLE). Nichts wurde gespeichert; noch einmal versuchen."
     },

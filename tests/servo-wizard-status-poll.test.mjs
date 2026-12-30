@@ -48,7 +48,7 @@ function wizard({ mixerProblems = [] } = {}) {
     const answered = () => (fc.slow ? new Promise((resolve) => { setTimeout(resolve, fc.slow); }) : Promise.resolve());
     interval.add(POLL, () => { fc.polls++; }, 300);
     const W = { page: 'safety', busy: false, working: false, error: null, session: null, pose: null, watchdog: null, pollPaused: false, pollHolds: 0, provisionalSaved: false, ramDirty: false, backup: { servoRules: [] },
-        applied: false, rebootDue: false, gen: { servoCount: 2, surfaces: [] }, driveOffset: 100, pos: 0, lcTouched: [], motorSlots: 0 };
+        applied: false, rebootDue: false, gen: { servoCount: 2, surfaces: [] }, driveOffset: 100, pos: 0, lcTouched: [], motorSlots: 0, safety: {} };
     const noop = () => {};
     const none = async () => {};
     const FC = { CONFIG: { profile: 0, armingFlags: 0 } };
@@ -63,7 +63,7 @@ function wizard({ mixerProblems = [] } = {}) {
         ...S, W, fcIo, interval, BitHelper, FC, t: (k) => k, GUI: { log: noop }, FIRST_SERVO: 1,
         $: () => ({ toggle: noop }), logError: noop, errorText: (e) => e.message, render: noop, hideView: noop, rebootFc: noop, clearRun: noop,
         saveRun: () => { if (fc.storeError) throw new Error(fc.storeError); },
-        setBusy: (on) => { W.busy = on; }, outputOff: () => false, requireMotorRules: () => {}, requireLogicConditions: noop, writeFinalToRam: async () => { fc.finalWrites++; }, releasePose: none,
+        setBusy: (on) => { W.busy = on; }, outputOff: () => false, requireMotorRules: () => {}, requireRunProfile: none, requireLogicConditions: noop, writeFinalToRam: async () => { fc.finalWrites++; }, releasePose: none,
         restoreBackupToFc: async () => {
             await answered();
             if (fc.restoreError) throw new Error(fc.restoreError);
@@ -406,7 +406,7 @@ describe('status poll while the servo wizard drives servos', () => {
     test('abort on a slow link: the arming status before the EEPROM write is answered, saved', async () => {
         const { W, fc, page } = await stopped();
         const abort = page.guarded(page.ACTIONS.abort);
-        await pass(1200); // restore, arming status and EEPROM write take 400 ms each
+        await pass(1250); // the mixer profile, then restore, arming status and EEPROM write take 400 ms each
         await abort;
         assert.equal(W.error, null);
         assert.equal(fc.saves, 1);
@@ -414,9 +414,9 @@ describe('status poll while the servo wizard drives servos', () => {
     });
 
     for (const [name, change, ms] of [
-        ['restore', (fc) => { fc.restoreError = 'mismatch'; }, 450],
-        ['arming status', (fc) => { fc.answers = false; }, 850],
-        ['EEPROM write', (fc) => { fc.saveError = 'refused'; }, 1250],
+        ['restore', (fc) => { fc.restoreError = 'mismatch'; }, 500],
+        ['arming status', (fc) => { fc.answers = false; }, 900],
+        ['EEPROM write', (fc) => { fc.saveError = 'refused'; }, 1300],
     ]) {
         test(`abort fails at the ${name}: nothing saved, the poll goes on`, async () => {
             const { W, fc, page } = await stopped();
