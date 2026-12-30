@@ -315,7 +315,8 @@ async function writeProvisionalVtol({ backup, profiles, keep }, io) {
  * and the logic conditions as they are now, with what the user has changed since the first write.
  * Ends saved in the airplane profile. Returns { tuning: the changed flight values [[kind, changes]],
  * airmode: true if airmode_type was changed to STICK_CENTER, autotransition: true if the controller
- * of a tail sitter was on, fullPower: true if one of FULL_POWER was changed }.
+ * of a tail sitter was on, fullPower: true if one of FULL_POWER was changed, tpaOnYaw: true if
+ * tpa_on_yaw was off in the hover control profile }.
  */
 async function writeFinalVtol({ backup, profiles, servoConfigs, conditions, kind, radio, keep }, io) {
     if (await io.isArmed()) throw refuse([{ code: 'ARMED' }]);
@@ -328,6 +329,7 @@ async function writeFinalVtol({ backup, profiles, servoConfigs, conditions, kind
     let airmode = false;
     let autotransition = false;
     let fullPower = false;
+    let tpaOnYaw = false;
     await orRestore(backup, io, async () => {
         await io.writeRanges(others);
         await completeBackup(backup, keep, io);
@@ -337,7 +339,9 @@ async function writeFinalVtol({ backup, profiles, servoConfigs, conditions, kind
         await writeProfiles(profiles, AIRPLANE, io, fitToFc);
         for (const [index, name, always] of [[HOVER, 'hover', HOVER_CONTROL], [AIRPLANE, kind, {}]]) {
             await selectControlProfile(index, io);
-            const changes = tuningChanges(name, await readSettings(CONTROL_SETTINGS[index], io));
+            const now = await readSettings(CONTROL_SETTINGS[index], io);
+            const changes = tuningChanges(name, now);
+            tpaOnYaw ||= index === HOVER && !sameSetting(now.tpa_on_yaw, HOVER_CONTROL.tpa_on_yaw);
             await writeSettings({ ...always, ...Object.fromEntries(changes.map((c) => [c.key, c.to])) }, io);
             tuning.push([name, changes]);
         }
@@ -366,7 +370,7 @@ async function writeFinalVtol({ backup, profiles, servoConfigs, conditions, kind
         // saved is the airplane, what is active does not matter
         if ((await io.readProfiles()).mixer !== AIRPLANE) await io.selectProfile(AIRPLANE);
     });
-    return { tuning, airmode, autotransition, fullPower };
+    return { tuning, airmode, autotransition, fullPower, tpaOnYaw };
 }
 
 /*
@@ -439,4 +443,4 @@ const mixerIo = (call) => ({
     },
 });
 
-export { writeProvisionalVtol, writeFinalVtol, restoreVtol, reorderVtolMotors, latestSwitch, hadAutotransition, vtolSwitchProblems, mixerIo, fitTransition, FULL_POWER, RAMP as TRANSITION_RAMP, TIMER as TRANSITION_TIMER_SETTING };
+export { writeProvisionalVtol, writeFinalVtol, restoreVtol, reorderVtolMotors, latestSwitch, hadAutotransition, hasTransitionMotor, vtolSwitchProblems, mixerIo, fitTransition, FULL_POWER, RAMP as TRANSITION_RAMP, TIMER as TRANSITION_TIMER_SETTING };

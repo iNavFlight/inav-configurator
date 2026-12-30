@@ -154,6 +154,8 @@ const FIX = ['async function saveMixerConfig(', 'async function readOwnMixer(', 
 const present = (list, end) => list.filter((s) => tab.includes(`\n${s}`)).map((s) => part(`\n${s}`, end));
 const SOURCE = [...FUNCTIONS.map((s) => part(`\n${s}`, '\n}')), ...present(FIX, '\n}'), ...CONSTANTS.map((s) => part(`\n${s}`, ';\n')), ...present(['const saveMixerConfig = ', 'const otherProfile = ', 'let throwsBefore = ', 'const switchedInThrows = '], ';\n'), part('\nconst fcIo = {', '\n};'),
     `const ACTIONS = { ${["    'build-next': async () => {", "    'write-provisional': async () => {", '    apply: async () => {', '    resume: async () => {'].map((s) => part(s, '\n    },')).join('\n')} };`,
+    // a VTOL starts its run with its own action (tabs/servoWizardVtol.js)
+    `const VTOL_START = { ${part("    'build-next': async () => {", '\n    },', read('tabs/servoWizardVtol.js'))} };`,
     `async function ${part('writeDeflections(servos, backup', '\n    }')}`,
     `const connect = { ${part('    async resume() {', '\n    },')} };`,
     part('\nconst pollRun = ', ';'),
@@ -228,7 +230,7 @@ function page(fc, { store = {}, motors = [motor(1)], armed = false, problems = (
         D, holder: () => ({ cancel() {}, release: async () => {}, releaseNow: async () => {}, forgetUnsaved() {} }), load: async () => { await own.fcIo.readServoRules(); D.error = null; }, positionMemory: () => ({}),
         changedServos: () => [{ index: 1, ...servoCfg(1520) }], changedPositions: () => [{ slot: 1, ...rule(2, 0, 80), loaded: 100 }, { slot: 2, ...rule(3, 1, 60), loaded: 100 }],
     };
-    const own = new Function(...Object.keys(env), `${SOURCE}; return { ACTIONS, connect, writeFinalToRam, abortAndRestore, undoRun, writeDeflections, readMotorRulesPlain, takeMotorMixer, fcIo, cleanup, save, click: (name) => clicked.call(name, { preventDefault() {} }) };`)(...Object.values(env));
+    const own = new Function(...Object.keys(env), `${SOURCE}; return { ACTIONS, VTOL_START, connect, writeFinalToRam, abortAndRestore, undoRun, writeDeflections, readMotorRulesPlain, takeMotorMixer, fcIo, cleanup, save, click: (name) => clicked.call(name, { preventDefault() {} }) };`)(...Object.values(env));
     const attempt = async (fn) => { try { await fn(); return null; } catch (e) { return e.message; } };
     const load = async () => { // as loadState
         W.mixerProfile = W.backup ? W.mixerProfile : await own.fcIo.mixerProfile();
@@ -911,6 +913,21 @@ describe('Throws Wizard: a save while the switch flips (writeDeflections)', () =
         s.fc.powerCycle();
         await s.start();
         assert.deepEqual(s.W.backup.other.servoRules, HOVER.servo);
+    });
+
+    test('mixed, then a VTOL run: refused before its first profile change would save the mix, told as for an airplane', async () => {
+        const s = await opened();
+        flip(s.fc, SERVO_RULE, 1, 2);
+        assert.equal(await save(s), mixedText([2]));
+        s.fc.before = () => {};
+        s.ui.events.length = 0;
+        const writes = s.fc.log.filter((c) => c.includes('_SET_')).length;
+        await assert.rejects(s.VTOL_START['build-next'](), { message: mixedText([2]) });
+        assert.deepEqual([s.W.page, s.fc.saves.length, s.ui.events], ['build', 0, [`alert ${mixedText([2])}`]]);
+        assert.equal(s.fc.log.filter((c) => c.includes('_SET_')).length, writes, 'nothing written');
+        s.fc.powerCycle();
+        await s.VTOL_START['build-next']();
+        assert.equal(s.W.page, 'reboot');
     });
 
     test('a save the FC refuses: values back, its own error; the pilot may change the mixer before the next one', async () => {

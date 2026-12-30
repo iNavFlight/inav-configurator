@@ -8363,6 +8363,24 @@
     "servoWizardVtolFullPower": {
         "message": "vtol_transition_lift_min_percent, vtol_transition_mc_authority_min_percent und vtol_transition_fw_authority_min_percent auf 100 gestellt: Mit der weichen Transition eines Tilt-Rotors würden kleinere Werte Auftrieb und Steuerung wegnehmen, bevor die Fläche trägt."
     },
+    "servoWizardVtolTpaOnYaw": {
+        "message": "tpa_on_yaw OFF → ON in Control-Profil 2 (Schwebeflug): weniger Gier-Verstärkung auch bei viel Gas."
+    },
+    "servoWizardVtolApplyTuning": {
+        "message": "„Übernehmen“ setzt auch Flugwerte, die noch auf dem Standard der anderen Bauart stehen; Werte, die du eingestellt hast, bleiben: für $1 in Control-Profil 1, für den Schwebeflug in Control-Profil 2. nav_fw_bank_angle, nav_wp_radius und nav_fw_launch_max_angle (für $1), gyro_main_lpf_hz und dynamic_gyro_notch_min_hz (für den Schwebeflug) gelten für beide Profile. tpa_on_yaw wird in Control-Profil 2 auf jeden Fall ON."
+    },
+    "servoWizardVtolApplyAirmode": {
+        "message": "Steht airmode_type auf THROTTLE_THRESHOLD, wird es STICK_CENTER."
+    },
+    "servoWizardVtolApplyFullPower": {
+        "message": "vtol_transition_lift_min_percent, vtol_transition_mc_authority_min_percent und vtol_transition_fw_authority_min_percent werden 100."
+    },
+    "servoWizardVtolApplyAutotransition": {
+        "message": "vtol_autotransition_always wird ausgeschaltet."
+    },
+    "servoWizardVtolApplyAutotransitionOn": {
+        "message": "vtol_autotransition_always wird ON: Der Transition-Controller der Firmware fährt den VTOL-Schalter, auch einen, der nach Zeit lief."
+    },
     "servoWizardVtolTimerLater": {
         "message": "Der Weg in den Schwebeflug dauert so lange wie mixer_switch_trans_timer im Flugzeugprofil (Mixer-Profil 1), hier $4 ($5 s), die Tilt-Servos sind nach $3 s da. Lass den Timer auf mindestens $1 ($2 s). Wenn du ihn später kürzer stellst, lass den Wizard noch einmal laufen: Sonst kann das Profil wechseln, bevor die Servos da sind, und sie springen den Rest des Wegs."
     },

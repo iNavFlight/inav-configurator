@@ -3514,6 +3514,6 @@ export {
     checkTable, checkRows, surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, runChecks, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck,
     releasePose, identifyAgain, runApplied, endRun, hideView, rebootFc, withPollPaused, withTimeout, MSP_TIMEOUT_MS,
-    toReboot, provisionalReady, motorsFreed, motorCount, freedText, abortAsks, refuseMixedThrows, readUptime,
+    toReboot, provisionalReady, motorsFreed, motorCount, freedText, abortAsks, writing, refuseMixedThrows, readUptime,
 };
 export default servoWizard;

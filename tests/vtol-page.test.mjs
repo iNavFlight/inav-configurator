@@ -6,7 +6,8 @@ import { stepStates, directionsFor, profileLines } from '../js/servoWizardUi.js'
 import { EMPTY_LOGIC_CONDITION, isTailsitter, startBuild } from '../js/servoWizardGenerator.js';
 import { isProvisionalMixer, resumePlan, usedRules } from '../js/servoWizardSession.js';
 import { helperChannel, planVtolSwitch, readVtolSwitch, transitionTimer, shortestTimer, VTOL_SWITCH_DEFAULTS } from '../js/vtolSwitch.js';
-import { latestSwitch, hadAutotransition, fitTransition, FULL_POWER, TRANSITION_RAMP, TRANSITION_TIMER_SETTING } from '../js/vtolWrite.js';
+import { fixedWingKind } from '../js/fixedWingTuning.js';
+import { latestSwitch, hadAutotransition, hasTransitionMotor, fitTransition, FULL_POWER, TRANSITION_RAMP, TRANSITION_TIMER_SETTING } from '../js/vtolWrite.js';
 import { LAYOUTS, TILT } from '../js/vtolMixer.js';
 import { isTiltOrdered, tiltConfig, tiltStart } from '../js/vtolBuild.js';
 
@@ -49,7 +50,7 @@ test('every text the page builds from an id exists in English and German', () =>
         ...ids('servoWizardVtolAccept', ['experimental', 'swapped', 'noController', 'noControllerMotors']),
         ...ids('servoWizardPart', ['mixer', 'motorRules', 'servoRules', 'servoConfig', 'logicConditions', 'modes', 'profile']),
         ...ids('fixedWingKind', ['tail', 'wing', 'hover']),
-        ...[...page.matchAll(/\bt\('([A-Za-z_]+)'/g)].map((m) => m[1]),
+        ...[...page.matchAll(/\bt\('([A-Za-z_]+)'[,)]/g)].map((m) => m[1]), // a prefix (t('x_' + id)): ids above
         'servoWizardPage_tilt', 'servoWizardDirThrustForward', 'servoWizardDirThrustUp', 'mixerVtolOneProfile', 'mixerVtolUseWizard',
     ];
     for (const locale of ['en', 'de']) {
@@ -152,7 +153,7 @@ function applyPage(now, backup, { language = 'en', preset = 38, problems = [], a
         noteP: (text) => `<note>${text}</note>`, warningP: (text) => `<warning>${text}</warning>`,
         profileLines, servoLines: () => [], logicLines: () => [], finalProfiles: () => profiles, runServoConfigs: () => [], motorTable: () => '',
         hasTilt: () => tilts ?? motors.some((m) => m.tilt && m.tilt !== TILT.NONE), motorName: (id) => id, TILT, VTOL_SWITCH_DEFAULTS,
-        fitTransition, transitionTimer, shortestTimer, FULL_POWER, TRANSITION_RAMP, TRANSITION_TIMER_SETTING,
+        fitTransition, transitionTimer, shortestTimer, FULL_POWER, TRANSITION_RAMP, TRANSITION_TIMER_SETTING, fixedWingKind, hasTransitionMotor,
         toggleRow: (attr, key, checked, text) => `<toggle ${attr}="${key}">${text}</toggle>`,
         button: (action, label, cls, disabled) => `[${action}${disabled ? ' disabled' : ''}]`, abortButton: () => '[abort]', cliBlock: (lines) => lines.join('\n') };
     env.seconds = cut(page, 'const seconds = ', { i18n: { getCurrentLanguage: () => language } }, ';\n');
@@ -160,7 +161,7 @@ function applyPage(now, backup, { language = 'en', preset = 38, problems = [], a
     for (const name of ['forThisFc', 'withTimers']) env[name] = cut(page, `const ${name} = `, env, '\n});\n');
     env.noController = cut(page, 'function noController({ current }) {', env);
     for (const name of ['spoilerWarnings', 'compensationNotes']) env[name] = cut(read('tabs/servoWizard.js'), `function ${name}(`, env);
-    for (const name of ['confirmations', 'switchNotes', 'transitionNotes']) env[name] = cut(page, `function ${name}() {`, env);
+    for (const name of ['confirmations', 'switchNotes', 'transitionNotes', 'tuningNote']) env[name] = cut(page, `function ${name}() {`, env);
     env.canApply = cut(page, 'const canApply = ', env, ';\n');
     return { html: cutLoose(page, 'function contentApply() {', env)(), keys: env.confirmations().map((c) => c.key), canApply: env.canApply(),
         apply: cutLoose(page, 'async function apply() {', { ...env, refusePlanErrors: () => { throw new Error('goes on'); } }) };
@@ -185,6 +186,21 @@ test('apply page: what became of the butterfly rules on the tail is said here to
     assert.match(of({ kept: [], dropped: [own], lost: [] }), /<note>servoWizardApplyCompensationDropped[^<]*<\/note><note>servoWizardApplyButterflyNeutral/);
     assert.match(of({ kept: [], dropped: [], lost: [own] }), /<warning>servoWizardApplyCompensationLost[^<]*<\/warning>/);
     assert.doesNotMatch(of({ kept: [own], dropped: [], lost: [] }), /servoWizardApplyCompensation|servoWizardApplyButterflyNeutral/);
+});
+
+test('apply page: the settings Apply changes besides the mixers are named, each only where it does', () => {
+    const plain = { settings: {}, motorRules: [], servoRules: [] };
+    const of = (hover, autotransition = true) => applyPage(NONE, withProfiles(NONE, 0, 0), { autotransition, profiles: [plain, { ...plain, ...hover }] }).html;
+    assert.match(of({}), /<note>servoWizardVtolApplyTuning fixedWingKind_\w+<\/note>/, 'the flight values and tpa_on_yaw always');
+    assert.match(of({ motorRules: [{ throttle: -1.1, roll: 0, pitch: 0, yaw: 0 }] }), /<note>servoWizardVtolApplyTuning fixedWingKind_\w+ servoWizardVtolApplyAirmode<\/note>/);
+    assert.match(of({ settings: { [TRANSITION_RAMP]: 2000 } }), /servoWizardVtolApplyFullPower/);
+    assert.doesNotMatch(of({ settings: { [TRANSITION_RAMP]: 2000 } }, false), /servoWizardVtolApplyFullPower/);
+    assert.match(of({ settings: { tailsitter_orientation_offset: 1 } }), /servoWizardVtolApplyAutotransition<\/note>/);
+    assert.doesNotMatch(of({ settings: { tailsitter_orientation_offset: 1 } }, false), /servoWizardVtolApplyAutotransition/, 'a board without the controller has no such setting');
+    // a switch of ours is written anew with the variant of this build: the controller, also for a timed one
+    const kept = (autotransition) => applyPage(NONE, withProfiles(oursOn(9), 1, 3), { autotransition, profiles: [plain, plain] }).html;
+    assert.match(kept(true), /servoWizardVtolApplyAutotransitionOn/);
+    assert.doesNotMatch(kept(false) + of({}), /servoWizardVtolApplyAutotransitionOn/);
 });
 
 test('apply page: hints instead of a channel, and of ticks for centre and profile', () => {
@@ -423,8 +439,8 @@ test('apply: until the first write the run continues from the provisional mixer 
     Object.assign(W.vtol, { tilt: {}, hover: { rules: [{ target: 1, input: 29, rate: 80, speed: 0, condition: -1 }] } });
     let stored;
     await cutLoose(page, 'async function apply() {', { ...env, t, GUI: { log: (m) => log.push(m) }, runApplied: (more) => { stored = more; }, rebootFc: () => {},
-        writeFinalVtol: async () => ({ tuning: [], airmode: false, autotransition: true, fullPower: true }) })();
-    assert.deepEqual(log, ['servoWizardVtolAutotransition', 'servoWizardVtolFullPower']);
+        writeFinalVtol: async () => ({ tuning: [], airmode: false, autotransition: true, fullPower: true, tpaOnYaw: true }) })();
+    assert.deepEqual(log, ['servoWizardVtolTpaOnYaw', 'servoWizardVtolAutotransition', 'servoWizardVtolFullPower']);
     assert.deepEqual(stored, { tilt: {}, hoverRules: [[1, 29, 80]] });
 });
 

@@ -796,7 +796,8 @@ test('reorder: the FC holds other motors than the dialog saw, or is armed: nothi
 
 test('hover: the values of the airplane dialog leave control profile 2, and only that one', async () => {
     const fc = new Fc();
-    const { tuning } = await wizard(fc, runOf(plane));
+    const { tuning, tpaOnYaw } = await wizard(fc, runOf(plane));
+    assert.equal(tpaOnYaw, true, 'tpa_on_yaw was off: told in the log');
     const f = Math.fround;
     const [airplane, hover, third] = fc.rom.controls;
     assert.deepEqual(hover, { tpa_on_yaw: 1, tpa_rate: 20, dterm_lpf_hz: 60, d_boost_min: f(0.8), d_boost_max: f(1.2), pitch_rate: 18, yaw_rate: 9,
@@ -818,9 +819,9 @@ test('hover: values the user has set stay, a second run changes nothing', async 
     const again = new Fc();
     await wizard(again, runOf(plane));
     const after = clone(again.rom);
-    const { tuning } = await wizard(again, runOf(plane));
+    const { tuning, tpaOnYaw } = await wizard(again, runOf(plane));
     assert.deepEqual(again.rom.controls, after.controls);
-    assert.deepEqual(tuning, [['hover', []], ['tail', []]]);
+    assert.deepEqual([tuning, tpaOnYaw], [[['hover', []], ['tail', []]], false]);
 });
 
 test('airplane of a tail sitter: the values of a flying wing, in control profile 1 only', async () => {
