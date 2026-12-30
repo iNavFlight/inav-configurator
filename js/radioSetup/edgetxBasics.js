@@ -120,6 +120,7 @@ import { BOX, ACRO, modeById } from './modes.js';
 import { findElement } from './templates.js';
 import { cellModes } from './radioSetup.js';
 import { INDENT } from './edgetxRead.js';
+import { byCodeUnit } from './util.js';
 
 export const TUNE_MODES = Object.freeze([BOX.AUTO_TUNE, BOX.AUTO_LEVEL_TRIM, BOX.SERVO_AUTOTRIM]);
 export const THROTTLE_LOW_PERCENT = -98;          // IFWG Std L54 "Thr < -98"
@@ -357,7 +358,7 @@ export function basics({ template, board, cells, ranges, logical, position, thro
     }
 
     // --- switch warning ---
-    const switchWarning = Object.keys(cells).sort().map((sw) => {
+    const switchWarning = Object.keys(cells).sort(byCodeUnit).map((sw) => {
         const element = findElement(template, sw);
         const pos = warningPosition(element, cells[sw]);
         return pos === null ? null : [sw, warnName(element, pos)];

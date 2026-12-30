@@ -29,7 +29,7 @@ import {
     DEFAULT_RADIO_ID, CUSTOM_RADIO_STORE_KEY, CUSTOM_RADIO_DRAFT_STORE_KEY, isCustomRadio, normalizeCustomRadios, registerCustomRadios,
     customRadioStoreValue, transcribeRows, registerRowTemplates, templateForCard, templateWithoutPresets, moveRadioElement, PRESETS,
     FIRST_AUX_CHANNEL, ETHOS_RADIOS, isEthosRadio, DEFAULT_RCMAP,
-    ETHOS_RELEASE, ETHOS_MIN_FIRMWARE, ethosRowTargets, ethosModel, nextEthosModelFile, offeredVariants, armKnobs,
+    ETHOS_MIN_FIRMWARE, ethosRowTargets, ethosModel, nextEthosModelFile, offeredVariants, armKnobs,
     adjustmentsWritten, otherAdjustmentChannels, reservedUsers, dependsOnChannel,
 } from './../js/radioSetup/index.js';
 import {
@@ -1298,7 +1298,7 @@ function initRadioWizard(tab) {
     ].forEach(function ([button, action]) {
         $('.tab-auxiliary ' + button).on('click', function (e) {
             e.preventDefault();
-            runRadioWizardAction($(this), action);
+            void runRadioWizardAction($(this), action);
         });
     });
 
@@ -1394,7 +1394,7 @@ function initRadioWizard(tab) {
     ].forEach(function ([button, action]) {
         $('.tab-auxiliary ' + button).on('click', function (e) {
             e.preventDefault();
-            runRadioWizardAction($(this), action);
+            void runRadioWizardAction($(this), action);
         });
     });
 
@@ -1437,7 +1437,7 @@ function initRadioWizard(tab) {
             loadRadioWizardServoChannels();
             // Their channels too; while the tab opens, initGliderTriggers() reads them.
             if (glider.shown && !glider.conditions && !glider.loading) {
-                loadGliderTriggers();
+                void loadGliderTriggers();
             }
             loadRadioWizardVideoSystems();
             loadRadioWizardRangeLogic();
@@ -1465,7 +1465,7 @@ function radioWizardFailed(err, title) {
         if (radioWizardProgressDialog) {
             radioWizardProgressDialog.close();
         }
-        radioWizardNotice(title, { error: radioWizardSdText('FAILED') });
+        void radioWizardNotice(title, { error: radioWizardSdText('FAILED') });
     } else {
         GUI.log(radioWizardPlainMessage('auxiliaryRadioWizard') + ': ' + radioWizardSdText('FAILED'));
     }
@@ -2560,7 +2560,7 @@ async function openRadioWizardControl(sw) {
             setRadioWizardAssignment(result.state);
             await radioWizardArmNotice(armBefore);
         } else if (result.status === 'stale') {
-            radioWizardNotice(sw, { error: radioWizardPlainMessage('auxiliaryRadioWizardControlStale') });
+            void radioWizardNotice(sw, { error: radioWizardPlainMessage('auxiliaryRadioWizardControlStale') });
             return;
         }
     }
@@ -2863,7 +2863,7 @@ async function finishRadioWizardFcApply(title, result, outdated, video, plans = 
     }
     if (result.status !== 'saved') {
         const key = result.status === 'blocked' ? result.reason : result.status;
-        radioWizardNotice(title, { error: radioWizardPlainMessage(key === 'nothingSent' ? 'auxiliaryGliderNothingSent' : 'auxiliaryRadioWizardFcFailed_' + key) });
+        void radioWizardNotice(title, { error: radioWizardPlainMessage(key === 'nothingSent' ? 'auxiliaryGliderNothingSent' : 'auxiliaryRadioWizardFcFailed_' + key) });
         return;
     }
     const saved = radioWizardPlainMessage('auxiliaryRadioWizardFcSaved');
@@ -2871,7 +2871,7 @@ async function finishRadioWizardFcApply(title, result, outdated, video, plans = 
     const notes = outdated ? [radioWizardPlainMessage('auxiliaryRadioWizardApplyRadioToo')] : [];
     if (result.adjust && result.adjust.status !== 'saved') {
         // The modes are safe, the adjustment ranges are not; the video system was left as it is
-        radioWizardNotice(title, { intro: saved, error: radioWizardPlainMessage('auxiliaryRadioWizardAdjustFailed_' + result.adjust.status) });
+        void radioWizardNotice(title, { intro: saved, error: radioWizardPlainMessage('auxiliaryRadioWizardAdjustFailed_' + result.adjust.status) });
         return;
     }
     const before = [];
@@ -2884,7 +2884,7 @@ async function finishRadioWizardFcApply(title, result, outdated, video, plans = 
     }
     if (result.osd && result.osd.status !== 'saved') {
         // The modes and the adjustment ranges are safe, the OSD layouts are not; the video system was left as it is
-        radioWizardNotice(title, { intro: saved, notes: before, error: radioWizardPlainMessage('auxiliaryRadioWizardOsdFailed_' + result.osd.status) });
+        void radioWizardNotice(title, { intro: saved, notes: before, error: radioWizardPlainMessage('auxiliaryRadioWizardOsdFailed_' + result.osd.status) });
         return;
     }
     if (result.osd) {
@@ -2909,7 +2909,7 @@ async function finishRadioWizardFcApply(title, result, outdated, video, plans = 
     }
     if (result.video.status !== 'saved') {
         // The modes (and what came after them) are safe, the video system is not: all in one dialog
-        radioWizardNotice(title, { intro: saved, notes: notes, error: radioWizardVideoFailureText(result.video) });
+        void radioWizardNotice(title, { intro: saved, notes: notes, error: radioWizardVideoFailureText(result.video) });
         if (radioWizardShown && CONFIGURATOR.connectionValid) {
             loadRadioWizardVideoSystems(); // the choice starts from what the FC holds now
         }
@@ -2917,7 +2917,7 @@ async function finishRadioWizardFcApply(title, result, outdated, video, plans = 
     }
     const videoSaved = radioWizardPlainMessage('auxiliaryRadioWizardVideoSaved', [video.comparison.wizardName]);
     GUI.log(videoSaved);
-    radioWizardNotice(title, { intro: saved, notes: [videoSaved].concat(notes) });
+    void radioWizardNotice(title, { intro: saved, notes: [videoSaved].concat(notes) });
     GUI.tab_switch_cleanup(function () {
         MSP.send_message(MSPCodes.MSP_SET_REBOOT, false, false, function () {
             GUI.log(i18n.getMessage('deviceRebooting'));
@@ -3430,7 +3430,7 @@ async function finishRadioWizardCardWrite(title, { status, plan, info, backup, w
         if (failed && failed.message) {
             console.error(failed.message);
         }
-        radioWizardNotice(title, { error: errors[status]() });
+        void radioWizardNotice(title, { error: errors[status]() });
         return;
     }
     const { placement, computed } = plan;
@@ -3462,12 +3462,12 @@ async function finishRadioWizardCardWrite(title, { status, plan, info, backup, w
 async function ejectRadioWizardSd(title, root) {
     const result = await radioWizardCardCall('radioSdEject', root);
     if (!result.ok) {
-        radioWizardNotice(title, { error: radioWizardSdText(result.code) + (result.message ? ' (' + result.message + ')' : '') });
+        void radioWizardNotice(title, { error: radioWizardSdText(result.code) + (result.message ? ' (' + result.message + ')' : '') });
         return;
     }
     const text = radioWizardPlainMessage(result.poweredOff === false ? 'auxiliaryRadioWizardSdUnmounted' : 'auxiliaryRadioWizardSdEjected', [root]);
     GUI.log(text);
-    radioWizardNotice(title, { intro: text });
+    void radioWizardNotice(title, { intro: text });
 }
 
 // How the FC combines the ranges of a mode, for planApply() and a model loaded from the radio
@@ -3621,7 +3621,7 @@ async function loadRadioWizardFromRadio(title) {
     const card = { expectedRadioHash: info.radioHash };
     const list = info.ok ? await radioWizardCardCall('radioSdModels', root, card) : info;
     if (!list.ok || list.models.length === 0) {
-        radioWizardNotice(title, { error: list.ok ? radioWizardPlainMessage('auxiliaryRadioLoadNoModels') : radioWizardCardProblem(list) });
+        void radioWizardNotice(title, { error: list.ok ? radioWizardPlainMessage('auxiliaryRadioLoadNoModels') : radioWizardCardProblem(list) });
         return;
     }
     if (!radioWizardShown) {
@@ -3699,7 +3699,7 @@ async function loadRadioWizardFromRadio(title) {
         setRadioWizardAssignment(next);
         await radioWizardArmNotice([]);
     } else {
-        radioWizardNotice(title, { error: radioWizardPlainMessage('auxiliaryRadioWizardControlStale') });
+        void radioWizardNotice(title, { error: radioWizardPlainMessage('auxiliaryRadioWizardControlStale') });
     }
 }
 
@@ -3867,7 +3867,7 @@ function initGliderTriggers(auxChannelCount) {
         glider.loading = true;
         return;
     }
-    loadGliderTriggers();
+    void loadGliderTriggers();
 }
 
 // All 64 slots as plain objects, or null (timeout, incomplete read, not connected)
@@ -4342,16 +4342,16 @@ function prepareGliderSave() {
     const wanted = gliderWanted();
     const errors = gliderFindings().filter(function (f) { return f.level === 'error'; });
     if (errors.length > 0) {
-        gliderNotice(gliderText('auxiliaryGliderSaveBlockedTitle'), errors.map(gliderFindingText).concat(gliderText('auxiliaryGliderNothingSent')));
+        void gliderNotice(gliderText('auxiliaryGliderSaveBlockedTitle'), errors.map(gliderFindingText).concat(gliderText('auxiliaryGliderNothingSent')));
         return null;
     }
     const plan = planTriggerWrites(glider.conditions, glider.roles, glider.read, wanted);
     if (plan.problems.length > 0) {
-        gliderNotice(gliderText('auxiliaryGliderSaveBlockedTitle'), plan.problems.map(gliderProblemText).concat(gliderText('auxiliaryGliderNothingSent')));
+        void gliderNotice(gliderText('auxiliaryGliderSaveBlockedTitle'), plan.problems.map(gliderProblemText).concat(gliderText('auxiliaryGliderNothingSent')));
         return null;
     }
     if (plan.writes.length > 0 && isArmed(FC.CONFIG.armingFlags)) {
-        gliderNotice(gliderText('auxiliaryGliderSaveBlockedTitle'), [gliderText('auxiliaryGliderSave_blocked_armed')]);
+        void gliderNotice(gliderText('auxiliaryGliderSaveBlockedTitle'), [gliderText('auxiliaryGliderSave_blocked_armed')]);
         return null;
     }
     plan.notes.forEach(function (note) {
@@ -4431,14 +4431,14 @@ function finishGliderSave(result, modesSave, accepted) {
         }
         const text = gliderText(key, params);
         GUI.log(text);
-        gliderNotice(gliderText('auxiliaryGliderSaveFailedTitle'), [text]);
+        void gliderNotice(gliderText('auxiliaryGliderSaveFailedTitle'), [text]);
         if (modesSave.done) {
             modesSave.done({ status: modesSent ? 'notStored' : 'nothingSent', told: true });
         }
     }
     // The rows show what the FC holds now
     if (glider.shown && CONFIGURATOR.connectionValid) {
-        loadGliderTriggers();
+        void loadGliderTriggers();
     } else {
         glider.loading = false;
         renderGliderTriggers();

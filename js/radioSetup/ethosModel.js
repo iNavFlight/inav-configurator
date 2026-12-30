@@ -46,6 +46,7 @@ import { KNOB_STEP_COUNTS, stepThresholds } from './knobs.js';
 import { OSD_KNOB, SOUND_FILES, ACRO_SOUND } from './presets.js';
 import { isVoice, soundFiles } from './voices.js';
 import { ethosBoard } from './ethosBoards.js';
+import { byCodeUnit } from './util.js';
 
 export const ETHOS_MODEL_NAME_MAX = 15;       // schema: name maxLength 15
 export const ETHOS_MIX_NAME_MAX = 15;         // schema: Mix.name maxLength 15
@@ -749,7 +750,7 @@ export function ethosCheckRun({ run, steps, channels, ranges }) {
 // Keys in a fixed order, so two objects compare by content
 function sorted(value) {
     if (Array.isArray(value)) return value.map(sorted);
-    if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map((k) => [k, sorted(value[k])]));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort(byCodeUnit).map((k) => [k, sorted(value[k])]));
     return value;
 }
 

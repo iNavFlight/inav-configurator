@@ -64,7 +64,7 @@ export function watchCards({ look, show, intervalMs = CARD_POLL_MS }) {
         if (mine !== round) return;
         timer = setTimeout(next, intervalMs);
     };
-    next();
+    void next();
     return {
         again: next,
         stop() {

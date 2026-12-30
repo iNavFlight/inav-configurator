@@ -235,7 +235,7 @@ export function stageFor(templateId, wanted, { profile: proposal = null, keep = 
             });
         });
         return { stage, overrides, changes };
-    }).reduce((best, next) => (next.changes < best.changes ? next : best));
+    }).sort((a, b) => a.changes - b.changes)[0];
 }
 
 // The wizard's own model of an assignment. 16 channels: whether the link carries them is a finding of the wizard, it

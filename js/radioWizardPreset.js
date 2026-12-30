@@ -6,6 +6,7 @@
 
 import { TEMPLATES, PROFILES, presetProfile, PRESET_STAGE, EDGETX_BOARDS, BOX, ACRO, findElement, isSwitch, cellModes, resolveAssignment } from './radioSetup/index.js';
 import { CHAIN_COMMANDS, CHAIN_TICKS, modesNotOffered, cellWithout, isNavigation } from './radioSetup/presets.js';
+import { byCodeUnit } from './radioSetup/util.js';
 import { encodeCell, decodeCell, cellText, buildWizardView, presetExport, sanitizeOverrides, steppedArm } from './radioWizardPanel.js';
 
 // Template element of an EdgeTX switch position as the preset lines name it ("SA1", "SD2",
@@ -44,7 +45,7 @@ export function presetSwitchChannels(templateId, channels) {
 
 // Switches the preset model uses (for compareRadioWithTemplate's usedSwitches), sorted.
 export function presetUsedSwitches(templateId, channels) {
-    return Object.keys(presetSwitchChannels(templateId, channels)).sort();
+    return Object.keys(presetSwitchChannels(templateId, channels)).sort(byCodeUnit);
 }
 
 // The wizard view of the preset's stage (buildWizardView without overrides) with the preset's

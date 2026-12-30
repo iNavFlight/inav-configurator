@@ -4,6 +4,8 @@
  * a list of findings in plain words, empty = fine. Used by tests/radio-avatar-drawings.test.mjs.
  */
 
+import { byCodeUnit } from '../../js/radioSetup/util.js';
+
 // ---- data --------------------------------------------------------------------------------------
 
 const ROLES = ['part', 'panel', 'edge', 'grip', 'screen', 'key'];
@@ -344,7 +346,7 @@ export function auditSvg(svg) {
         items.slice(i + 1).forEach((b) => {
             if (mayCover(a, b.owner) || mayCover(b, a.owner)) return;
             if (a.owner === b.owner) {
-                const pair = [a.what, b.what].sort().join(' ');
+                const pair = [a.what, b.what].sort(byCodeUnit).join(' ');
                 // Within one symbol: dots, buttons and name apart; dots of the 6-position ring touch the body.
                 if (['dot dot', 'dot name', 'button button', 'place symbol', 'button place'].includes(pair) && overlap(a.pts, b.pts) > 0.2) found.push(`${a.owner}: ${a.what} over ${b.what}`);
                 return;

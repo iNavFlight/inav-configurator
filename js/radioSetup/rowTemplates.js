@@ -148,7 +148,7 @@ export function templateForCard(radio) {
         const { findings, mismatches } = compareRadioWithTemplate(TEMPLATES[id], radio, { usedSwitches: TEMPLATES[id].inventory.map((e) => e.name) });
         return 1000 * findings.filter((f) => f.level === 'error').length + mismatches.length;
     };
-    return fits.map((id) => [id, rank(id)]).reduce((best, next) => (next[1] < best[1] ? next : best))[0];
+    return fits.map((id) => [id, rank(id)]).sort((a, b) => a[1] - b[1])[0][0];
 }
 
 // Profile of a row without a template of its own; with layoutOf also that of the other template for the presets

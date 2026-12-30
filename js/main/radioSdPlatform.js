@@ -70,7 +70,8 @@ export function normalizeRoot(platform, p) {
     const P = pathFor(platform);
     let n = P.normalize(p);
     const root = P.parse(n).root;
-    while (n.length > root.length && (n.endsWith(P.sep) || (platform === 'win32' && n.endsWith('/')))) {
+    const separators = platform === 'win32' ? ['\\', '/'] : ['/'];
+    while (n.length > root.length && separators.includes(n.at(-1))) {
         n = n.slice(0, -1);
     }
     return n;

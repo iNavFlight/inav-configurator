@@ -4,10 +4,13 @@
 
 export const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
+// Compare function for sort(): by code unit, so the order is the same on every computer (localeCompare() depends on the language)
+export const byCodeUnit = (a, b) => (a < b ? -1 : Number(a > b));
+
 // Text of a value regardless of the order of object keys; undefined counts as null.
 export function canonical(value) {
     if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-    if (isObject(value)) return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
+    if (isObject(value)) return `{${Object.keys(value).sort(byCodeUnit).map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
     return JSON.stringify(value === undefined ? null : value);
 }
 
