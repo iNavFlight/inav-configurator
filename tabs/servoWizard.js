@@ -666,6 +666,8 @@ const dirsFor = (s) => (s.role === 'gimbal' && GIMBAL_DIRECTIONS[s.kind]) || dir
 
 // The run without its skipped elements (review, check page, apply)
 const runGen = () => skipElements(W.gen, W.skipped);
+// The control checks of the mixer the FC has now, the pilot's butterfly compensation included
+const runChecks = () => controlChecks(W.mixer);
 // Elements that can still be skipped, and the one the skip list shows: picked there, else the
 // clicked one, else none
 function skipPicked() {
@@ -1151,10 +1153,12 @@ function planFinal() {
     const rg = runGen();
     const lcBackup = W.backup.logicConditions;
     const spoilerServos = endStopServos(rg.surfaces.filter((s) => s.role === 'spoiler'), W.assignment, FIRST_SERVO);
-    const lc = planLogic(rg.lcBuild, logicBeforeRun(readLogicConditionsPlain(), W.lcTouched, lcBackup), spoilerServos);
+    const lcBefore = logicBeforeRun(readLogicConditionsPlain(), W.lcTouched, lcBackup);
+    const lc = planLogic(rg.lcBuild, lcBefore, spoilerServos);
     const planned = [...lc.conditions, ...lc.clears];
     const mixer = buildMixer(rg, W.assignment.slice(0, W.gen.servoCount), { servoConfig: { ...W.backup.servoConfig },
-        previous: result?.endpoints, throws: result?.throws, rules: W.backup.servoRules, conditions: lc.ruleConditions });
+        previous: result?.endpoints, throws: result?.throws, rules: W.backup.servoRules, conditions: lc.ruleConditions,
+        before: { conditions: lcBefore, trigger: lc.all.find((c) => c.role === 'butterfly'), role: result?.lcRoles?.butterfly, servos: result?.servos } });
     return { lc, lcWrites: [...logicRestoreWrites(lcBackup, W.lcTouched, planned), ...planned], mixer };
 }
 
@@ -1221,7 +1225,7 @@ const checkTable = (rows) => `<table class="servo-wizard-table">${rows.map(({ mo
         <label for="servo-wizard-ok-${i}">${text}</label></td></tr>`).join('')}</table>`;
 
 function contentControl() {
-    const checks = controlChecks(runGen());
+    const checks = runChecks();
     const allOk = checks.every((c) => W.checks[c.id]);
     const posed = !!(W.pose && W.pose.posed);
     const motors = W.motorPlan && W.motorPlan.write ? mmixLines(motorPlanWrites(W.motorPlan)) : [];
@@ -1251,6 +1255,10 @@ function contentControl() {
 function contentApply() {
     const lcCount = W.lc ? W.lc.conditions.length : 0;
     const cleared = W.lc ? W.lc.clears.map((c) => c.index) : [];
+    // rules on elevator / V-tail from before the run (keepCompensation), inputs named as on the Mixer tab
+    const { kept, dropped, lost } = W.mixer.compensation;
+    const lostRules = lost.map((r) => `S${r.target}: ${FC.getServoMixInputName(r.input)} ${r.rate} %${r.condition >= 0 ? ` (LC ${r.condition})` : ''}`);
+    const butterflyLc = W.lc?.ruleConditions.butterfly;
     return `
     <p>${t('servoWizardApplySummary', [W.mixer.servos.length, W.mixer.rules.length, lcCount])}</p>
     ${lcCount ? noteP(t('servoWizardApplyLogic', [W.lc.conditions.map((c) => c.index).sort((a, b) => a - b).join(', ')])) : ''}
@@ -1259,7 +1267,10 @@ function contentApply() {
     ${W.lc ? spoilerWarnings(W.lc, W.gen.build.channels.spoiler) : ''}
     ${W.motorSlots > 0 ? noteP(t('servoWizardApplyMotors', [motorPlanFor(W.build).rules.length])) : ''}
     ${twinWarning()}
-    ${noteP(t('servoWizardApplyNote') + (runGen().lcBuild.butterfly ? ` ${t('servoWizardApplyNoteButterfly')}` : ''))}
+    ${dropped.length ? noteP(t('servoWizardApplyCompensationDropped')) : ''}
+    ${lost.length ? warningP(t('servoWizardApplyCompensationLost', [lostRules.join(', ')])) : ''}
+    ${butterflyLc !== undefined && !kept.length ? noteP(t('servoWizardApplyButterflyNeutral', [butterflyLc])) : ''}
+    ${noteP(t('servoWizardApplyNote'))}
     <div class="servo-wizard-buttons">
       ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
       ${button('apply', t('servoWizardApply'), 'modal__button--main')}
@@ -1293,7 +1304,7 @@ function summary(step) {
         case 'identify': return t('servoWizardSummaryIdentify', [W.assignment.filter(Boolean).length, W.gen.servoCount]);
         case 'review': return t('servoWizardReviewOk');
         case 'control': {
-            const checks = controlChecks(runGen());
+            const checks = runChecks();
             return t('servoWizardSummaryControl', [checks.filter((c) => W.checks[c.id]).length, checks.length]);
         }
         default: return '';
@@ -1400,7 +1411,7 @@ function modelState() {
         }
         case 'control': {
             // the surfaces of the check move to their full deflection and stay, with an arrow each
-            const cur = controlChecks(runGen()).find((c) => c.id === W.ctrl);
+            const cur = runChecks().find((c) => c.id === W.ctrl);
             return { labels, marked: [], deflections: cur ? checkDeflections(surfaces, cur.expected, SHOW_DEFLECTION) : {},
                 animate: true, arrows: true, pick: false };
         }
@@ -1627,7 +1638,7 @@ function bindView() {
         W.checks[id] = this.checked;
         // On to the next check not confirmed yet: the model and the servos show it
         if (this.checked && W.ctrl === id) {
-            const next = controlChecks(runGen()).find((c) => !W.checks[c.id]);
+            const next = runChecks().find((c) => !W.checks[c.id]);
             if (next) {
                 userAction(() => showCheck(next.id));
                 return;
@@ -1978,7 +1989,7 @@ const ACTIONS = {
         // the servos show the first check right away, as the model does (no radio needed)
         W.pose = new ControlPose(fcIo, W.mixer.servos, { offset: W.driveOffset, scaled: endStopServos(W.gen.surfaces, W.assignment, FIRST_SERVO) });
         startWatchdog();
-        const first = controlChecks(runGen())[0];
+        const first = runChecks()[0];
         W.ctrl = first ? first.id : null;
         if (first) await showCheck(first.id);
     },
@@ -2009,7 +2020,7 @@ const ACTIONS = {
             servos[a.surface] = FIRST_SERVO + p;
         });
         // radio: what the radio wizard needs to lay out the radio around the servo functions
-        const checked = controlChecks(runGen()).filter((c) => W.checks[c.id]).map((c) => c.id);
+        const checked = runChecks().filter((c) => W.checks[c.id]).map((c) => c.id);
         // logic conditions: all of the wizard (lc), the role indexes the Modes tab writes the
         // triggers into (lcRoles) and the condition of each role's rules (lcRules, helpers where
         // butterfly comes before camber)
@@ -2082,7 +2093,7 @@ async function writeLogicConditionSlots(conditions) {
 async function showCheck(id) {
     W.ctrl = id;
     W.reached = null;
-    const check = controlChecks(runGen()).find((c) => c.id === id);
+    const check = runChecks().find((c) => c.id === id);
     if (!W.pose || !check) return;
     try {
         await W.pose.show(W.mixer, check.inputs);

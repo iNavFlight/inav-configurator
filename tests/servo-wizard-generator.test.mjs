@@ -120,10 +120,10 @@ describe('input numbers match the firmware (servos.h:27-86)', () => {
 });
 
 describe('Ventus 3 example', () => {
-    test('14 servos, 31 rules, 12 PWM + 2 SBUS', () => {
+    test('14 servos, 32 rules, 12 PWM + 2 SBUS', () => {
         const g = generate(VENTUS, { servoOutputs: 12, sbus: true });
         assert.equal(g.servoCount, 14);
-        assert.equal(g.ruleCount, 33);
+        assert.equal(g.ruleCount, 32);
         assert.deepEqual(g.outputs, { pwm: 12, sbus: 2, missing: 0 });
         assert.equal(g.ok, true, JSON.stringify(g.problems));
     });
@@ -137,25 +137,25 @@ describe('Ventus 3 example', () => {
     });
 
     // By hand: ailerons 3 x 2 sides x (up, down, butterfly) = 18, flaps 2 x (butterfly, camber
-    // speed, camber thermal) = 6, spoilers 2, elevator 2 (pitch, butterfly), rudder 1, gear 1,
-    // EDF 1 = 31; full span ailerons +1 roll rule per flap, snap flaps +1 pitch rule per flap
+    // speed, camber thermal) = 6, spoilers 2, elevator 1 (pitch), rudder 1, gear 1,
+    // EDF 1 = 30; full span ailerons +1 roll rule per flap, snap flaps +1 pitch rule per flap
     test('full span ailerons and snap flaps: one rule each per flap', () => {
-        assert.equal(generate({ ...VENTUS, fullSpanAilerons: false }).ruleCount, 31);
-        assert.equal(generate(VENTUS).ruleCount, 33);
-        assert.equal(generate({ ...VENTUS, snapFlaps: true }).ruleCount, 35);
+        assert.equal(generate({ ...VENTUS, fullSpanAilerons: false }).ruleCount, 30);
+        assert.equal(generate(VENTUS).ruleCount, 32);
+        assert.equal(generate({ ...VENTUS, snapFlaps: true }).ruleCount, 34);
     });
 
-    test('4 aileron segments and snap flaps: 39 rules, over the limit, endpoint differential suggested and fits', () => {
+    test('4 aileron segments and snap flaps: 40 rules, over the limit, endpoint differential suggested and fits', () => {
         const big = { ...VENTUS, ailerons: 4, aileronFactors: [40, 60, 80, 100], snapFlaps: true };
         const g = generate(big);
-        assert.equal(g.ruleCount, 41); // 35 + 1 segment x 2 sides x 3
+        assert.equal(g.ruleCount, 40); // 34 + 1 segment x 2 sides x 3
         assert.equal(g.ok, false);
         const p = g.problems.find((x) => x.code === 'TOO_MANY_RULES');
         assert.equal(p.limit, SW_LIMITS.MAX_RULES);
         const s = p.suggestions.find((x) => x.code === 'USE_ENDPOINT_DIFFERENTIAL');
         assert.equal(s.fits, true);
         const g2 = generate({ ...big, differential: DIFFERENTIAL.ENDPOINTS });
-        assert.equal(g2.ruleCount, 33); // 41 - one rule per aileron servo (8)
+        assert.equal(g2.ruleCount, 32); // 40 - one rule per aileron servo (8)
         assert.equal(g2.ok, true);
     });
 
@@ -193,7 +193,7 @@ describe('the four glider types', () => {
         const g = generate({ ailerons: 1, flaps: 1, butterfly: true });
         // MAX rules on the butterfly trigger (own channel), no FEATURE FLAPS (butterfly is not flaperon)
         const ids = g.surfaces.filter((s) => s.rules.some((r) => r.input === SW_INPUT.MAX && r.when === 'butterfly')).map((s) => s.id);
-        assert.deepEqual(ids.sort(), ['aileron1L', 'aileron1R', 'elevator', 'flap1L', 'flap1R']);
+        assert.deepEqual(ids.sort(), ['aileron1L', 'aileron1R', 'flap1L', 'flap1R']);
         assert.ok(g.surfaces.every((s) => s.rules.every((r) => r.input !== SW_INPUT.FEATURE_FLAPS)));
         assert.equal(g.build.channels.butterfly, 9); // after the camber channel (8)
     });
@@ -451,7 +451,7 @@ describe('firmware constraints', () => {
         const a = g.surfaces.map((s) => ({ surface: s.id, measured: 1 }));
         const m = buildMixer(g, a);
         assert.deepEqual(m.servos.map((s) => s.index), Array.from({ length: 14 }, (_, i) => i + 1));
-        assert.equal(m.rules.length, 33);
+        assert.equal(m.rules.length, 32);
     });
 
     test('SBUS: servo positions 17 and 18 are on/off only', () => {

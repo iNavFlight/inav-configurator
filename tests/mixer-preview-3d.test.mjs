@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { previewSource, usedServoRules, usedMotorRules } from '../js/mixerPreviewModel.js';
 import { describePreset } from '../js/vehicle3dModel.js';
 import { wizardPreview } from '../js/servoWizardUi.js';
-import { buildSurfaces } from '../js/servoWizardGenerator.js';
+import { buildSurfaces, SW_INPUT } from '../js/servoWizardGenerator.js';
 
 const m = (throttle, roll, pitch, yaw) => ({ getThrottle: () => throttle, getRoll: () => roll, getPitch: () => pitch, getYaw: () => yaw });
 const s = (target, input, rate) => ({ getTarget: () => target, getInput: () => input, getRate: () => rate });
@@ -106,6 +106,13 @@ describe('wizard build still valid', () => {
         assert.ok(p);
         assert.deepEqual(Object.keys(p.labels).sort(), [...surfaces].sort());
         surfaces.forEach((id, i) => assert.equal(p.labels[id], `S${i + 1}`));
+    });
+
+    test('a switched compensation the pilot added to the elevator (MAX rule) keeps it valid; on another servo it does not', () => {
+        const withRule = (target) => [...rules.map(([t, i, r]) => s(t, i, r)), s(target, SW_INPUT.MAX, -6)];
+        assert.deepEqual(wizardPreview({ entry, appliedPreset: 14, rules: withRule(servos.elevator), presetFor }),
+            wizardPreview({ entry, appliedPreset: 14, rules: fcRules, presetFor }));
+        assert.equal(wizardPreview({ entry, appliedPreset: 14, rules: withRule(servos.aileron1L), presetFor }), null);
     });
 
     test('other preset chosen in the dropdown: not valid', () => {

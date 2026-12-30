@@ -14,7 +14,9 @@
  */
 
 import { closePlan, usedRules } from './servoWizardSession.js';
-import { normalizeBuild, buildSurfaces } from './servoWizardGenerator.js';
+import { normalizeBuild, buildSurfaces, SW_INPUT } from './servoWizardGenerator.js';
+
+const TAIL_ROLES = ['elevator', 'vtail'];
 
 // The numbered boxes of the page, in order
 const STEPS = ['build', 'safety', 'identify', 'review', 'control', 'apply'];
@@ -181,11 +183,16 @@ function wizardPreview({ entry, appliedPreset, rules, presetFor }) {
     if (!entry || !entry.result || !entry.build || !Array.isArray(entry.result.rules)) return null;
     const build = normalizeBuild(entry.result.build ?? entry.build);
     if (Number(appliedPreset) !== Number(presetFor(build))) return null;
-    const onFc = usedRules((rules || []).map(plainRule)).map((r) => [r.target, r.input]);
-    const written = entry.result.rules.map(([target, input]) => [target, input]);
+    const { surfaces } = buildSurfaces(build);
+    // the pilot may add a compensation to the tail on the Mixer tab, as the wizard writes none:
+    // MAX rules on elevator and V-tail servos do not count, with or without a condition
+    const tail = new Set(surfaces.filter((s) => TAIL_ROLES.includes(s.role)).map((s) => entry.result.servos?.[s.id]));
+    const counts = ([target, input]) => !(input === SW_INPUT.MAX && tail.has(target));
+    const onFc = usedRules((rules || []).map(plainRule)).map((r) => [r.target, r.input]).filter(counts);
+    const written = entry.result.rules.map(([target, input]) => [target, input]).filter(counts);
     if (JSON.stringify(onFc) !== JSON.stringify(written)) return null;
     const labels = {};
-    buildSurfaces(build).surfaces.forEach((s) => {
+    surfaces.forEach((s) => {
         const servo = entry.result.servos && entry.result.servos[s.id];
         labels[s.id] = servo !== undefined ? `S${servo}` : ((entry.result.labels || {})[s.id] || null);
     });

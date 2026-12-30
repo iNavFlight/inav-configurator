@@ -482,12 +482,9 @@ describe('enums', () => {
 });
 
 describe('texts after the W5 SITL run', () => {
-    const page = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
     const en = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
-    test('butterfly compensation note only with butterfly', () => {
+    test('the general Apply note says nothing about butterfly', () => {
         assert.doesNotMatch(en.servoWizardApplyNote.message, /[Bb]utterfly/);
-        // butterfly of the run: not when every surface with a butterfly rule was skipped
-        assert.match(page, /runGen\(\)\.lcBuild\.butterfly \? ` \$\{t\('servoWizardApplyNoteButterfly'\)\}`/);
     });
     test('provisional mixer warning does not assume a single motor', () => {
         assert.doesNotMatch(en.servoWizardSafetyProvisional.message, /the motor does/);

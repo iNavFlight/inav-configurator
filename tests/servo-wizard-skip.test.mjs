@@ -138,7 +138,7 @@ describe('skip: logic conditions', () => {
         assert.deepEqual(r.functions, []);
     });
 
-    test('flaps skipped: the camber switch and its conditions go, butterfly stays (ailerons, elevator)', () => {
+    test('flaps skipped: the camber switch and its conditions go, butterfly stays (ailerons)', () => {
         const b = { ailerons: 1, flaps: 1, butterfly: true, camberFlaps: true, fullSpanAilerons: true };
         const g = G.generate(b);
         assert.deepEqual(g.build.channels, { camber: 8, butterfly: 9 });
@@ -157,7 +157,7 @@ describe('skip: logic conditions', () => {
         const a = [at('aileron1L'), null, at('aileron1R'), null, at('elevator'), at('rudder')];
         const m = G.buildMixer(r, a, { conditions: lc.ruleConditions });
         assert.deepEqual(m.rules.filter((x) => x.input === G.SW_INPUT.MAX).map((x) => [x.target, x.rate, x.condition]),
-            [[1, 32, 0], [3, 32, 0], [5, -4, 0]]);
+            [[1, 32, 0], [3, 32, 0]]);
         assert.deepEqual(G.radioChannelPlan(b, r.functions), [{ channel: 9, function: 'butterfly', control: 'switch2', high: 'on' }]);
     });
 

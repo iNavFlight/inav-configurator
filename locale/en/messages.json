@@ -7925,7 +7925,7 @@
         "message": "Butterfly brake"
     },
     "servoWizardButterflyHelp": {
-        "message": "Butterfly brake: flaps down, ailerons up, for steep and slow landing approaches. How butterfly is switched is still open (radio wizard / Modes tab). The elevator compensation is a placeholder; it has to be flown out on the model."
+        "message": "Butterfly brake: flaps down, ailerons up, for steep and slow landing approaches. How butterfly is switched is still open (radio wizard / Modes tab)."
     },
     "servoWizardCamberFlapsHelp": {
         "message": "The flaps change the camber of the wing on a 3-position switch with its own RC channel: up = speed (flaps a little up), neutral = normal, down = thermal (flaps a little down)."
@@ -8692,8 +8692,14 @@
     "servoWizardApplyNote": {
         "message": "Fine tuning afterwards: throws (endpoints) in the Throws Wizard, weights on the Mixer tab."
     },
-    "servoWizardApplyNoteButterfly": {
-        "message": "Butterfly elevator compensation is a placeholder; it has to be flown out on the model."
+    "servoWizardApplyCompensationDropped": {
+        "message": "The elevator share for butterfly that an earlier run of the wizard set as default is removed."
+    },
+    "servoWizardApplyCompensationLost": {
+        "message": "These mixer rules of the elevator or V-tail are not taken over: $1. Write them down if you need them on the Mixer tab. Check servo, direction and logic condition before you set them again."
+    },
+    "servoWizardApplyButterflyNeutral": {
+        "message": "Butterfly leaves the elevator / V-tail neutral. A compensation for MANUAL goes on the Mixer tab: input Fixed Value, logic condition $1."
     },
     "servoWizardApply": {
         "message": "Apply, save and reboot"

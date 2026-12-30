@@ -146,7 +146,7 @@ describe('3: check page, the switch next to its button', () => {
         const checks = [{ id: 'rollRight' }, { id: 'rollLeft' }, { id: 'pitchDown' }];
         const W = { checks: {}, ctrl: null, pose: null, working: false, lc: null, mixer: null, motorPlan: null, driveOffset: 100, ...w };
         const checkTable = cut(tab, 'const checkTable = (rows) =>', {}, '</table>`;');
-        const env = { W, t, checkTable, controlChecks: () => checks, runGen: () => ({ lcBuild: {} }), manualMode: { isOff: () => false },
+        const env = { W, t, checkTable, runChecks: () => checks, runGen: () => ({ lcBuild: {} }), manualMode: { isOff: () => false },
             warningP: (s) => s, noteP: (s) => s, twinWarning: () => '', button: (a, l, c, d) => `[${a}${d ? ' off' : ''}]`, cliBlock: () => '' };
         const html = cut(tab, 'function contentControl() {', env)();
         const rows = [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => m[1]);
@@ -178,9 +178,9 @@ describe('3: check page, the switch next to its button', () => {
         // ControlPose: posed stays true from the drive before when show() throws before moving
         const pose = { posed: false, async show() { if (fail) throw new Error('no answer'); this.posed = true; } };
         const W = { checks: {}, ctrl: null, reached: null, pose, working: false, lc: null, mixer: null, motorPlan: null, driveOffset: 100 };
-        const showCheck = cut(tab, 'async function showCheck(id) {', { W, t, controlChecks: () => checks, runGen: () => ({}) });
+        const showCheck = cut(tab, 'async function showCheck(id) {', { W, t, runChecks: () => checks, runGen: () => ({}) });
         const checkTable = cut(tab, 'const checkTable = (rows) =>', {}, '</table>`;');
-        const html = () => cut(tab, 'function contentControl() {', { W, t, checkTable, controlChecks: () => checks, runGen: () => ({ lcBuild: {} }),
+        const html = () => cut(tab, 'function contentControl() {', { W, t, checkTable, runChecks: () => checks, runGen: () => ({ lcBuild: {} }),
             manualMode: { isOff: () => false }, warningP: (s) => s, noteP: (s) => s, twinWarning: () => '', button: () => '', cliBlock: () => '' })();
         const free = () => [...html().matchAll(/data-ok="(\w+)"([^>]*)>/g)].filter((m) => !/ disabled/.test(m[2])).map((m) => m[1]);
         await showCheck('rollRight');

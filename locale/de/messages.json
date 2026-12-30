@@ -6885,7 +6885,7 @@
         "message": "Butterfly-Bremse"
     },
     "servoWizardButterflyHelp": {
-        "message": "Butterfly-Bremse: Wölbklappen runter, Querruder hoch, für steile und langsame Landeanflüge. Wie Butterfly geschaltet wird, ist noch offen (Radio Wizard / Modes-Tab). Der Höhenruder-Ausgleich ist ein Platzhalter und muss am Modell erflogen werden."
+        "message": "Butterfly-Bremse: Wölbklappen runter, Querruder hoch, für steile und langsame Landeanflüge. Wie Butterfly geschaltet wird, ist noch offen (Radio Wizard / Modes-Tab)."
     },
     "servoWizardCamberFlapsHelp": {
         "message": "Die Klappen verändern die Wölbung des Flügels über einen 3-Stufen-Schalter mit eigenem RC-Kanal: oben = Speed (Klappen etwas hoch), Neutral = normal, unten = Thermik (Klappen etwas runter)."
@@ -7652,8 +7652,14 @@
     "servoWizardApplyNote": {
         "message": "Feinabstimmung danach: Ausschläge (Endpunkte) im Throws Wizard, Gewichte im Mixer-Tab."
     },
-    "servoWizardApplyNoteButterfly": {
-        "message": "Der Höhenruder-Ausgleich bei Butterfly ist ein Platzhalter und muss am Modell erflogen werden."
+    "servoWizardApplyCompensationDropped": {
+        "message": "Der Höhenruder-Anteil bei Butterfly, den ein früherer Durchlauf des Wizards als Vorgabe gesetzt hat, wird entfernt."
+    },
+    "servoWizardApplyCompensationLost": {
+        "message": "Diese Mischerregeln von Höhenruder oder V-Leitwerk werden nicht übernommen: $1. Notiere sie, wenn du sie im Mixer-Tab wieder brauchst. Prüfe Servo, Richtung und Logic Condition, bevor du sie wieder einträgst."
+    },
+    "servoWizardApplyButterflyNeutral": {
+        "message": "Butterfly lässt Höhenruder / V-Leitwerk neutral. Ein Ausgleich für MANUAL gehört in den Mixer-Tab: Eingang Fixed Value, Logic Condition $1."
     },
     "servoWizardApply": {
         "message": "Übernehmen, speichern und neu starten"

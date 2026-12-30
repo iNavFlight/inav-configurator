@@ -443,11 +443,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
         assert.match(src, /entry\.result\.servos \? this\.previewBuild\(\) : null;/);
         assert.doesNotMatch(src, /result\.deflectionRef|ref:/);
         assert.match(block(tab, '    previewBuild() {'), /return wizardPreview\(\{ entry: savedEntry\(\)/);
-        const ui = readFileSync(new URL('../js/servoWizardUi.js', import.meta.url), 'utf8');
-        const preview = ui.slice(ui.indexOf('function wizardPreview('), ui.indexOf('async function leaveSequence('));
-        assert.match(preview, /\.map\(\(r\) => \[r\.target, r\.input\]\);/);
-        assert.match(preview, /entry\.result\.rules\.map\(\(\[target, input\]\) => \[target, input\]\);/);
-        assert.doesNotMatch(preview, /rate/);
+        // what wizardPreview compares: tests/mixer-preview-3d.test.mjs
     });
 
     test('a recorded slot or servo holds the connection and the profile selects; a recorded slot is read back and adopted', () => {

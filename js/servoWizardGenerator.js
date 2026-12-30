@@ -63,8 +63,8 @@ const SW_LIMITS = {
     RC_CHANNEL_MAX: 24,      // INPUT_RC_CH24 = 49
 };
 
-// Starting weights. Elevator butterfly compensation and the exact throws are
-// tuned per model later; these only have to point the right way.
+// Starting weights. The exact throws are tuned per model later; these only have to
+// point the right way. The tail gets nothing for butterfly (keepCompensation).
 const SW_WEIGHTS = {
     SNAP_FLAP: 30,           // flaps follow the elevator: stick back = flaps down (snap flaps)
     // Butterfly brake as MAX rules while its trigger is on: the same throws as the
@@ -73,8 +73,6 @@ const SW_WEIGHTS = {
     AILERON_BUTTERFLY: 0.32, // x segment factor, ailerons up
     CAMBER_SPEED: 10,        // MAX while the camber switch is high (speed): flaps a little up
     CAMBER_THERMAL: -20,     // MAX while it is low (thermal): flaps a little down
-    ELEVATOR_BUTTERFLY: -4,  // placeholder, to be flown out on the real model
-    VTAIL_BUTTERFLY: -2,     // placeholder, to be flown out on the real model
     ELEVON: 0.5,             // x segment factor, for roll and for pitch (js/model.js presets 8, 27: 50/50)
 };
 
@@ -432,7 +430,8 @@ function wingSurfaces(b, switches) {
 const rudderSurface = () => ({ id: 'rudder', role: 'rudder', kind: 'side',
     rules: [{ input: SW_INPUT.STABILIZED_YAW, weight: -100 }], avatar: { zone: 'fin' } });
 
-function tailSurfaces(b, switches) {
+// The tail has no butterfly rule: how much elevator the brake needs is flown out on the model
+function tailSurfaces(b) {
     if (b.tail === TAIL.VTAIL) {
         return ['L', 'R'].map((side) => {
             // pitch down: both panels down; yaw right: right panel down, left up (seen from behind)
@@ -440,15 +439,13 @@ function tailSurfaces(b, switches) {
                 { input: SW_INPUT.STABILIZED_PITCH, weight: -50 },
                 { input: SW_INPUT.STABILIZED_YAW, weight: side === 'R' ? 50 : -50 },
             ];
-            if (b.butterfly) rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.VTAIL_BUTTERFLY, ...switches.butterfly });
             return { id: `vtail${side}`, role: 'vtail', kind: 'flap', side, rules, avatar: { zone: 'tail' } };
         });
     }
     // Flying wing with rudder (js/model.js presets 35, 36): one servo, after the elevons
     if (isFlyingWing(b.tail)) return b.tail === TAIL.WING_RUDDER ? [rudderSurface()] : [];
-    const rules = [{ input: SW_INPUT.STABILIZED_PITCH, weight: -100 }];
-    if (b.butterfly) rules.push({ input: SW_INPUT.MAX, weight: SW_WEIGHTS.ELEVATOR_BUTTERFLY, ...switches.butterfly });
-    const elevator = { id: 'elevator', role: 'elevator', kind: 'flap', rules, avatar: { zone: 'tail' } };
+    const elevator = { id: 'elevator', role: 'elevator', kind: 'flap', rules: [{ input: SW_INPUT.STABILIZED_PITCH, weight: -100 }],
+        avatar: { zone: 'tail' } };
     // NO_RUDDER: fin without rudder (js/model.js preset 30)
     return b.tail === TAIL.NO_RUDDER ? [elevator] : [elevator, rudderSurface()];
 }
@@ -489,7 +486,7 @@ function buildSurfaces(build) {
     // switch inputs of the camber and butterfly triggers (the checks set them; on the FC the
     // rules' conditions are the logic conditions of wizardLogicConditions)
     const switches = switchRules(b);
-    const surfaces = [...wingSurfaces(b, switches), ...tailSurfaces(b, switches), ...optionSurfaces(b)]
+    const surfaces = [...wingSurfaces(b, switches), ...tailSurfaces(b), ...optionSurfaces(b)]
         .map((s) => ({ side: null, segment: null, signVerified: true, ...s }));
     return { build: b, surfaces };
 }
@@ -1015,7 +1012,7 @@ function servoEndpoints({ a, surface, cfg }, build, previous, kept) {
 // of a rule that only acts in a switch position (conditions[when], -1 = always); whenInput:
 // the input outside whose middle it rests
 function mixerRule(target, r, conditions) {
-    const rule = { target, input: r.input, rate: r.weight, speed: 0, condition: -1 };
+    const rule = { target, input: r.input, rate: r.weight, speed: r.speed || 0, condition: -1 };
     if (r.when) {
         rule.condition = (conditions || {})[r.when] ?? -1;
         rule.whenInput = r.whenInput;
@@ -1023,6 +1020,69 @@ function mixerRule(target, r, conditions) {
     }
     if (r.unlessInput !== undefined) rule.unlessInput = r.unlessInput;
     return rule;
+}
+
+/*
+ * Elevator or V-tail in the butterfly brake: the wizard writes no rule for it, a compensation
+ * the pilot flew out and entered on the Mixer tab stays. Looked at are the FC's rules before
+ * the run on the servos that were elevator or V-tail in the last run (before.servos), and on
+ * those it does not name but this run identifies as such; all but the stick's (roll, pitch, yaw).
+ *   butterfly rule: input MAX, and its condition tests on the FC what this run's butterfly
+ *     condition tests (testsTrigger); the slot number alone says nothing, the slot may be empty
+ *     or reused
+ *   default: the share earlier versions of the wizard wrote (OLD_COMPENSATION), exactly
+ * Only defaults: dropped. Else the butterfly rules are what the pilot flies with, a default
+ * beside them included (one V-tail side tuned, the other not): all are kept, with rate and
+ * speed, on the butterfly condition of this run, or none. None when one of the servos is no
+ * longer the same kind of tail servo, when its rate would mean something else (sameSense), or
+ * without room for them. All that is not taken over is lost, to be told before Apply.
+ * room: rules left in the mixer profile. before: buildMixer's opts.before.
+ * Returns { kept, dropped, lost }: rules of the FC.
+ */
+const OLD_COMPENSATION = { elevator: -4, vtail: -2 };
+const PITCH_INPUTS = [SW_INPUT.STABILIZED_PITCH, SW_INPUT.STABILIZED_PITCH_PLUS, SW_INPUT.STABILIZED_PITCH_MINUS];
+const ROLL_INPUTS = [SW_INPUT.STABILIZED_ROLL, SW_INPUT.STABILIZED_ROLL_PLUS, SW_INPUT.STABILIZED_ROLL_MINUS];
+const STICK_INPUTS = [...PITCH_INPUTS, ...ROLL_INPUTS, SW_INPUT.STABILIZED_YAW, SW_INPUT.STABILIZED_YAW_PLUS, SW_INPUT.STABILIZED_YAW_MINUS];
+
+// 'elevator' or 'vtail' for the surface ids elevator, vtailL, vtailR
+const tailRole = (id) => Object.keys(OLD_COMPENSATION).find((role) => id?.startsWith(role));
+// The wizard's rule that never moves a servo (provisionalMixer, buildMixer)
+const isPlaceholder = (r) => r.input === SW_INPUT.FEATURE_FLAPS && r.rate === 1;
+
+// Does condition c of the FC (conditions, before the run) act when the run's butterfly condition
+// `trigger` does? The same operation and operands; the activator the same, none or a failsafe
+// gate (an older setup gets the gate with this run), not one of the pilot's own.
+function testsTrigger(c, trigger, conditions) {
+    if (!c || !trigger || !sameLogicCondition({ ...c, activatorId: trigger.activatorId }, trigger)) return false;
+    return c.activatorId === trigger.activatorId || c.activatorId === -1 || isFailsafeGate(conditions[c.activatorId]);
+}
+
+/*
+ * Does a rate on this servo mean the same after the run? With a pitch rule signed as the
+ * wizard's (negative) compensation and pitch keep their relation, whichever way the servo turns
+ * (a reversed linkage turns both). named: the last run knows it as a tail servo; else a servo
+ * that also follows roll may be an elevon.
+ */
+function sameSense(target, rules, named) {
+    const rates = (inputs) => rules.filter((r) => r.target === target && r.rate && inputs.includes(r.input)).map((r) => r.rate);
+    return rates(PITCH_INPUTS).some((rate) => rate < 0) && (named || !rates(ROLL_INPUTS).length);
+}
+
+function keepCompensation(identified, rules, before, room) {
+    if (!before) return { kept: [], dropped: [], lost: [] };
+    const now = new Map(identified.map((x) => [x.index, x.surface.id]));
+    const last = new Map(Object.entries(before.servos || {}).map(([id, index]) => [index, id]));
+    const was = (r) => tailRole(last.get(r.target) ?? now.get(r.target));
+    const found = rules.filter((r) => was(r) && r.rate && !STICK_INPUTS.includes(r.input) && !isPlaceholder(r));
+    const butterfly = (r) => r.input === SW_INPUT.MAX && testsTrigger(before.conditions[r.condition], before.trigger, before.conditions);
+    // the slot of the last run is enough to tell an old default (butterfly off by now)
+    const byDefault = (r) => r.input === SW_INPUT.MAX && r.rate === OLD_COMPENSATION[was(r)] && (butterfly(r) || r.condition === before.role);
+    const same = (r) => tailRole(now.get(r.target)) === was(r) && sameSense(r.target, rules, last.has(r.target));
+    const tuned = found.some((r) => butterfly(r) && !byDefault(r));
+    const dropped = tuned ? [] : found.filter(byDefault);
+    const own = tuned ? found.filter(butterfly) : [];
+    const kept = own.length <= room && own.every(same) ? own : [];
+    return { kept, dropped, lost: found.filter((r) => !dropped.includes(r) && !kept.includes(r)) };
 }
 
 /*
@@ -1036,9 +1096,15 @@ function mixerRule(target, r, conditions) {
  *                    (camber and butterfly positions of the Throws Wizard, keptPosition)
  * opts.conditions:   logic condition index per rule condition, { camberMid, camberSpeed,
  *                    camberThermal } (planLogicConditions)
+ * opts.before:       for the pilot's butterfly compensation (keepCompensation): { conditions:
+ *                    the FC's logic conditions before the run by index, trigger: this run's
+ *                    butterfly condition or undefined, role: index of the last run's, servos:
+ *                    servo number by surface of the last run }; default: nothing is kept or told
  * Returns { rules: [{ target, input, rate, speed, condition, whenInput?, whenSign? }],
  *           servos: [{ index, min, max, middle, rate, source: { min, max } }], problems,
- *           throws: opts.throws as it is after this run (throwsAfterRun) }.
+ *           throws: opts.throws as it is after this run (throwsAfterRun),
+ *           build, surfaces: of generated, with the kept compensation (for controlChecks),
+ *           compensation: keepCompensation() }.
  * Nothing is returned if the identification has errors.
  */
 function buildMixer(generated, assignment, opts = {}) {
@@ -1055,6 +1121,16 @@ function buildMixer(generated, assignment, opts = {}) {
     const kept = segmentsWithThrows(identified, opts.throws, generated.build);
     const servos = identified.map((x) => ({ index: x.index, middle: x.cfg.middle, rate: 100 * x.a.measured,
         ...servoEndpoints(x, generated.build, opts.previous?.[x.index], kept) }));
+    // rules the surfaces need, one more to keep the lowest servo (below)
+    const needed = identified.reduce((n, x) => n + x.surface.rules.length, 0)
+        + (identified.some((x) => x.index === firstServo && x.surface.rules.length) ? 0 : 1);
+    const compensation = keepCompensation(identified, opts.rules || [], opts.before, SW_LIMITS.MAX_RULES - needed);
+    identified.forEach((x) => {
+        const own = compensation.kept.filter((r) => r.target === x.index).map((r) => ({ input: SW_INPUT.MAX, weight: r.rate, speed: r.speed,
+            ...switchRules(generated.build).butterfly }));
+        if (own.length) x.surface = { ...x.surface, rules: [...x.surface.rules, ...own] };
+    });
+    const surfaces = generated.surfaces.map((s) => identified.find((x) => x.surface.id === s.id).surface);
     const positions = {};
     const rules = identified.flatMap((x, k) => x.surface.rules.map((r) => {
         const rule = mixerRule(x.index, r, opts.conditions);
@@ -1074,7 +1150,7 @@ function buildMixer(generated, assignment, opts = {}) {
     if (rules.length && !rules.some((r) => r.target === firstServo)) {
         rules.unshift({ target: firstServo, input: SW_INPUT.FEATURE_FLAPS, rate: 1, speed: 0, condition: -1, placeholder: true });
     }
-    return { rules, servos, problems, throws: throwsAfterRun(opts.throws, identified, positions) };
+    return { rules, servos, problems, throws: throwsAfterRun(opts.throws, identified, positions), build: generated.build, surfaces, compensation };
 }
 
 /*

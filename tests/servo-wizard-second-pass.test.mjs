@@ -25,7 +25,7 @@ const SOURCE = [
     ...['function planLogic(', 'function planFinal() {', 'async function writeLogicConditionSlots(', 'async function writeFinalToRam() {',
         'async function writeRunServoConfigs() {', 'async function unskip(', 'async function nextPosition() {',
         'async function open(', 'function rememberThrows(', 'async function restoreDeflectionBackup(', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
-    ...['const runGen = ', 'const runServoConfigs = ', 'const buildIndexes = '].map((s) => cut(s, ';\n')),
+    ...['const runGen = ', 'const runChecks = ', 'const runServoConfigs = ', 'const buildIndexes = '].map((s) => cut(s, ';\n')),
     `async function ${cut('writeDeflections(servos, backup, rules = [], positions = {}, beforeSave = () => {}) {', '\n    }')}`,
 ].join('\n');
 
@@ -317,6 +317,89 @@ describe('throws set in the Throws Wizard survive the next run', () => {
         assert.equal(w.db.entry.result.throws, undefined);
         assert.deepEqual(w.fc.servo, loaded);
         assert.deepEqual(w.fc.log, ['servoDeflectionsRestored']);
+    });
+});
+
+// Generator rules: tests/servo-wizard-compensation.test.mjs. Here the page: what it hands over
+// (rules and logic conditions from before the run, the stored result), and what ends on the FC.
+describe('the pilot\'s butterfly compensation on the elevator, through the page', () => {
+    const build = { ailerons: 1, flaps: 1 };
+    const answers = ['flap1L', 'aileron1L', 'flap1R', 'aileron1R', 'elevator', 'rudder'].map((id) => ans(id));
+    // the FC after a first run, plus the rule entered on the Mixer tab; elevator = servo 5.
+    // next: what the build of the next run has otherwise
+    async function flown(rate, change = () => {}, { build: own = {}, next = {} } = {}) {
+        const first = wizard({ ...build, ...own });
+        await first.pass(answers);
+        await first.apply();
+        const { lcRules } = first.db.entry.result;
+        const rules = [...first.fc.rules, { target: 5, input: G.SW_INPUT.MAX, rate, speed: 0, condition: lcRules.butterfly }];
+        const lcs = first.fc.eeprom.lc;
+        change(lcs, lcRules);
+        return wizard({ ...build, ...own, ...next }, { rules, lcs, servos: first.fc.eeprom.servo, result: first.db.entry.result });
+    }
+    const onElevator = (w) => w.fc.rules.filter((r) => r.target === 5 && r.input === G.SW_INPUT.MAX).map((r) => [r.rate, r.condition]);
+
+    test('a first run writes none', async () => {
+        const w = wizard(build);
+        await w.pass(answers);
+        assert.deepEqual([onElevator(w), w.W.mixer.compensation], [[], { kept: [], dropped: [], lost: [] }]);
+    });
+
+    test('tuned: kept through "identify again" and Apply, once; the stored rules are those of the FC', async () => {
+        const w = await flown(-7);
+        await w.pass(answers);
+        await w.pass(answers);
+        await w.apply();
+        assert.deepEqual(onElevator(w), [[-7, w.db.entry.result.lcRules.butterfly]]);
+        assert.deepEqual(w.db.entry.result.rules, w.fc.rules.map((r) => [r.target, r.input, r.rate]));
+        assert.equal(w.db.entry.result.rules.length, 17, 'flaps 2 x 4, ailerons 2 x 3, elevator 1 + 1, rudder 1');
+    });
+
+    test('old default: gone from the FC, told on Apply', async () => {
+        const w = await flown(-4);
+        await w.pass(answers);
+        assert.deepEqual([onElevator(w), w.W.mixer.compensation.dropped.map((r) => [r.target, r.rate])], [[], [[5, -4]]]);
+    });
+
+    test('old default, and the next run without butterfly: known by the stored slot, not reported as the pilot\'s', async () => {
+        const w = await flown(-4, () => {}, { next: { butterfly: false } });
+        await w.pass(answers);
+        const { kept, dropped, lost } = w.W.mixer.compensation;
+        assert.deepEqual([kept, dropped.map((r) => r.target), lost], [[], [5], []]);
+    });
+
+    test('wings skipped in the first pass (butterfly slot cleared on the FC), then taken back: kept, by the FC from before the run', async () => {
+        const w = await flown(-7);
+        const wing = ['flap1L', 'aileron1L', 'flap1R', 'aileron1R'];
+        await w.pass([null, null, null, null, ...answers.slice(4)], wing);
+        assert.deepEqual(onElevator(w), []);
+        w.reload();
+        await w.pass(answers);
+        assert.deepEqual(onElevator(w).map(([rate]) => rate), [-7]);
+    });
+
+    test('elevator and a flap that follows it swapped since: by the stored run the pilot\'s rate is reported, not the wizard\'s flap rule', async () => {
+        const w = await flown(-7, () => {}, { build: { camberFlaps: false, snapFlaps: true, fullSpanAilerons: false } });
+        const swapped = answers.map((a, i) => ({ 0: answers[4], 4: answers[0] }[i] || a));
+        await w.pass(swapped);
+        assert.deepEqual(w.W.mixer.compensation.lost.map((r) => [r.target, r.rate]), [[5, -7]]);
+    });
+
+    test('butterfly slot used for something else since: told, also after "identify again"', async () => {
+        const w = await flown(-7, (lcs, { butterfly }) => { lcs[butterfly] = lcOf({ enabled: 1, operation: 29, operandAValue: 1200 }); });
+        await w.pass(answers);
+        await w.pass(answers);
+        assert.deepEqual([onElevator(w), w.W.mixer.compensation.lost.map((r) => [r.target, r.rate])], [[], [[5, -7]]]);
+    });
+
+    test('the checks count with the kept rule: the elevator goes down with the brake', async () => {
+        const w = await flown(-7);
+        await w.pass(answers);
+        const runChecks = new Function('controlChecks', 'W', `${cut('const runChecks = ', ';\n')}return runChecks;`)(G.controlChecks, w.W);
+        assert.equal(runChecks().find((c) => c.id === 'butterfly').expected.elevator, -1);
+        // a skipped element is in no check
+        await w.pass([...answers.slice(0, 5), null], ['rudder']);
+        assert.deepEqual(runChecks().map((c) => c.id), ['rollRight', 'rollLeft', 'pitchDown', 'butterfly', 'camberSpeed', 'camberThermal']);
     });
 });
 
