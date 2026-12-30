@@ -6,9 +6,12 @@
 //   - an Ethos drive is a folder with radio.bin and models/ (any case) in its root, as the Ethos simulator lays out its
 //     storage (writeDefaultSettingsAndModel()); an EdgeTX card (RADIO/radio.yml, MODELS/) has no radio.bin there
 //   - reads only the listing of <folder>/models and its model files, and <folder>/radio.bin
-//   - writes on the radio only models/modelNN.bin, never over an existing file, only right after a verified backup of
+//   - writes models on the radio only as models/modelNN.bin, never over an existing file, only right after a verified backup of
 //     the same folder in the same operation, and only bytes a checked simulator run produced (the caller hands them
 //     over once the backup is done)
+//   - before that model, the announcements it plays go from the bundled voices to every voice folder of the drive
+//     (audio/<language>/<voice>/ with system/ in it; which one the radio plays from stands in radio.bin only), never
+//     over an existing file
 //   - writes elsewhere only below the backup folder (userData/inav-backups)
 // The folder is identified by the names, sizes and hashes of its model files and radio.bin: a different or changed
 // folder between the pilot's confirmation and the write is refused (CHANGED).
@@ -16,13 +19,14 @@
 
 import { randomBytes } from 'node:crypto';
 import { pathFor, normalizeRoot, backupDirName, classifyFsError } from './radioSdPlatform.js';
-import { sha256, fail, createExclusive, freshBackupDir, writeNewFile, writeFailCode } from './radioFiles.js';
+import { sha256, fail, createExclusive, freshBackupDir, writeNewFile, writeFailCode, readSounds, writeMissing } from './radioFiles.js';
 
 const MODEL_FILE = /^model\d{2}\.bin$/i;
 const FILE_MAX = 1024 * 1024;
 const FILES_MAX = 500;
 
-// deps: fs (node:fs/promises), platform, getBackupRoot: () => folder, now: () => Date, nonce: () => string
+// deps: fs (node:fs/promises), platform, getBackupRoot: () => folder, voicesDir: folder of the bundled voices
+//       (js/radioSetup/voices.js), now: () => Date, nonce: () => string
 export function createEthosStorage(deps) {
     const { fs, platform } = deps;
     const P = pathFor(platform);
@@ -119,17 +123,43 @@ export function createEthosStorage(deps) {
         }
     }
 
+    const subfolders = async (dir) => (await fs.readdir(dir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => P.join(dir, e.name));
+    const subfolder = async (dir, name) => (await subfolders(dir)).find((sub) => P.basename(sub).toLowerCase() === name);
+
+    // Voice folders of the drive: audio/<language>/<voice>/ with system/ in it
+    async function voiceFolders(root) {
+        const audio = await subfolder(root, 'audio');
+        const out = [];
+        for (const language of audio ? await subfolders(audio) : []) {
+            for (const voice of await subfolders(language)) {
+                if (await subfolder(voice, 'system')) out.push(voice);
+            }
+        }
+        return out;
+    }
+
+    // The announcements [{ voice, file }] into every voice folder that does not have them; the number of those folders
+    async function writeSounds(root, sounds) {
+        if (!sounds.length) return 0;
+        const files = await readSounds(fs, P, deps.voicesDir, sounds);
+        const folders = await voiceFolders(root);
+        for (const dir of folders) await writeMissing(fs, P, { dir, files, nonce });
+        return folders.length;
+    }
+
     // Backup and write in one operation:
     //   expectedIdentity: identity of the inspect the pilot confirmed; target: Ethos target (names the backup folder);
-    //   file: the free modelNN.bin; takeBytes: () => the checked model file, or null when there is none (asked only
-    //   after the backup is verified, so a checked file is used up only by a write that can happen)
+    //   file: the free modelNN.bin; takeModel: () => { bytes, sounds } of the checked model, or null when there is none
+    //   (asked only after the backup is verified, so a checked file is used up only by a write that can happen)
     // Order: folder still the confirmed one -> backup, verified -> model file taken -> folder still unchanged and the
-    // name still free -> temp file in models/ (exclusive create, flushed), read back, renamed to the free name, read back.
-    // { ok, root, path, file, bytes, backupDir, backupFiles } or { ok: false, code, stage, backupDir? }
-    async function backupAndWrite(rawRoot, { target, file, expectedIdentity, takeBytes } = {}) {
+    // name still free -> announcements -> temp file in models/ (exclusive create, flushed), read back, renamed to the free
+    // name, read back.
+    // { ok, root, path, file, bytes, backupDir, backupFiles, silent } or { ok: false, code, stage, backupDir? }
+    // silent: folder of the bundled announcements when the model has some, but the drive no voice folder for them; else null
+    async function backupAndWrite(rawRoot, { target, file, expectedIdentity, takeModel } = {}) {
         return exclusive(async () => {
             if (typeof file !== 'string' || !/^model\d{2}\.bin$/.test(file)) return fail('BAD_TARGET');
-            if (typeof target !== 'string' || !/^[A-Z0-9]+$/.test(target) || typeof takeBytes !== 'function') return fail('BAD_TARGET');
+            if (typeof target !== 'string' || !/^[A-Z0-9]+$/.test(target) || typeof takeModel !== 'function') return fail('BAD_TARGET');
             const loc = await locate(rawRoot);
             if (!loc.ok) return loc;
             let before;
@@ -142,15 +172,16 @@ export function createEthosStorage(deps) {
             const backup = await backupOf(loc, before.files, before.identity, target);
             if (!backup.ok) return backup;
             const backupDir = backup.dir;
-            const bytes = takeBytes();
+            const { bytes = null, sounds = [] } = takeModel() || {};
             if (!bytes || !bytes.length || bytes.length > FILE_MAX) return fail('NOT_CHECKED', { root: loc.root, backupDir, stage: 'write' });
             const data = Buffer.from(bytes);
             try {
                 if ((await identityOf(loc)).identity !== expectedIdentity) return fail('CHANGED', { root: loc.root, backupDir, stage: 'write' });
                 const taken = (await fs.readdir(loc.modelsDir)).some((name) => name.toLowerCase() === file.toLowerCase());
                 if (taken) return fail('TARGET_EXISTS', { root: loc.root, backupDir, file, stage: 'write' });
+                const folders = await writeSounds(loc.root, sounds);
                 const final = await writeNewFile(fs, P, { dir: loc.modelsDir, name: file, data, nonce });
-                return { ok: true, root: loc.root, path: final, file, bytes: data.length, backupDir, backupFiles: backup.files };
+                return { ok: true, root: loc.root, path: final, file, bytes: data.length, backupDir, backupFiles: backup.files, silent: sounds.length && !folders ? P.join(deps.voicesDir, sounds[0].voice) : null };
             } catch (err) {
                 return fail(writeFailCode(err), { root: loc.root, backupDir, file, message: err.message, stage: 'write' });
             }

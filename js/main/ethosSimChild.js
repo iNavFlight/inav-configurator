@@ -12,7 +12,7 @@
 //      locateFile, wasmBinary, instantiateWasm or mainScriptUrlOrBlob), its in-memory file system only (MEMFS, no
 //      host folder), /persist/<board>/models created as the firmware expects it
 //   2. default settings and model, start(); base = the model JSON of that default model
-//   3. target = base with the keys of patch (name, mixes, logicSwitches, vars); jsonToBin(target, /models/<file>), binToJson back
+//   3. target = base with the keys of patch (name, mixes, logicSwitches, vars, functions); jsonToBin(target, /models/<file>), binToJson back
 //   4. loadModel(<file>): the .bin itself becomes the running model; its JSON
 //   5. steps: switch and analog positions set, trim buttons pressed shortly (taps) or held (trims), the channel outputs read once they hold still
 // Answer: { type: 'result', base, target, readback, running, loaded, bin, outputs, errors } (strings and numbers only, bin

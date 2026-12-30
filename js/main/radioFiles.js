@@ -99,3 +99,18 @@ export async function writeNewFile(fs, P, { dir, name, data, nonce, same = (buff
 export function writeFailCode(err) {
     return { EVERIFY: 'WRITE_VERIFY_FAILED', ETARGET: 'TARGET_EXISTS' }[err && err.code] || classifyFsError(err);
 }
+
+// The bundled announcements [{ voice, file }] (js/radioSetup/voices.js): [{ file, data }]. Read before anything is written, and
+// without the error's code: a problem with the bundled files is none of the radio's
+export async function readSounds(fs, P, voicesDir, sounds) {
+    return Promise.all(sounds.map(async ({ voice, file }) => ({ file, data: await fs.readFile(P.join(voicesDir, voice, file)) })))
+        .catch((err) => { throw new Error(err.message); });
+}
+
+// Those of files that dir does not have yet
+export async function writeMissing(fs, P, { dir, files, nonce }) {
+    const there = new Set((await fs.readdir(dir)).map((name) => name.toLowerCase()));
+    for (const { file, data } of files.filter((f) => !there.has(f.file))) {
+        await writeNewFile(fs, P, { dir, name: file, nonce, data });
+    }
+}

@@ -15,8 +15,8 @@
 // child refuses network modules and APIs itself (installGuard()). The simulator works in its in-memory file system
 // only; the model file comes back as bytes over IPC. The child is killed (SIGKILL) as soon as the answer is in or after
 // timeoutMs, whichever comes first.
-// Model and sweep: the renderer sends the model (ethosModel() patch and channels); it is taken only when its mixes are
-// exactly those of its channels on this target (ethosModelMatches()), and the sweep plan is made here from the channels
+// Model and sweep: the renderer sends the model (ethosModel() patch and channels); it is taken only when it is
+// exactly the one of its channels on this target (ethosModelMatches()), and the sweep plan is made here from the channels
 // and the target's source table (ethosSweepPlan()). Judging: js/radioSetup/ethosModel.js ethosCheckRun(). The last model
 // file that passed is kept under a token; the radio write (writeCheckedModel(), js/main/ethosStorage.js) takes it only
 // through that token, once, and only after the backup.
@@ -24,7 +24,7 @@
 import { randomBytes } from 'node:crypto';
 import { sha256, fail, createExclusive } from './radioFiles.js';
 import { ethosBoard, ethosAssetUrl, ethosSimulatorFiles, ETHOS_RELEASE } from '../radioSetup/ethosBoards.js';
-import { ethosCheckRun, ethosSweepPlan, ethosModelMatches } from '../radioSetup/ethosModel.js';
+import { ethosCheckRun, ethosSweepPlan, ethosModelMatches, ethosSounds } from '../radioSetup/ethosModel.js';
 
 export const ETHOS_SIM_TIMEOUT_MS = 60000;
 // A preset has more steps than that is made for: more time for each beyond
@@ -206,7 +206,7 @@ export function createEthosSim(deps) {
             if (!cache.ok) return cache;
             verified = null;
             const answer = await runChild(cache, {
-                board: target, file, patch: { name: patch.name, mixes: patch.mixes, ...(patch.logicSwitches ? { logicSwitches: patch.logicSwitches } : {}), ...(patch.vars ? { vars: patch.vars } : {}) },
+                board: target, file, patch: { name: patch.name, mixes: patch.mixes, ...(patch.logicSwitches ? { logicSwitches: patch.logicSwitches } : {}), ...(patch.vars ? { vars: patch.vars } : {}), ...(patch.functions ? { functions: patch.functions } : {}) },
                 steps: steps.map((s) => ({ switches: s.switches, analogs: s.analogs, ...(s.taps ? { taps: s.taps } : {}), ...(s.trims ? { trims: s.trims } : {}), ...(s.wait ? { wait: s.wait } : {}) })),
             });
             if (!answer || answer.type !== 'result') {
@@ -216,7 +216,7 @@ export function createEthosSim(deps) {
             if (!judged.ok) return fail('CHECK_FAILED', { problems: judged.problems });
             const bin = Buffer.from(answer.bin);
             const token = nonce();
-            verified = { token, bin, file, target };
+            verified = { token, bin, file, target, sounds: ethosSounds(patch) };
             return { ok: true, token, bytes: bin.length, target, file, steps: steps.length, sha256: sha256(bin) };
         });
     }
@@ -226,12 +226,12 @@ export function createEthosSim(deps) {
         return Boolean(verified && typeof token === 'string' && verified.token === token && verified.file === file && verified.target === target);
     }
 
-    // The kept model file of token, once: its bytes, or null
+    // The kept model file of token, once: { bytes, sounds: the announcements it plays (ethosSounds()) }, or null
     function takeVerified(token, file, target) {
         if (!hasVerified(token, file, target)) return null;
-        const { bin } = verified;
+        const { bin, sounds } = verified;
         verified = null;
-        return bin;
+        return { bytes: bin, sounds };
     }
 
     return { status, download, makeModel, hasVerified, takeVerified };
@@ -246,5 +246,5 @@ export function writeCheckedModel(sim, storage, root, options) {
     if (!sim.hasVerified(token, file, target)) {
         return { ok: false, code: 'NOT_CHECKED', stage: 'backup' };
     }
-    return storage.backupAndWrite(root, { target, file, expectedIdentity, takeBytes: () => sim.takeVerified(token, file, target) });
+    return storage.backupAndWrite(root, { target, file, expectedIdentity, takeModel: () => sim.takeVerified(token, file, target) });
 }

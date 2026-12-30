@@ -15,7 +15,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     TEMPLATES, PROFILES, PRESETS, PRESET_DEFS, ETHOS_BOARDS, registerRowTemplates, unregisterRowTemplates, templateWithoutPresets, ethosModel, ethosModelMatches,
-    ethosSweepPlan, ethosCheckRun, ethosRowTargets, resolveAssignment, cellModes,
+    ethosSounds, ethosSweepPlan, ethosCheckRun, ethosRowTargets, resolveAssignment, cellModes,
 } from '../js/radioSetup/index.js';
 import { presetModel } from '../js/radioWizardKnobs.js';
 import { presetShownOverrides } from '../js/radioWizardPreset.js';
@@ -30,14 +30,13 @@ const TARGETS = Object.entries(ROWS).flatMap(([row, targets]) => targets.map((ta
 const twoPositions = (row) => (row === 'x20proaw' ? ['SF', 'SG', 'SH'] : ['SF', 'SH']);
 const made = (row, preset, more = {}, target = ROWS[row][0]) => {
     const { view, edgetx } = presetModel({ transmitter: row, preset, reservedChannels: [], linkChannels: 12, ...more });
-    return { view, edgetx, model: ethosModel({ template: TEMPLATES[row], view, board: target, rcmap: 'AETR', modelName: 'Glider', preset: edgetx.channels }) };
+    return { view, edgetx, model: ethosModel({ template: TEMPLATES[row], view, board: target, rcmap: 'AETR', modelName: 'Glider', preset: edgetx.channels, voice: more.voice }) };
 };
 const codes = (model) => model.findings.map((f) => `${f.level} ${f.code}`);
 
 // The channel outputs in % of a patch: at = switch positions by member, analog by member, vars, pressed trim buttons
-function outputs(patch, { positions, analog = {}, vars = [0, 0], pressed = [] }) {
+function outputs(patch, { positions, analog = {}, vars = [0, 0], pressed = [] }, logic = []) {
     const channels = {};
-    const logic = [];
     const value = (s) => {
         if (typeof s === 'number') return s;
         const v = s.category === 'always_on' ? true
@@ -285,5 +284,59 @@ describe('the sweep of a preset', () => {
             if (preset === 'flightNav') refused('tuning without its channels', (c) => { mode(c).lines[0].when = ['@chosen']; });
             if (preset === 'maidenTuning') refused('a variable changed', (c) => { c.patch.vars[0].max = 60; });
         });
+    });
+
+    test('voice output: each switch position plays the file of its mode, once and not at load', () => {
+        // Written by hand: [switch, position] -> file (SC and SG on CH7, next to the acro of SA on CH6; SB: CH7 next to its ANGLE on CH6; S1 off says osdoff); the other switches in the middle, SG at the bottom, S1 at the first step
+        const SAYS = {
+            maidenTuning: { SA0: 'angmod', SA1: 'acrmod', SA2: 'manmod', SD0: 'navpos', SD2: 'navrth', SE0: 'lncmod', SC0: 'altrim', SC1: null, SC2: 'autotn', SG0: 'satrim' },
+            flightNav: { SB0: 'navcrs', SB2: 'navwp', SD0: 'navpos', SD2: 'navrth', SE0: 'lncmod' },
+        };
+        PRESETS.forEach((preset) => {
+            const { model } = made('x20', preset, { voice: 'es' });
+            assert.deepEqual(ethosFormatErrors(model.patch), [], preset);
+            assert.ok(model.patch.functions.every((f) => f.skipOnModelLoad === 1 && f.repeat === 0));
+            Object.entries(SAYS[preset]).forEach(([at, say]) => {
+                const positions = { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 0, 6: 2, 7: 0, 8: 0, 9: 0, [['SA', 'SB', 'SC', 'SD', 'SE', 'SF', 'SG'].indexOf(at.slice(0, 2))]: Number(at[2]) };
+                const logic = [];
+                outputs(model.patch, { positions, analog: { 4: -100 } }, logic);
+                const plays = model.patch.functions.filter((f) => logic[f.activeCondition.member]).map((f) => f.elements[0].filename);
+                const want = [...(/^S[CG]/.test(at) ? ['acrmod'] : at[1] === 'B' ? ['angmod'] : []), ...(say ? [say] : []), 'osdoff'];
+                assert.deepEqual(plays.sort(), want.map((name) => `es${name}`).sort(), `${preset} ${at}`);
+            });
+            const files = ethosSounds(model.patch);
+            assert.equal(new Set(files.map((f) => f.file)).size, files.length);
+            assert.ok(files.every((f) => f.voice === 'es' && /^es[a-z0-9]{3,6}\.wav$/.test(f.file)));
+        });
+        // S1 steps, and a mode on every position of a channel: nothing to announce there
+        const osd = made('x20', 'maidenTuning', { voice: 'es' }).model.patch;
+        [[-100, 'osdoff'], [40, 'osd2'], [80, 'osd3']].forEach(([s1, say]) => {
+            const logic = [];
+            outputs(osd, { positions: { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 0, 6: 2, 7: 0, 8: 0, 9: 0 }, analog: { 4: s1 } }, logic);
+            assert.deepEqual(osd.functions.filter((f) => logic[f.activeCondition.member]).map((f) => f.elements[0].filename), ['esacrmod', `es${say}`]);
+        });
+        const everywhere = made('x20', 'flightNav', { voice: 'es', changes: { SC: { 0: 28, 1: 28, 2: 28 } } }).model;
+        assert.equal(everywhere.ok, true);
+        assert.ok(everywhere.patch.logicSwitches.every((l) => !(l.values[1] === -110 && l.values[2] === 110)));
+        const silent = made('x20', 'flightNav').model.patch;
+        assert.deepEqual([silent.functions, ethosSounds(silent)], [undefined, []]);
+    });
+
+    test('voice output: the main process takes only the announcements of the wizard', () => {
+        const { model } = made('x20', 'maidenTuning', { voice: 'en' });
+        const { sources } = ETHOS_BOARDS.X20;
+        const matches = (change) => {
+            const copy = structuredClone({ patch: model.patch, channels: model.channels });
+            change(copy);
+            return ethosModelMatches({ ...copy, sources });
+        };
+        const mode = (copy) => copy.channels.find((c) => c.channel === 6);
+        assert.equal(matches(() => {}), true);
+        assert.equal(matches((c) => { c.patch.functions[0].elements[0].filename = '../../x'; }), false);
+        assert.equal(matches((c) => { delete c.patch.functions; }), false);
+        for (const says of [['../../../x'], 'enangmod', null, mode(model).says.slice(1), mode(model).says.map(() => 'enother'), mode(model).says.map(() => 'enangmod'), mode(model).says.map(() => 'xxangmod')]) {
+            // the patch made of the same wrong names: refused for the names, not for the difference
+            assert.equal(matches((c) => { mode(c).says = says; c.patch.functions.forEach((f) => { f.elements[0].filename = [says].flat()[0]; }); }), false, JSON.stringify(says));
+        }
     });
 });

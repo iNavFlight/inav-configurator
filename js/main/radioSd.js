@@ -20,7 +20,7 @@ import {
     linuxWholeDisk, ejectSteps, UDISKSCTL_PATHS, backupDirName, planBackup, BACKUP_DIRS,
     isModelFileName, modelTargetName, classifyFsError, DARWIN_VOLUMES,
 } from './radioSdPlatform.js';
-import { sha256, fail, createExclusive, freshBackupDir, writeNewFile, writeFailCode } from './radioFiles.js';
+import { sha256, fail, createExclusive, freshBackupDir, writeNewFile, writeFailCode, readSounds, writeMissing } from './radioFiles.js';
 import { parseRadioYaml } from '../radioSetup/radioSd.js';
 import { VOICES, modelSounds, soundLanguage } from '../radioSetup/voices.js';
 import { EDGETX_FILE_MAX, modelNameFromHead } from '../radioSetup/edgetxRead.js';
@@ -336,14 +336,9 @@ export function createRadioSd(deps) {
     // The announcements the model plays that the card does not have yet
     async function writeSounds(root, sounds, language) {
         if (!sounds.length) return;
-        // Read first, and without the error's code: a problem with the bundled files is none of the card
-        const files = await Promise.all(sounds.map(async ({ voice, file }) => ({ file, data: await fs.readFile(P.join(deps.voicesDir, voice, file)) })))
-            .catch((err) => { throw new Error(err.message); });
+        const files = await readSounds(fs, P, deps.voicesDir, sounds);
         const dir = await folderIn(await folderIn(root, 'SOUNDS'), language);
-        const there = new Set((await fs.readdir(dir)).map((name) => name.toLowerCase()));
-        for (const { file, data } of files.filter((f) => !there.has(f.file))) {
-            await writeNewFile(fs, P, { dir, name: file, nonce, data });
-        }
+        await writeMissing(fs, P, { dir, files, nonce });
     }
 
     // Writes one model: temp file in MODELS/ (exclusive create, flushed), read back, rename to the

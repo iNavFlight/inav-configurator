@@ -504,11 +504,12 @@ app.whenReady().then(() => {
 
   // Radio SD card of the Modes & Radio Wizard (js/main/radioSd.js): narrow channels instead of the
   // general file ones, the card path is checked here in the main process on every call.
+  const voicesDir = app.isPackaged ? path.join(process.resourcesPath, 'radio_voices') : path.join(app.getAppPath(), 'resources', 'radio_voices');
   const radioSd = createRadioSd({
     fs: fsPromises,
     platform: process.platform,
     getBackupRoot: () => path.join(app.getPath('userData'), 'inav-backups'),
-    voicesDir: app.isPackaged ? path.join(process.resourcesPath, 'radio_voices') : path.join(app.getAppPath(), 'resources', 'radio_voices'),
+    voicesDir,
     env: process.env,
     run: (file, args, options) => new Promise(resolve => {
       const env = options.env ? { ...process.env, ...options.env } : process.env;
@@ -545,6 +546,7 @@ app.whenReady().then(() => {
     fs: fsPromises,
     platform: process.platform,
     getBackupRoot: () => path.join(app.getPath('userData'), 'inav-backups'),
+    voicesDir,
   });
   ipcMain.handle('ethosSimStatus', (_event, target) => ethosSim.status(target));
   ipcMain.handle('ethosSimDownload', (_event, target) => ethosSim.download(target));

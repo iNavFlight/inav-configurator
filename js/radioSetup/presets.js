@@ -1201,8 +1201,24 @@ export function generatePresetModel({
     const incomplete = () => ({ yaml: null, path: null, name: null, modeRanges: [], channels: summary(), tuning: null, chain: null, findings });
     // Without one place for ARM there is no arm lock to build the rest on
     if (!edited.place) return incomplete();
+    // Announcements the voices have no file for
+    const noFile = () => {
+        // Modes that are never part of an announced level (ARM is not announced on purpose: the
+        // radio cannot know whether INAV accepted the arming; the arm lock of edgetxBasics.js does not either).
+        const said = new Set();
+        const silent = new Set();
+        channels.filter((c) => c.role !== 'ARM').forEach((c) => c.levels.forEach((l) => {
+            if (sayOf(l)) said.add(sayOf(l));
+            l.modes.forEach((m) => silent.add(m));
+        }));
+        [...silent].forEach((m) => { if (said.has(SOUND_FILES[m])) silent.delete(m); });
+        if (silent.size) {
+            findings.push({ level: 'info', code: 'VOICE_NO_FILE', text: `No announcement for ${[...silent].map(modeName).join(', ')}: the voices have no file for it` });
+        }
+    };
     if (template.ethos) {
-        // No EdgeTX file: ethosModel.js makes the model of these channels, without the button chain and announcements
+        // No EdgeTX file: ethosModel.js makes the model of these channels, without the button chain
+        if (voice) noFile();
         const channelOf = (role) => (channels.find((c) => c.role === role) || {}).channel || null;
         const [selectChannel, valueChannel] = [channelOf('ADJP'), channelOf('ADJV')];
         return { ...incomplete(), modeRanges, tuning: selectChannel && valueChannel ? { selectChannel, valueChannel } : null };
@@ -1306,18 +1322,7 @@ export function generatePresetModel({
                 functions.push([['swtch', `"${r.trigger}"`], ['func', 'PLAY_TRACK'], ['def', `"${voice}${r.say},1,!1x"`]]);
             });
         });
-        // Modes that are never part of an announced level (ARM is not announced on purpose: the
-        // radio cannot know whether INAV accepted the arming; the arm lock of edgetxBasics.js does not either).
-        const said = new Set();
-        const silent = new Set();
-        channels.filter((c) => c.role !== 'ARM').forEach((c) => c.levels.forEach((l) => {
-            if (sayOf(l)) said.add(sayOf(l));
-            l.modes.forEach((m) => silent.add(m));
-        }));
-        [...silent].forEach((m) => { if (said.has(SOUND_FILES[m])) silent.delete(m); });
-        if (silent.size) {
-            findings.push({ level: 'info', code: 'VOICE_NO_FILE', text: `No announcement for ${[...silent].map(modeName).join(', ')}: the voices have no file for it` });
-        }
+        noFile();
     }
 
     // Basic functions (edgetxBasics.js): arm lock, timer, trims only in MANUAL, switch warning. Their logical switches

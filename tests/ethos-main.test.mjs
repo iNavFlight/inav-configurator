@@ -207,8 +207,20 @@ describe('the run', () => {
         assert.deepEqual(seen.requests[0].steps[1], { switches: [[5, 100]], analogs: [] });
         assert.equal(instance.takeVerified('n1', 'model02.bin', 'X20S'), null);   // another target
         assert.equal(instance.takeVerified('n1', 'model03.bin', 'T1'), null);     // another file
-        assert.deepEqual(instance.takeVerified('n1', 'model02.bin', 'T1'), Buffer.from([1, 2, 3]));
+        assert.deepEqual(instance.takeVerified('n1', 'model02.bin', 'T1'), { bytes: Buffer.from([1, 2, 3]), sounds: [] });
         assert.equal(instance.takeVerified('n1', 'model02.bin', 'T1'), null);
+    });
+
+    test('announcements: the functions go to the simulator, their files are kept with the model', async () => {
+        registerRowTemplates();
+        const { view, edgetx } = presetModel({ transmitter: 'x20', preset: 'flightNav', reservedChannels: [], linkChannels: 12 });
+        const { patch, channels } = ethosModel({ template: TEMPLATES.x20, view, board: 'X20S', preset: edgetx.channels, voice: 'en' });
+        const { instance, seen } = sim({ zip, fetch: served(zip), answer: () => result() });
+        await instance.download('T1');
+        await instance.makeModel({ target: 'T1', file: 'model02.bin', patch, channels, ranges: edgetx.ranges });
+        assert.deepEqual(seen.requests[0].patch.functions, patch.functions);
+        const sent = seen.requests[0].patch.functions.map((f) => f.elements[0].filename);
+        assert.deepEqual([...new Set(sent)].sort(), ['enacrmod', 'enangmod', 'enlncmod', 'enmanmod', 'ennavcrs', 'ennavpos', 'ennavrth', 'ennavwp', 'enosd1', 'enosd2', 'enosd3', 'enosdoff']);
     });
 
     test('Windows: the child gets SystemRoot and nothing else of the environment', async () => {
@@ -324,10 +336,10 @@ describe('the write gate (writeCheckedModel())', () => {
     // A storage whose backup succeeds (backupOk) and then asks for the bytes, as ethosStorage.js does
     const storage = (calls, backupOk = true) => ({
         backupAndWrite: async (root, options) => {
-            calls.push([root, { ...options, takeBytes: typeof options.takeBytes }]);
+            calls.push([root, { ...options, takeModel: typeof options.takeModel }]);
             if (!backupOk) return { ok: false, code: 'BACKUP_VERIFY_FAILED', stage: 'backup' };
-            const bytes = options.takeBytes();
-            return bytes ? { ok: true, bytes } : { ok: false, code: 'NOT_CHECKED', backupDir: '/b' };
+            const model = options.takeModel();
+            return model ? { ok: true, ...model } : { ok: false, code: 'NOT_CHECKED', backupDir: '/b' };
         },
     });
     const checked = async () => {
@@ -347,8 +359,8 @@ describe('the write gate (writeCheckedModel())', () => {
         assert.deepEqual(calls, []);
         assert.equal(s.hasVerified('n1', 'model02.bin', 'T1'), true);   // nothing used up
         const written = await writeCheckedModel(s, storage(calls), '/r', { ...options, bytes: Buffer.from('forged') });
-        assert.deepEqual(written, { ok: true, bytes: Buffer.from([1, 2, 3]) });
-        assert.deepEqual(calls, [['/r', { target: 'T1', file: 'model02.bin', expectedIdentity: 'id', takeBytes: 'function' }]]);
+        assert.deepEqual(written, { ok: true, bytes: Buffer.from([1, 2, 3]), sounds: [] });
+        assert.deepEqual(calls, [['/r', { target: 'T1', file: 'model02.bin', expectedIdentity: 'id', takeModel: 'function' }]]);
         assert.deepEqual(await writeCheckedModel(s, storage(calls), '/r', options), { ok: false, code: 'NOT_CHECKED', stage: 'backup' });
     });
 
@@ -365,8 +377,8 @@ describe('the write gate (writeCheckedModel())', () => {
         const late = {
             backupAndWrite: async (root, o) => {
                 await s.makeModel(x20Request());   // n2 replaces n1 while the backup runs
-                const bytes = o.takeBytes();
-                return bytes ? { ok: true } : { ok: false, code: 'NOT_CHECKED' };
+                const model = o.takeModel();
+                return model ? { ok: true } : { ok: false, code: 'NOT_CHECKED' };
             },
         };
         assert.equal((await writeCheckedModel(s, late, '/r', options)).code, 'NOT_CHECKED');
@@ -377,10 +389,10 @@ describe('the write gate (writeCheckedModel())', () => {
 describe('the radio\'s drive (ethosStorage.js)', () => {
     let radio;
     let backups;
-    const storage = (fs = realFs) => createEthosStorage({ fs, platform: 'linux', getBackupRoot: () => backups, now: () => new Date(2026, 11, 2, 9, 5, 7), nonce: () => 'abc' });
-    const bytesOf = (text, seen = []) => () => {
+    const storage = (fs = realFs) => createEthosStorage({ fs, platform: 'linux', getBackupRoot: () => backups, voicesDir: path.join(base, 'voices'), now: () => new Date(2026, 11, 2, 9, 5, 7), nonce: () => 'abc' });
+    const modelOf = (text, seen = [], sounds = []) => () => {
         seen.push(listing(backups));
-        return Buffer.from(text);
+        return { bytes: Buffer.from(text), sounds };
     };
     beforeEach(() => {
         radio = path.join(base, 'radio');
@@ -416,9 +428,9 @@ describe('the radio\'s drive (ethosStorage.js)', () => {
         const s = storage();
         const info = await s.inspect(radio);
         const seen = [];
-        const written = await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeBytes: bytesOf('new model', seen) });
+        const written = await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeModel: modelOf('new model', seen) });
         const dir = path.join(backups, 'radio-sd-20261202-090507-ethos-x20s');
-        assert.deepEqual(written, { ok: true, root: radio, path: path.join(radio, 'Models', 'model01.bin'), file: 'model01.bin', bytes: 9, backupDir: dir, backupFiles: 2 });
+        assert.deepEqual(written, { ok: true, root: radio, path: path.join(radio, 'Models', 'model01.bin'), file: 'model01.bin', bytes: 9, backupDir: dir, backupFiles: 2, silent: null });
         // when the bytes were asked for, the backup was complete
         assert.deepEqual(seen, [['radio-sd-20261202-090507-ethos-x20s', 'radio-sd-20261202-090507-ethos-x20s/manifest.json', 'radio-sd-20261202-090507-ethos-x20s/models',
             'radio-sd-20261202-090507-ethos-x20s/models/model00.bin', 'radio-sd-20261202-090507-ethos-x20s/radio.bin']]);
@@ -434,31 +446,31 @@ describe('the radio\'s drive (ethosStorage.js)', () => {
         const info = await s.inspect(radio);
         writeFileSync(path.join(radio, 'radio.bin'), 'other radio');
         const seen = [];
-        const result = await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeBytes: bytesOf('x', seen) });
+        const result = await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeModel: modelOf('x', seen) });
         assert.deepEqual([result.code, result.backupDir, seen], ['CHANGED', undefined, []]);
         assert.deepEqual(listing(backups), []);
-        assert.equal((await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', takeBytes: bytesOf('x', seen) })).code, 'CHANGED');
+        assert.equal((await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', takeModel: modelOf('x', seen) })).code, 'CHANGED');
         assert.deepEqual(listing(path.join(radio, 'Models')), ['model00.bin', 'notes.txt']);
     });
 
     test('nothing written after the backup: no checked file, an existing name, a drive changed meanwhile', async () => {
         const s = storage();
         let info = await s.inspect(radio);
-        const none = await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeBytes: () => null });
+        const none = await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeModel: () => null });
         assert.equal(none.code, 'NOT_CHECKED');
         assert.ok(existsSync(path.join(none.backupDir, 'manifest.json')));
-        const taken = await s.backupAndWrite(radio, { target: 'X20S', file: 'model00.bin', expectedIdentity: info.identity, takeBytes: bytesOf('x') });
+        const taken = await s.backupAndWrite(radio, { target: 'X20S', file: 'model00.bin', expectedIdentity: info.identity, takeModel: modelOf('x') });
         assert.deepEqual([taken.code, taken.stage], ['TARGET_EXISTS', 'write']);
         assert.equal(readFileSync(path.join(radio, 'Models', 'model00.bin'), 'utf8'), 'old model');
         const meanwhile = () => {
             writeFileSync(path.join(radio, 'Models', 'model00.bin'), 'changed on the radio');
-            return Buffer.from('x');
+            return { bytes: Buffer.from('x'), sounds: [] };
         };
-        const changed = await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeBytes: meanwhile });
+        const changed = await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeModel: meanwhile });
         assert.deepEqual([changed.code, changed.stage], ['CHANGED', 'write']);
         info = await s.inspect(radio);
-        for (const bad of [{ file: 'model1.bin' }, { file: '../model01.bin' }, { target: '../x' }, { takeBytes: undefined }]) {
-            const options = { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeBytes: bytesOf('x'), ...bad };
+        for (const bad of [{ file: 'model1.bin' }, { file: '../model01.bin' }, { target: '../x' }, { takeModel: undefined }]) {
+            const options = { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeModel: modelOf('x'), ...bad };
             assert.equal((await s.backupAndWrite(radio, options)).code, 'BAD_TARGET', JSON.stringify(bad));
         }
         assert.deepEqual(listing(path.join(radio, 'Models')), ['model00.bin', 'notes.txt']);
@@ -469,7 +481,7 @@ describe('the radio\'s drive (ethosStorage.js)', () => {
         const s = storage(garbled);
         const info = await s.inspect(radio);
         const seen = [];
-        const result = await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeBytes: bytesOf('x', seen) });
+        const result = await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeModel: modelOf('x', seen) });
         assert.deepEqual([result.code, result.stage, seen], ['BACKUP_VERIFY_FAILED', 'backup', []]);
         assert.deepEqual(listing(path.join(radio, 'Models')), ['model00.bin', 'notes.txt']);
     });
@@ -478,15 +490,56 @@ describe('the radio\'s drive (ethosStorage.js)', () => {
         const wrong = { ...realFs, readFile: async (file, ...rest) => (String(file).endsWith('.tmp') ? Buffer.from('garbled') : realFs.readFile(file, ...rest)) };
         const s = storage(wrong);
         const info = await s.inspect(radio);
-        const written = await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeBytes: bytesOf('new model') });
+        const written = await s.backupAndWrite(radio, { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeModel: modelOf('new model') });
         assert.equal(written.code, 'WRITE_VERIFY_FAILED');
         assert.deepEqual(listing(path.join(radio, 'Models')), ['model00.bin', 'notes.txt']);
+    });
+
+    describe('announcements', () => {
+        const SOUNDS = [{ voice: 'en', file: 'enangmod.wav' }, { voice: 'en', file: 'ennavrth.wav' }];
+        const at = (...parts) => path.join(radio, ...parts);
+        const write = async (s = storage()) => s.backupAndWrite(radio, {
+            target: 'X20S', file: 'model01.bin', expectedIdentity: (await s.inspect(radio)).identity, takeModel: modelOf('new model', [], SOUNDS),
+        });
+        beforeEach(() => {
+            mkdirSync(path.join(base, 'voices', 'en'), { recursive: true });
+            SOUNDS.forEach(({ file }) => writeFileSync(path.join(base, 'voices', 'en', file), `bundled ${file}`));
+        });
+
+        test('into every voice folder of the drive, next to system/, never over a file of the pilot', async () => {
+            ['en/default/system', 'en/gb/system', 'de/default/system', 'en/system', 'en/empty'].forEach((dir) => mkdirSync(at('Audio', dir), { recursive: true }));
+            writeFileSync(at('Audio', 'en', 'gb', 'ENANGMOD.WAV'), 'my own');
+            const written = await write();
+            assert.deepEqual([written.ok, written.silent], [true, null]);
+            assert.deepEqual(listing(at('Audio')), [
+                'de', 'de/default', 'de/default/enangmod.wav', 'de/default/ennavrth.wav', 'de/default/system',
+                'en', 'en/default', 'en/default/enangmod.wav', 'en/default/ennavrth.wav', 'en/default/system', 'en/empty',
+                'en/gb', 'en/gb/ENANGMOD.WAV', 'en/gb/ennavrth.wav', 'en/gb/system', 'en/system',
+            ].sort());
+            assert.equal(readFileSync(at('Audio', 'en', 'gb', 'ENANGMOD.WAV'), 'utf8'), 'my own');
+            assert.equal(readFileSync(at('Audio', 'de', 'default', 'ennavrth.wav'), 'utf8'), 'bundled ennavrth.wav');
+        });
+
+        test('a drive without a voice folder: the model is written, silent says so', async () => {
+            const written = await write();
+            assert.deepEqual([written.ok, written.silent, existsSync(at('audio'))], [true, path.join(base, 'voices', 'en'), false]);
+        });
+
+        test('a sound that does not read back, or is missing in the build: no model', async () => {
+            mkdirSync(at('audio', 'en', 'default', 'system'), { recursive: true });
+            const garbled = { ...realFs, readFile: async (file, ...rest) => (String(file).includes('audio') ? Buffer.from('garbled') : realFs.readFile(file, ...rest)) };
+            assert.equal((await write(storage(garbled))).code, 'WRITE_VERIFY_FAILED');
+            assert.deepEqual(listing(at('audio', 'en', 'default')), ['system']);
+            const missing = { ...realFs, readFile: async (file, ...rest) => (String(file).endsWith('ennavrth.wav') ? realFs.readFile(path.join(base, 'none')) : realFs.readFile(file, ...rest)) };
+            assert.deepEqual([(await write(storage(missing))).stage, listing(at('audio', 'en', 'default'))], ['write', ['system']]);
+            assert.deepEqual(listing(at('Models')), ['model00.bin', 'notes.txt']);
+        });
     });
 
     test('one operation at a time: a second call while one runs is BUSY', async () => {
         const s = storage();
         const info = await s.inspect(radio);
-        const options = { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeBytes: bytesOf('new model') };
+        const options = { target: 'X20S', file: 'model01.bin', expectedIdentity: info.identity, takeModel: modelOf('new model') };
         const [one, two] = await Promise.all([s.backupAndWrite(radio, options), s.backupAndWrite(radio, options)]);
         assert.deepEqual([one.ok, two.code], [true, 'BUSY']);
     });
@@ -598,7 +651,7 @@ describe('integration with the Ethos simulator X20S (INAV_ETHOS_SIM_ZIP)', { ski
         registerRowTemplates();
         for (const preset of PRESETS) {
             const { view, edgetx } = presetModel({ transmitter: 'x20', preset, reservedChannels: [], linkChannels: 12 });
-            const model = ethosModel({ template: TEMPLATES.x20, view, board: 'X20S', rcmap: 'AETR', modelName: 'Preset', preset: edgetx.channels });
+            const model = ethosModel({ template: TEMPLATES.x20, view, board: 'X20S', rcmap: 'AETR', modelName: 'Preset', preset: edgetx.channels, voice: 'en' });
             const made = await s.makeModel(structuredClone({ target: 'X20S', file: 'model05.bin', patch: model.patch, channels: model.channels, ranges: edgetx.ranges }));
             assert.equal(made.ok, true, JSON.stringify(made));
         }

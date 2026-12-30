@@ -1811,7 +1811,7 @@ function radioWizardEthosModel(view, edgetx, modelName, target) {
     }
     const targets = ethosRowTargets(radioWizardState.transmitter);
     const board = target || targets.usable[0] || targets.all[0] || null;
-    const model = ethosModel({ template: TEMPLATES[radioWizardTemplateId()], view: view, board: board, rcmap: edgetx.rcmap, modelName: modelName, preset: edgetx.preset ? edgetx.channels : null });
+    const model = ethosModel({ template: TEMPLATES[radioWizardTemplateId()], view: view, board: board, rcmap: edgetx.rcmap, modelName: modelName, preset: edgetx.preset ? edgetx.channels : null, voice: radioWizardState.voice });
     const rcmapKnown = rcMapToString(FC.RC_MAP) !== null;
     const findings = rcmapKnown ? model.findings : model.findings.concat({
         level: 'info', code: 'RCMAP_DEFAULT', text: 'Stick order of the flight controller unknown; the model uses ' + DEFAULT_RCMAP,
@@ -1885,7 +1885,6 @@ function renderRadioWizard() {
     // the radio is not there yet; the note says so
     const ethos = radioWizardEthosShown();
     $('.tab-auxiliary .radio-wizard-ethos').toggle(ethos);
-    $('.tab-auxiliary .radio-wizard-voice').toggle(!ethos);
     lock('.radio-wizard-apply-fc', !computed || !computed.plan.ok || !computed.adjust.ok);
     lock('.radio-wizard-apply-radio', !computed || !(ethos ? computed.ethos && computed.ethos.ok : computed.edgetx.ok));
     lock('.radio-wizard-load', ethos || !computed);
@@ -3348,7 +3347,7 @@ async function applyEthosRadioWizardToRadio(title) {
         notes: [
             radioWizardPlainMessage('auxiliaryRadioWizardEthosWrittenSelect', [ethos.patch.name]),
             radioWizardPlainMessage('auxiliaryRadioWizardEthosCheckBeforeFlight'),
-        ],
+        ].concat(write.silent ? radioWizardPlainMessage('auxiliaryRadioWizardEthosNoVoiceFolder', [write.silent]) : []),
     });
 }
 

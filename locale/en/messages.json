@@ -2629,11 +2629,14 @@
     "auxiliaryRadioWizardEthos_CHANNEL_TWICE": {
         "message": "CH$1 carries both $2 and $3."
     },
+    "auxiliaryRadioWizardEthosNoVoiceFolder": {
+        "message": "The voice announcements were not copied: this drive has no audio folder with a voice. Copy the files from $1 to audio/<language>/<voice>/ on the radio's other storage."
+    },
     "auxiliaryRadioWizardEthos_NO_BASICS": {
         "message": "The Ethos model has no arm lock, flight timer, stick trims or switch warning. Set them up on the radio if you want them."
     },
     "auxiliaryRadioWizardEthos_NO_BASICS_PRESET": {
-        "message": "On Ethos the presets have no voice announcements and no button for stick commands yet."
+        "message": "On Ethos the presets have no button for stick commands yet."
     },
     "auxiliaryRadioWizardEthos_TOO_MANY_LINES": {
         "message": "CH$1 has modes on more switch positions than Ethos can take on one channel. Remove a mode from one of its switches."
@@ -2780,7 +2783,7 @@
         "message": "Making the model with the Ethos simulator for $1 and trying every switch position..."
     },
     "auxiliaryRadioWizardEthosConfirm": {
-        "message": "The model was made with the Ethos simulator and checked there: in every switch position it sends a value that switches the modes this wizard sets on the flight controller. Back up the radio's models and write it?"
+        "message": "The model was made with the Ethos simulator and checked there: in every switch position it sends a value that switches the modes this wizard sets on the flight controller. Back up the radio's models and write it, with the announcements it needs that are not on the radio yet?"
     },
     "auxiliaryRadioWizardEthosRowRadio": {
         "message": "Radio"
