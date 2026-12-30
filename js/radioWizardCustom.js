@@ -440,11 +440,14 @@ export function saveCustom(state, name) {
 
 // "Reset changes" of the switch table: the model shown loses what the pilot changed on it. A Custom model its cells, its
 // own channels of switches (all automatic again) and the knobs; a preset its switch changes and the knobs, the Custom
-// model's cells and channels are not in sight there and stay. Name and saved model stay. null without a template.
+// model's cells and channels are not in sight there and stay. Name and saved model stay. The knobs are those of the
+// transmitter, one assignment for all its models. null without a template or without anything to lose.
 export function resetModelChanges(state) {
     const id = templateOf(state);
     if (!id) return null;
     const preset = wizardModelPreset(state.model);
+    const own = ownCustom(state, id);
+    if (isEmpty(own.knobs) && (preset ? isEmpty(ownPresetChanges(state, id, preset)) : isEmpty(own.overrides) && isEmpty(own.channels))) return null;
     const setup = preset ? withOwnPresetChanges(state.setup, id, preset, {}) : withCustom(state.setup, id, { overrides: {}, channels: {} });
     return { ...state, setup, knobs: { ...state.knobs, [id]: {} } };
 }

@@ -73,7 +73,7 @@ import dialog from './../js/dialog';
 import { radioWizardDialog, radioWizardConfirm } from './../js/radioWizardDialog';
 import {
     SERVO_WIZARD_BUILDS_KEY, MAX_LOGIC_CONDITIONS, TRIGGER_MIN, TRIGGER_MAX, TRIGGER_STEP, CAMBER_MIN_GAP,
-    BUTTERFLY_MIN_WIDTH, rolesFromBuild, readTriggers, camberZone, butterflyActive, camberDisplay,
+    BUTTERFLY_MIN_WIDTH, rolesFromBuild, readTriggers, withoutFailsafeGate, camberZone, butterflyActive, camberDisplay,
     validateTriggers, planTriggerWrites, sameReading, encodeLogicConditionWrite, runTriggerSave, withTimeout,
     CAMBER_BOXES, CAMBER_BOX_HANDLES, camberBoxRanges, moveCamberLimit, liveState, logicConditionRcChannels, logicConditionChannelUses, triggerRcChannels,
 } from './../js/gliderTriggers';
@@ -1148,6 +1148,7 @@ function initRadioWizardRadios() {
     radioWizardRadioEditor = createRadioEditor({
         $root: $('.tab-auxiliary .radio-wizard-radio-editor').empty(),
         text: radioWizardPlainMessage,
+        help: function (key) { return GUI.helpIcon(key); },
         avatarTexts: function () {
             return radioWizardAvatarTexts({
                 locked: i18n.getMessage('auxiliaryRadioWizardAvatarLocked'),
@@ -1293,6 +1294,7 @@ function initRadioWizard(tab) {
     [
         ['.radio-wizard-custom-save', saveRadioWizardCustom],
         ['.radio-wizard-load-file', loadRadioWizardFromFile],
+        ['.radio-wizard-reset', resetRadioWizardChanges],
     ].forEach(function ([button, action]) {
         $('.tab-auxiliary ' + button).on('click', function (e) {
             e.preventDefault();
@@ -1374,20 +1376,6 @@ function initRadioWizard(tab) {
         const templateId = radioWizardTemplateId();
         radioWizardPositionEdit = togglePositionEdit(radioWizardPositionEdit, templateId, isCustomRadio(templateId));
         renderRadioWizard();
-    });
-
-    $('.tab-auxiliary .radio-wizard-reset').on('click', function (e) {
-        e.preventDefault();
-        const templateId = radioWizardTemplateId();
-        if (!templateId) {
-            return;
-        }
-        // A Custom model loses its cells, its own channels and the knobs and sliders; a preset its switch changes and the
-        // knobs and sliders, the Custom model is not in sight and stays (js/radioWizardCustom.js resetModelChanges())
-        const next = resetModelChanges(radioWizardAssignment());
-        if (next) {
-            setRadioWizardAssignment(next);
-        }
     });
 
     $('.tab-auxiliary .radio-wizard-expand').on('click', function (e) {
@@ -1533,6 +1521,30 @@ async function radioWizardAskDiscard(title, lost) {
         buttons: radioWizardCancelOr('auxiliaryRadioWizardCustomDiscard'),
     });
     return answer === true;
+}
+
+// "Reset changes": what resetModelChanges() (js/radioWizardCustom.js) takes from the model shown, and the knobs and
+// sliders of the transmitter for all its models. Asks first, and only when there is something to lose.
+async function resetRadioWizardChanges(title) {
+    const before = radioWizardAssignment();
+    if (!resetModelChanges(before)) {
+        return;
+    }
+    const answer = await radioWizardAsk({
+        title: title,
+        intro: radioWizardPlainMessage(wizardModelPreset(before.model) ? 'auxiliaryRadioWizardResetPreset' : 'auxiliaryRadioWizardResetCustom'),
+        notes: [radioWizardPlainMessage('auxiliaryRadioWizardResetKnobs')],
+        buttons: radioWizardCancelOr('auxiliaryRadioWizardReset'),
+    });
+    if (answer !== true || !radioWizardShown) {
+        return;
+    }
+    // Another transmitter or model than the question was about, or other changes: nothing is reset
+    if (editKey(radioWizardAssignment()) !== editKey(before)) {
+        await radioWizardNotice(title, { error: radioWizardPlainMessage('auxiliaryRadioWizardControlStale') });
+        return;
+    }
+    setRadioWizardAssignment(resetModelChanges(radioWizardAssignment()));
 }
 
 // How an action ended. error: shown in the error colour; rows, notes, buttons as for radioWizardDialog()
@@ -1908,6 +1920,10 @@ function renderRadioWizard() {
     const { view, preset } = computed;
     renderRadioWizardTable(view, preset);
     renderRadioWizardAvatar(view, Boolean(preset));
+    // The in-flight tuning of the preset: above the drawing, which shows its knob S1 with the OSD layouts
+    if (computed.edgetx.tuning) {
+        $('.tab-auxiliary .radio-wizard-avatar .radio-avatar-face').first().append(GUI.helpIcon('auxiliaryRadioWizardTuningHelp'));
+    }
     if (radioWizardLoadRefresh) {
         radioWizardLoadRefresh();
     }
@@ -2201,8 +2217,7 @@ function renderRadioWizardTable(view, preset) {
         }
         $body.append($tr);
     });
-    const presetChanged = Boolean(preset) && Object.keys(presetChangesOf(radioWizardAssignment(), radioWizardTemplateId(), preset)).length > 0;
-    $('.tab-auxiliary .radio-wizard-reset').toggleClass('disabled', Boolean(preset) && !presetChanged && !view.knobs.some(function (knob) { return knob.value !== ''; }));
+    $('.tab-auxiliary .radio-wizard-reset').toggleClass('disabled', resetModelChanges(radioWizardAssignment()) === null);
 }
 
 // One hold time of a button chain (js/radioWizardPreset.js chainLines())
@@ -2305,7 +2320,8 @@ function radioWizardPositionButton(editing) {
     return $('<div>').addClass('radio-wizard-actions radio-wizard-positions-bar')
         .append($('<div>').addClass('btn default_btn narrow')
             .append($('<a>').attr('href', '#').addClass('radio-wizard-positions-edit')
-                .text(i18n.getMessage(editing ? 'auxiliaryRadioWizardPositionsDone' : 'auxiliaryRadioWizardPositionsEdit'))));
+                .text(i18n.getMessage(editing ? 'auxiliaryRadioWizardPositionsDone' : 'auxiliaryRadioWizardPositionsEdit'))))
+        .append(GUI.helpIcon('auxiliaryRadioWizardPositionsEditHelp'));
 }
 
 // The texts of an avatar (renderAvatarSvg()): those both avatars share, plus the given ones
@@ -2400,10 +2416,10 @@ async function openRadioWizardControl(sw) {
     const $live = $('<span class="radio-wizard-control__live">');
     $('<div class="radio-wizard-control__head">').append($('<span>').text(channels ? sw + ' → ' + channels : sw)).append($live).appendTo($box);
     const $rows = $('<div>').appendTo($box);
-    const addRow = function (symbol, label, $choice) {
+    const addRow = function (symbol, label, $choice, $help) {
         return $('<div class="radio-wizard-control__row">')
             .append($('<span class="radio-wizard-control__symbol">').text(symbol))
-            .append($('<span>').text(label === symbol ? '' : label))
+            .append($('<span>').text(label === symbol ? '' : label).append($help))
             .append($choice).appendTo($rows);
     };
     const values = {};
@@ -2412,11 +2428,11 @@ async function openRadioWizardControl(sw) {
     if (control.kind === 'switch') {
         const symbols = positionSymbols(element);
         const selects = {};
-        control.cells.forEach(function (cell) {
+        control.cells.forEach(function (cell, i) {
             const $choice = radioWizardModeSelect(cell.value).attr('aria-label', sw + ' ' + cell.label)
                 .on('change', function () { values[cell.pos] = $(this).val(); });
             selects[cell.pos] = $choice;
-            addRow(symbols[cell.pos], cell.label, $choice).attr('data-pos', cell.pos);
+            addRow(symbols[cell.pos], cell.label, $choice, i === 0 ? GUI.helpIcon('auxiliaryRadioWizardPositionsHelp') : null).attr('data-pos', cell.pos);
         });
         // The channel, also of a switch without a mode: the pilot's own in a Custom model (automatic by default), read-only
         // in a preset, whose channel layout is the point of it (the head above says it). Channels something else uses and
@@ -2436,7 +2452,7 @@ async function openRadioWizardControl(sw) {
                 $channel.append($('<option>').val(choice.value).text(text).prop('disabled', choice.reason !== null && choice.channel !== control.pin && !(choice.reason === 'servo' && control.idle)));
             });
             $channel.val(control.pin === null ? '' : String(control.pin)).on('change', function () { channel = $(this).val(); });
-            $('<div class="radio-wizard-control__row">').append($('<span>')).append($('<span>').text(i18n.getMessage('auxiliaryRadioWizardControlChannel')))
+            $('<div class="radio-wizard-control__row">').append($('<span>')).append($('<span>').text(i18n.getMessage('auxiliaryRadioWizardControlChannel')).append(GUI.helpIcon('auxiliaryRadioWizardControlChannelHelp')))
                 .append($channel).insertBefore($rows);
         }
         // Buttons that fill in the choices of all positions, taken with OK as one change
@@ -2464,6 +2480,7 @@ async function openRadioWizardControl(sw) {
         $rows.on('change', showVtolNote);
         if (control.reversible) {
             addFill('auxiliaryRadioWizardControlReverse', function () { return reverseValues(control, values); });
+            $actions.append(GUI.helpIcon('auxiliaryRadioWizardControlReverseHelp'));
         }
         if (multirotorFirst !== null && vtolOffered(control, computed.view, radioWizardTab.knownIds)) {
             addFill('auxiliaryRadioWizardControlVtol', function () { return vtolValues(multirotorFirst); });
@@ -2503,14 +2520,14 @@ async function openRadioWizardControl(sw) {
                 const $choice = radioWizardModeSelect(id === null ? '' : String(id), true).attr('aria-label', sw + ' ' + (pos + 1));
                 addRow(String(pos + 1), '', $choice.on('change', function () {
                     draft = setKnobStep(template, draft, sw, pos, $(this).val());
-                })).attr('data-pos', pos);
+                }), pos === 0 ? GUI.helpIcon('auxiliaryRadioWizardKnobStepsHelp') : null).attr('data-pos', pos);
             });
         };
         $what.on('change', function () {
             draft = setKnob(template, draft, sw, $(this).val(), radioWizardKnobServoChannels);
             addSteps();
         });
-        $('<div class="radio-wizard-control__row">').append($('<span>')).append($('<span>').text(i18n.getMessage('auxiliaryRadioWizardControlDoes'))).append($what).insertBefore($rows);
+        $('<div class="radio-wizard-control__row">').append($('<span>')).append($('<span>').text(i18n.getMessage('auxiliaryRadioWizardControlDoes')).append(GUI.helpIcon('auxiliaryRadioWizardControlDoesHelp'))).append($what).insertBefore($rows);
         addSteps();
     }
     const notes = element.unverified ? [radioWizardPlainMessage('auxiliaryRadioWizardKnob_UNVERIFIED', [sw])] : [];
@@ -3797,9 +3814,9 @@ function showRadioWizardLoadPreview($preview, result, board) {
 // ---- Camber and Butterfly: the Servo Wizard's trigger logic conditions as mode boxes ---------------
 // Logic without DOM: js/gliderTriggers.js. Two categories right after "Fixed Wing", cloned from the
 // tab's own templates (same markup and classes as the modes): "Camber" with Speed, Neutral and
-// Thermal on one channel, and "Air Brakes" with Butterfly (Spoilers and Land Assist have no
-// function yet). They appear only where the store has lcRoles for this FC and the FC holds the
-// expected form, and are written only with the tab's Save. The boxes carry the class glider-mode,
+// Thermal on one channel, and "Air Brakes" with Butterfly. They appear only where the store has
+// lcRoles for this FC and the FC holds the expected form, and are written only with the tab's
+// Save. The boxes carry the class glider-mode,
 // which the tab's own mode handling skips (Save, the radio wizard's apply, the slider read-out),
 // so they are never taken for real modes. Each box has exactly the one range of its role
 // condition: Add Range stays disabled and there is no delete, because a role condition is never
@@ -3972,6 +3989,7 @@ function gliderBox(key) {
     const $mode = $('#tab-auxiliary-templates .mode').clone();
     $mode.attr('id', 'glider-mode-' + key).addClass('glider-row glider-mode').attr('data-glider', key);
     $mode.find('.name').text(gliderText('auxiliaryGliderMode_' + key));
+    $mode.find('.info').prepend(GUI.helpIcon('auxiliaryGliderHelp_' + key));
     $mode.find('a.addRange').addClass('disabled').attr('aria-disabled', 'true').on('click', function (e) {
         e.preventDefault();
     });
@@ -4022,11 +4040,12 @@ function renderGliderTriggers() {
             rows.push(buildGliderCamberBox(box));
         });
     }
-    // Air Brakes comes with any basis; without a butterfly role its box stays empty like Spoilers
+    // Air Brakes comes with any basis; without a butterfly role its box stays empty
     rows.push(gliderSection('airBrakes'));
     rows.push(buildGliderButterflyBox());
-    rows.push(gliderBox('spoilers'));
-    rows.push(gliderBox('landAssist'));
+    if (withoutFailsafeGate(glider.read)) {
+        rows.splice(1, 0, gliderNoteRow('auxiliaryGliderNoFailsafeGate'));   // below the first header
+    }
     const $anchor = gliderInsertAnchor($body);
     rows.forEach(function ($row) {
         if ($anchor.length) {
@@ -4055,12 +4074,16 @@ function loadGliderFlaps() {
     });
 }
 
+function gliderNoteRow(key) {
+    return $('<tr class="glider-row">').append($('<td colspan="2">').append(
+        $('<div class="note">').append($('<div class="note_spacer">').append($('<p>').text(gliderText(key))))));
+}
+
 function renderGliderFlapsHint($body) {
     if (camberDisplay(glider.roles, glider.rules) !== 'hint') {
         return;
     }
-    const $note = $('<tr class="glider-row glider-flaps-hint">').append($('<td colspan="2">').append(
-        $('<div class="note">').append($('<div class="note_spacer">').append($('<p>').text(gliderText('auxiliaryGliderFlapsHint'))))));
+    const $note = gliderNoteRow('auxiliaryGliderFlapsHint');
     const $anchor = gliderInsertAnchor($body);
     [gliderSection('camber'), $note].forEach(function ($row) {
         if ($anchor.length) {

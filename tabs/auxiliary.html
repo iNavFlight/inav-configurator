@@ -11,9 +11,10 @@
                 <input type="checkbox" id="switch-toggle-unused" name="switch-toggle-unused" class="toggle" />
                 <span i18n="auxiliaryToggleUnused"></span>
             </form>
-            <form>
+            <form class="radio-wizard-actions">
                 <input type="checkbox" id="radio-wizard-enabled" class="toggle" />
                 <span><label for="radio-wizard-enabled" i18n="auxiliaryRadioWizard"></label></span>
+                <div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardHelp"></div>
             </form>
         </div>
         <div class="radio-wizard-panel" style="display: none">
@@ -26,6 +27,7 @@
                         <label class="radio-wizard-transmitter">
                             <span i18n="auxiliaryRadioWizardTransmitter"></span>
                             <select id="radio-wizard-transmitter"></select>
+                            <div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardTransmitterHelp"></div>
                         </label>
                         <div class="btn default_btn narrow radio-wizard-radio-edit" style="display: none">
                             <a href="#" i18n="auxiliaryRadioWizardRadioEdit"></a>
@@ -33,37 +35,57 @@
                         <label class="radio-wizard-template-only">
                             <span i18n="auxiliaryRadioWizardModel"></span>
                             <select id="radio-wizard-model"></select>
+                            <div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardModelHelp"></div>
                         </label>
                         <label class="radio-wizard-custom" style="display: none">
                             <span i18n="auxiliaryRadioWizardCustomName"></span>
                             <input type="text" id="radio-wizard-custom-name" spellcheck="false" />
+                            <div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardCustomNameHelp"></div>
                         </label>
-                        <div class="btn default_btn narrow radio-wizard-custom" style="display: none">
-                            <a href="#" class="radio-wizard-custom-save" i18n="auxiliaryRadioWizardCustomSave"></a>
+                        <div class="radio-wizard-actions radio-wizard-custom" style="display: none">
+                            <div class="btn default_btn narrow">
+                                <a href="#" class="radio-wizard-custom-save" i18n="auxiliaryRadioWizardCustomSave"></a>
+                            </div>
+                            <div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardCustomSaveHelp"></div>
                         </div>
-                        <div class="btn default_btn narrow radio-wizard-sd">
-                            <a href="#" class="radio-wizard-load" i18n="auxiliaryRadioWizardLoad"></a>
+                        <div class="radio-wizard-actions radio-wizard-sd">
+                            <div class="btn default_btn narrow">
+                                <a href="#" class="radio-wizard-load" i18n="auxiliaryRadioWizardLoad"></a>
+                            </div>
+                            <div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardLoadHelp"></div>
                         </div>
-                        <div class="btn default_btn narrow">
-                            <a href="#" class="radio-wizard-load-file" i18n="auxiliaryRadioWizardModelFileLoad"></a>
+                        <div class="radio-wizard-actions">
+                            <div class="btn default_btn narrow">
+                                <a href="#" class="radio-wizard-load-file" i18n="auxiliaryRadioWizardModelFileLoad"></a>
+                            </div>
+                            <div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardModelFileLoadHelp"></div>
                         </div>
-                        <div class="btn default_btn narrow">
-                            <a href="#" class="radio-wizard-apply-fc" i18n="auxiliaryRadioWizardApplyFc"></a>
+                        <div class="radio-wizard-actions">
+                            <div class="btn default_btn narrow">
+                                <a href="#" class="radio-wizard-apply-fc" i18n="auxiliaryRadioWizardApplyFc"></a>
+                            </div>
+                            <div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardApplyFcHelp"></div>
                         </div>
-                        <div class="btn default_btn narrow radio-wizard-sd">
-                            <a href="#" class="radio-wizard-apply-radio" i18n="auxiliaryRadioWizardApplyRadio"></a>
+                        <div class="radio-wizard-actions radio-wizard-sd">
+                            <div class="btn default_btn narrow">
+                                <a href="#" class="radio-wizard-apply-radio" i18n="auxiliaryRadioWizardApplyRadio"></a>
+                            </div>
+                            <div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardApplyRadioHelp"></div>
                         </div>
                         <label class="radio-wizard-video" style="display: none">
                             <span i18n="auxiliaryRadioWizardVideoSystem"></span>
                             <select id="radio-wizard-video-system"></select>
+                            <div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardVideoSystemHelp"></div>
                         </label>
                         <label>
                             <span i18n="auxiliaryRadioWizardLink"></span>
                             <select id="radio-wizard-link"></select>
+                            <div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardLinkHelp"></div>
                         </label>
                         <label>
                             <span i18n="auxiliaryRadioWizardVoice"></span>
                             <select id="radio-wizard-voice"></select>
+                            <div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardVoiceHelp"></div>
                         </label>
                     </div>
                     <div class="radio-wizard-radio-editor" style="display: none"></div>
@@ -87,7 +109,7 @@
                                     <th i18n="auxiliaryRadioWizardChannel"></th>
                                     <th i18n="auxiliaryRadioWizardSwitch"></th>
                                     <th i18n="auxiliaryRadioWizardType"></th>
-                                    <th class="radio-wizard-positions" i18n="auxiliaryRadioWizardPositions"></th>
+                                    <th class="radio-wizard-positions"><span i18n="auxiliaryRadioWizardPositions"></span><div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardPositionsHelp"></div></th>
                                 </tr>
                             </thead>
                             <tbody></tbody>
@@ -96,6 +118,7 @@
                             <div class="btn default_btn narrow">
                                 <a href="#" class="radio-wizard-reset" i18n="auxiliaryRadioWizardReset"></a>
                             </div>
+                            <div class="helpicon cf_tip" data-i18n_title="auxiliaryRadioWizardResetHelp"></div>
                         </div>
                     </div>
                     <div class="radio-wizard-transcribe" style="display: none">

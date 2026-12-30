@@ -324,6 +324,11 @@ export function readTriggers(conditions, roles) {
     return { camber, butterfly };
 }
 
+// Does a trigger stay on in failsafe? Until the first Save of a build an older Servo Wizard wrote
+export function withoutFailsafeGate({ camber, butterfly }) {
+    return Boolean((camber?.ok && camber.ungated) || (butterfly?.ok && butterfly.gate === null));
+}
+
 // 'gt' (range up to 2100), 'lt' (range from 900), 'and' (in between) or 'all' (both ends)
 export function butterflyForm(low, high) {
     if (low <= TRIGGER_MIN && high >= TRIGGER_MAX) {

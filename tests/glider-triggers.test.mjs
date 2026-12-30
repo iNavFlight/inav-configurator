@@ -15,7 +15,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    LC_OP, LC_OPERAND, rolesFromBuild, SERVO_WIZARD_BUILDS_KEY, readTriggers, butterflyForm, camberZone, butterflyActive,
+    LC_OP, LC_OPERAND, rolesFromBuild, SERVO_WIZARD_BUILDS_KEY, readTriggers, withoutFailsafeGate, butterflyForm, camberZone, butterflyActive,
     validateTriggers, planTriggerWrites, findFreeSlots, encodeLogicConditionWrite, verifyWrites, runTriggerSave,
     withTimeout, sameReading, CAMBER_MIN_GAP, CAMBER_BOXES, CAMBER_BOX_HANDLES, camberBoxRanges, moveCamberLimit, liveState,
     SERVO_INPUT_FLAPS, hasFlapRules, camberDisplay,
@@ -102,6 +102,11 @@ describe('reading the FC', () => {
         const r = readTriggers(fcWithBuild(), ROLES);
         assert.deepEqual(r.camber, { ok: true, channel: 8, thermal: 1333, speed: 1666, gate: null, ungated: true });
         assert.deepEqual(r.butterfly, { ok: true, channel: 9, low: 1666, high: 2100, helpers: null, gate: null });
+    });
+    test('withoutFailsafeGate: until the first Save', () => {
+        assert.equal(withoutFailsafeGate(readTriggers(fcWithBuild(), ROLES)), true);
+        assert.equal(withoutFailsafeGate(readTriggers(fcGated(), ROLES)), false);
+        assert.equal(withoutFailsafeGate({ camber: null, butterfly: { ok: false } }), false);
     });
     test('one gate for all three roles', () => {
         const r = readTriggers(fcGated(), ROLES);
@@ -632,10 +637,12 @@ describe('the flaps hint', () => {
         assert.match(hint, /camberDisplay\(glider\.roles, glider\.rules\) !== 'hint'/);
         // the classes of the tab's own notes (tabs/auxiliary.html), the Camber category of the boxes, removed with them
         assert.match(html, /<div class="note[^"]*">\s*<div class="note_spacer">/);
-        assert.match(hint, /'<div class="note">'/);
-        assert.match(hint, /'<div class="note_spacer">'/);
+        const row = new RegExp(fn('gliderNoteRow'), 'm').exec(tab)[0];
+        assert.match(row, /'<div class="note">'/);
+        assert.match(row, /'<div class="note_spacer">'/);
+        assert.match(row, /class="glider-row"/);
         assert.match(hint, /gliderSection\('camber'\)/);
-        assert.match(hint, /class="glider-row glider-flaps-hint"/);
+        assert.match(hint, /gliderNoteRow\('auxiliaryGliderFlapsHint'\)/);
         assert.match(messages.auxiliaryGliderFlapsHint.message, /Servo Wizard/);
         // the servo rules are only read, and dropped when overtaken or when roles came meanwhile
         const load = new RegExp(fn('loadGliderFlaps'), 'm').exec(tab)[0];

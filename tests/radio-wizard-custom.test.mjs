@@ -741,10 +741,7 @@ describe('own channels in saved models, "(unsaved changes)" and Reset changes', 
         assert.deepEqual([presetReset.setup.presetChanges.horus, presetReset.setup.channels.horus, presetReset.setup.overrides.horus, presetReset.knobs.horus],
             [{}, { SB: 12 }, PINNED.overrides, {}]);
         assert.equal(resetModelChanges({ ...busy, transmitter: 'nope' }), null);
-    });
-
-    test('the tab\'s Reset changes goes through resetModelChanges()', () => {
-        const tab = readFileSync(new URL('../tabs/auxiliary.js', import.meta.url), 'utf8');
-        assert.match(tab, /const next = resetModelChanges\(radioWizardAssignment\(\)\);\s*if \(next\) \{\s*setRadioWizardAssignment\(next\);/);
+        // nothing to lose, on either model
+        assert.deepEqual([resetModelChanges(reset), resetModelChanges(presetReset)], [null, null]);
     });
 });

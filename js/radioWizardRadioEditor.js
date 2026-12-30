@@ -9,6 +9,7 @@
 // createRadioEditor(env) with
 //   $root           the empty .radio-wizard-radio-editor of the panel
 //   text(key, params)  plain text of the locale file
+//   help(key)       a help icon with the text of the key as its tooltip (GUI.helpIcon)
 //   avatarTexts()   texts for renderAvatarSvg()
 //   ask(options)    a dialog of the tab's assignment (radioWizardAsk), resolves with the button's value
 //   notice(title, options)  how an action ended (radioWizardNotice)
@@ -46,12 +47,13 @@ export function createRadioEditor(env) {
 
     const $name = $('<input type="text" spellcheck="false">').attr('maxlength', RADIO_NAME_MAX);
     const button = (key, action) => $('<div class="btn default_btn narrow">').append($('<a href="#">').attr('data-action', action).text(t(key)));
+    const withHelp = ($button, key) => $('<div class="radio-wizard-actions">').append($button, env.help(key));
     const $save = button('auxiliaryRadioWizardRadioSave', 'save');
     const $remove = button('auxiliaryRadioWizardRadioRemove', 'remove');
-    const $read = button('auxiliaryRadioWizardRadioRead', 'read').toggle(Boolean(env.cardAvailable));
+    const $read = withHelp(button('auxiliaryRadioWizardRadioRead', 'read'), 'auxiliaryRadioWizardRadioReadHelp').toggle(Boolean(env.cardAvailable));
     $('<div class="radio-wizard-options">')
         .append($('<label>').append($('<span>').text(t('auxiliaryRadioWizardRadioName'))).append($name))
-        .append($save, $remove, $read, button('auxiliaryRadioWizardRadioClose', 'close'))
+        .append(withHelp($save, 'auxiliaryRadioWizardRadioSaveHelp'), $remove, $read, button('auxiliaryRadioWizardRadioClose', 'close'))
         .appendTo($root);
     $('<div class="note">').append($('<div class="note_spacer">').append($('<p>').text(t('auxiliaryRadioWizardRadioHelp')))).appendTo($root);
     const $board = $('<div class="radio-wizard-options">').appendTo($root);
@@ -114,7 +116,7 @@ export function createRadioEditor(env) {
                 $family.val(draft.edgetx.family || '').on('change', function () {
                     update(setFamily(edit.draft, $(this).val()));
                 });
-                $board.append($('<label>').append($('<span>').text(t('auxiliaryRadioWizardRadioFamily'))).append($family));
+                $board.append($('<label>').append($('<span>').text(t('auxiliaryRadioWizardRadioFamily'))).append($family, env.help('auxiliaryRadioWizardRadioFamilyHelp')));
                 $unchecked.text(t('auxiliaryRadioWizardRadioUnchecked', [draft.edgetx.board])).show();
             }
         } else {
@@ -145,6 +147,7 @@ export function createRadioEditor(env) {
             $select.val(core[role] || '').prop('disabled', candidates.length === 0);
             $core.append($('<label>').append($('<span>').text(t('auxiliaryRadioWizardRadioCore' + role))).append($select));
         });
+        $core.append(env.help('auxiliaryRadioWizardRadioCoreHelp'));
         $errors.empty().append(draftProblems(draft).map(function (problem) {
             return $('<li>').text(t('auxiliaryRadioWizardRadioCore_' + problem.code, problem.params));
         }));
@@ -194,8 +197,8 @@ export function createRadioEditor(env) {
         }
         const $box = $('<div class="radio-wizard-control free">');
         $('<div class="radio-wizard-control__head">').append($('<span>').text(element.name)).appendTo($box);
-        const row = function (label, $choice) {
-            return $('<div class="radio-wizard-control__row">').append($('<span>')).append($('<span>').text(label)).append($choice).appendTo($box);
+        const row = function (label, $choice, $help) {
+            return $('<div class="radio-wizard-control__row">').append($('<span>')).append($('<span>').text(label).append($help)).append($choice).appendTo($box);
         };
         const $elementName = $('<input type="text" spellcheck="false">').val(element.name).prop('disabled', nameFixed(element));
         row(t('auxiliaryRadioWizardRadioElementName'), $elementName);
@@ -204,7 +207,7 @@ export function createRadioEditor(env) {
             $type.append($('<option>').val(type).text(t('auxiliaryRadioWizardRadioType_' + type)));
         });
         $type.val(element.type).prop('disabled', allowedTypes(element).length < 2);
-        row(t('auxiliaryRadioWizardType'), $type);
+        row(t('auxiliaryRadioWizardType'), $type, env.help('auxiliaryRadioWizardRadioElementTypeHelp'));
         const notes = element.source ? [t('auxiliaryRadioWizardRadioElementSource', [element.source, element.edgetxType || '?'])] : [];
         const answer = await env.ask({
             title: element.name,

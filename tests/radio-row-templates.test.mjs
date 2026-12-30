@@ -560,6 +560,7 @@ describe('Edit Physical Switch Positions: the button only for a radio of the pil
             const scope = {
                 $, i18n: { getMessage: (key) => key }, renderAvatarSvg: (m, face) => `svg ${face}`,
                 radioWizardPlainMessage: (key) => key, radioWizardChainLine: String, radioWizardModeName: String, radioWizardChannelText: String,
+                GUI: { helpIcon: (key) => $('<div>').addClass('helpicon').text(key) },
             };
             evaluate(['radioWizardPositionButton', 'radioWizardAvatarTexts', 'drawRadioWizardAvatar'], scope, 'drawRadioWizardAvatar')(model, editing);
             return avatar.kids;
@@ -571,10 +572,11 @@ describe('Edit Physical Switch Positions: the button only for a radio of the pil
         assert.deepEqual([shown[0].kids[0].label, shown[0].kids[1].label, shown[2].kids[0].label, shown[2].kids[1].label],
             ['auxiliaryRadioWizardAvatarFront', 'svg front', 'auxiliaryRadioWizardAvatarTop', 'svg top']);
         const bar = shown[1];
-        assert.deepEqual(bar.kids.map((b) => b.classes.join(' ')), ['btn default_btn narrow']);
+        assert.deepEqual(bar.kids.map((b) => b.classes.join(' ')), ['btn default_btn narrow', 'helpicon']);
+        assert.equal(bar.kids[1].label, 'auxiliaryRadioWizardPositionsEditHelp');
         assert.deepEqual([bar.kids[0].kids[0].classes, bar.kids[0].kids[0].label, bar.kids[0].kids[0].attrs.href], [['radio-wizard-positions-edit'], 'auxiliaryRadioWizardPositionsEdit', '#']);
         const on = draw(model, true)[1];
-        assert.deepEqual(on.kids.map((k) => [k.kids[0].classes.join(' '), k.kids[0].label]), [['radio-wizard-positions-edit', 'auxiliaryRadioWizardPositionsDone']]);
+        assert.deepEqual([on.kids[0].kids[0].classes.join(' '), on.kids[0].kids[0].label], ['radio-wizard-positions-edit', 'auxiliaryRadioWizardPositionsDone']);
         // no button: the two faces only
         assert.deepEqual(draw(model, null).map((c) => c.classes.join(' ')), ['radio-avatar-view', 'radio-avatar-view']);
         // a drawing without a shoulder: after the front

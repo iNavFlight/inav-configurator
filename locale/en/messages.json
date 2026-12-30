@@ -2350,23 +2350,32 @@
     "auxiliaryGliderMode_speed": {
         "message": "SPEED"
     },
+    "auxiliaryGliderHelp_speed": {
+        "message": "The flaps go slightly up for fast flight while the switch is in this range. Move the handle to set where the range begins. Speed, neutral and thermal always share one channel. How far the flaps move is not set here. Butterfly and failsafe switch this position off."
+    },
     "auxiliaryGliderMode_neutral": {
         "message": "NEUTRAL"
+    },
+    "auxiliaryGliderHelp_neutral": {
+        "message": "The flaps are in their normal position while the switch is in this range. In this position the flaps can also help to roll or follow the elevator, if you chose that in the Servo Wizard. In failsafe the flaps go to neutral too. Keep the range wide enough for the middle of your switch."
     },
     "auxiliaryGliderMode_thermal": {
         "message": "THERMAL"
     },
+    "auxiliaryGliderHelp_thermal": {
+        "message": "The flaps go slightly down for slow circling while the switch is in this range. Move the handle to set where the range ends. How far they move is not set here. This does not hold speed or height and does not search for lift. Butterfly and failsafe switch this position off."
+    },
     "auxiliaryGliderMode_butterfly": {
         "message": "BUTTERFLY"
     },
-    "auxiliaryGliderMode_spoilers": {
-        "message": "SPOILERS"
-    },
-    "auxiliaryGliderMode_landAssist": {
-        "message": "GLIDER LAND ASSIST"
+    "auxiliaryGliderHelp_butterfly": {
+        "message": "Butterfly brake: flaps go down and ailerons up while the channel is in this range. It is only on or off: a slider does not open it step by step. It needs its own channel, never the arming channel. It does not cut the throttle and does not land by itself. In failsafe it switches off by itself."
     },
     "auxiliaryGliderCamber": {
         "message": "Camber"
+    },
+    "auxiliaryGliderNoFailsafeGate": {
+        "message": "Click Save once: these switches do not switch off in failsafe yet. They come from an older Servo Wizard, Save adds it."
     },
     "auxiliaryGliderFlapsHint": {
         "message": "This aircraft has flaps. Camber (Speed, Neutral, Thermal) and Butterfly come with the Servo Wizard: once it has set up the flaps, they appear here."
@@ -2470,11 +2479,20 @@
     "auxiliaryRadioWizard": {
         "message": "Modes & Radio Wizard"
     },
+    "auxiliaryRadioWizardHelp": {
+        "message": "Shows a drawing of your radio. You choose which switch turns on which flight mode, then save this to the flight controller and to the radio. Turning the wizard on or off changes nothing by itself. With it off you see the usual list of modes. The wizard does not bind your receiver."
+    },
     "auxiliaryRadioWizardTransmitter": {
         "message": "Transmitter"
     },
+    "auxiliaryRadioWizardTransmitterHelp": {
+        "message": "Choose your radio, so that the drawing, the switches and the model file fit. Changing this deletes nothing: the assignment is kept for each radio, very similar radios share one. If the connected EdgeTX radio is a different one, the wizard writes nothing to it. With Ethos it cannot check this: choose the right radio. If yours is missing, choose \"New custom radio…\". Only EdgeTX and some Ethos radios can get a model file."
+    },
     "auxiliaryRadioWizardVideoSystem": {
         "message": "Video system"
+    },
+    "auxiliaryRadioWizardVideoSystemHelp": {
+        "message": "The presets bring their own OSD pages, for example the tuning values in \"Maiden & Tuning\". Every video system has a different screen size, so the wizard must know yours to place the elements correctly. It fills these pages only while they are empty or still as the wizard filled them. The choice is written with \"Save Settings to Flight Controller\", then the board reboots. It does not change the port: set that in the Ports tab. Greyed out systems do not fit your port settings."
     },
     "auxiliaryRadioWizardPortsHint": {
         "message": "The HD video systems need a serial port set to MSP DisplayPort in the Ports tab."
@@ -2572,6 +2590,9 @@
     "auxiliaryRadioWizardVoice": {
         "message": "Voice output"
     },
+    "auxiliaryRadioWizardVoiceHelp": {
+        "message": "The radio says the name of a flight mode when you switch to it, in the language you choose. This works only with the two presets. Custom models have no announcements. Arming is not announced on purpose, because the radio cannot know whether the flight controller accepted it."
+    },
     "auxiliaryRadioWizardVoice_none": {
         "message": "none"
     },
@@ -2587,11 +2608,26 @@
     "auxiliaryRadioWizardPositions": {
         "message": "Positions"
     },
+    "auxiliaryRadioWizardPositionsHelp": {
+        "message": "The flight mode that is on while the switch is in this position. \"-\" means this position turns nothing on. ACRO means no self-levelling: the airplane only stops turning when you centre the sticks. Modes your flight controller cannot use, for example without GPS, are not saved. Nothing changes until you save to the flight controller and the radio."
+    },
     "auxiliaryRadioWizardCellFree": {
         "message": "-"
     },
     "auxiliaryRadioWizardReset": {
         "message": "Reset changes"
+    },
+    "auxiliaryRadioWizardResetHelp": {
+        "message": "Undoes everything you changed on the model shown, including knobs and sliders. Knobs and sliders are cleared for all models of this radio. A Custom model is then empty apart from the basic switches, a preset is as delivered. The wizard asks you first. Saved models, the flight controller and the radio are not changed."
+    },
+    "auxiliaryRadioWizardResetCustom": {
+        "message": "This deletes any changes you made to this Custom model: the modes and channels of its switches."
+    },
+    "auxiliaryRadioWizardResetPreset": {
+        "message": "This deletes any changes you made to the switches of this preset."
+    },
+    "auxiliaryRadioWizardResetKnobs": {
+        "message": "It also clears any knobs and sliders you assigned on this radio, for all its models. Models you have saved stay as they are."
     },
     "auxiliaryRadioWizardAssignmentTable": {
         "message": "Switch table"
@@ -2815,6 +2851,9 @@
     "auxiliaryRadioWizardModel": {
         "message": "Model"
     },
+    "auxiliaryRadioWizardModelHelp": {
+        "message": "Where the assignment starts. \"Custom\" is almost empty, and every switch gets its own channel. The two presets are for airplanes. There are two, so that radios with few switches and channels can use more functions: you never need both at once. Start with \"Maiden & Tuning\" for the first flights, for checking launch, loiter and return to home, and for tuning. When the airplane flies well, change to \"Flight & Navigation\". It adds missions, except on the Pocket and Boxer. Nothing changes until you save."
+    },
     "auxiliaryRadioWizardModel_assignment": {
         "message": "Custom"
     },
@@ -2839,8 +2878,14 @@
     "auxiliaryRadioWizardCustomName": {
         "message": "Name"
     },
+    "auxiliaryRadioWizardCustomNameHelp": {
+        "message": "The name of this model on the radio and in saved files. The wizard suggests the craft name of the connected flight controller. Changing the name here does not rename the craft on the flight controller and does not rename a model already on the radio."
+    },
     "auxiliaryRadioWizardCustomSave": {
         "message": "Save Model to File"
+    },
+    "auxiliaryRadioWizardCustomSaveHelp": {
+        "message": "Saves this assignment as a file on your computer and adds it to the model list. Use it as a backup or to share your setup. It writes nothing to the radio or the flight controller. The file can be opened only with this wizard: do not copy it to the radio's card."
     },
     "auxiliaryRadioWizardCustomChanged": {
         "message": "$1 (unsaved changes)"
@@ -2862,6 +2907,9 @@
     },
     "auxiliaryRadioWizardModelFileLoad": {
         "message": "Load Model File from File"
+    },
+    "auxiliaryRadioWizardModelFileLoadHelp": {
+        "message": "Opens a file that you saved with \"Save Model to File\". It can also switch to the radio the file was made for. It cannot open EdgeTX or Ethos model files: for EdgeTX use \"Load Model File from Radio\". Nothing is written to the radio or the flight controller until you save."
     },
     "auxiliaryRadioWizardModelFileFilter": {
         "message": "INAV radio model"
@@ -2929,17 +2977,23 @@
     "auxiliaryRadioWizardRadioSave": {
         "message": "Save Radio"
     },
+    "auxiliaryRadioWizardRadioSaveHelp": {
+        "message": "Saves this radio on your computer and adds it to the Transmitter list. Nothing is written to the radio itself or to the flight controller. Saving is only possible with a switch for arming and a 3-position switch for stabilisation."
+    },
     "auxiliaryRadioWizardRadioRemove": {
         "message": "Remove Radio"
     },
     "auxiliaryRadioWizardRadioRead": {
         "message": "Read from Radio Card"
     },
+    "auxiliaryRadioWizardRadioReadHelp": {
+        "message": "Reads the names and types of the switches from an EdgeTX or FreedomTX radio connected by USB. It reads only the radio settings and changes nothing on the card. It does not know where the switches sit: you place them on the drawing yourself."
+    },
     "auxiliaryRadioWizardRadioClose": {
         "message": "Close"
     },
     "auxiliaryRadioWizardRadioHelp": {
-        "message": "Drag the controls of your radio from the bar onto the drawing, where they sit on the radio: on the front or on the shoulder. Click a control to name it as printed on the radio, change its type or remove it; drag it to move it. Then choose the switches for ARM, stabilisation and RTH. EdgeTX radios (also FreedomTX): read the radio.yml from the card or the internal storage first, the bar then holds the switches and pots of the radio."
+        "message": "Drag the controls from the bar onto the drawing, to where they sit on your radio. Click a control to change its name or type or to remove it. Then choose the switches for arming, stabilisation and return to home. With an EdgeTX or FreedomTX radio, read its card first: the bar then holds its real switches."
     },
     "auxiliaryRadioWizardRadioBar": {
         "message": "Controls:"
@@ -2974,6 +3028,9 @@
     "auxiliaryRadioWizardRadioCoreRTH": {
         "message": "RTH"
     },
+    "auxiliaryRadioWizardRadioCoreHelp": {
+        "message": "These three switches are the base of every model. Arming needs a switch with 2 or 3 positions that stays where you put it, not a push button. Stabilisation needs its own 3-position switch, return to home its own switch that stays. This only sets the starting point: you can change the modes of each switch later."
+    },
     "auxiliaryRadioWizardRadioCore_NO_ARM": {
         "message": "ARM needs a latching 2- or 3-position switch, the radio has none. The radio cannot be saved."
     },
@@ -3001,6 +3058,9 @@
     "auxiliaryRadioWizardRadioElementName": {
         "message": "Name"
     },
+    "auxiliaryRadioWizardRadioElementTypeHelp": {
+        "message": "How this control works. \"Momentary\" springs back when you let go, \"latching\" stays. A wrong type gives wrong positions, so try it on your radio first. The name should be the one printed on the radio. Changing it here does not change the settings of the radio."
+    },
     "auxiliaryRadioWizardRadioElementSource": {
         "message": "In the radio.yml: $1 ($2)"
     },
@@ -3009,6 +3069,9 @@
     },
     "auxiliaryRadioWizardPositionsEdit": {
         "message": "Edit Physical Switch Positions"
+    },
+    "auxiliaryRadioWizardPositionsEditHelp": {
+        "message": "Only for a radio you added yourself. Lets you drag switches, knobs and sliders in the drawing to where they sit on your radio. Press \"Done\" when you are finished. Only the drawing changes. Modes, channels and the radio itself stay as they are. The places are stored on this computer."
     },
     "auxiliaryRadioWizardPositionsDone": {
         "message": "Done"
@@ -3036,6 +3099,9 @@
     },
     "auxiliaryRadioWizardRadioFamily": {
         "message": "Model file schema"
+    },
+    "auxiliaryRadioWizardRadioFamilyHelp": {
+        "message": "The wizard does not know this radio. Choose the kind of screen that fits yours, so that it can write a model file in the right form. It is not tested on your radio. After saving, check on the radio that the model opens and that every switch works before you fly."
     },
     "auxiliaryRadioWizardRadioFamily_x10": {
         "message": "Colour screen (as X10 / TX16S)"
@@ -3469,6 +3535,9 @@
     "auxiliaryRadioWizardKnobSteps": {
         "message": "$1 steps"
     },
+    "auxiliaryRadioWizardKnobStepsHelp": {
+        "message": "The flight mode that is on while the knob is in this part of its travel. You feel no click between the parts, so you can hit the wrong one by accident. Return to home and MANUAL cannot be put on a knob. Arming on a knob is possible but not recommended: you cannot disarm quickly."
+    },
     "auxiliaryRadioWizardKnobFunction_camber": {
         "message": "Camber"
     },
@@ -3529,6 +3598,9 @@
     "auxiliaryRadioWizardLink": {
         "message": "Radio link channels"
     },
+    "auxiliaryRadioWizardLinkHelp": {
+        "message": "How many channels your radio link really sends. Choose the setting you use on the radio. The wizard then warns you if a switch sits on a channel that never arrives. This does not change the link: set the switch mode or protocol on the radio itself. A wrong choice here can hide a switch that does nothing."
+    },
     "auxiliaryRadioWizardLink_8": {
         "message": "8 (ELRS Full Res 8ch)"
     },
@@ -3583,8 +3655,14 @@
     "auxiliaryRadioWizardApplyRadio": {
         "message": "Save Settings to Radio"
     },
+    "auxiliaryRadioWizardApplyRadioHelp": {
+        "message": "Makes a new model on your radio with the switches and channels shown here. The radio's models are backed up first, and no existing model is changed. It does not set up the RF module, bind the receiver or change the flight controller. Check every switch in the Receiver tab before you fly."
+    },
     "auxiliaryRadioWizardAvatarFront": {
         "message": "Front"
+    },
+    "auxiliaryRadioWizardTuningHelp": {
+        "message": "Only in \"Maiden & Tuning\". Turn knob S1 fully up: the OSD shows the tuning page. The throttle trim chooses what you tune: feed-forward or P for roll and pitch, or the level trim. The chosen value blinks. The rudder trim changes it, one step per short press, holding it repeats. This does not work in MANUAL. Nothing is saved by itself: land, disarm and save, otherwise the values are lost when you unplug the battery."
     },
     "auxiliaryRadioWizardAvatarTop": {
         "message": "Shoulder"
@@ -3634,14 +3712,23 @@
     "auxiliaryRadioWizardApplyFc": {
         "message": "Save Settings to Flight Controller"
     },
+    "auxiliaryRadioWizardApplyFcHelp": {
+        "message": "Replaces the switch ranges of the flight modes on the flight controller with the ones shown here. Presets can also set tuning ranges, OSD layouts and the video system. A question lists the changes first. It does not change your radio: also press \"Save Settings to Radio\", or the switches will not match."
+    },
     "auxiliaryRadioWizardLoad": {
         "message": "Load Model File from Radio"
+    },
+    "auxiliaryRadioWizardLoadHelp": {
+        "message": "Reads an EdgeTX model from your radio and shows it here, so you can change it. The flight controller of this model must be connected, because only it knows which channel switches which mode. Parts the wizard does not know are listed and left out. Nothing is changed on the radio or the flight controller."
     },
     "auxiliaryRadioWizardModeList": {
         "message": "Mode list"
     },
     "auxiliaryRadioWizardControlDoes": {
         "message": "Function"
+    },
+    "auxiliaryRadioWizardControlDoesHelp": {
+        "message": "Choose what this knob or slider does. A servo function lets it move that servo smoothly. \"Steps\" divides its travel into 2 to 6 equal parts, and each part can turn on one flight mode. \"-\" leaves it unused."
     },
     "auxiliaryRadioWizardPresetEditRefused": {
         "message": "This change is not taken: it would break a safety rule of the preset (fixed core, ARM alone on CH5, RTH on the mode channel CH6 above everything, NAV LAUNCH never together with RTH or MANUAL)."
@@ -3676,6 +3763,9 @@
     "auxiliaryRadioWizardControlChannel": {
         "message": "Channel"
     },
+    "auxiliaryRadioWizardControlChannelHelp": {
+        "message": "The RC channel this switch sends. \"Automatic\" takes the next free one and is the right choice for most. Choose a channel yourself only if your setup needs it. Greyed out channels are already in use; the list says by what. In a preset the channels are fixed. The change reaches your radio only with \"Save Settings to Radio\"."
+    },
     "auxiliaryRadioWizardControlChannelAuto": {
         "message": "Automatic ($1)"
     },
@@ -3691,14 +3781,17 @@
     "auxiliaryRadioWizardControlReverse": {
         "message": "Reverse Switch Direction"
     },
+    "auxiliaryRadioWizardControlReverseHelp": {
+        "message": "Swaps the modes of this switch: what was up is now down, and the other way round. The middle position stays. It does not reverse the channel itself, and it changes only this switch. Look at the positions again before you press OK, above all on the arming switch."
+    },
     "auxiliaryRadioWizardControlVtol": {
         "message": "Set Up Manual VTOL Switch"
     },
     "auxiliaryRadioWizardVtolNote": {
-        "message": "VTOL: MIXER PROFILE 2 off is the airplane, on is the multirotor (hover). Both modes together are the transition, run by hand: stay there until it is done. Automatic transition is not needed. On a tail sitter without an airspeed sensor leave it off: it may not get back to hover."
+        "message": "VTOL: MIXER PROFILE 2 off is the airplane, on is the multirotor (hover). Both modes together are the transition, run by hand: stay there until it is done. On a tilt rotor do not flip straight through to hover and keep height to spare: the lift motor starts at once, the tilt servos need time. Automatic transition is not needed. On a tail sitter without an airspeed sensor leave it off: it may not get back to hover."
     },
     "auxiliaryRadioWizardVtolNoteSwapped": {
-        "message": "VTOL: mixer profile 1 is the multirotor here, so MIXER PROFILE 2 off is the multirotor (hover), on is the airplane. MIXER TRANSITION alone is the transition, run by hand: stay there until it is done. Automatic transition is not needed. On a tail sitter without an airspeed sensor leave it off: it may not get back to hover."
+        "message": "VTOL: mixer profile 1 is the multirotor here, so MIXER PROFILE 2 off is the multirotor (hover), on is the airplane. MIXER TRANSITION alone is the transition, run by hand: stay there until it is done. On a tilt rotor do not flip straight through to hover and keep height to spare: the lift motor starts at once, the tilt servos need time. Automatic transition is not needed. On a tail sitter without an airspeed sensor leave it off: it may not get back to hover."
     },
     "auxiliaryRadioWizardPresetEdit_BASE": {
         "message": "$1: $2 has modes while none of its lines is on"
