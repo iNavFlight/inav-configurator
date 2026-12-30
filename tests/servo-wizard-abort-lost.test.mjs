@@ -21,7 +21,7 @@ function cut(start, end) {
     assert.ok(from >= 0, start);
     return tab.slice(from, tab.indexOf(end, from) + end.length);
 }
-const SOURCE = ['async function restoreBackupToFc() {', 'async function abortAndRestore() {', 'function saveRun(phase) {', 'function clearRun() {']
+const SOURCE = ['async function restoreBackupToFc() {', 'async function freeServosDisarmed() {', 'async function abortAndRestore() {', 'function saveRun(phase) {', 'function clearRun() {']
     .map((s) => cut(s, '\n}')).join('\n');
 
 const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -71,7 +71,8 @@ function wizard({ page = 'safety', cutAt = Infinity, storeFails = false } = {}) 
             if (code === 'MIXER') Object.assign(FC.MIXER_CONFIG, fc.ram.mixer);
             if (code === 'SMIX') pageRules = copy(fc.ram.rules);
         }),
-        fcIo: { readServoConfig: async () => request(() => copy(fc.ram.servo)) },
+        fcIo: { readServoConfig: async () => request(() => copy(fc.ram.servo)), isArmed: async () => request(() => false) },
+        releasePose: async () => {}, requirePlanned: async () => request(), // servo-wizard-profile-switch.test.mjs
         readServoRulesPlain: () => copy(pageRules), readLogicConditionsPlain: () => [], readMotorRulesPlain: () => [],
         saveToEeprom: async () => request(() => { fc.eeprom = copy(fc.ram); }),
         rebootFc: () => { fc.reboots++; fc.ram = copy(fc.eeprom); },

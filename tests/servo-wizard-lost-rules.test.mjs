@@ -76,6 +76,7 @@ describe('which servo rules a run deletes', () => {
 
 describe('the Apply page names them', () => {
     const apply = (lostRules, compensation = {}) => cut(wizard, 'function contentApply() {', {
+        tuningKind: () => null,
         W: { mixer: { servos: [], rules: [], compensation: { kept: [], dropped: [], lost: [], ...compensation } }, lostRules, lc: null, motorSlots: 0, build: {} },
         FC: { getServoMixInputName: (i) => ({ [RC5]: 'RC Channel 5', [RC12]: 'RC Channel 12', [MAX]: 'Fixed Value' })[i] },
         t: (k, a = []) => `[${[k, ...a].join('|')}]`, noteP: (x) => `<note>${x}</note>`, warningP: (x) => `<warn>${x}</warn>`,

@@ -817,9 +817,10 @@ function diffThrustFor(build, before, airplane = true) {
     return { percent: twin ? diffThrustOf(twin) : defaultDiffThrust(b), locked: false };
 }
 
-// Motor rules as the configurator reads them back: 3 decimals (MotorMixRule.fromMsp)
-function sameMotorRule(a, b) {
-    const eq = (x, y) => Math.round((+x || 0) * 1000) === Math.round((+y || 0) * 1000);
+// Motor rules as the configurator reads them back: 3 decimals (MotorMixRule.fromMsp).
+// tolerance in thousandths
+function sameMotorRule(a, b, tolerance = 0) {
+    const eq = (x, y) => Math.abs(Math.round((+x || 0) * 1000) - Math.round((+y || 0) * 1000)) <= tolerance;
     return eq(a.throttle, b.throttle) && eq(a.roll, b.roll) && eq(a.pitch, b.pitch) && eq(a.yaw, b.yaw);
 }
 const sameMotorRules = (a, b) => a.length === b.length && a.every((r, i) => sameMotorRule(r, b[i]));

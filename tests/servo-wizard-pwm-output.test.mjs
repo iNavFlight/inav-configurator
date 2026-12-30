@@ -24,7 +24,7 @@ function cut(start, end) {
 }
 const SOURCE = [
     ...['function preflightProblems() {', 'async function writePwmOutput(', 'function toggleRow(', 'function safetyComplete() {',
-        'function endStopFunctions(', 'async function restoreBackupToFc() {', 'async function abortAndRestore() {', 'async function identifyAgain() {', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
+        'function endStopFunctions(', 'async function restoreBackupToFc() {', 'async function freeServosDisarmed() {', 'async function abortAndRestore() {', 'async function identifyAgain() {', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
     ...['const outputOff = ', 'const outputRow = ', 'const provisionalReady = ', 'const propRow = '].map((s) => cut(s, ';\n')),
 ].join('\n');
 
@@ -75,7 +75,7 @@ function wizard({ features = TELEMETRY | AUTOTRIM, pwmOutput = false, sitl = fal
         readLogicConditionsPlain: () => [], currentFcPlain: () => ({ mixer: { ...FC.MIXER_CONFIG }, servoRules: copy(fc.rules), servoConfig: copy(fc.servo), motorRules: [] }),
         motorPlanFor: () => ({ write: false, outputs: 1 }), provisionalNeeded: () => reboot,
         // the build has as many motors as the FC (servo-wizard-props-off.test.mjs)
-        motorCount: () => 1, motorSlotsKnown: () => true, motorProblems: () => [], requireMotorRules: () => {}, requireRunProfile: async () => {}, provisionalFrees: () => null, bootedWithMore: () => false, toReboot: () => { W.page = 'reboot'; }, abortAsks: () => null, onAirplane: () => true, motorSign: () => 1, motorRulesBefore: () => [], restoresOldMotors: () => false,
+        motorCount: () => 1, motorSlotsKnown: () => true, motorProblems: () => [], requireMotorRules: () => {}, requireRunProfile: async () => {}, readBeforeRun: noop, requirePlanned: noop, errorText: String, releasePose: noop, writeMotorRules: noop, provisionalFrees: () => null, bootedWithMore: () => false, toReboot: () => { W.page = 'reboot'; }, abortAsks: () => null, onAirplane: () => true, motorSign: () => 1, motorRulesBefore: () => [], restoresOldMotors: () => false,
         isSitl: () => sitl, problemText: (p) => p.code, readUptime: async () => 1,
         saveBuild: () => {}, clearRun: () => { fc.runs.push({ cleared: true }); }, hideView: () => {}, GUI: { log: () => {} },
         writeServoConfigs: noop, writeLogicConditionSlots: noop, backupSlots: () => [],

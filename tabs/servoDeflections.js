@@ -306,7 +306,7 @@ function save() {
     holder().cancel();
     D.unlocked = null;
     render();
-    D.saving = (async () => {
+    D.saving = servoWizard.fc.writing(async () => {
         try {
             await holder().release();
             // RAM already has the values set on the page: they are written and saved as they are
@@ -323,12 +323,15 @@ function save() {
             // the reload shows the FC as it is now (load clears the error, so it comes after)
             if (!D.closing) await load();
             D.error = errorText(e);
+            // a flip of the profile switch reloads the tab after this (GUI.updateProfileChange): the page is gone then
+            GUI.log(D.error);
+            throw e; // mixed profiles: told in a dialog before the reload (writing)
         } finally {
             D.working = false;
             D.saving = null;
             render();
         }
-    })();
+    }).catch(logError);
     return D.saving;
 }
 

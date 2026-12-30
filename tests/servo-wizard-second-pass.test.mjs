@@ -56,12 +56,14 @@ function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key =
         logicConditionPayload: (c) => c,
         mspCall: async (_, { index, role, ...c }) => { fc.lc[index] = { ...c }; },
         fcIo: { writeServoConfig: async (i, c) => { fc.servo[i] = { ...c }; }, readServoConfig: async () => copy(fc.servo),
-            readServoRules: async () => copy(fc.rules), isArmed: async () => !!fc.armed },
+            readServoRules: async () => copy(fc.rules), isArmed: async () => !!fc.armed, mixerProfile: async () => 0 },
+        // both mixer profiles around the Throws Wizard's save: servo-wizard-profile-switch.test.mjs
+        throwsBefore: null, readBeforeThrows: async () => ({ profile: 0, own: { servoRules: copy(fc.rules) } }), readBesidePage: async () => ({}), profileChanges: () => [], mixedByThrows: async () => null,
         // skewRule: the next n rule writes land with another rate (read back must catch it)
         writeServoRule: async (slot, { target, input, rate, speed, condition }) => {
             fc.rules[slot] = { target, input, rate: fc.skewRule-- > 0 ? rate + 1 : rate, speed, condition };
         },
-        requireRunProfile: noop, putServoRules: (r) => { fc.rules = r; }, motorPlanFor: () => ({ write: false }), ControlPose: function Pose() {},
+        requireRunProfile: noop, requirePlanned: noop, tuningKind: () => null, putServoRules: (r) => { fc.rules = r; }, motorPlanFor: () => ({ write: false }), ControlPose: function Pose() {},
         servoOutputs: (n) => ({ positions: Array.from({ length: n }, (_, p) => ({ label: `S${p + 1}` })) }),
         saveToEeprom: async () => {
             if (fc.refuses) throw new Error('refused');
@@ -505,7 +507,7 @@ describe('camber and butterfly positions set in the Throws Wizard survive the ne
         const w = await afterPositions();
         const eeprom = copy(w.fc.eeprom);
         w.fc.skewRule = 1;
-        await assert.rejects(w.save(), /servoWizardRestoreMismatch/);
+        await assert.rejects(w.save(), /servoDeflectionsMismatch/);
         assert.deepEqual(w.fc.eeprom, eeprom);
         assert.deepEqual(w.fc.rules.map((r) => r.rate), w.rulesBefore.map((r) => r.rate));
         assert.equal(w.db.entry.result.throws, undefined);

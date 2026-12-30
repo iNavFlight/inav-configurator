@@ -7679,6 +7679,15 @@
     "servoDeflectionsSaveArmed": {
         "message": "Der Flight Controller ist scharf: Es wurde nichts geschrieben."
     },
+    "servoDeflectionsProfileSwitched": {
+        "message": "Der Mischer auf dem FC ist nicht der, den diese Seite geladen hat, oder das Mischerprofil wurde beim Speichern umgeschaltet. Der Throws Wizard hat nichts gespeichert. Wähle das Mischerprofil des Flugzeugs, öffne den Throws Wizard neu und stelle die Ausschläge noch einmal ein. Lass den Profilschalter in Ruhe, bis sie gespeichert sind."
+    },
+    "servoDeflectionsMismatch": {
+        "message": "Die Ausschläge lesen sich nicht so zurück, wie sie gesendet wurden ($1). Der Throws Wizard hat nichts gespeichert. Trenne den FC von USB und Akku, bevor du etwas speicherst oder fliegst, und öffne den Throws Wizard dann neu."
+    },
+    "servoDeflectionsProfilesMixed": {
+        "message": "Trenne den FC jetzt von USB und Akku und speichere vorher in keinem Tab etwas. Der Throws Wizard hat nichts gespeichert, der Mischer ist danach wieder so wie zuletzt gespeichert. Wähle dann Mischerprofil $2, verbinde neu und stelle die Ausschläge noch einmal ein. Flieg vorher nicht. Grund: $1 nicht wie vor dem Speichern, wahrscheinlich weil das Mischerprofil dabei umgeschaltet wurde."
+    },
     "servoWizardPoseArmed": {
         "message": "Der Flugcontroller ist scharf: keine Servostellungen vom Wizard."
     },
@@ -7732,6 +7741,12 @@
     },
     "servoWizardApplyLogic": {
         "message": "Vom Wizard genutzte Logic Conditions (Motorsperre, Stellungen von Wölbklappen- und Butterfly-Schalter, Failsafe: Butterfly aus, Wölbklappen neutral, Störklappen ein): $1"
+    },
+    "servoWizardServosReboot": {
+        "message": "Bei diesem Neustart fahren die Servos in ihre Mitte."
+    },
+    "servoWizardApplyTuning": {
+        "message": "„Übernehmen“ setzt auch Flugwerte für $1 in allen drei Control-Profilen, aber nur die, die noch auf dem Standard der anderen Bauart stehen; Werte, die du eingestellt hast, bleiben."
     },
     "servoWizardApplyNote": {
         "message": "Feinabstimmung danach: Ausschläge (Endpunkte) im Throws Wizard, Gewichte im Mixer-Tab."
@@ -7797,10 +7812,25 @@
         "message": "Dieser Lauf kann nicht weitergehen, es bleibt nur „Abbrechen und wiederherstellen“. $1"
     },
     "servoWizardOtherMixerProfile": {
-        "message": "Ein anderes Mischerprofil ist aktiv, deshalb wurde nichts geschrieben. Schalte zurück auf Mischerprofil $1 dieses Laufs und versuche es noch einmal."
+        "message": "Ein anderes Mischerprofil ist aktiv, deshalb hat der Wizard hier angehalten und nichts gespeichert. Schalte zurück auf Mischerprofil $1 dieses Laufs und versuche es noch einmal."
     },
     "servoWizardNoAirplaneProfile": {
-        "message": "Das aktive Mischerprofil ist nicht als Flugzeug gespeichert, kann also nicht das dieses Laufs sein, und es wurde nichts geschrieben. Schalte zurück auf das Mischerprofil dieses Laufs und versuche es noch einmal."
+        "message": "Das aktive Mischerprofil kann nicht das dieses Laufs sein: Es ist kein Flugzeug, oder der vorläufige Mischer des Wizards steht im anderen. Der Wizard hat hier angehalten und nichts gespeichert. Schalte zurück auf das Mischerprofil dieses Laufs und versuche es noch einmal."
+    },
+    "servoWizardProfilesMixed": {
+        "message": "Trenne den FC jetzt von USB und Akku und speichere vorher in keinem Tab etwas. Der Wizard hat nichts gespeichert, der Mischer ist danach wieder so wie zuletzt gespeichert. Wähle dann Mischerprofil $2, verbinde neu und klicke auf „Fortsetzen“ oder „Abbrechen und wiederherstellen“. Flieg vorher nicht. Grund: $1 nicht wie geplant, wahrscheinlich weil das Mischerprofil umgeschaltet wurde, während der Wizard geschrieben hat."
+    },
+    "servoWizardOtherProfileMaybeMixed": {
+        "message": "Prüfe das im Mixer-Tab, bevor du fliegst: $1. Es ist nicht sicher, dass es noch so ist wie vor diesem Lauf, denn das Mischerprofil wurde umgeschaltet, während der Wizard geschrieben hat. Wurde danach in einem anderen Tab gespeichert, können Werte des Wizards im falschen Profil stehen. Der Wizard kann das nicht richten und lässt es, wie es ist. Stimmt es, klicke noch einmal. Wenn nicht, stelle es zuerst im Mixer-Tab richtig ein."
+    },
+    "servoWizardPartOfProfile": {
+        "message": "$1 von Mischerprofil $2"
+    },
+    "servoWizardOtherProfileChanged": {
+        "message": "Mischerprofil $1 hat sich seit Beginn dieses Laufs geändert, zum Beispiel im Mixer-Tab. Der Wizard lässt es, wie es jetzt ist, und stellt es nicht zurück. Ist das in Ordnung, klicke noch einmal. Wenn nicht, stelle es zuerst im Mixer-Tab richtig ein."
+    },
+    "servoWizardOtherProfileUnknown": {
+        "message": "Dieser Lauf stammt aus einer früheren Version des Wizards, die sich das andere Mischerprofil nicht gemerkt hat. Der Wizard hat hier angehalten und nichts gespeichert. Trenne den FC einmal von USB und Akku, damit er nur noch hat, was gespeichert ist. Verbinde dann neu und klicke wieder auf dieselbe Schaltfläche. Prüfe das andere Mischerprofil im Mixer-Tab, bevor du fliegst."
     },
     "servoWizardOutputRefused": {
         "message": "Der Flugcontroller hat die Änderung der PWM-Ausgabe nicht übernommen (Feature PWM_OUTPUT_ENABLE). Nichts wurde gespeichert; noch einmal versuchen."
@@ -7878,13 +7908,16 @@
         "message": "Servo-Wizard verlassen: Mischer, Servo-Einstellungen und Logic Conditions sind wieder wie vor dem Lauf (RAM)."
     },
     "servoWizardCloseRestoreFailed": {
-        "message": "Servo-Wizard verlassen, aber die Wiederherstellung ist fehlgeschlagen ($1). Wizard erneut öffnen und „Abbrechen und wiederherstellen“ wählen oder den FC stromlos machen; vorher nicht fliegen."
+        "message": "Servo-Wizard verlassen, aber die Wiederherstellung ist fehlgeschlagen. Speichere in keinem Tab etwas und flieg nicht. Öffne den Wizard erneut und wähle „Abbrechen und wiederherstellen“ oder mach den FC stromlos. Grund: $1"
     },
     "servoWizardLogicRestored": {
         "message": "Servo-Wizard: Logic Conditions $1 des abgebrochenen Laufs wiederhergestellt (RAM)."
     },
     "servoWizardNoBackup": {
         "message": "Keine Sicherung dieses Laufs gefunden, nichts wiederhergestellt."
+    },
+    "servoWizardPart_profile": {
+        "message": "aktives Profil"
     },
     "servoWizardPart_mixer": {
         "message": "Mischer-Einstellungen"

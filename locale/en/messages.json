@@ -8719,6 +8719,15 @@
     "servoDeflectionsSaveArmed": {
         "message": "The flight controller is armed: nothing was written."
     },
+    "servoDeflectionsProfileSwitched": {
+        "message": "The mixer on the flight controller is not the one this page has loaded, or the mixer profile was switched while saving. The Throws Wizard has saved nothing. Select the mixer profile of the airplane, open the Throws Wizard again and set the throws once more. Leave the profile switch alone until they are saved."
+    },
+    "servoDeflectionsMismatch": {
+        "message": "The throws did not read back as they were sent ($1). The Throws Wizard has saved nothing. Take USB and battery off the flight controller before you save anything or fly, then open the Throws Wizard again."
+    },
+    "servoDeflectionsProfilesMixed": {
+        "message": "Take USB and battery off the flight controller now, and save nothing in any tab before that. The Throws Wizard has saved nothing, so the mixer goes back to what was saved last. Then select mixer profile $2, connect again and set the throws once more. Do not fly before. Reason: $1 not as before the save, probably because the mixer profile was switched meanwhile."
+    },
     "servoWizardPoseArmed": {
         "message": "The flight controller is armed: no servo positions from the wizard."
     },
@@ -8772,6 +8781,12 @@
     },
     "servoWizardApplyLogic": {
         "message": "Logic conditions used by the wizard (motor lock, camber and butterfly switch positions, failsafe: butterfly off, camber neutral, spoilers in): $1"
+    },
+    "servoWizardServosReboot": {
+        "message": "At this reboot the servos move to their middle."
+    },
+    "servoWizardApplyTuning": {
+        "message": "Apply also sets flight values for $1 in all three control profiles, but only those still at the default of the other kind; values you have tuned stay."
     },
     "servoWizardApplyNote": {
         "message": "Fine tuning afterwards: throws (endpoints) in the Throws Wizard, weights on the Mixer tab."
@@ -8837,10 +8852,25 @@
         "message": "This run cannot go on, only \"Abort and restore\" is left. $1"
     },
     "servoWizardOtherMixerProfile": {
-        "message": "Another mixer profile is active, so nothing was written. Switch back to mixer profile $1 of this run and try again."
+        "message": "Another mixer profile is active, so the wizard has stopped here and saved nothing. Switch back to mixer profile $1 of this run and try again."
     },
     "servoWizardNoAirplaneProfile": {
-        "message": "The active mixer profile is not saved as an airplane, so it cannot be the one of this run, and nothing was written. Switch back to the mixer profile of this run and try again."
+        "message": "The active mixer profile cannot be the one of this run: it is not an airplane, or the wizard's provisional mixer is in the other one. The wizard has stopped here and saved nothing. Switch back to the mixer profile of this run and try again."
+    },
+    "servoWizardProfilesMixed": {
+        "message": "Take USB and battery off the flight controller now, and save nothing in any tab before that. The wizard has saved nothing, so the mixer goes back to what was saved last. Then select mixer profile $2, connect again and choose \"Continue\" or \"Abort and restore\". Do not fly before. Reason: $1 not as planned, probably because the mixer profile was switched while the wizard was writing."
+    },
+    "servoWizardOtherProfileMaybeMixed": {
+        "message": "Check this in the Mixer tab before you fly: $1. It is not certain that it is as before this run, because the mixer profile was switched while the wizard was writing. If something was saved in another tab after that, values of the wizard may be in the wrong profile. The wizard cannot put that right and leaves it as it is. If it is right, click again. If not, set it right in the Mixer tab first."
+    },
+    "servoWizardPartOfProfile": {
+        "message": "$1 of mixer profile $2"
+    },
+    "servoWizardOtherProfileChanged": {
+        "message": "Mixer profile $1 has changed since this run began, for example in the Mixer tab. The wizard leaves it as it is now and does not put it back. If that is fine, click again. If not, set it right in the Mixer tab first."
+    },
+    "servoWizardOtherProfileUnknown": {
+        "message": "This run is from an earlier version of the wizard, which did not note the other mixer profile. The wizard has stopped here and saved nothing. Take USB and battery off the flight controller once, so that it has only what is saved. Then connect again and choose the same button. Check the other mixer profile in the Mixer tab before you fly."
     },
     "servoWizardOutputRefused": {
         "message": "The flight controller did not take the change of PWM output (feature PWM_OUTPUT_ENABLE). Nothing was saved; try again."
@@ -8918,13 +8948,16 @@
         "message": "Servo wizard left: mixer, servo settings and logic conditions are back as before the run (RAM)."
     },
     "servoWizardCloseRestoreFailed": {
-        "message": "Servo wizard left, but the restore failed ($1). Open the wizard again and use \"Abort and restore\", or power cycle the flight controller; do not fly before."
+        "message": "Servo wizard left, but the restore failed. Save nothing in any tab, and do not fly. Open the wizard again and use \"Abort and restore\", or power cycle the flight controller. Reason: $1"
     },
     "servoWizardLogicRestored": {
         "message": "Servo wizard: logic conditions $1 of the interrupted run restored (RAM)."
     },
     "servoWizardNoBackup": {
         "message": "No backup of this run found, nothing restored."
+    },
+    "servoWizardPart_profile": {
+        "message": "active profile"
     },
     "servoWizardPart_mixer": {
         "message": "mixer settings"

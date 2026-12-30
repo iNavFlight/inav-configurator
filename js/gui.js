@@ -14,6 +14,7 @@ var GUI_control = function () {
     this.connect_lock = false;
     this.active_tab;
     this.tab_switch_in_progress = false;
+    this.profile_change_held = false; // a wizard writes: no tab reload meanwhile (tabs/servoWizard.js writing)
     this.operating_system;
     this.defaultAllowedTabsWhenDisconnected = [
         'landing',
@@ -228,7 +229,7 @@ GUI_control.prototype.updateProfileChange = function(refresh) {
     $('#mixerprofilechange').val(FC.CONFIG.mixer_profile);
     $('#profilechange').val(FC.CONFIG.profile);
     $('#batteryprofilechange').val(FC.CONFIG.battery_profile);
-    if (refresh > 0) {
+    if (refresh > 0 && !GUI.profile_change_held) {
         if (refresh & GUI.PROFILES_CHANGED.CONTROL) {
             GUI.log(i18n.getMessage('pidTuning_LoadedProfile', [FC.CONFIG.profile + 1]));
         }
