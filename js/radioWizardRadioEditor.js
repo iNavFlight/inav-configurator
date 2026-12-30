@@ -148,7 +148,10 @@ export function createRadioEditor(env) {
             $core.append($('<label>').append($('<span>').text(t('auxiliaryRadioWizardRadioCore' + role))).append($select));
         });
         $core.append(env.help('auxiliaryRadioWizardRadioCoreHelp'));
-        $errors.empty().append(draftProblems(draft).map(function (problem) {
+        const problems = draftProblems(draft);
+        // Only a note, the radio can be saved with it
+        if (!problems.length && !core.STAB) problems.push({ code: 'NO_STAB', params: [] });
+        $errors.empty().append(problems.map(function (problem) {
             return $('<li>').text(t('auxiliaryRadioWizardRadioCore_' + problem.code, problem.params));
         }));
     };

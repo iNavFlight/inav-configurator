@@ -15,7 +15,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     TEMPLATES, PROFILES, BOX, ACRO, radioById, radioTemplateId, radioModelBoard, normalizeKnobs, validateStage, generatePresetModel,
-    registerCustomRadios, normalizeCustomRadios, customRadioStoreValue, effectiveCore, coreProblems, coreCandidate, boardSchema,
+    registerCustomRadios, normalizeCustomRadios, platformProfile, customRadioStoreValue, effectiveCore, coreProblems, coreCandidate, boardSchema,
     importRadioYaml, transcribeRows, customRadioTemplate, elementNameProblem, isCustomRadio, nameProblem, radioNameProblem, NAME_PROBLEMS,
 } from '../js/radioSetup/index.js';
 import { readFileSync } from 'node:fs';
@@ -166,7 +166,7 @@ describe('core', () => {
         const only = els([['SE', 'momentary'], ['S1', 'pot'], ['LS', 'slider'], ['6P', '6pos'], ['SB', '3pos']]);
         assert.deepEqual(effectiveCore(only), { ARM: 'SB', STAB: null, RTH: null });
         const none = els([['SE', 'momentary'], ['S1', 'pot'], ['LS', 'slider'], ['6P', '6pos']]);
-        assert.deepEqual(coreProblems(none).map((p) => p.code), ['NO_ARM', 'NO_STAB']);
+        assert.deepEqual(coreProblems(none).map((p) => p.code), ['NO_ARM']);
         const draft = { ...newDraft(), name: 'X', elements: none };
         assert.deepEqual(planRadioSave([], draft), { ok: false, code: 'NO_ARM', params: [], kind: 'radio' });
     });
@@ -188,6 +188,40 @@ describe('core', () => {
         registerCustomRadios(radios);
         const codes = validateStage(TEMPLATES['own-7'], PROFILES['own-7'], 'none').map((f) => f.code);
         ['ARM_NOT_LATCHING', 'STAB_NOT_3POS', 'NEEDS_LATCHING', 'ARM_COUNT', 'ARM_NOT_FIRST_AUX'].forEach((code) => assert.equal(codes.includes(code), false, code));
+        registerCustomRadios([]);
+    });
+
+    test('no 3-position switch: saved without a stabilisation switch, a warning until the pilot puts a mode elsewhere', () => {
+        const yml = radioYml('gx12', { SA: '2POS', SB: '2POS', SC: '2POS' }, { P1: 'with_detent' });
+        const draft = applyRadioYaml(setRadioName(newDraft(), 'Small'), importRadioYaml(yml));
+        const placed = ['SA', 'SB', 'SC', 'P1'].reduce((d, from) => addElement(d, { from, face: 'front', x: 0.5, y: 0.5 }).draft, draft);
+        const { radios } = savedRadio(placed, [], 7);
+        assert.deepEqual(radios[0].core, { ARM: 'SA', STAB: null, RTH: 'SB' });
+        assert.deepEqual(normalizeCustomRadios(JSON.parse(JSON.stringify(radios))), radios);
+        registerCustomRadios(radios);
+        // the multirotor and boat proposals leave it out as well
+        ['multirotor', 'other'].forEach((platform) => assert.equal(platformProfile(PROFILES['own-7'], platform, [BOX.ARM]).core.STAB, null));
+        const model = (overrides, knobs = {}) => assignmentModel({ transmitter: 'own-7', overrides, knobs, ...FC_INPUT, board: 'gx12' });
+        const ranges = (m) => m.view.ranges.map((r) => [r.id, r.channel, r.sw, r.start, r.end]);
+        const warned = (m) => m.view.findings.some((f) => f.level === 'warn' && f.code === 'NO_STAB');
+        const loaded = (m) => loadRadioModel({
+            modelText: m.edgetx.yaml, radioText: yml, templateId: 'own-7', linkChannels: 12,
+            fc: { ranges: m.view.fcRanges, rcmap: 'AETR', rangeLogic: 'OR', conditions: [] }, servoChannels: [], presets: [],
+        });
+
+        const plain = model({});
+        assert.deepEqual([ranges(plain), warned(plain)], [[[BOX.ARM, 5, 'SA', 1500, 2100], [BOX.NAV_RTH, 6, 'SB', 1500, 2100]], true]);
+        // ANGLE on SC Up: SC is the stabilisation switch now, CH6, and RTH moves to CH7 on the radio and the FC alike
+        const angle = model({ SC: { 0: BOX.ANGLE } });
+        assert.deepEqual([ranges(angle), warned(angle)], [[[BOX.ARM, 5, 'SA', 1500, 2100], [BOX.ANGLE, 6, 'SC', 900, 1500], [BOX.NAV_RTH, 7, 'SB', 1500, 2100]], false]);
+        [plain, angle].forEach((m) => {
+            assert.equal(m.edgetx.findings.concat(m.view.findings).some((f) => f.level === 'error'), false);
+            const { state, templateId, skipped } = loaded(m);
+            assert.deepEqual([state, templateId, skipped], ['done', 'own-7', []]);
+        });
+        assert.deepEqual([loaded(plain).overrides, loaded(angle).overrides], [{}, { SC: { 0: BOX.ANGLE } }]);
+        // on a step of a knob it is as good
+        assert.deepEqual([warned(model({}, { P1: { steps: [BOX.ANGLE, null, null] } })), warned(model({}, { P1: { steps: [BOX.BEEPER, null, null] } }))], [false, true]);
         registerCustomRadios([]);
     });
 });

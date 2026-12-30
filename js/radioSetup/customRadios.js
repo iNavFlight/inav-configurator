@@ -22,7 +22,7 @@
 //               source      EdgeTX name read from radio.yml (switchConfig or potsConfig key), null = placed from the
 //                           element bar without one
 //               edgetxType  the type radio.yml gave it (2POS, 3POS, TOGGLE, with_detent ...), null without
-//   core      { ARM, STAB, RTH }: element names (ARM and STAB always set in the store, RTH may be null; see coreProblems())
+//   core      { ARM, STAB, RTH }: element names (ARM always set in the store, STAB and RTH may be null; see coreProblems())
 //   edgetx    null = no radio.yml: the wizard writes the flight controller only and shows a table to set the radio
 //             up by hand (transcribeRows()); else { board, semver, family } read from radio.yml, family = the
 //             EDGETX_BOARDS entry the pilot chose for a board whose schema is not checked (boardSchema())
@@ -321,12 +321,10 @@ export function effectiveCore(elements, chosen = {}) {
 }
 
 // Why the core cannot be saved: [{ code, params }], text auxiliaryRadioWizardRadioCore_<code>; NO_ARM: no latching
-// switch for ARM at all, NO_STAB: no element left for stabilisation. RTH is optional as everywhere else (the core is only
-// a proposal); a radio without an RTH element gets RTH null and validate.js NO_RTH warns.
-const REQUIRED_ROLES = Object.freeze(['ARM', 'STAB']);
+// switch for ARM at all. The core is only a proposal: without an element for stabilisation or RTH that role is null, the
+// pilot puts the modes elsewhere, and validate.js (NO_STAB, NO_RTH) warns.
 export function coreProblems(elements, chosen = {}) {
-    const core = effectiveCore(elements, chosen);
-    return REQUIRED_ROLES.filter((role) => !core[role]).map((role) => ({ code: `NO_${role}`, params: [] }));
+    return effectiveCore(elements, chosen).ARM ? [] : [{ code: 'NO_ARM', params: [] }];
 }
 
 // ---- template ----------------------------------------------------------------------------------------
@@ -354,10 +352,9 @@ export function customRadioTemplate(entry) {
     });
 }
 
-// Profile of a radio with ARM and stabilisation in its core (effectiveCore()): ARM and RTH on the last position (Down) as
-// on the built-in transmitters, the stabilisation switch Up ANGLE / Mid ACRO / Down MANUAL; only the empty stage. No
-// element left for RTH (a generated row template, rowTemplates.js): RTH null, the proposal leaves it out as for an FC
-// without NAV RTH (profiles.js platformProfile()), and validate.js NO_RTH warns.
+// Profile of a radio with ARM in its core (effectiveCore()): ARM and RTH on the last position (Down) as on the built-in
+// transmitters, the stabilisation switch Up ANGLE / Mid ACRO / Down MANUAL; only the empty stage. STAB or RTH null: the
+// proposal leaves it out (coreProblems()).
 export function customRadioProfile(entry) {
     const core = effectiveCore(entry.elements, entry.core);
     const last = (name) => POSITIONS[entry.elements.find((e) => e.name === name).type].length - 1;
@@ -365,7 +362,7 @@ export function customRadioProfile(entry) {
         core: {
             ARM: { sw: core.ARM, pos: last(core.ARM) },
             RTH: core.RTH ? { sw: core.RTH, pos: last(core.RTH) } : null,
-            STAB: { sw: core.STAB, modes: STAB_MODES },
+            STAB: core.STAB ? { sw: core.STAB, modes: STAB_MODES } : null,
         },
         stages: { none: {} },
         explain: '',

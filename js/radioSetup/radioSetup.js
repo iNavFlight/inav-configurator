@@ -117,9 +117,10 @@ export function resolveAssignment(template, profile, stage, overrides = {}) {
     (armPair(profile) || [ARM.sw]).forEach((sw) => {
         if (target(sw, ARM.pos, 'core')) cells[sw][ARM.pos] = { value: BOX.ARM, src: 'core' };
     });
-    // RTH null / a stabilisation mode null: the proposal leaves it out (profiles.js platformProfile(), a box the FC lacks)
+    // RTH or STAB null / a stabilisation mode null: the proposal leaves it out (customRadios.js coreProblems(), profiles.js
+    // platformProfile())
     if (RTH && target(RTH.sw, RTH.pos, 'core')) cells[RTH.sw][RTH.pos] = { value: BOX.NAV_RTH, src: 'core' };
-    STAB.modes.forEach((value, pos) => {
+    STAB?.modes.forEach((value, pos) => {
         if (value !== null && target(STAB.sw, pos, 'core')) cells[STAB.sw][pos] = { value, src: 'core' };
     });
 

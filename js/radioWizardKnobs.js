@@ -209,6 +209,10 @@ export function assignmentModel({
     const { cells } = resolveAssignment(template, proposal, stage, overrides);
     const roles = coreSwitches(template, proposal, cells, knobArm);
     const switches = withReserved(buildWizardView({ transmitter, stage, overrides, layout, profile: proposal }), reservedChannels, roles, layout.pins);
+    // Stabilisation on a step of a knob is as good (MANUAL goes on none)
+    if (Object.values(knobs).some((k) => k.steps?.some((id) => id === BOX.ANGLE || id === BOX.HORIZON))) {
+        switches.findings = switches.findings.filter((f) => f.code !== 'NO_STAB');
+    }
     const armRange = switches.ranges.find((r) => r.id === BOX.ARM);
     const plan = planKnobs({
         template, knobs, servoChannels, conditionChannels, reservedChannels: reservedChannels || [],

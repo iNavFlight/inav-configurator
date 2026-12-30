@@ -2966,7 +2966,7 @@
         "message": "Save Radio"
     },
     "auxiliaryRadioWizardRadioSaveHelp": {
-        "message": "Saves this radio on your computer and adds it to the Transmitter list. Nothing is written to the radio itself or to the flight controller. Saving is only possible with a switch for arming and a 3-position switch for stabilisation."
+        "message": "Saves this radio on your computer and adds it to the Transmitter list. Nothing is written to the radio itself or to the flight controller. Saving is only possible with a switch for arming."
     },
     "auxiliaryRadioWizardRadioRemove": {
         "message": "Remove Radio"
@@ -3017,13 +3017,13 @@
         "message": "RTH"
     },
     "auxiliaryRadioWizardRadioCoreHelp": {
-        "message": "These three switches are the base of every model. Arming needs a switch with 2 or 3 positions that stays where you put it, not a push button. Stabilisation needs its own 3-position switch, return to home its own switch that stays. This only sets the starting point: you can change the modes of each switch later."
+        "message": "These three switches are the base of every model. Arming needs a switch with 2 or 3 positions that stays where you put it, not a push button. Stabilisation takes its own 3-position switch, return to home its own switch that stays. This only sets the starting point: you can change the modes of each switch later."
     },
     "auxiliaryRadioWizardRadioCore_NO_ARM": {
         "message": "ARM needs a latching 2- or 3-position switch, the radio has none. The radio cannot be saved."
     },
     "auxiliaryRadioWizardRadioCore_NO_STAB": {
-        "message": "Stabilisation needs a 3-position switch of its own."
+        "message": "No 3-position switch is left for stabilisation. You can save the radio, but its models start without ANGLE and MANUAL: without them the model flies in ACRO. Put them on another switch later."
     },
     "auxiliaryRadioWizardRadioCore_FAMILY": {
         "message": "Choose the model file schema for the board $1."

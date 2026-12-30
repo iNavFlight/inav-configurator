@@ -216,13 +216,14 @@ export function platformProfile(profile, platform, knownIds = null) {
     if (!profile || !platform || platform === WIZARD_PLATFORMS.airplane) return profile;
     const known = Array.isArray(knownIds) ? new Set(knownIds) : null;
     const offered = (value) => (value === ACRO || value === null || !known || known.has(value) ? value : null);
-    const modes = platform === WIZARD_PLATFORMS.multirotor ? MR_STAB_MODES : profile.core.STAB.modes;
+    const { STAB } = profile.core;
+    const modes = platform === WIZARD_PLATFORMS.multirotor ? MR_STAB_MODES : STAB?.modes;
     return Object.freeze({
         ...profile,
         core: Object.freeze({
             ARM: profile.core.ARM,
             RTH: !known || known.has(BOX.NAV_RTH) ? profile.core.RTH : null,
-            STAB: Object.freeze({ sw: profile.core.STAB.sw, modes: Object.freeze(modes.map(offered)) }),
+            STAB: STAB && Object.freeze({ sw: STAB.sw, modes: Object.freeze(modes.map(offered)) }),
         }),
         platform,
     });

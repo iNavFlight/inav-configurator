@@ -22,7 +22,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
     TEMPLATES, PROFILES, RADIOS, ETHOS_RADIOS, BOX, radioTemplateId, radioModelBoard, radioById, normalizeKnobs, generatePresetModel, boardSchema, radioForBoard, templateForCard,
-    registerRowTemplates, unregisterRowTemplates, rowTemplateProblems, templateWithoutPresets, isCustomRadio, registerCustomRadios,
+    registerRowTemplates, unregisterRowTemplates, templateWithoutPresets, isCustomRadio, registerCustomRadios,
     normalizeCustomRadios, moveRadioElement,
 } from '../js/radioSetup/index.js';
 import { TEMPLATE_RADIO_BOARDS, compareRadioWithTemplate, parseRadioYaml } from '../js/radioSetup/radioSd.js';
@@ -77,9 +77,7 @@ describe('templates made for the rows without one', () => {
         RADIOS.filter((r) => !r.template).forEach((r) => {
             assert.equal(radioTemplateId(r.id), r.id, r.id);
             assert.equal(TEMPLATES[r.id].generated, true, r.id);
-            assert.deepEqual(rowTemplateProblems(r.id), [], r.id);
         });
-        assert.equal(rowTemplateProblems('horus'), null);   // a template of its own
         assert.equal(radioTemplateId('horus'), 'horus');
         assert.equal(radioTemplateId('tx16s'), 'horus');
     });
@@ -445,7 +443,6 @@ describe('moving in the editor of a radio of the pilot\'s own', () => {
 describe('Jumper T-Pro and the function buttons of a generated template', () => {
     const { ARM, ANGLE, MANUAL } = BOX;
     test('T-Pro: SA, SB 3POS, SC, SD push buttons -> ARM SA Down, stabilisation SB, no RTH proposed, NO_RTH warns', () => {
-        assert.deepEqual(rowTemplateProblems('tpro'), []);
         assert.equal(radioTemplateId('tpro'), 'tpro');
         assert.deepEqual(inventory('tpro'), ['SA:3pos', 'SC:momentary', 'SB:3pos', 'SD:momentary', 'S1:pot<P1', 'S2:pot<P2', ...TRIMS]);
         assert.deepEqual(PROFILES.tpro.core, { ARM: { sw: 'SA', pos: 2 }, RTH: null, STAB: { sw: 'SB', modes: [ANGLE, 'ACRO', MANUAL] } });

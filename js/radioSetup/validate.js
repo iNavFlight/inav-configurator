@@ -9,7 +9,7 @@ import {
     positionMicros, positionRanges, MIN_MARGIN_US, CHANNEL_RANGE_MIN, CHANNEL_RANGE_MAX,
     CHANNEL_RANGE_STEP_WIDTH, RC_CHANNEL_COUNT, FIRST_AUX_CHANNEL, MAX_MODE_ACTIVATION_CONDITION_COUNT,
 } from './ranges.js';
-import { buildModeRanges, cellModes, armPlace, armCountText } from './radioSetup.js';
+import { buildModeRanges, cellModes, armPlace, armCountText, coreSwitches } from './radioSetup.js';
 import { TUNE_MODES } from './edgetxBasics.js';
 import { reservedUsers, softOnly } from './reserved.js';
 
@@ -71,9 +71,12 @@ export function validateStage(template, profile, stage, overrides = {}, layout =
     const out = problems.map((p) => ({ level: PROBLEM_LEVEL[p.code] || 'error', code: p.code, text: p.text }));
 
     // The proposal's stabilisation switch (a check of the profile; the pilot may put the modes anywhere)
-    const stabElement = elements.get(profile.core.STAB.sw);
-    if (!stabElement || stabElement.type !== '3pos') {
-        out.push({ level: 'error', code: 'STAB_NOT_3POS', text: `Stabilisation switch ${profile.core.STAB.sw} must be a 3-position switch` });
+    const { STAB } = profile.core;
+    if (STAB && elements.get(STAB.sw)?.type !== '3pos') {
+        out.push({ level: 'error', code: 'STAB_NOT_3POS', text: `Stabilisation switch ${STAB.sw} must be a 3-position switch` });
+    }
+    if (!STAB && !coreSwitches(template, profile, cells).stab) {
+        out.push({ level: 'warn', code: 'NO_STAB', text: 'No switch carries ANGLE, HORIZON or MANUAL: without one of them the model flies in ACRO' });
     }
 
     let armPositions = 0;

@@ -22,10 +22,9 @@
 //              SCHEMA_UNCHECKED, as for a radio of the pilot's own (js/radioWizardPanel.js edgetxExport()). The SD card
 //              check accepts every variant board of the row.
 //   core       the proposal of customRadios.js effectiveCore(); the profile has the empty stage only and the template
-//              has no presets (custom: true). A row without a latching switch for ARM or a 3-position switch for the
-//              stabilisation gets no template (rowTemplateProblems()). Without a latching switch left for RTH it gets
-//              one all the same: core.RTH null, no RTH proposed, validate.js NO_RTH warns (RTH is only a warning;
-//              e.g. Jumper T-Pro: SA ARM, SB stabilisation, SC / SD are push buttons).
+//              has no presets (custom: true). Every row has a latching switch for ARM. Without one left for RTH: core.RTH
+//              null, no RTH proposed, validate.js NO_RTH warns (e.g. Jumper T-Pro: SA ARM, SB stabilisation, SC / SD are
+//              push buttons).
 // A row that is another one with other switches fitted (radios.js variantOf) keeps that row's hand-made template with its
 // checked board schema, function buttons and core instead (variantTemplate()), also without presets: they are laid out
 // for the switches the radio is delivered with.
@@ -38,7 +37,7 @@ import { TEMPLATE_RADIO_BOARDS, compareRadioWithTemplate } from './radioSd.js';
 import { RADIOS, ETHOS_RADIOS, radioTemplateId, setGeneratedTemplateIds } from './radios.js';
 import { knobSource } from './knobs.js';
 import { PRESET_DEFS } from './presets.js';
-import { isCustomRadioId, customRadioTemplate, customRadioProfile, coreProblems, boardSchema, elementNameProblem, normalizeElements } from './customRadios.js';
+import { isCustomRadioId, customRadioTemplate, customRadioProfile, boardSchema, elementNameProblem, normalizeElements } from './customRadios.js';
 import { radioDrawing } from './drawings/index.js';
 import { deepFreeze } from './util.js';
 
@@ -92,21 +91,9 @@ function rowEntry(row, drawing) {
     };
 }
 
-// Roles a row cannot do without: no RTH is a warning of the model (validate.js NO_RTH), no reason against a template
-const ROW_CORE_PROBLEMS = Object.freeze(['NO_ARM', 'NO_STAB']);
-const rowCoreProblems = (elements) => coreProblems(elements, {}).filter((p) => ROW_CORE_PROBLEMS.includes(p.code));
-
 // Function buttons of a row (SWn:FS), by number: their EdgeTX names
 export function rowFunctionButtons(row) {
     return row.switches.map((entry) => entry.split(':')).filter(([, type]) => type === 'FS').map(([key]) => key);
-}
-
-// Why a row gets no template: [{ code, params }] of customRadios.js coreProblems() (NO_ARM, NO_STAB), [] = it gets one;
-// null for a row that has a template of its own or is unknown.
-export function rowTemplateProblems(id) {
-    const row = RADIOS.find((r) => r.id === id);
-    if (!row || row.template || !row.variants.length) return null;
-    return rowCoreProblems(rowElements(row));
 }
 
 // Template of a row (the format of templates.js plus generated: true and shownButtons: the EdgeTX names of its function
@@ -168,7 +155,6 @@ export function ethosTemplate(row, drawing = radioDrawing(row.id)) {
 }
 
 function generatedTemplate(row, entry, drawing, extra, inventorySource) {
-    if (rowCoreProblems(entry.elements).length) return null;
     const base = customRadioTemplate(entry);
     return deepFreeze({
         ...base,

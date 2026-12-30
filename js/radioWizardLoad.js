@@ -63,14 +63,14 @@ const labelsOf = (template) => Object.fromEntries(Object.entries(KNOB_SOURCES[te
     .concat(template.inventory.filter((e) => e.edgetxSource).map((e) => [e.name, e.edgetxSource]))
     .map(([label, source]) => [source, label]));
 
-// Place of a mode of the core proposal: { sw, pos }, null for any other mode (and for RTH without a proposal, profiles.js
-// platformProfile()). ARM on a button pair: the pair's toggle "SA+SG" on (edgetxEval.js pairControl), position 1.
+// Place of a mode of the core proposal: { sw, pos }, null for any other mode (and for RTH or a stabilisation mode without a
+// proposal). ARM on a button pair: the pair's toggle "SA+SG" on (edgetxEval.js pairControl), position 1.
 export function coreHome(profile, id) {
     const { ARM, RTH, STAB } = profile.core;
     const pair = armPair(profile);
     if (id === BOX.ARM) return pair ? { sw: pair.join('+'), pos: 1 } : { sw: ARM.sw, pos: ARM.pos };
     if (id === BOX.NAV_RTH) return RTH ? { sw: RTH.sw, pos: RTH.pos } : null;
-    const pos = STAB.modes.indexOf(id);
+    const pos = STAB ? STAB.modes.indexOf(id) : -1;
     return pos < 0 ? null : { sw: STAB.sw, pos };
 }
 
