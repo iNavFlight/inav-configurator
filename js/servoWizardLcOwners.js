@@ -15,11 +15,10 @@
  * (remapLogicLines).
  */
 
-import { logicRoleMatches, sameLogicCondition, isSpoilerCondition, lcLinks } from './servoWizardGenerator.js';
+import { LC_COUNT, logicRoleMatches, sameLogicCondition, isSpoilerCondition, lcLinks } from './servoWizardGenerator.js';
 import { readPerFc } from './fcIdentity.js';
 
-const STORE_BUILDS = 'servoWizardBuilds';
-const LC_COUNT = 64; // MAX_LOGIC_CONDITIONS, src/main/programming/logic_condition.h:29
+export const STORE_BUILDS = 'servoWizardBuilds';
 
 // { role: slot } -> { slot: role }
 const roleBySlot = (slots) => Object.fromEntries(Object.entries(slots || {}).map(([role, i]) => [i, role]));

@@ -6854,9 +6854,6 @@
     "servoWizardPage_apply": {
         "message": "Übernehmen"
     },
-    "servoWizardWing": {
-        "message": "Flügel"
-    },
     "servoWizardAilerons": {
         "message": "Querruder-Segmente je Flügel"
     },
@@ -6922,9 +6919,6 @@
     },
     "servoDeflectionsIntro": {
         "message": "Klicke auf einen Wert: Der Servo fährt langsam dorthin, und sein Schieber ist frei. Ein weiterer Klick sperrt ihn wieder, und der Servo fährt langsam zurück. Werte außerhalb 1000..2000 µs als Zahl eingeben (500..2500 µs)."
-    },
-    "servoDeflectionsSaveTitle": {
-        "message": "Speichern"
     },
     "servoDeflectionsSave": {
         "message": "Auf den Flight Controller schreiben"
@@ -7175,17 +7169,11 @@
     "servoWizardAirframe": {
         "message": "Bauform und Fläche"
     },
-    "servoWizardDriveLegend": {
-        "message": "Antrieb"
-    },
     "servoWizardElevons": {
         "message": "Elevons je Fläche"
     },
     "servoWizardAileronSingle": {
         "message": "1 Servo für beide Querruder"
-    },
-    "servoWizardDiffNone": {
-        "message": "keine"
     },
     "servoWizardWingNote": {
         "message": "Die Elevons mischen Roll und Nick. Klappen, Butterfly und Wölbung gibt es beim Nurflügel im Wizard nicht."
@@ -7349,14 +7337,8 @@
     "servoWizardChannel_gimbalRoll": {
         "message": "Gimbal Rollen"
     },
-    "servoWizardBudgetServos": {
-        "message": "Servos"
-    },
     "servoWizardBudgetRules": {
         "message": "Mischerregeln"
-    },
-    "servoWizardBudgetOutputs": {
-        "message": "Ausgänge"
     },
     "servoWizardMissing": {
         "message": "$1 fehlen"
@@ -7556,12 +7538,6 @@
     "servoWizardDirDown": {
         "message": "Endleiste runter"
     },
-    "servoWizardDirRight": {
-        "message": "rechts"
-    },
-    "servoWizardDirLeft": {
-        "message": "links"
-    },
     "servoWizardDirOut": {
         "message": "ausgefahren"
     },
@@ -7631,17 +7607,11 @@
     "servoWizardRole_free": {
         "message": "Freier Kanal"
     },
-    "servoWizardOutput": {
-        "message": "Ausgang"
-    },
     "servoWizardSurface": {
         "message": "Fläche"
     },
     "servoWizardMoved": {
         "message": "Bewegung"
-    },
-    "servoWizardServoRate": {
-        "message": "Servo"
     },
     "servoWizardNormal": {
         "message": "normal"

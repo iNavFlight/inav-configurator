@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
 /*
@@ -15,6 +14,7 @@ import {
     generate, buildMixer, planLogicConditions, skipElements, normalizeBuild, presetFor, rcChannelsInRules, endStopServos,
     EMPTY_LOGIC_CONDITION,
 } from '../js/servoWizardGenerator.js';
+import { emptyLcs, read, slice } from './helpers/cut.mjs';
 import { wizardPreview, logicLines } from '../js/servoWizardUi.js';
 import { lcOwners, wizardLinkedSlots, applyWizardLcOwners } from '../js/servoWizardLcOwners.js';
 
@@ -22,7 +22,6 @@ const WING = { ailerons: 1, spoilers: 'wing' };         // spoiler channel CH8, 
 const CENTER = { ailerons: 1, spoilers: 'center' };
 const GLIDER = { ailerons: 1, flaps: 1, butterfly: true, camberFlaps: true, spoilers: 'wing' };
 
-const empty = () => Array.from({ length: 64 }, () => ({ ...EMPTY_LOGIC_CONDITION }));
 const lc = (activatorId, operation, aType, aValue, bType, bValue) => ({ enabled: 1, activatorId, operation,
     operandAType: aType, operandAValue: aValue, operandBType: bType, operandBValue: bValue, flags: 0 });
 const inFailsafe = () => lc(-1, 1, 2, 24, 0, 1);
@@ -72,7 +71,7 @@ function firmware(fc, mixer, rc, failsafe) {
 }
 
 // The wizard's run for a build on an FC: { fc, plan, mixer, out(lever us, failsafe) of the spoilers }
-function run(build, { reversed, servoConfig, fc = empty() } = {}) {
+function run(build, { reversed, servoConfig, fc = emptyLcs() } = {}) {
     const g = generate(build);
     const plan = planLogicConditions(g.build, fc, null);
     assert.deepEqual(plan.problems, []);
@@ -129,9 +128,9 @@ describe('spoilers retract in RC failsafe', () => {
     });
 
     test('no spoilers, or all of them skipped: no such condition; one side left: still there', () => {
-        assert.deepEqual(planLogicConditions({ ailerons: 1 }, empty(), null).conditions, []);
+        assert.deepEqual(planLogicConditions({ ailerons: 1 }, emptyLcs(), null).conditions, []);
         const g = generate(WING);
-        const plan = (ids) => planLogicConditions(skipElements(g, ids).lcBuild, empty(), null);
+        const plan = (ids) => planLogicConditions(skipElements(g, ids).lcBuild, emptyLcs(), null);
         assert.deepEqual(plan(['spoilerL', 'spoilerR']).conditions, []);
         assert.equal(plan(['spoilerL']).conditions.length, 2);
     });
@@ -139,7 +138,7 @@ describe('spoilers retract in RC failsafe', () => {
 
 describe('the spoiler channel does something else too: nothing else is moved', () => {
     // as the page does it: the shared channel is known from generate(), less the skipped elements
-    const plan = (build, modeRanges, fc = empty(), prev = null, skipped = []) =>
+    const plan = (build, modeRanges, fc = emptyLcs(), prev = null, skipped = []) =>
         planLogicConditions(skipElements(generate(build, { modeRanges }), skipped).lcBuild, fc, prev);
 
     test('a free channel, gear or mast on the same channel: no override, told on the page', () => {
@@ -176,12 +175,12 @@ describe('the spoiler channel does something else too: nothing else is moved', (
 
     test('the other function is skipped: the channel is the spoilers\' alone; one of two skipped: still shared', () => {
         const gear = { ...WING, gear: true, channels: { spoiler: 8, gear: 8 } };
-        assert.deepEqual([plan(gear).conditions.length, plan(gear, [], empty(), null, ['gear']).conditions.length], [0, 2]);
-        assert.equal(plan(gear, [], empty(), null, ['spoilerL', 'spoilerR']).spoilerShared, false, 'the spoilers skipped: nothing to tell');
+        assert.deepEqual([plan(gear).conditions.length, plan(gear, [], emptyLcs(), null, ['gear']).conditions.length], [0, 2]);
+        assert.equal(plan(gear, [], emptyLcs(), null, ['spoilerL', 'spoilerR']).spoilerShared, false, 'the spoilers skipped: nothing to tell');
         const light = { ...gear, free: [{ name: 'Light', channel: 8 }] };
-        assert.equal(plan(light, [], empty(), null, ['gear']).conditions.length, 0);
+        assert.equal(plan(light, [], emptyLcs(), null, ['gear']).conditions.length, 0);
         const lightId = generate(light).surfaces.find((s) => s.role === 'free').id;
-        assert.equal(plan(light, [], empty(), null, ['gear', lightId]).conditions.length, 2);
+        assert.equal(plan(light, [], emptyLcs(), null, ['gear', lightId]).conditions.length, 2);
     });
 
     test('mode ranges not read (null): an error, no override; not given at all or empty: none in use', () => {
@@ -196,7 +195,7 @@ describe('the spoiler channel does something else too: nothing else is moved', (
     const other = (target, rate = 100, input = 11) => [{ target, input, rate, speed: 0, condition: -1 }];
 
     test('the other mixer profile moves another servo with the channel: no override', () => {
-        const p = (rules, servos = [2, 4]) => planLogicConditions(WING, empty(), null, rules, servos);
+        const p = (rules, servos = [2, 4]) => planLogicConditions(WING, emptyLcs(), null, rules, servos);
         assert.deepEqual([p(other(9)).conditions, p(other(9)).spoilerShared], [[], true]);
         assert.equal(p([...other(2), ...other(9)]).spoilerShared, true);
         // a copy of this profile: the spoilers themselves
@@ -204,8 +203,8 @@ describe('the spoiler channel does something else too: nothing else is moved', (
         // there the low end would extend them
         assert.equal(p(other(2, -100)).spoilerShared, true);
         // another channel (CH9 = input 15), an unused rule, servos not known yet (build page)
-        assert.deepEqual([p(other(9, 100, 15)), p(other(9, 0)), planLogicConditions(WING, empty(), null, other(9))].map((x) => x.conditions.length), [2, 2, 2]);
-        assert.equal(planLogicConditions({ ailerons: 1 }, empty(), null, other(9), []).spoilerShared, false, 'no spoilers');
+        assert.deepEqual([p(other(9, 100, 15)), p(other(9, 0)), planLogicConditions(WING, emptyLcs(), null, other(9))].map((x) => x.conditions.length), [2, 2, 2]);
+        assert.equal(planLogicConditions({ ailerons: 1 }, emptyLcs(), null, other(9), []).spoilerShared, false, 'no spoilers');
     });
 
     test('the other profile took the channel since the last run: the override is cleared', () => {
@@ -214,7 +213,7 @@ describe('the spoiler channel does something else too: nothing else is moved', (
     });
 
     test('a condition of the pilot\'s reads the channel: named, not blocked; the Modes tab\'s butterfly range is not his', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         fc[5] = lc(-1, 2, 1, 8, 0, 1700);
         fc[6] = lc(-1, 2, 0, 1200, 1, 8);
         fc[7] = lc(-1, 2, 1, 9, 0, 1700);                // another channel
@@ -247,7 +246,7 @@ describe('the spoiler channel does something else too: nothing else is moved', (
     });
 
     test('shared since the last run: the override is cleared', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = plan(WING, [], fc);
         apply(fc, first);
         const second = plan({ ...WING, free: [{ name: 'Light', channel: 8 }], channels: { spoiler: 8 } }, [], fc, previous(first));
@@ -259,19 +258,19 @@ describe('the spoiler channel does something else too: nothing else is moved', (
 
 describe('free slots', () => {
     test('one slot too few: refused with both numbers', () => {
-        const fc = empty().map((c, i) => (i < 63 ? { ...USER } : c));
+        const fc = emptyLcs().map((c, i) => (i < 63 ? { ...USER } : c));
         const p = planLogicConditions(WING, fc, null);
         assert.deepEqual(p.problems, [{ code: 'NO_FREE_LOGIC_CONDITIONS', severity: 'error', needed: 2, free: 1 }]);
         assert.deepEqual(p.conditions, []);
         // camber 3, butterfly 1, helpers 4, gate 1, spoilers 2 = 11; free 10
-        const glider = empty().map((c, i) => (i < 54 ? { ...USER } : c));
+        const glider = emptyLcs().map((c, i) => (i < 54 ? { ...USER } : c));
         assert.deepEqual(planLogicConditions(GLIDER, glider, null).problems.map((x) => [x.needed, x.free]), [[11, 10]]);
         glider[0] = { ...EMPTY_LOGIC_CONDITION };
         assert.deepEqual(planLogicConditions(GLIDER, glider, null).problems, []);
     });
 
     test('never in an empty slot something refers to', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         fc[40] = lc(0, 29, 0, 1200, 0, 0);               // the user's, on empty slot 0
         const p = planLogicConditions(WING, fc, null, [{ target: 1, input: 0, rate: 100, condition: 1 }]);
         assert.deepEqual(p.conditions.map((c) => c.index), [2, 3]);
@@ -301,7 +300,7 @@ describe('next run', () => {
         assert.deepEqual([old.fc[9], old.fc[10]], [inFailsafe(), override(9, 8)]);
         assert.equal(old.fc.filter(isUsed).length, 11);
         // a model with spoilers only had no conditions at all: an empty memory
-        const only = empty();
+        const only = emptyLcs();
         apply(only, planLogicConditions(WING, only, { lc: [], roles: {} }));
         assert.equal(only.filter(isUsed).length, 2);
     });
@@ -314,7 +313,7 @@ describe('next run', () => {
     });
 
     test('spoilers dropped: both cleared, the user\'s conditions stay', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         fc[0] = { ...USER };
         const { plan } = run(GLIDER, { fc });
         apply(fc, planLogicConditions({ ...GLIDER, spoilers: 'none' }, fc, previous(plan)));
@@ -346,7 +345,7 @@ describe('next run', () => {
         const stored = previous(run(WING).plan);
         for (const [index, own] of forms.entries()) {
             for (let prev of [stored, null]) {
-                const fc = empty();
+                const fc = emptyLcs();
                 [fc[0], fc[1]] = own;
                 const before = structuredClone(fc);
                 for (let i = 0; i < 2; i++) {
@@ -398,7 +397,7 @@ describe('next run', () => {
 
     test('which overrides are told: those on a channel of the build', () => {
         const told = (c) => {
-            const fc = empty();
+            const fc = emptyLcs();
             fc[3] = c;
             return planLogicConditions({ ailerons: 1, gear: true, free: [{ name: 'Light', channel: 10 }], channels: { gear: 8 } }, fc, null).overrides;
         };
@@ -448,7 +447,7 @@ describe('next run', () => {
     });
 
     test('an override of another channel on the FC is not the spoilers\'', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         [fc[0], fc[1]] = [inFailsafe(), override(0, 12)];
         assert.deepEqual(planLogicConditions(WING, fc, null).conditions.map((c) => c.index), [2, 3]);
     });
@@ -489,13 +488,9 @@ describe('who reads the conditions and the rules', () => {
     });
 
     // The page's functions, cut out of the source (the module needs the browser)
-    const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-    const cut = (name) => {
-        const from = tab.search(new RegExp(`(async )?function ${name}\\(`));
-        assert.ok(from >= 0, name);
-        return tab.slice(from, tab.indexOf('\n}', from) + 2);
-    };
-    const page = (names, env) => new Function(...Object.keys(env), `${names.map(cut).join('\n')}\nreturn { ${names.join(', ')} };`)(...Object.values(env));
+    const tab = read('tabs/servoWizard.js');
+    const source = (name) => slice(tab, `${tab.includes(`async function ${name}(`) ? 'async ' : ''}function ${name}(`);
+    const page = (names, env) => new Function(...Object.keys(env), `${names.map(source).join('\n')}\nreturn { ${names.join(', ')} };`)(...Object.values(env));
     const texts = { t: (key, params = []) => [key, ...params].join('|'), warningP: (s) => `${s}\n` };
 
     test('the page: one line for each finding, none without', () => {
@@ -513,7 +508,7 @@ describe('who reads the conditions and the rules', () => {
         };
         // his alone (20), and one on the gear channel (21)
         const both = { ...WING, gear: true, channels: { spoiler: 8, gear: 9 } };
-        const his = empty();
+        const his = emptyLcs();
         [his[20], his[21]] = [override(-1, 8, 2000), override(-1, 9)];
         assert.deepEqual(lines(both, his), [[20], 'servoWizardApplySpoilerOverride|8|20\nservoWizardApplyOverrides|21\n']);
         his[20].enabled = 0;                                                     // still keeps the wizard from writing its own
@@ -522,7 +517,7 @@ describe('who reads the conditions and the rules', () => {
         const { g, mixer } = run(WING);
         const spoiler = g.surfaces.findIndex((s) => s.role === 'spoiler') + 1;
         const at = (i, own) => {
-            const fc = empty();
+            const fc = emptyLcs();
             [fc[5], fc[6], fc[i]] = [inFailsafe(), override(5, 8), own];
             return { out: firmware(fc, mixer, { 8: 2000 }, true)[spoiler], told: lines(WING, fc) };
         };
@@ -542,7 +537,7 @@ describe('who reads the conditions and the rules', () => {
     });
 
     test('build page: the same lines and too few logic conditions, before anything is written', () => {
-        const lines = (build, { modeRanges, fc = empty(), stored = null, complete = true } = {}) => {
+        const lines = (build, { modeRanges, fc = emptyLcs(), stored = null, complete = true } = {}) => {
             const env = { ...texts, planLogicConditions, skipElements, savedEntry: () => stored, problemText: (p) => `${p.code}|${p.needed}|${p.free}`,
                 mspHelper: { logicConditionsComplete: () => complete }, readLogicConditionsPlain: () => fc, W: { otherRules: [{ target: 9, input: 11, rate: 100, condition: -1 }] } };
             return page(['planLogic', 'spoilerWarnings', 'buildLogicWarnings'], env).buildLogicWarnings(generate(build, { modeRanges }));
@@ -550,7 +545,7 @@ describe('who reads the conditions and the rules', () => {
         assert.equal(lines(WING), '');
         assert.equal(lines({ ...WING, gear: true, channels: { spoiler: 8, gear: 8 } }), 'servoWizardApplySpoilerShared|8\n');
         assert.equal(lines(WING, { modeRanges: null }), 'servoWizardApplySpoilerShared|8\n');
-        assert.equal(lines(WING, { fc: empty().map((c, i) => (i < 63 ? { ...USER } : c)) }), 'NO_FREE_LOGIC_CONDITIONS|2|1\n');
+        assert.equal(lines(WING, { fc: emptyLcs().map((c, i) => (i < 63 ? { ...USER } : c)) }), 'NO_FREE_LOGIC_CONDITIONS|2|1\n');
         const { fc, plan } = run(WING);
         assert.equal(lines({ ailerons: 1, gear: true, channels: { gear: 8 } }, { fc }), 'servoWizardApplyOverrides|1\n');
         const stored = { result: { lc: plan.all, lcRoles: {} } };
@@ -585,10 +580,10 @@ describe('who reads the conditions and the rules', () => {
         const assignment = ['spoilerL', 'aileron1L', 'aileron1R', 'spoilerR', 'gear'].map((surface) => ({ surface, measured: 1 }));
         const planned = (targets, skipped = []) => {
             const gen = generate({ ...WING, gear: true });
-            const W = { gen, assignment, lcTouched: [], backup: { logicConditions: empty(), servoConfig: {}, servoRules: [] },
+            const W = { gen, assignment, lcTouched: [], backup: { logicConditions: emptyLcs(), servoConfig: {}, servoRules: [] },
                 otherRules: targets.map((target) => ({ target, input: 11, rate: 100, condition: -1 })) };
             const env = { W, FC: { SERVO_RULES: { getServoRulesCount: () => 36 } }, FIRST_SERVO: 1, planLogicConditions, endStopServos, savedEntry: () => null, runGen: () => skipElements(gen, skipped),
-                readLogicConditionsPlain: empty, logicBeforeRun: (now) => now, logicRestoreWrites: () => [], buildMixer: () => ({}) };
+                readLogicConditionsPlain: emptyLcs, logicBeforeRun: (now) => now, logicRestoreWrites: () => [], buildMixer: () => ({}) };
             return page(['planLogic', 'planFinal'], env).planFinal().lc;
         };
         assert.deepEqual([planned([1, 4]).conditions.length, planned([1, 4]).spoilerShared], [2, false]);

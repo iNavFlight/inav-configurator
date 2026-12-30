@@ -10,7 +10,7 @@
 
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { cut, read } from './helpers/cut.mjs';
 import { dataModule } from './helpers/dataModule.mjs';
 import { makeHarness } from './helpers/harness.mjs';
 import { makeMspLoader } from './helpers/mspHelperLoader.mjs';
@@ -152,17 +152,11 @@ test('a load left behind by a tab change does not touch the next one', async () 
 });
 
 test('servo wizard: no state and no backup from an incomplete list', async () => {
-    const source = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-    const cut = (start, env) => {
-        const from = source.indexOf(start);
-        assert.ok(from >= 0, start);
-        const name = start.match(/function (\w+)/)[1];
-        return new Function(...Object.keys(env), `${source.slice(from, source.indexOf('\n}', from) + 2)}; return ${name};`)(...Object.values(env));
-    };
+    const page = (start, env) => cut(read('tabs/servoWizard.js'), start, env);
     const env = (complete) => ({ mspHelper: { logicConditionsComplete: () => complete, loadLogicConditions: (done) => done(complete) },
         withTimeout: (p) => p, LOAD_TIMEOUT_MS: 1, t: (k) => k });
-    await assert.rejects(cut('async function loadLogicConditions() {', env(false))(), /logicConditionsIncomplete/);
-    await cut('async function loadLogicConditions() {', env(true))();
-    const requireLogicConditions = cut('function requireLogicConditions() {', env(false));
-    assert.throws(cut('function currentFcPlain() {', { requireLogicConditions }), /logicConditionsIncomplete/);
+    await assert.rejects(page('async function loadLogicConditions() {', env(false))(), /logicConditionsIncomplete/);
+    await page('async function loadLogicConditions() {', env(true))();
+    const requireLogicConditions = page('function requireLogicConditions() {', env(false));
+    assert.throws(page('function currentFcPlain() {', { requireLogicConditions }), /logicConditionsIncomplete/);
 });

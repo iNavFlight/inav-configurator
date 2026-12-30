@@ -7,7 +7,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { read, cut } from './helpers/cut.mjs';
+import { read, cut, emptyLcs } from './helpers/cut.mjs';
 import * as generator from '../js/servoWizardGenerator.js';
 
 const wizard = read('tabs/servoWizard.js');
@@ -168,7 +168,7 @@ describe('texts', () => {
             }
             // the threshold planLogicConditions writes
             assert.match(messages.servoWizardButterflyHelp.message, /1666 µs/);
-            const slots = Array.from({ length: 64 }, () => ({ ...generator.EMPTY_LOGIC_CONDITION }));
+            const slots = emptyLcs();
             const { conditions } = generator.planLogicConditions(generator.generate({ ailerons: 1, flaps: 1, butterfly: true }).build, slots, null);
             assert.equal(conditions.find((c) => c.role === 'butterfly').operandBValue, 1666);
         });

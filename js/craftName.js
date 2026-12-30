@@ -6,13 +6,11 @@
  * both ends can show:
  *   - INAV: setting "name", up to MAX_NAME_LENGTH = 16 (inav fc/config.h:30), OSD font
  *     upper case only (tabs/osd.js upper-cases the craft name field)
- *   - EdgeTX color radios: model name up to 15 characters (x10 yaml, see
- *     js/radioSetup/edgetxModel.js of the radio wizard); letters, digits, space, _ . + # -
- * Black-and-white radios (GX12, Pocket) show the first 10 characters.
+ *   - EdgeTX color radios: model name up to 15 characters (x10 yaml); letters, digits,
+ *     space, _ . + # -
  */
 
 const CRAFT_NAME_MAX = 15;
-const CRAFT_NAME_RADIO_SHORT = 10;
 const CRAFT_NAME_CHARS = /[A-Z0-9 _.+#-]/;
 
 // What the user typed -> what goes to the FC: upper case, allowed characters only,
@@ -44,4 +42,4 @@ function craftNamePayload(name) {
     return Array.from(String(name || ''), (c) => c.codePointAt(0));
 }
 
-export { CRAFT_NAME_MAX, CRAFT_NAME_RADIO_SHORT, cleanCraftName, isValidCraftName, craftNameForDisplay, craftNamePayload };
+export { CRAFT_NAME_MAX, cleanCraftName, isValidCraftName, craftNameForDisplay, craftNamePayload };

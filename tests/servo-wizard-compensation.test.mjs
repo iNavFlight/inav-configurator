@@ -7,7 +7,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { emptyLcs, read, slice } from './helpers/cut.mjs';
 import {
     generate, buildMixer, planLogicConditions, controlChecks, skipElements, provisionalMixer, EMPTY_LOGIC_CONDITION, SW_INPUT,
 } from '../js/servoWizardGenerator.js';
@@ -20,10 +20,9 @@ const VTAIL = { ...GLIDER, tail: 'vtail' };
 // NOT butterfly 4, helpers 5-7, failsafe gate 8.
 const BUTTERFLY = 3;
 const max = (target, rate, condition = BUTTERFLY, speed = 0) => ({ target, input: MAX, rate, speed, condition });
-const empty = () => Array.from({ length: 64 }, () => ({ ...EMPTY_LOGIC_CONDITION }));
 
 // One run on the FC as it is: { lcs, rules, stored }; stored: what the run before saved, or null
-function run(build, { lcs = empty(), rules = [], stored = null, measured = {}, skipped = [], assignment, maxRules } = {}) {
+function run(build, { lcs = emptyLcs(), rules = [], stored = null, measured = {}, skipped = [], assignment, maxRules } = {}) {
     const g = skipElements(generate(build), skipped);
     const all = generate(build).surfaces;
     const lc = planLogicConditions(g.lcBuild, lcs, stored && { lc: stored.lc, roles: stored.lcRoles });
@@ -309,9 +308,7 @@ describe('what cannot be matched is reported, not lost silently', () => {
 });
 
 describe('Apply page', () => {
-    const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-    const from = tab.indexOf('function contentApply() {');
-    const source = tab.slice(from, tab.indexOf('\n}', from) + 2);
+    const source = slice(read('tabs/servoWizard.js'), 'function contentApply() {');
     const html = (compensation, ruleConditions = {}) => {
         // input names as in js/fc.js getServoMixInputNames
         const env = { FC: { getServoMixInputName: (i) => ({ 15: 'RC Channel 9', 29: 'Fixed Value' })[i] }, t: (k, a = []) => `[${[k, ...a].join('|')}]`, noteP: (x) => `<note>${x}</note>`, warningP: (x) => `<warn>${x}</warn>`,
@@ -338,7 +335,7 @@ describe('Apply page', () => {
     });
 
     test('the input names are those of the Mixer tab: MAX is "Fixed Value" there, 15 "RC Channel 9"', () => {
-        const fc = readFileSync(new URL('../js/fc.js', import.meta.url), 'utf8');
+        const fc = read('js/fc.js');
         assert.match(fc, /'Fixed Value', +\/\/ 29/);
         assert.match(fc, /'RC Channel 9', +\/\/ 15/);
         assert.match(fc, /getServoMixInputName: function \(input\)/);
@@ -346,7 +343,7 @@ describe('Apply page', () => {
 
     test('texts in en and de; no text calls the compensation a placeholder any more', () => {
         for (const lang of ['en', 'de']) {
-            const m = JSON.parse(readFileSync(new URL(`../locale/${lang}/messages.json`, import.meta.url), 'utf8'));
+            const m = JSON.parse(read(`locale/${lang}/messages.json`));
             assert.ok(m.servoWizardApplyCompensationDropped.message);
             // the caution comes last: the servo may drive something else by now
             assert.match(m.servoWizardApplyCompensationLost.message, /\$1.*(Check servo, direction and logic condition|Prüfe Servo, Richtung und Logic Condition)[^.]*\.$/);

@@ -12,7 +12,7 @@
 
 import { test, describe, mock, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { read } from './helpers/cut.mjs';
+import { copy, read, slice } from './helpers/cut.mjs';
 import { dataModule } from './helpers/dataModule.mjs';
 import { makeHarness } from './helpers/harness.mjs';
 import { motorWord } from './helpers/firmwareMotor.mjs';
@@ -39,8 +39,7 @@ const { default: MSPCodes } = await import(urls.mspCodes);
 // The on time of the FC and the clock of the computer pass only where the test says so
 mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) });
 const tab = read('tabs/servoWizard.js');
-const copy = (x) => JSON.parse(JSON.stringify(x));
-const part = (start, end, source = tab) => { const i = source.indexOf(start); assert.ok(i >= 0, start); return source.slice(i, source.indexOf(end, i) + end.length); };
+const part = (start, end, source = tab) => slice(source, start, end);
 
 // Small lists, so that the switch can be tried at every request
 const RULES = 6;

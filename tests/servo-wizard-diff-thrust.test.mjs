@@ -9,7 +9,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { read, slice } from './helpers/cut.mjs';
 import { normalizeBuild, planMotorRules, diffThrustFor, motorRulesFor } from '../js/servoWizardGenerator.js';
 
 const m = (yaw, throttle = 1) => ({ throttle, roll: 0, pitch: 0, yaw });
@@ -167,8 +167,8 @@ describe('motor rules', () => {
 });
 
 // Functions of the tab, cut out of its source (the module needs the browser)
-const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-const cut = (start) => { const from = tab.indexOf(start); assert.ok(from >= 0, start); return tab.slice(from, tab.indexOf('\n}', from) + 2); };
+const tab = read('tabs/servoWizard.js');
+const cut = (start) => slice(tab, start);
 
 describe('the tab', () => {
     test('motor_direction_inverted from the mixer config the tab reads anyway (MSP2_INAV_MIXER)', () => {

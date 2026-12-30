@@ -11,15 +11,14 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { emptyLcs, read } from './helpers/cut.mjs';
 import * as THREE from 'three';
 import * as G from '../js/servoWizardGenerator.js';
 import { describeBuild } from '../js/vehicle3dModel.js';
 import { createVehicleModel } from '../js/vehicle3dScene.js';
 
-const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
+const tab = read('tabs/servoWizard.js');
 const plain = (rules) => rules.map((r) => [r.target, r.input, r.rate]);
-const emptyLcs = () => Array.from({ length: 64 }, () => ({ ...G.EMPTY_LOGIC_CONDITION }));
 const at = (surface, measured = 1) => ({ surface, seen: measured, measured });
 
 // one aileron per wing (differential by rules, ratio 0.6), conventional tail, landing gear on CH8
@@ -190,7 +189,7 @@ describe('skip: choices and the note on primary surfaces', () => {
     });
 
     test('review: note in the warning style, not blocking; skipped rows with undo', () => {
-        assert.match(tab, /const warningP = \(html\) => `<p class="servo-wizard-warning note note_spacer">\$\{html\}<\/p>`;/);
+        assert.match(tab, /const warningP = \(html\) => `<p class="note note_spacer">\$\{html\}<\/p>`;/);
         assert.match(tab, /\? warningP\(t\('servoWizardSkippedPrimary'/);
         assert.match(tab, /data-unskip="\$\{id\}">\$\{t\('servoWizardUnskip'\)\}/);
     });

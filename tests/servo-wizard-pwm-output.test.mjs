@@ -10,18 +10,13 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { copy, read, slice } from './helpers/cut.mjs';
 import * as G from '../js/servoWizardGenerator.js';
 import * as S from '../js/servoWizardSession.js';
 import BitHelper from '../js/bitHelper.js';
 
-const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-
-function cut(start, end) {
-    const from = tab.indexOf(start);
-    assert.ok(from >= 0, start);
-    return tab.slice(from, tab.indexOf(end, from) + end.length);
-}
+const tab = read('tabs/servoWizard.js');
+const cut = (start, end) => slice(tab, start, end);
 const SOURCE = [
     ...['function preflightProblems() {', 'async function writePwmOutput(', 'function toggleRow(', 'function safetyComplete() {',
         'function endStopFunctions(', 'async function restoreBackupToFc() {', 'async function freeServosDisarmed() {', 'async function abortAndRestore() {', 'async function identifyAgain() {', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
@@ -32,7 +27,6 @@ const PWM = 1 << 28;
 const TELEMETRY = 1 << 10;
 const AUTOTRIM = 2 ** 31;
 const u32 = (n) => n >>> 0;
-const copy = (x) => JSON.parse(JSON.stringify(x));
 
 /*
  * fcMode: 'ok', 'refuse' (MSP error on MSP_SET_FEATURE), 'ignore' (answers but keeps the old

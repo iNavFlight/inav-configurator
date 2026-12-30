@@ -9,7 +9,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { read } from './helpers/cut.mjs';
+import { copy, read, slice } from './helpers/cut.mjs';
 import { dataModule } from './helpers/dataModule.mjs';
 import { makeHarness } from './helpers/harness.mjs';
 import { motorWord } from './helpers/firmwareMotor.mjs';
@@ -76,7 +76,7 @@ function mapping(timers, motorCount, servoCount) {
 }
 
 const tab = read('tabs/servoWizard.js');
-const part = (start, end) => { const i = tab.indexOf(start); assert.ok(i >= 0, start); return tab.slice(i, tab.indexOf(end, i) + end.length); };
+const part = (start, end) => slice(tab, start, end);
 const motors = (n) => Array.from({ length: n }, () => ({ throttle: 1, roll: 0, pitch: 0, yaw: 0 }));
 
 /*
@@ -88,7 +88,6 @@ function wizard({ now, plan, booted = now, backup, other = [], board = 'MATEKF40
     reported = true, serialBus = false, version = 2 } = {}) {
     const log = [];
     const said = [];
-    const copy = (x) => JSON.parse(JSON.stringify(x));
     const servo = (middle, reversible = 0) => ({ min: 1000, max: 2000, middle, rate: 100, reversible });
     const lc = (operandAValue) => ({ ...G.EMPTY_LOGIC_CONDITION, enabled: 1, operandAValue });
     // the FC: motor slots as they are, unused ones too

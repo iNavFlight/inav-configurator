@@ -172,4 +172,4 @@ function renderAvatar(surfaces, opts = {}) {
     return out.join('');
 }
 
-export { renderAvatar, COLORS as AVATAR_COLORS };
+export { renderAvatar, escapeXml, COLORS as AVATAR_COLORS };

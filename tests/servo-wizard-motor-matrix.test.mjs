@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { read } from './helpers/cut.mjs';
+import { read, slice } from './helpers/cut.mjs';
 import { loadMixerModel } from './helpers/mixerModel.mjs';
 import * as G from '../js/servoWizardGenerator.js';
 import * as S from '../js/servoWizardSession.js';
@@ -34,7 +34,7 @@ const BUILDS = ['none', 'nose', 'mast', 'twin', 'twinTractor'].flatMap((drive) =
     .flatMap((diffThrust) => [1, -1].map((sign) => ({ drive, diffThrust, sign }))));
 
 const tab = read('tabs/servoWizard.js');
-const part = (start, end) => { const i = tab.indexOf(start); assert.ok(i >= 0, start); return tab.slice(i, tab.indexOf(end, i) + end.length); };
+const part = (start, end) => slice(tab, start, end);
 const W = { otherRules: [], pwmOutput: true };
 const FC = { MIXER_CONFIG: { platformType: 1 }, SERVO_CONFIG: [], MOTOR_RULES: { getMotorCount: () => 12 }, motorsUseTimers: () => false };
 const env = { ...G, ...S, W, FC, onAirplane: () => true, isSitl: () => false, readServoRulesPlain: () => [], readMotorRulesPlain: () => W.ownMotorRules.filter((r) => r.throttle) };
