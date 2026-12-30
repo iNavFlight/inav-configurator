@@ -31,7 +31,7 @@ function run({ layout, fc, motors, backup = null, saved = false, resumed = false
         gen: generateBuild(startBuild(null, PRESET_OF[layout])), ownMotorRules: fc[0], otherMotorRules: fc[1], vtol: { holder: { held: false } } };
     const log = [];
     const env = {
-        W, t: (k, a = []) => `[${[k, ...a].join('|')}]`, isVtol: () => true, outputWanted: () => false,
+        W, t: (k, a = []) => `[${[k, ...a].join('|')}]`, plain: (k, a) => `[${[k, ...a].join('|')}]`, isVtol: () => true, outputWanted: () => false,
         FC: { CONFIG: { mixer_profile: 0 }, motorsUseTimers: () => true, OUTPUT_MAPPING: { getOutputCount: () => SLOTS, getOutputTableDirect: () => booted(motors) } },
         freesMotorOutputs, motorOutputCount, motorSlotGap, provisionalMixer, vtolProfiles, profileName: (i) => `P${i}`,
         warningP: (x) => `<warn>${x}</warn>`, toggleRow: (attr, key, on) => `<toggle ${on}>`, button: (a, l, c, off) => `<${a}${off ? ' off' : ''}>`,

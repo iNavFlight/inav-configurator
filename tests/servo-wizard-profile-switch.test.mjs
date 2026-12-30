@@ -149,10 +149,10 @@ const FUNCTIONS = ['function readServoRulesPlain(', 'function saveToEeprom(', 'f
     'async function withPollPaused(', 'async function guarded(', 'function userAction(', 'function setBusy('];
 const CONSTANTS = ['const plainRule = ', 'const plainMotorRule = ', 'const onAirplane = ', 'const runServoConfigs = ', 'const ARMED_BIT = ', 'const savesAndReboots = '];
 // of the fix; the version before it has none of them, and saveMixerConfig as a constant
-const FIX = ['async function saveMixerConfig(', 'async function readOwnMixer(', 'function updateRun(', 'async function readProfiles(', 'async function readBeforeRun(', 'async function requireOtherProfile(', 'function mixedProfiles(', 'function runMixed(', 'async function requirePlanned(', 'async function freeServosDisarmed(', 'function tuningKind(',
+const FIX = ['async function saveMixerConfig(', 'async function readOwnMixer(', 'function updateRun(', 'async function readProfiles(', 'async function readBeforeRun(', 'async function mixedLeft(', 'async function requireOtherProfile(', 'function mixedProfiles(', 'function runMixed(', 'async function requirePlanned(', 'async function freeServosDisarmed(', 'function tuningKind(',
     'async function readBesidePage(', 'async function mixedByThrows(', 'async function readBeforeThrows(', 'async function refuseMixedThrows(', 'function writing('];
 const present = (list, end) => list.filter((s) => tab.includes(`\n${s}`)).map((s) => part(`\n${s}`, end));
-const SOURCE = [...FUNCTIONS.map((s) => part(`\n${s}`, '\n}')), ...present(FIX, '\n}'), ...CONSTANTS.map((s) => part(`\n${s}`, ';\n')), ...present(['const saveMixerConfig = ', 'const otherProfile = ', 'let throwsBefore = ', 'const switchedInThrows = '], ';\n'), part('\nconst fcIo = {', '\n};'),
+const SOURCE = [...FUNCTIONS.map((s) => part(`\n${s}`, '\n}')), ...present(FIX, '\n}'), ...CONSTANTS.map((s) => part(`\n${s}`, ';\n')), ...present(['const throwsLeft = ', 'const saveMixerConfig = ', 'const otherProfile = ', 'let throwsBefore = ', 'const switchedInThrows = '], ';\n'), part('\nconst fcIo = {', '\n};'),
     `const ACTIONS = { ${["    'build-next': async () => {", "    'write-provisional': async () => {", '    apply: async () => {', '    resume: async () => {'].map((s) => part(s, '\n    },')).join('\n')} };`,
     // a VTOL starts its run with its own action (tabs/servoWizardVtol.js)
     `const VTOL_START = { ${part("    'build-next': async () => {", '\n    },', read('tabs/servoWizardVtol.js'))} };`,
@@ -217,8 +217,8 @@ function page(fc, { store = {}, motors = [motor(1)], armed = false, problems = (
         },
         store: { get: (k, d) => store[k] ?? d, set: (k, v) => { store[k] = copy(v); }, delete: (k) => { delete store[k]; } },
         writePerFc: (s, key, _, v) => { store[key] = copy(v); return true; }, readPerFc: (s, key) => copy(store[key] ?? null), fcKey: () => 'FC-1',
-        t: (k, a = []) => ui.text(k, a), errorText: (e) => e.message, normalizeBuild: (b) => b, freshVtol: () => ({}), isVtol: () => false, manualMode: { without: (fn) => fn(), want: async () => {} },
-        generateBuild: () => ({ servoCount: 4 }), presetFor: () => PRESET, buildIndexes: () => [1, 2, 3, 4], motorPlanFor: plan, requireMotorRules: () => {}, checkDiffThrust: async () => {}, requireLogicConditions: () => {}, readLogicConditionsPlain: () => [],
+        t: (k, a = []) => ui.text(k, a), plain: (k, a) => ui.text(k, a), esc: String, errorText: (e) => e.message, normalizeBuild: (b) => b, freshVtol: () => ({}), isVtol: () => false, manualMode: { without: (fn) => fn(), want: async () => {} },
+        generateBuild: () => ({ servoCount: 4 }), presetFor: () => PRESET, buildIndexes: () => [1, 2, 3, 4], motorPlanFor: plan, requireMotorRules: () => {}, requireLogicConditions: () => {}, readLogicConditionsPlain: () => [],
         withFcWiring: (b) => b, fcWiring: () => null, generateForFc: () => W.gen,
         writeLogicConditionSlots: async () => {}, loadLogicConditions: async () => {}, backupSlots: () => [], writePwmOutput: async () => {}, outputWanted: () => false, provisionalReady: () => true, provisionalFrees: () => null, freedText: () => '', motorCount: () => 1, bootedWithMore: () => false,
         toReboot: () => { W.page = 'reboot'; }, abortAsks: () => null, restoresOldMotors: () => false, stopWatchdog: () => {}, hideView: () => { W.page = null; }, skipServoPages: () => {}, open: async (p) => { W.page = p; }, leavePlan: () => ({ hold: W.ramDirty, restoreBackup: W.ramDirty }), leaveState: () => ({}),
@@ -980,7 +980,7 @@ describe('Throws Wizard: a save while the switch flips (writeDeflections)', () =
     }
 
     test('the page logs the error: the flip reloads the tab after it', () => {
-        assert.match(read('tabs/servoDeflections.js'), /D\.error = errorText\(e\);\s*\/\/[^\n]*\n\s*GUI\.log\(D\.error\);/);
+        assert.match(read('tabs/servoDeflections.js'), /D\.error = errorText\(e\);\s*\/\/[^\n]*\n\s*GUI\.log\(esc\(D\.error\)\);/);
     });
 
     test('what the pilot reads: saved nothing; mixed: what, the power cycle, nothing saved until then', () => {
@@ -1058,6 +1058,8 @@ describe('a flip while the page writes: no reload of the tab before it is throug
                 await run(s);
                 s.fc.before = () => {};
                 over(s, `lost ${lost}`);
+                // mixer settings whose answer was lost may be in the other profile (requireOtherProfile)
+                if (!s.W.lastWrite?.mixerOpen) assert.deepEqual(alertsOf(s), [], `lost ${lost}: nothing mixed`);
                 s.fc.active = 1;
                 s.status();
                 assert.equal(s.ui.events.at(-1), 'reload');
@@ -1077,6 +1079,96 @@ describe('a flip while the page writes: no reload of the tab before it is throug
             s.status();
             assert.ok(!s.ui.events.includes('reload'));
         }
+    });
+
+    test('a lost write, then the switch while it is taken back: both told in the dialog, nothing saved', async () => {
+        const s = await onReboot();
+        s.live();
+        let n = 0;
+        s.fc.before = (code) => {
+            if (code !== SERVO_RULE) return;
+            n++;
+            if (n === 2) throw new Error('lost');
+            if (n === 4) s.fc.active = 1;
+        };
+        await s.clickThrough('write-provisional');
+        assert.notDeepEqual(s.fc.ram.p[1], HOVER);
+        assert.equal(s.fc.saves.length, 0);
+        const alerts = alertsOf(s);
+        assert.equal(alerts.length, 1);
+        assert.match(alerts[0], /^alert lost \[servoWizardProfilesMixed\|/);
+        over(s);
+    });
+
+    // "Continue" writes only what both profiles share; leaving, also by "back", puts back what "Abort" does
+    for (const [name, prepare, run] of PATHS.filter(([n]) => !['Continue', 'back to the mixer', 'leaving the tab'].includes(n))) {
+        test(`${name}: the switch at every request, and one lost at every other: told if anything is in the other profile, else not`, async () => {
+            const count = await requestsOf(prepare, run);
+            const wrong = [];
+            // 'before': the FC never got it; 'after': written, but not answered
+            for (const when of ['before', 'after']) for (let on = 1; on <= count; on++) for (let lost = 1; lost <= count; lost++) {
+                const s = await prepare();
+                const [own, other] = copy(s.fc.ram.p);
+                s.ui.flipAt = on;
+                s.live();
+                s.fc[when] = () => { if (s.ui.requests === lost) throw new Error('No answer'); };
+                await run(s);
+                const [ownChanged, mixed] = [own, other].map((p, i) => JSON.stringify(s.fc.ram.p[i]) !== JSON.stringify(p));
+                const alerts = alertsOf(s);
+                // cannot be told apart: mixer settings not answered, the switch within the last check, own rates the Throws Wizard could not put back
+                const maybe = s.W.lastWrite?.mixerOpen || (name === 'Throws Wizard' && ownChanged) || alerts[0]?.includes('[servoWizardPart_profile]');
+                if (mixed ? alerts.length !== 1 : alerts.length && !maybe) wrong.push([when, on, lost, ...alerts]);
+            }
+            assert.deepEqual(wrong, []);
+        });
+    }
+
+    test('mixer settings written into the other profile, not answered, and the switch back again: told', async () => {
+        const s = await onControl();
+        s.live();
+        s.fc.before = (code) => { s.fc.active = +(code === 'MSP2_INAV_SET_MIXER'); };
+        s.fc.after = (code) => {
+            if (code !== 'MSP2_INAV_SET_MIXER') return;
+            s.fc.active = 0;
+            throw new Error('No answer');
+        };
+        await s.clickThrough('abort');
+        assert.deepEqual(alertsOf(s), [`alert ${names(['mixer', 2])} No answer`]);
+    });
+
+    test('after an error: the page keeps its motor rules, a session is not held up, a change after a boot is the pilot\'s', async () => {
+        const failed = async (prepare) => {
+            const s = await onControl();
+            s.ACTIONS.fails = async () => { throw new Error('No answer'); };
+            s.live();
+            s.fc.ram.p[1].servo[0] = rule(9, 0, 50);
+            prepare(s);
+            const own = copy(s.W.ownMotorRules);
+            const { requests } = s.ui;
+            await s.clickThrough('fails');
+            assert.deepEqual(s.W.ownMotorRules, own);
+            return [alertsOf(s).length, s.ui.requests > requests];
+        };
+        assert.deepEqual(await failed((s) => { s.fc.active = 1; }), [1, true]);
+        assert.deepEqual(await failed((s) => { s.W.session = { active: true }; }), [0, false]);
+        assert.deepEqual(await failed((s) => { s.fc.eeprom = copy(s.fc.ram); s.fc.powerCycle(); }), [0, true]);
+    });
+
+    test('Throws Wizard: locked until the check after a failed save is through, the page then says what the dialog said', async () => {
+        const s = await throwsPage();
+        s.live();
+        let rules = 0;
+        s.fc.before = (code) => {
+            if (s.ui.requests > 1) assert.ok(s.D.working && s.D.saving, code);
+            if (code !== SERVO_RULE) return;
+            rules++;
+            s.fc.active = 1;
+            if (rules > 1) throw new Error('No answer');
+        };
+        await s.save();
+        const [alert] = alertsOf(s);
+        assert.match(alert, /^alert \[servoDeflectionsProfilesMixed\|/);
+        assert.deepEqual([s.D.error, s.D.working, s.D.saving], [alert.slice('alert '.length), false, null]);
     });
 
     test('the dialog itself fails: the pause ends all the same', async () => {

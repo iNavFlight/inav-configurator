@@ -12,6 +12,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import i18next from 'i18next';
+import { cut, read } from './helpers/cut.mjs';
 import * as U from '../js/servoWizardUi.js';
 import * as G from '../js/servoWizardGenerator.js';
 
@@ -389,7 +391,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
     test('recovery on connecting (before any tab opens) and on every mixer tab load; wizards wait for it', () => {
         assert.match(backend, /defaultsDialog\.init\(\)\.then\(\(\) => servoHoldRecovery\(\)\)\.then\(/);
         assert.match(tab, /manualMode\.reset\(\);\s*W\.recovery = servoHoldRecovery\(\);/);
-        assert.match(tab, /if \(!\(await W\.recovery\)\) throw new Error\(t\('servoWizardRecoveryFailed'/);
+        assert.match(tab, /if \(!\(await W\.recovery\)\) throw new Error\(plain\('servoWizardRecoveryFailed'/);
         assert.match(throws, /await servoWizard\.fc\.recovered\(\);[\s\S]*?D\.src = servoWizard\.deflectionSource\(\);/);
     });
 
@@ -403,7 +405,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
         // the loaded configs back at once and its error stays after the reload
         assert.match(throws, /writeDeflections\(servos, D\.loaded, ruleWrites, memory, \(\) => holder\(\)\.forgetUnsaved\(\)\)/);
         assert.match(tab, /beforeSave\(\);\s*await saveToEeprom\(\);/);
-        assert.match(throws, /catch \(e\) \{[^}]*await holder\(\)\.releaseNow\(\)\.catch\(logError\);[^}]*await load\(\);\s*D\.error = errorText\(e\);/);
+        assert.match(throws, /catch \(e\) \{[^}]*await holder\(\)\.releaseNow\(\)\.catch\(logError\);[^}]*await load\(\);\s*throw e;[^\n]*\s*\}\s*\}\)\.catch\(\(e\) => \{\s*logError\(e\);\s*D\.error = errorText\(e\);/);
         const write = block(tab, WRITE);
         assert.match(write, /catch \(e\) \{\s*const mixed = await restoreDeflectionBackup\(backup, servos\.map\(\(sv\) => sv\.index\), rules, before\.profile\);\s*throw mixed \?\? e;/);
     });
@@ -473,4 +475,35 @@ describe('nothing held or half written reaches the EEPROM', () => {
             assert.ok(handler.includes(`if (tabHoldsFc()) {\n                $(this).val(${back});\n                return;`), sel);
         }
     });
+});
+
+test('error on the page: the inserted text is escaped once, in both wizards', async () => {
+    const [tab, throws, localization] = ['tabs/servoWizard.js', 'tabs/servoDeflections.js', 'js/localization.js'].map(read);
+    // the configurator's own translation, with its escaping of the inserted values
+    await i18next.init({ lng: 'en', defaultNS: 'messages', resources: { en: { messages: {
+        servoWizardErrorGeneric: 'Error: {{1}}', servoWizardProblem_CHANNEL_ARMS: 'Arms: {{3}}', servoDeflectionsReleaseFailed: 'Not released ({{1}})' } } } });
+    const t = cut(localization.replace('i18n.getMessage = ', 'const getMessage = '), 'const getMessage = ', { i18next }, '\n};');
+    const env = { t, W: {}, D: {}, logError() {}, setBusy() {}, render() {} };
+    const e = new Error('Try "Abort and restore" <b>');
+    const html = 'Try &quot;Abort and restore&quot; &lt;b&gt;';
+    for (const name of ['esc', 'errorText']) env[name] = cut(throws, `const ${name} = `, env, ';\n');
+
+    env.errorP = cut(tab, 'const errorP = ', env, ';\n');
+    await cut(tab, 'async function guarded(', env)(() => { throw e; });
+    const errorHtml = cut(tab, 'const errorHtml = ', env, ';\n');
+    assert.equal(errorHtml(), `<p class="servo-wizard-error">Error: ${html}</p>`);
+
+    // a problem of the plan: the text of an error on one way to the page, there directly on the other
+    env.plain = cut(tab, 'const plain = ', env, ';\n');
+    env.functionName = String;
+    env.problemSubject = () => undefined;
+    const problemText = cut(tab, 'function problemText(', env);
+    const problem = { code: 'CHANNEL_ARMS', functions: ['Mast / EDF', '"Hook" <b>'] };
+    const names = 'Arms: Mast &#x2F; EDF, &quot;Hook&quot; &lt;b&gt;';
+    assert.equal(problemText(problem), names);
+    await cut(tab, 'async function guarded(', env)(() => { throw new Error(problemText(problem, env.plain)); });
+    assert.equal(errorHtml(), `<p class="servo-wizard-error">Error: ${names}</p>`);
+
+    cut(throws, 'function releaseFailed(', env)(e);
+    assert.equal(cut(throws, 'const errorHtml = ', env, ';\n')(), `<p class="servo-wizard-error">Not released (${html})</p>`);
 });

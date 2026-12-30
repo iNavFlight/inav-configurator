@@ -181,3 +181,18 @@ test('identify: the answer keeps the room of the tallest one, the others are nei
     assert.match(wizard, /\$\{steadyAnswer\(identifyAnswer\(sel, held\), identifyAnswer\)\}\s+\$\{pickButtons\(\)\}/);
     assert.match(read('src/css/tabs/mixer.css'), /\.servo-wizard-answers \{\s*display: grid;\s*\}\s*\.servo-wizard-answer \{\s*grid-area: 1 \/ 1;/);
 });
+
+test('tilt page: an error text of the FC is escaped, W.error goes to the page as HTML', async () => {
+    const source = read('tabs/servoWizardVtol.js');
+    const W = { vtol: {} };
+    const env = { W, render() {}, reasonText: (e) => e.message, hold: async () => { throw new Error('No answer <"x">'); }, esc: cut(read('tabs/servoWizard.js'), 'function esc(', {}) };
+    env.tiltError = cut(source, 'function tiltError(', env);
+    cut(source, 'function holding(', env)([]);
+    await new Promise(setImmediate);
+    const html = 'No answer &lt;&quot;x&quot;&gt;';
+    assert.equal(W.error, html);
+    // the same from the timer of the held servos
+    W.error = null;
+    cut(source, 'const freshVtol = ', { ...env, newHolder: (failed) => failed(new Error('No answer <"x">')) }, '\n});')();
+    assert.equal(W.error, html);
+});

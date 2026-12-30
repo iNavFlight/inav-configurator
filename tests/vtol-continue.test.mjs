@@ -25,7 +25,7 @@ function interrupted({ armed = false, active = 1, known = true } = {}) {
     const W = { page: 'interrupted', safety: { prop: true }, build: { vtol: {} }, mixerProfile: null, provisionalSaved: true, ramDirty: true,
         backup: { servoConfig: before, profiles: [{}, {}] }, pose: null, session: null, ownMotorRules: known ? [] : null, otherMotorRules: known ? [] : null,
         vtol: { holder: { release: async () => { log.push('holder'); } } } };
-    const env = { W, sameConfig, isVtol: () => true, t: (k) => k, problemText: (p) => p.code, continueTarget: async () => 'reboot', toReboot: () => { W.page = 'reboot'; },
+    const env = { W, sameConfig, isVtol: () => true, t: (k) => k, plain: (k) => k, problemText: (p) => p.code, continueTarget: async () => 'reboot', toReboot: () => { W.page = 'reboot'; },
         skipServoPages: () => {}, writeServoConfigs: async (c) => { log.push('servo configs'); fc.servo = structuredClone(c); },
         fcIo: { isArmed: async () => armed, readServoConfig: async () => fc.servo, mixerProfile: async () => active } };
     const source = [part('const motorSlotsKnown = ', ';\n'), part('function motorProblems(', '\n}'), part('async function requireRunProfile(', '\n}'),

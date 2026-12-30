@@ -686,13 +686,13 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         const W = { mixer: { rules: [] }, lcWrites: [], motorPlan: { write: true } };
         const env = { W, requireRunProfile: async () => {}, requirePlanned: async () => { log.push('read back'); }, setMixerConfigForBuild: () => {}, saveMixerConfig: async () => {}, putServoRules: () => {}, sendServoRules: async () => {},
             writeRunServoConfigs: async () => {}, writeLogicConditionSlots: async () => {}, motorPlanWrites: () => [{ index: 0, throttle: 1 }],
-            writeMotorRules: async () => { log.push('write'); } };
+            writeMotorRules: async (writes) => { log.push(`write ${writes.length}`); } };
         const write = cut(wizard, 'async function writeFinalToRam() {', env);
         await write();
-        assert.deepEqual(log, ['write', 'read back']);
+        assert.deepEqual(log, ['write 1', 'read back']);
         W.motorPlan.write = false;
         await write();
-        assert.deepEqual(log.slice(2), ['read back']);
+        assert.deepEqual(log.slice(2), ['write 0', 'read back']);
     });
 
     test('motors are clicked on the 3D model, buttons only without it', () => {
@@ -792,7 +792,7 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
                 if (servos) throw new Error('not released');
             },
                 saveRun, startWatchdog: () => log.push('watchdog'), logError: () => log.push('logged'), vtolTask: (fn) => fn({}),
-                restoreVtol: restore, t: (k) => k, reasonText: (e) => e.message, GUI: { log: () => {} }, abortAsks: () => null,
+                restoreVtol: restore, t: (k) => k, plain: (k) => k, reasonText: (e) => e.message, GUI: { log: () => {} }, abortAsks: () => null,
                 endRun: () => { run = null; log.push('ended'); }, hideView: () => log.push('closed'), rebootFc: () => log.push('reboot') });
             const error = await abort().then(() => null, (e) => e.message);
             return { page: W.page, log, run, during, error };

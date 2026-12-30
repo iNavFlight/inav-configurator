@@ -50,7 +50,7 @@ function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key =
     const call = (name) => async () => { fc.calls.push(name); };
     // the motor step (tabs/servoWizardMotors.js) is not part of these runs
     const env = { ...G, ...S, W, isVtol: () => false, hasMotorStep: () => false, FIRST_SERVO: 1, FC: { SERVO_CONFIG: copy(fc.servo), MIXER_CONFIG: {}, SERVO_RULES: { getServoRulesCount: () => 36 } }, MSPCodes: {},
-        mspHelper: { logicConditionsComplete: () => true }, GUI: { log: (m) => fc.log.push(m) }, t: (k) => k, errorText: String, logError: (e) => { throw e; },
+        mspHelper: { logicConditionsComplete: () => true }, GUI: { log: (m) => fc.log.push(m) }, t: (k) => k, plain: (k) => k, errorText: String, logError: (e) => { throw e; },
         savedEntry: () => db.entry, saveBuild: (b, r) => { db.entry = copy({ build: b, result: r || db.entry.result }); },
         // the page's copy of the logic conditions: as loaded before the run, until reload()
         readLogicConditionsPlain: () => copy(lcAsLoaded),
@@ -77,7 +77,7 @@ function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key =
         gotoPosition: async (p) => { W.pos = p; }, fixedWingKind: () => null, problemText: (p) => p.code,
         render: () => {}, manualMode: { offTicks: 0 },
     };
-    for (const name of ['setMixerConfigForBuild', 'saveMixerConfig', 'sendServoRules', 'stopWatchdog', 'startWatchdog', 'saveRun', 'showCheck',
+    for (const name of ['setMixerConfigForBuild', 'saveMixerConfig', 'writeMotorRules', 'sendServoRules', 'stopWatchdog', 'startWatchdog', 'saveRun', 'showCheck',
         'releasePose', 'clearRun', 'applyTuning', 'rebootFc']) env[name] = noop;
     const page = new Function(...Object.keys(env), `${SOURCE}\nreturn { ACTIONS, unskip, nextPosition, open, writeDeflections };`)(...Object.values(env));
     const pass = async (assignment, skipped = []) => {
