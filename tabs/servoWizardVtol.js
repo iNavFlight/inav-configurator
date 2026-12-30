@@ -17,6 +17,7 @@ import FC from './../js/fc';
 import GUI from './../js/gui';
 import dialog from './../js/dialog';
 import interval from './../js/intervals';
+import i18n from './../js/localization';
 import { PLATFORM } from './../js/model';
 import { endStopServos, isTailsitter, planLogicConditions, provisionalMixer, TAIL, PRIMARY_ROLES, SW_LIMITS } from './../js/servoWizardGenerator';
 import { ControlPose, preflight, sameConfig } from './../js/servoWizardSession';
@@ -315,7 +316,10 @@ async function hold(targets) {
     tiltError(t(refused));
     await W.vtol.holder.release();
 }
-const holding = (targets) => hold(targets).catch((e) => tiltError(reasonText(e)));
+// Without waiting: the page shows what went wrong
+function holding(targets) {
+    hold(targets).catch((e) => tiltError(reasonText(e)));
+}
 
 async function toTilt() {
     await endSession();
@@ -476,6 +480,8 @@ const ACCEPT = ['AXIS_NEEDS_THROTTLE', 'SPIN_NO_YAW', 'SPIN_UNBALANCED', 'ROLL_D
 // Channels of mode ranges, as 'CH 7, CH 8'
 const channelsOf = (ranges) => [...new Set(ranges.map((r) => r.auxChannelIndex + SW_LIMITS.RC_CHANNEL_MIN))].map((c) => `CH ${c}`).join(', ');
 const channelsOfSwitch = ({ current, own }) => (current ? `CH ${current.channel}` : channelsOf(own));
+// Seconds as the language writes them: 2.5 s, 2,5 s (the locales are named zh_CN, not zh-CN)
+const seconds = (s) => s.toLocaleString(i18n.getCurrentLanguage().replace('_', '-'), { useGrouping: false });
 
 /*
  * A board without the transition controller cannot move the tilt servos and the lift motors that
@@ -486,7 +492,7 @@ function noController({ current }) {
     const motors = hasTilt() && !W.vtol.fc.autotransition ? W.gen.vtol.motors.filter((m) => m.tilt === TILT.NONE && !m.forward) : [];
     if (!motors.length) return [];
     const back = current?.toFixedWing || settingBefore(1, TRANSITION_TIMER_SETTING) * 100 || VTOL_SWITCH_DEFAULTS.toFixedWing;
-    const args = [motors.map((m) => motorName(m.id)).join(', '), back / 1000];
+    const args = [motors.map((m) => motorName(m.id)).join(', '), seconds(back / 1000)];
     return [{ key: 'noController', text: motors.length > 1 ? t('servoWizardVtolAccept_noControllerMotors', args) : t('servoWizardVtolAccept_noController', args) }];
 }
 
@@ -522,7 +528,7 @@ function transitionNotes() {
     // of the airplane profile: its timer and ramp run the way to hover
     const { [TRANSITION_RAMP]: ramp, [TRANSITION_TIMER_SETTING]: timer } = forThisFc(finalProfiles())[0].settings;
     const shortest = shortestTimer(ramp);
-    return (ramp ? noteP(t('servoWizardVtolTimerLater', [shortest, shortest / 10, ramp / 1000, timer, timer / 10])) : '') + (waits ? warningP(t('servoWizardVtolAirspeedTimeout')) : '');
+    return (ramp ? noteP(t('servoWizardVtolTimerLater', [shortest, seconds(shortest / 10), seconds(ramp / 1000), timer, seconds(timer / 10)])) : '') + (waits ? warningP(t('servoWizardVtolAirspeedTimeout')) : '');
 }
 
 // Nothing tilts: the timers stay as they are, and the VTOL switch that is written back sets one that

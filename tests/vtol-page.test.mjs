@@ -142,7 +142,7 @@ function oursOn(channel) {
 const withProfiles = (state, ...platforms) => ({ ...state, profiles: platforms.map((platform_type) => ({ settings: { platform_type } })) });
 
 // The apply page for what the FC holds now and the backup of the run
-function applyPage(now, backup, { preset = 38, problems = [], accepted = {}, autotransition = true, profiles = Array(2).fill({ settings: {}, motorRules: [], servoRules: [] }), airspeeds = [0, 0], timers = {}, tilt = {}, tilts } = {}) {
+function applyPage(now, backup, { language = 'en', preset = 38, problems = [], accepted = {}, autotransition = true, profiles = Array(2).fill({ settings: {}, motorRules: [], servoRules: [] }), airspeeds = [0, 0], timers = {}, tilt = {}, tilts } = {}) {
     const build = startBuild(null, preset);
     const motors = LAYOUTS[build.vtol.layout].motors.map((m) => ({ ...m, tilt: tilt[m.id] ?? m.tilt }));
     const W = { build, gen: { problems, vtol: { motors } }, backup, vtol: { fc: { ...now, autotransition, airspeeds, timers }, accepted, hover: { rules: [] } }, mixer: { servos: [], rules: [] }, lcWrites: [] };
@@ -153,6 +153,7 @@ function applyPage(now, backup, { preset = 38, problems = [], accepted = {}, aut
         fitTransition, transitionTimer, shortestTimer, FULL_POWER, TRANSITION_RAMP, TRANSITION_TIMER_SETTING,
         toggleRow: (attr, key, checked, text) => `<toggle ${attr}="${key}">${text}</toggle>`,
         button: (action, label, cls, disabled) => `[${action}${disabled ? ' disabled' : ''}]`, cliBlock: (lines) => lines.join('\n') };
+    env.seconds = cut(page, 'const seconds = ', { i18n: { getCurrentLanguage: () => language } }, ';\n');
     for (const name of ['switchAfter', 'channelsOf', 'channelsOfSwitch', 'settingBefore', 'timerOf', 'sharedLines']) env[name] = cut(page, `const ${name} = `, env, ';\n');
     for (const name of ['forThisFc', 'withTimers']) env[name] = cut(page, `const ${name} = `, env, '\n});\n');
     env.noController = cut(page, 'function noController({ current }) {', env);
@@ -246,6 +247,11 @@ test('apply page: a tilt rotor on a board without the transition controller has 
     assert.equal(text(38), 'servoWizardVtolAccept_noController rear 5');
     assert.equal(text(39), 'servoWizardVtolAccept_noControllerMotors rearL, rearR 5');
     assert.equal(text(38, {}, NONE, 25), 'servoWizardVtolAccept_noController rear 2.5');
+    assert.equal(text(38, { language: 'de' }, NONE, 25), 'servoWizardVtolAccept_noController rear 2,5', 'German with a comma');
+    // every language the Configurator offers, also those named like zh_CN
+    const languages = JSON.parse(read('js/localization.js').match(/availableLanguages = (\[[^\]]*\])/)[1].replaceAll("'", '"'));
+    assert.ok(languages.includes('zh_CN'));
+    for (const language of languages) assert.match(text(38, { language }, NONE, 25), /^servoWizardVtolAccept_noController rear 2[.,]5$/, language);
     assert.equal(text(38, {}, timed, 25), 'servoWizardVtolAccept_noController rear 9');
     // the pusher of a quadplane does not lift
     assert.equal(text(45, { tilt: { frontL: 'forward', frontR: 'forward' } }), 'servoWizardVtolAccept_noControllerMotors rearL, rearR 5');
@@ -303,6 +309,10 @@ test('apply page: the note on the timer names the smallest one for the ramp that
     assert.equal(args(2000, 50, { 0: 20 }), '20 2 1.6 20 2');
     assert.equal(args(2000, 50, { 0: 0 }), '25 2.5 2 30 3');
     assert.equal(args(2000, 50, { 1: 20 }), '25 2.5 2 50 5', 'the hover profile was active: nothing newer known of the airplane');
+    // German with a comma, the timer in 0.1 s without a separator
+    const profiles = [2000, 600].map((ms) => ({ settings: { platform_type: 1, [TRANSITION_RAMP]: ms }, motorRules: [], servoRules: [] }));
+    const backup = { ...NONE, profiles: [24, 70].map((mixer_switch_trans_timer) => ({ settings: { platform_type: 1, mixer_switch_trans_timer } })) };
+    assert.equal(applyPage(NONE, backup, { profiles, language: 'de' }).html.match(/<note>servoWizardVtolTimerLater ([^<]*)</)?.[1], '24 2,4 1,92 24 2,4');
 });
 
 test('texts of the transition: numbers only from the page, what the motors really do, and both sources of the airspeed', () => {
