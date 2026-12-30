@@ -441,3 +441,19 @@ test('what "Yes" and "No" to a cut off VTOL reorder mean is told, and nothing pr
         for (const key of ['motorReorderVtolPending', 'motorReorderVtolRestoreFailed']) assert.doesNotMatch(texts[key].message, itself, `${locale} ${key}`);
     }
 });
+
+test('the dialog while it saves: it cannot be closed, and no key reaches the page behind it', () => {
+    const calls = [];
+    const PHASE = { SAVING: 'saving', WARNING: 'warning', DONE: 'done', ERROR: 'error', ROTATION: 'rotation' };
+    const state = { modal: { disable: () => calls.push('disable'), enable: () => calls.push('enable'), close: () => calls.push('close') }, source: {} };
+    const $ = () => new Proxy({}, { get: () => $ });
+    const env = { state, PHASE, $, hasRotationCheck: () => false, canSaveAfterRotation: () => false, isLastRotationOutput: () => false, updateTargets: () => {} };
+    const [showScreen, onKeyDown] = ['function showScreen(', 'function onKeyDown('].map((start) => cutLoose(read('js/motorReorderDialog.js'), start, env));
+    showScreen(PHASE.SAVING);
+    let prevented = false;
+    onKeyDown({ key: 'Escape', preventDefault: () => { prevented = true; } });
+    assert.deepEqual([calls, prevented], [['disable'], true]);
+    showScreen(PHASE.WARNING);
+    onKeyDown({ key: 'Escape' });
+    assert.deepEqual(calls.slice(1), ['enable', 'close']);
+});

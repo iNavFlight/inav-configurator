@@ -136,6 +136,8 @@ function stopMotors() {
 
 function showScreen(phase) {
     state.phase = phase;
+    // Not to be closed while saving: the page behind it could save half of the rules
+    state.modal[phase === PHASE.SAVING ? 'disable' : 'enable']();
     $('#motor-reorder-warning').toggleClass('is-hidden', phase !== PHASE.WARNING);
     $('#motor-reorder-main').toggleClass('is-hidden', phase === PHASE.WARNING);
     // The wrappers are hidden, not the buttons: .modal__button sets display: block
@@ -304,7 +306,7 @@ function save() {
             return;
         }
         state.phase = PHASE.CLOSED;
-        state.modal.close();
+        state.modal.enable().close();
         if (source.afterSave) {
             source.afterSave();
         }
@@ -356,6 +358,10 @@ function onClose() {
 // As in Betaflight: any key but the arrows while motors may move is an emergency
 // stop and goes back to the safety screen; Esc closes the dialog.
 function onKeyDown(event) {
+    if (state.phase === PHASE.SAVING) {
+        event.preventDefault();     // no way to the page behind it with the Tab key either
+        return;
+    }
     if (event.key === 'Escape') {
         state.modal.close();
         return;
@@ -461,7 +467,7 @@ motorReorderDialog.firmwareSupport = function () {
 //                        writes the result; assignment[output] = position.
 //                        Returns a Promise (or nothing for done at once); reject
 //                        with a message key to show it. stillSaving() turns false
-//                        when the dialog was closed meanwhile: write nothing then.
+//                        when the tab was left meanwhile: write nothing then.
 //   source.afterSave()   optional, runs after a successful save closed the dialog
 //   source.onOpen(), source.onClose()  optional, e.g. lock and release motor sliders
 motorReorderDialog.open = function (source) {
@@ -500,7 +506,7 @@ motorReorderDialog.cleanup = function () {
         sendMotorStopDirect();
     }
     if (state.modal) {
-        state.modal.destroy();
+        state.modal.enable().destroy();
         state.modal = null;
     }
     if (state.$content) {
