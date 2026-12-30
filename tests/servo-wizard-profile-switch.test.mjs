@@ -559,6 +559,55 @@ test('the run\'s own profile shows the mixer settings by now, but the profiles w
 });
 
 describe('after a reconnect', () => {
+    test('the FC still powered: what the wizard left in RAM is taken back, armed nothing is written and the page asks', async () => {
+        const left = async (armed) => {
+            const s = await onReview();
+            assert.equal(await s.final(), null);
+            s.store.runs.lcTouched = [1];
+            assert.equal(s.fc.ram.servo[1].middle, 1520);
+            s.fc.log = [];
+            return reconnect(s, { armed });
+        };
+        const again = await left(true);
+        assert.deepEqual(again.fc.log.filter((name) => /_SET_|EEPROM/.test(name)), []);
+        assert.deepEqual([again.said, again.W.page, again.W.ramDirty], [['[servoWizardArmed]'], 'interrupted', true]);
+        assert.ok(again.store.runs, 'the run stays');
+        assert.equal(await again.abort(), '[servoWizardArmed]');
+        // the ways off the page: "Back to the mixer", and tab change or disconnect
+        assert.equal(await again.leave(), '[servoWizardArmed]');
+        await new Promise((left) => { again.cleanup(left); });
+        assert.deepEqual(again.said.slice(1), ['[servoWizardLeaveRestoring]', '[servoWizardCloseRestoreFailed|[servoWizardArmed]]']);
+        assert.deepEqual(again.fc.log.filter((name) => /_SET_|EEPROM/.test(name)), []);
+        assert.deepEqual([again.fc.ram.servo[1].middle, again.W.ramDirty], [1520, true]);
+        assert.ok(again.store.runs, 'the next connection asks again');
+        // a pose is let go all the same
+        again.W.pose = { release: async () => { again.said.push('pose'); } };
+        assert.equal(await again.leave(), '[servoWizardArmed]');
+        assert.equal(again.said.at(-1), 'pose');
+        again.W.pose = null;
+        again.fc.armed = false;
+        again.W.lcTouched = []; // the simulated FC has no logic conditions
+        assert.equal(await again.abort(), null);
+        assert.deepEqual([again.fc.eeprom.servo[1].middle, again.fc.eeprom.p], [1500, [AIRPLANE, HOVER]]);
+        const free = await left(false);
+        assert.equal(free.fc.ram.servo[1].middle, 1500);
+        assert.deepEqual(free.said, ['[servoWizardRamRestored]', '[servoWizardLogicRestored|1]']);
+        // only logic conditions left, the provisional mixer booted: not on to the safety page with them
+        for (const [armed, page] of [[true, 'interrupted'], [false, 'safety']]) {
+            const s = await onReview();
+            s.store.runs.lcTouched = [1];
+            assert.equal((await reconnect(s, { armed })).W.page, page);
+        }
+    });
+
+    test('"Back to the mixer" that fails: the page stays, with its watchdog', async () => {
+        const log = [];
+        const { leave } = new Function('undoRun', 'startWatchdog', 'hideView', `return { ${part('    leave: async () => {', '\n    },')} };`)(
+            async () => { throw new Error('armed'); }, () => log.push('watchdog'), () => log.push('hidden'));
+        await assert.rejects(leave(), /armed/);
+        assert.deepEqual(log, ['watchdog']);
+    });
+
     const changed = '[servoWizardOtherProfileChanged|2]';
 
     test('"Continue" and "Abort and restore" without the power cycle: refused, the servos are free', async () => {
@@ -1130,6 +1179,7 @@ describe('a flip while the page writes: no reload of the tab before it is throug
         };
         assert.deepEqual(await failed((s) => { s.fc.active = 1; }), [1, true]);
         assert.deepEqual(await failed((s) => { s.W.session = { active: true }; }), [0, false]);
+        assert.deepEqual(await failed((s) => { s.W.pose = { posed: true }; }), [0, false]);
         assert.deepEqual(await failed((s) => { s.fc.eeprom = copy(s.fc.ram); s.fc.powerCycle(); }), [0, true]);
     });
 

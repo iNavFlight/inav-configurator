@@ -444,11 +444,12 @@ describe('another mixer profile than that of the run: nothing is written to it',
     });
 });
 
-test('"Propeller removed" ticked for "Abort and restore": "Continue" does not take it to the safety page', async () => {
+test('"Propeller removed" ticked for "Abort and restore", which stopped for it: "Continue" takes neither the tick nor the stop on', async () => {
     const s = wizard({ now: 1, drive: 'nose', backup: motors(1), provisionalSaved: true, page: 'interrupted', target: 'safety' });
     s.W.safety.prop = true;
+    s.W.stopped = true;
     await s.ACTIONS.resume();
-    assert.deepEqual([s.W.page, s.W.safety.prop], ['safety', false]);
+    assert.deepEqual([s.W.page, s.W.safety.prop, s.W.stopped], ['safety', false, false]);
 });
 
 test('"Propeller removed" ticked before a stop that fails does not count for the next try, nor twice', async () => {
