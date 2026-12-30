@@ -11,6 +11,7 @@ import { read } from './helpers/cut.mjs';
 import { loadMixerModel } from './helpers/mixerModel.mjs';
 import * as G from '../js/servoWizardGenerator.js';
 import * as S from '../js/servoWizardSession.js';
+import { answeredMotorRule } from './helpers/firmwareMotor.mjs';
 
 const { allPresets } = await loadMixerModel(import.meta.url, 'servo-wizard-motor-matrix.test.mjs', 'servo-wizard-motor-matrix-');
 const m = (throttle, roll = 0, pitch = 0, yaw = 0) => ({ throttle, roll, pitch, yaw });
@@ -42,7 +43,8 @@ const page = new Function(...Object.keys(env), `${['function preflightProblems('
 ${['const motorCount = ', 'const motorSlotsKnown = ', 'const otherMotors = ', 'const motorBuild = ', 'const motorRulesBefore = ', 'const fewerMotorRules = '].map((s) => part(s, ';\n')).join('')}
 return { preflightProblems, motorPlanFor, motorPlanWrites, provisionalFrees, abortFrees };`)(...Object.values(env));
 
-const write = (list, writes) => { const out = [...list]; writes.forEach(({ index, ...r }) => { out[index] = r; }); return out; };
+// as the FC answers it after the writes
+const write = (list, writes) => { const out = [...list]; writes.forEach(({ index, ...r }) => { out[index] = answeredMotorRule(r); }); return out; };
 
 // One run: the FC's slots before and after, what the page asks, the slots after "Abort and restore" and after a resumed run
 function run(own, other, build) {
@@ -60,7 +62,7 @@ function run(own, other, build) {
 }
 
 const FIELDS = Object.entries(MIXERS).flatMap(([name, rules]) => [['', []], [', other: Quad X', QUAD]].flatMap(([label, other]) => BUILDS.map((build) => (
-    { name: `${name}${label} | ${build.drive} ${build.diffThrust ?? ''} ${build.sign}`, build, other: slots(other), ...(run(slots(rules), slots(other), build) || { refused: true }) }))));
+    { name: `${name}${label} | ${build.drive} ${build.diffThrust ?? ''} ${build.sign}`, build, other: slots(other), ...(run(slots(rules).map(answeredMotorRule), slots(other).map(answeredMotorRule), build) || { refused: true }) }))));
 const accepted = FIELDS.filter((f) => !f.refused);
 
 function rule(name, broken, of = accepted) {

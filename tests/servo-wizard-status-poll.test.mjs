@@ -23,7 +23,7 @@ function cut(start, end = '\n}') {
     return tab.slice(from, tab.indexOf(end, from) + end.length);
 }
 const SOURCE = [
-    ...['async function guarded(fn) {', 'async function beginSession() {', 'async function endSession() {', 'function takeFinal() {', 'async function ensureSession() {', 'async function abortAndRestore() {',
+    ...['async function guarded(fn) {', 'async function beginSession() {', 'async function endSession() {', 'function takeFinal() {', 'async function ensureSession() {', 'async function freeServosDisarmed() {', 'async function abortAndRestore() {',
         'async function undoRun() {', 'async function watchdogState(target) {', 'async function watchdogTick() {', 'function startWatchdog() {',
         'function stopWatchdog() {', 'async function withPollPaused(fn) {', 'function saveToEeprom() {', 'async function identifyAgain() {', 'function applyTuning(kind) {',
         'function leaveState() {'].map((s) => cut(s)),
@@ -406,7 +406,7 @@ describe('status poll while the servo wizard drives servos', () => {
     test('abort on a slow link: the arming status before the EEPROM write is answered, saved', async () => {
         const { W, fc, page } = await stopped();
         const abort = page.guarded(page.ACTIONS.abort);
-        await pass(1250); // the mixer profile, then restore, arming status and EEPROM write take 400 ms each
+        await pass(1650); // arming status, restore, arming status again and EEPROM write take 400 ms each
         await abort;
         assert.equal(W.error, null);
         assert.equal(fc.saves, 1);
@@ -414,9 +414,9 @@ describe('status poll while the servo wizard drives servos', () => {
     });
 
     for (const [name, change, ms] of [
-        ['restore', (fc) => { fc.restoreError = 'mismatch'; }, 500],
+        ['restore', (fc) => { fc.restoreError = 'mismatch'; }, 900],
         ['arming status', (fc) => { fc.answers = false; }, 900],
-        ['EEPROM write', (fc) => { fc.saveError = 'refused'; }, 1300],
+        ['EEPROM write', (fc) => { fc.saveError = 'refused'; }, 1700],
     ]) {
         test(`abort fails at the ${name}: nothing saved, the poll goes on`, async () => {
             const { W, fc, page } = await stopped();

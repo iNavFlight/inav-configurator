@@ -405,7 +405,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
         assert.match(tab, /beforeSave\(\);\s*await saveToEeprom\(\);/);
         assert.match(throws, /catch \(e\) \{[^}]*await holder\(\)\.releaseNow\(\)\.catch\(logError\);[^}]*await load\(\);\s*D\.error = errorText\(e\);/);
         const write = block(tab, WRITE);
-        assert.match(write, /catch \(e\) \{\s*await restoreDeflectionBackup\(backup, servos\.map\(\(sv\) => sv\.index\), rules\);\s*throw e;/);
+        assert.match(write, /catch \(e\) \{\s*const mixed = await restoreDeflectionBackup\(backup, servos\.map\(\(sv\) => sv\.index\), rules, before\.profile\);\s*throw mixed \?\? e;/);
     });
 
     test('Throws Wizard: one value changes at a time, limited by the others; without a change there is nothing to save', () => {

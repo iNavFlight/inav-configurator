@@ -284,7 +284,9 @@ describe('restore of the motor rules', () => {
     test('read back and compared when the run wrote motor rules', () => {
         assert.deepEqual(restoreMismatches(backup, readBack([m(1, 0, 0, 0)]), [], true), []);
         assert.deepEqual(restoreMismatches(backup, readBack([m(1, 0, 0, 0.3), m(1, 0, 0, -0.3)]), [], true), ['motorRules']);
-        assert.deepEqual(restoreMismatches(backup, readBack([m(1, 0, 0, 0.001)]), [], true), ['motorRules']);
+        // the firmware may answer one thousandth less (tests/helpers/firmwareMotor.mjs)
+        assert.deepEqual(restoreMismatches(backup, readBack([m(1, 0, 0, -0.001)]), [], true), []);
+        assert.deepEqual(restoreMismatches(backup, readBack([m(1, 0, 0, 0.002)]), [], true), ['motorRules']);
         // not touched by the run: not compared (as before)
         assert.deepEqual(restoreMismatches(backup, readBack([]), [], false), []);
         // a backup without motor rules cannot prove a restore of written ones
@@ -325,8 +327,8 @@ describe('page wiring of the motor rules (tabs/servoWizard.js)', () => {
 
     test('restore: backup motor rules written, read back and compared', () => {
         const r = fn('restoreBackupToFc');
-        assert.match(r, /writeMotorRules\(motorRestoreWrites\(b\.motorRules, W\.motorSlots\)\)/);
-        assert.match(r, /mspCall\(MSPCodes\.MSP2_COMMON_MOTOR_MIXER\)/);
+        assert.match(r, /const motorWrites = motorsTouched \? motorRestoreWrites\(b\.motorRules, W\.motorSlots\) : \[\];\s*if \(motorsTouched\) await writeMotorRules\(motorWrites\);/);
+        assert.match(r, /await requirePlanned\(\{ mixer: mixerSettings, servoRules: [^\n]*, motorWrites \}\);\s*const readBack = /);
         assert.match(r, /restoreMismatches\(b, readBack, W\.lcTouched, W\.motorSlots > 0\)/);
         assert.match(fn('saveRun'), /motorSlots: W\.motorSlots/);
         assert.match(fn('currentFcPlain'), /motorRules: readMotorRulesPlain\(\)/);

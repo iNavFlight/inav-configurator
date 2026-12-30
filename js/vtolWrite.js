@@ -28,7 +28,7 @@
 import MSPCodes from './msp/MSPCodes.js';
 import { FIXED_WING_TUNING, tuningChanges } from './fixedWingTuning.js';
 import { PLATFORM, SW_INPUT, sameMotorRule } from './servoWizardGenerator.js';
-import { sameConfig, sameLogicCondition, sameRule, usedRules } from './servoWizardSession.js';
+import { MOTOR_ROUNDING, sameConfig, sameLogicCondition, sameRule, usedRules } from './servoWizardSession.js';
 import { isTiltOrdered } from './vtolBuild.js';
 import { reorderMotorRulesByIndex } from './motorReorder.js';
 import { VTOL_BOX, applyVtolSwitch, changesProfile, differs, isHoverPlatform, isUsedRange, planVtolSwitch, readVtolSwitch, refuse, sameSwitch, selectProfile,
@@ -58,8 +58,6 @@ const HOVER_CONTROL = { tpa_on_yaw: 1 };
 // Settings of the two control profiles, by profile; a few of them are not per profile
 const CONTROL_SETTINGS = [Object.keys(FIXED_WING_TUNING.tail), Object.keys({ ...HOVER_CONTROL, ...FIXED_WING_TUNING.hover })];
 
-// The firmware cuts (value + 2) * 1000 to whole numbers: it may answer one less than it was sent
-const MOTOR_ROUNDING = 1;
 const NO_MOTOR = { throttle: 0, roll: 0, pitch: 0, yaw: 0 };
 
 async function selectControlProfile(index, io) {

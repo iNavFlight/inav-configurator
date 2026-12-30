@@ -421,11 +421,13 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         const handlers = {};
         const $view = { on: (event, selector, fn) => { handlers[selector] = fn; return $view; }, off: () => $view };
         const W = { page: 'motors' };
+        let vtol = false;
+        let held = 0; // actions run without a reload of the tab (writing): not the motor step's, not a VTOL's
         const bindView = cutLoose(wizard, 'function bindView() {', {
-            W, $: (el) => (el === '#servo-wizard-view' ? $view : { hasClass: () => false, data: () => el.action }), isVtol: () => false, stopMotorStep: () => log.push('stop'),
+            W, $: (el) => (el === '#servo-wizard-view' ? $view : { hasClass: () => false, data: () => el.action }), isVtol: () => vtol, stopMotorStep: () => log.push('stop'),
             MOTOR_ACTIONS: { 'motors-start': () => log.push('start') },
             ACTIONS: { abort: () => log.push('abort'), 'to-control': () => log.push('to-control') }, VTOL_ACTIONS: {},
-            userAction: (fn) => fn(), bindVtol: () => {}, bindMotors: () => {}, savesAndReboots: () => false,
+            userAction: (fn) => fn(), writing: (fn) => { held++; return fn(); }, bindVtol: () => {}, bindMotors: () => {}, savesAndReboots: () => false,
         });
         bindView();
         const click = (action) => handlers['[data-action]'].call({ action }, { preventDefault() {} });
@@ -437,6 +439,10 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         log.length = 0;
         click('abort');
         assert.deepEqual(log, ['abort']);
+        assert.equal(held, 3);
+        vtol = true;
+        click('abort');
+        assert.equal(held, 3);
         // hiding the view
         log.length = 0;
         const chain = new Proxy({}, { get: (t, k) => () => chain });
@@ -678,15 +684,15 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
     test('motors corrected in a second pass: the plan starts from the rules just written', async () => {
         const log = [];
         const W = { mixer: { rules: [] }, lcWrites: [], motorPlan: { write: true } };
-        const env = { W, setMixerConfigForBuild: () => {}, saveMixerConfig: async () => {}, putServoRules: () => {}, sendServoRules: async () => {},
-            writeRunServoConfigs: async () => {}, writeLogicConditionSlots: async () => {}, motorPlanWrites: () => [], MSPCodes: { MSP2_COMMON_MOTOR_MIXER: 'read' },
-            writeMotorRules: async () => { log.push('write'); }, mspCall: async (code) => { log.push(code); }, requireRunProfile: async () => {} };
+        const env = { W, requireRunProfile: async () => {}, requirePlanned: async () => { log.push('read back'); }, setMixerConfigForBuild: () => {}, saveMixerConfig: async () => {}, putServoRules: () => {}, sendServoRules: async () => {},
+            writeRunServoConfigs: async () => {}, writeLogicConditionSlots: async () => {}, motorPlanWrites: () => [{ index: 0, throttle: 1 }],
+            writeMotorRules: async () => { log.push('write'); } };
         const write = cut(wizard, 'async function writeFinalToRam() {', env);
         await write();
-        assert.deepEqual(log, ['write', 'read']);
+        assert.deepEqual(log, ['write', 'read back']);
         W.motorPlan.write = false;
         await write();
-        assert.equal(log.length, 2);
+        assert.deepEqual(log.slice(2), ['read back']);
     });
 
     test('motors are clicked on the 3D model, buttons only without it', () => {

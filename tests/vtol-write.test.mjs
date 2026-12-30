@@ -9,6 +9,7 @@ import { FIXED_WING_TUNING, fixedWingKind } from '../js/fixedWingTuning.js';
 import { poseTargets } from '../js/servoWizardSession.js';
 import { loadMixerModel } from './helpers/mixerModel.mjs';
 import { firmwareServo } from './helpers/firmwareServo.mjs';
+import { answeredMotorRule } from './helpers/firmwareMotor.mjs';
 import { writeProvisionalVtol, writeFinalVtol, restoreVtol, reorderVtolMotors, latestSwitch, vtolSwitchProblems, mixerIo } from '../js/vtolWrite.js';
 
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
@@ -67,7 +68,7 @@ class Fc {
             readProfiles: () => ({ mixer: this.ram.mixer, control: this.ram.control }),
             getSetting: (name) => settingsOf(name)?.[name],
             setSetting: (name, value) => { settingsOf(name)[name] = Math.fround(value); },
-            readMotorRules: () => active().motors,
+            readMotorRules: () => active().motors.map(answeredMotorRule),
             writeMotorRule: ({ index, ...r }) => { active().motors[index] = r; },
             readServoRules: () => active().servos,
             writeServoRules: (rules) => { active().servos = clone(rules); },

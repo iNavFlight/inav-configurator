@@ -26,7 +26,7 @@ const booted = (motors) => [...Array.from({ length: motors }, (_, i) => `Motor $
 const name = (start) => start.match(/(?:function|const) (\w+)/)[1];
 
 // layout: the build; fc: [own, other] motor slots as read; motors: motor outputs since the boot
-function run({ layout, fc, motors, backup = null, saved = false, resumed = false, at = 'build' }) {
+function run({ layout, fc, motors, backup = null, saved = false, resumed = false, at = 'build', mixed = false }) {
     const W = { page: at, safety: { prop: true }, resumed, provisionalSaved: saved, backup, outputsReported: true, stopped: false,
         gen: generateBuild(startBuild(null, PRESET_OF[layout])), ownMotorRules: fc[0], otherMotorRules: fc[1], vtol: { holder: { held: false } } };
     const log = [];
@@ -35,7 +35,8 @@ function run({ layout, fc, motors, backup = null, saved = false, resumed = false
         FC: { CONFIG: { mixer_profile: 0 }, motorsUseTimers: () => true, OUTPUT_MAPPING: { getOutputCount: () => SLOTS, getOutputTableDirect: () => booted(motors) } },
         freesMotorOutputs, motorOutputCount, motorSlotGap, provisionalMixer, vtolProfiles, profileName: (i) => `P${i}`,
         warningP: (x) => `<warn>${x}</warn>`, toggleRow: (attr, key, on) => `<toggle ${on}>`, button: (a, l, c, off) => `<${a}${off ? ' off' : ''}>`,
-        abortButton: () => '<abort>', cliBlock: () => '', startBuildRun: () => {}, saveRun: () => {}, logError: () => {}, startWatchdog: () => {},
+        abortButton: () => '<abort>', cliBlock: () => '', startBuildRun: () => {}, saveRun: () => {},
+        readUptime: async () => 1, refuseMixedThrows: async () => { if (mixed) throw new Error('servoDeflectionsProfilesMixed'); }, logError: () => {}, startWatchdog: () => {},
         endSession: async () => {}, restoreServos: async () => log.push('tilt servos free'), vtolTask: (fn) => fn({}), reasonText: (e) => e.message,
         restoreVtol: async () => log.push('restored'), writeProvisionalVtol: async () => log.push('written'), markBoot: async () => {},
         endRun: () => log.push('ended'), hideView: () => {}, GUI: { log: () => {} }, rebootFc: () => log.push('reboot'),
@@ -68,6 +69,12 @@ describe('the reboot with the provisional mixer', () => {
         W.safety.prop = true;
         await env.writeProvisional();
         assert.deepEqual(log, ['written', 'reboot']);
+    });
+
+    test('profiles the Throws Wizard left mixed: no run, its first profile change would save them', async () => {
+        const { W, env } = run({ layout: 'tiltQuad', fc: [QUAD, EMPTY], motors: 4, mixed: true });
+        await assert.rejects(env.VTOL_ACTIONS['build-next'](), { message: 'servoDeflectionsProfilesMixed' });
+        assert.equal(W.page, 'build');
     });
 
     test('the same number of motors: asked all the same, no output named', () => {

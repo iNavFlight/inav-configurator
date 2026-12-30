@@ -102,7 +102,7 @@ describe('1: saving, then the reboot', () => {
         // abortAndRestore reboots exactly then
         assert.match(cut(tab, 'async function abortAndRestore() {', {}).toString(), /const reboot = W\.provisionalSaved;[\s\S]*if \(reboot\) rebootFc\(\);/);
         // the click: the action itself, or inside saving
-        assert.match(tab, /const action = [^\n]*ACTIONS\[name\];[\s\S]{0,200}?if \(action\) userAction\(savesAndReboots\(name\) \? \(\) => saving\(action\) : action\);/);
+        assert.match(tab, /const action = [^\n]*ACTIONS\[name\];[\s\S]{0,250}?const run = savesAndReboots\(name\) \? \(\) => saving\(action\) : action;\s*\/\/[^\n]*\n\s*userAction\(isVtol\(\) \|\| MOTOR_ACTIONS\[name\] \? run : \(\) => writing\(run\)\);/);
     });
 });
 

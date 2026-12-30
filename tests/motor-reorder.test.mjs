@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { makeHarness } from './helpers/harness.mjs';
+import { motorWord } from './helpers/firmwareMotor.mjs';
 
 import {
     MOTOR_REORDER_MAX_MOTORS, REORDER_REASON, motorRuleWireValues, matchRulesToPositions,
@@ -42,7 +43,7 @@ const preset = image => mixer.getList().find(m => m.image === image && m.motorMi
 function viaFc(rule) {
     const [t, r, p, y] = motorRuleWireValues(rule);
     const back = new MotorMixRule(0, 0, 0, 0);
-    back.fromMsp(t, r, p, y);
+    back.fromMsp(...[t, r, p, y].map((word) => motorWord(word / 1000 - 2)));
     return back;
 }
 

@@ -21,6 +21,10 @@
 
 import { SW_INPUT, ruleActive, inputValue, isPlaceholder, sameLogicCondition as sameLogicConditionFields, sameMotorRule } from './servoWizardGenerator.js';
 
+// The firmware cuts (value + 2) * 1000 to whole numbers: it may answer one less than it was sent
+// (sameMotorRule; fc_msp.c:448-454)
+const MOTOR_ROUNDING = 1;
+
 // Distance from middle a servo is driven to while identifying, chosen on the safety page.
 // Small by default: a servo that is not centred, or a function whose end stop is near 1500 us
 // (spoiler closed, gear retracted), must not be driven hard into its stop. Never beyond the
@@ -608,7 +612,7 @@ function restoreMismatches(backup, readBack, lcTouched = [], motorsTouched = fal
     if (motorsTouched) {
         const wantM = backup.motorRules || [];
         const gotM = readBack.motorRules || [];
-        if (!Array.isArray(backup.motorRules) || wantM.length !== gotM.length || !wantM.every((x, i) => sameMotorRule(x, gotM[i]))) {
+        if (!Array.isArray(backup.motorRules) || wantM.length !== gotM.length || !wantM.every((x, i) => sameMotorRule(x, gotM[i], MOTOR_ROUNDING))) {
             out.push('motorRules');
         }
     }
@@ -724,6 +728,8 @@ function makeBackup(fc) {
         logicConditions: (fc.logicConditions || []).map((c) => ({ ...c })),
         // used motor rules of the current mixer profile (the wizard may change the motor count)
         motorRules: (fc.motorRules || []).map((r) => ({ ...r })),
+        // every servo and motor slot of the other mixer profile, never written, only compared (profileMismatches)
+        ...(fc.other ? { other: structuredClone(fc.other) } : {}),
     };
 }
 
@@ -787,6 +793,73 @@ function motorMixerSlots(data, count) {
     return { own: slots.slice(0, count), other: slots.slice(count) };
 }
 
+/*
+ * MSP2_INAV_SERVO_MIXER as answered: { own, other }, every servo rule slot of the active mixer profile
+ * (the first `count`) and of the other one (fc_msp.c:652-660: active first, then nextMixerProfileIndex,
+ * not profile 1 and 2). null if the answer cannot be read.
+ */
+function servoMixerSlots(data, count) {
+    if (!data || !data.byteLength || data.byteLength % 6 !== 0) return { own: null, other: null };
+    const slots = Array.from({ length: data.byteLength / 6 }, (_, i) => ({
+        target: data.getUint8(i * 6), input: data.getUint8(i * 6 + 1), rate: data.getInt16(i * 6 + 2, true),
+        speed: data.getUint8(i * 6 + 4), condition: data.getInt8(i * 6 + 5) }));
+    return { own: slots.slice(0, count), other: slots.slice(count) };
+}
+
+// The fields MSP2_INAV_SET_MIXER writes (fc_msp.c:3751-3764), of the active mixer profile
+const mixerFields = (m) => ({
+    yawMotorDirection: Number(m.yawMotorDirection || 0), motorStopOnLow: Number(m.motorStopOnLow || 0), platformType: Number(m.platformType),
+    hasFlaps: Number(m.hasFlaps || 0), appliedMixerPreset: Number(m.appliedMixerPreset) });
+const sameFields = (a, b) => Object.keys(a).every((k) => a[k] === b[k]);
+const sameMixerFields = (a, b) => sameFields(mixerFields(a), mixerFields(b));
+
+// Slot lists of one mixer profile, unused slots too
+const sameSlots = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameFields(x, b[i]));
+
+/*
+ * Both mixer profiles as read back against what may be saved. MSP writes go to the active profile,
+ * and a switch on the radio changes that at any time while disarmed: a write may have landed in the other one.
+ *   now:     { own: { mixer, servoRules, motorRules }, other: { servoRules, motorRules } }, every slot
+ *   planned: { mixer, servoRules, motorWrites } of the run's profile: used servo rules in slot order,
+ *            motor slots written [{ index, ... }]; the motor slots not written are not compared.
+ *            null: only the other profile
+ *   other:   the other profile before the run (makeBackup)
+ * Returns [{ part, other }], [] if both are right.
+ */
+function profileMismatches(now, planned, other) {
+    const out = [];
+    if (planned) {
+        if (!sameMixerFields(now.own.mixer, planned.mixer)) out.push({ part: 'mixer', other: false });
+        const want = usedRules(planned.servoRules);
+        const servos = now.own.servoRules.length >= want.length && now.own.servoRules.every((r, i) => (want[i] ? sameRule(r, want[i]) : !r.rate));
+        if (!servos) out.push({ part: 'servoRules', other: false });
+        const motors = planned.motorWrites.every((w) => {
+            const r = now.own.motorRules[w.index];
+            return !!r && (w.throttle ? sameMotorRule(r, w, MOTOR_ROUNDING) : !r.throttle);
+        });
+        if (!motors) out.push({ part: 'motorRules', other: false });
+    }
+    ['servoRules', 'motorRules'].forEach((part) => {
+        if (!sameSlots(now.other[part], other?.[part])) out.push({ part, other: true });
+    });
+    return out;
+}
+
+// Both mixer profiles as read back against an earlier read, slot by slot (a gap in the rules may stay).
+// Returns [{ part, other }] as profileMismatches
+function profileChanges(now, before) {
+    const own = profileMismatches({ other: now.own }, null, before.own).map(({ part }) => ({ part, other: false }));
+    return [...(sameMixerFields(now.own.mixer, before.own.mixer) ? [] : [{ part: 'mixer', other: false }]), ...own, ...profileMismatches(now, null, before.other)];
+}
+
+/*
+ * As bootedSince, for a power cycle at any later time. Less on time than at the mark is a boot
+ * whatever the computer's clock says.
+ */
+function bootedAfter(mark, now) {
+    return bootedSince(mark, now) || (Number.isFinite(mark?.uptime) && Number.isFinite(now?.uptime) && now.uptime < mark.uptime);
+}
+
 // The first unused motor slot with a used one behind it: { empty, used } (slot numbers), else null.
 // A placeholder (throttle -1) is used.
 function motorSlotGap(slots) {
@@ -796,11 +869,12 @@ function motorSlotGap(slots) {
 }
 
 export {
-    freesMotorOutputs, motorMixerSlots, motorSlotGap, hasMotorSlots,
+    MOTOR_ROUNDING, freesMotorOutputs, motorMixerSlots, motorSlotGap, hasMotorSlots,
+    servoMixerSlots, mixerFields, sameMixerFields, profileMismatches, profileChanges, bootedAfter, sameRule,
     ServoWizardSession, needsProvisionalMixer, isProvisionalMixer, makeBackup, resumePlan, isLeftover,
     driveTarget, servoRange, preflight, restoreMismatches, mspResult, closePlan, safetyNote, DRIVE_OFFSET_US, DRIVE_OFFSETS_US,
     oscillateTarget, OSCILLATE_PERIOD_MS, poseTargets, ControlPose,
     bootedSince, continuePage, BOOT_TOLERANCE_S, motorRestoreWrites, provisionalNeeded, motorRulePayload,
-    holdRecoveryPlan, usedRules, lostServoRules, readArmed, sameServoConfig, sameConfig, sameRule, sameLogicCondition,
+    holdRecoveryPlan, usedRules, lostServoRules, readArmed, sameServoConfig, sameConfig, sameLogicCondition,
     logicBeforeRun, logicRestoreWrites, finalServoConfigs, nextOpenPosition, reopenEmpty,
 };
