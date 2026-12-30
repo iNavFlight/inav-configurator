@@ -22,7 +22,7 @@ function cut(start, end) {
     return tab.slice(from, tab.indexOf(end, from) + end.length);
 }
 const SOURCE = [
-    ...['function planLogic(', 'function planFinal() {', 'async function writeLogicConditionSlots(', 'async function writeFinalToRam() {',
+    ...['function planLogic(', 'function planFinal() {', 'function takeFinal() {', 'async function identifyAgain() {', 'async function endSession() {', 'async function writeLogicConditionSlots(', 'async function writeFinalToRam() {',
         'async function writeRunServoConfigs() {', 'async function unskip(', 'async function nextPosition() {',
         'async function open(', 'function rememberThrows(', 'async function restoreDeflectionBackup(', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
     ...['const runGen = ', 'const runChecks = ', 'const runServoConfigs = ', 'const buildIndexes = '].map((s) => cut(s, ';\n')),
@@ -67,7 +67,10 @@ function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key =
             if (fc.refuses) throw new Error('refused');
             fc.eeprom = copy({ servo: fc.servo, lc: fc.lc });
         },
-        fcKey: () => key, showView: call('showView'), guarded: call('guarded'), ensureSession: call('session'),
+        fcKey: () => key, showView: call('showView'), guarded: call('guarded'), ensureSession: async () => {
+            if (fc.armed) throw new Error('servoWizardArmed');
+            fc.calls.push('session');
+        },
         gotoPosition: async (p) => { W.pos = p; }, fixedWingKind: () => null, problemText: (p) => p.code,
         render: () => {}, manualMode: { offTicks: 0 },
     };
@@ -147,6 +150,27 @@ describe('identify again: nothing of the pass before stays on the FC', () => {
         w.fc.servo[5] = servoOf({ rate: 0 });
         await w.apply();
         assert.deepEqual(w.fc.eeprom.servo[5], before);
+    });
+});
+
+describe('identify again: refused, or nothing identified', () => {
+    test('armed: the page and what was identified stay', async () => {
+        const w = wizard({ ailerons: 1 });
+        await w.pass(four);
+        w.W.checks = { rollRight: true };
+        w.fc.armed = true;
+        const { pose } = w.W;
+        assert.ok(pose);
+        await assert.rejects(w.page.ACTIONS.redo(), /servoWizardArmed/);
+        assert.equal(w.W.pose, pose, 'the checks can still be shown');
+        assert.deepEqual([w.W.page, w.W.assignment, w.W.checks], ['control', four, { rollRight: true }]);
+    });
+
+    test('a surface without a servo: no mixer is written', async () => {
+        const w = wizard({ ailerons: 1 }, { rules: [{ target: 1, input: 0, rate: 100, speed: 0, condition: -1 }] });
+        const before = structuredClone(w.fc.rules);
+        await assert.rejects(w.pass([]), /SURFACE_MISSING/);
+        assert.deepEqual([w.fc.rules, w.W.page], [before, 'review']);
     });
 });
 
@@ -567,7 +591,7 @@ describe('armed flight controller', () => {
         assert.deepEqual(w.fc.rules, rules);
         assert.equal(w.W.page, 'review');
         const action = cut("'to-control': async () => {", '\n    },');
-        assert.ok(action.indexOf('isArmed()') < action.indexOf('stopWatchdog()'));
+        assert.ok(action.indexOf('isArmed()') < action.indexOf('endSession()'));
     });
 
     test('a save the FC would refuse is an error, not done', async () => {

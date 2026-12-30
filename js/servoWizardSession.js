@@ -134,6 +134,8 @@ class ServoWizardSession {
     // Read and keep the current servo config, then set the rate of the build's servos to 0.
     // Other servos keep their config: a servo without a rule there would sit at middle
     // instead of following its mix (an ESC on such an output would get half throttle).
+    // A write that fails ends the session and puts the servos already at rate 0 back; if that
+    // fails too the session stays pending (the next restore tries again), but never active.
     async begin() {
         if (await this.io.isArmed()) {
             throw new Error('ARMED');
@@ -145,8 +147,13 @@ class ServoWizardSession {
         this.snapshot = current;
         this.restored = false;
         this.active = true;
-        for (const i of this.indexes()) {
-            await this.write(i, { ...this.snapshot[i], rate: 0 });
+        try {
+            for (const i of this.indexes()) {
+                await this.write(i, { ...this.snapshot[i], rate: 0 });
+            }
+        } catch (e) {
+            await this.restore().catch(() => {});
+            throw e;
         }
         this.driven = null;
     }

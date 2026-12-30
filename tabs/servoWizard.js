@@ -1177,6 +1177,15 @@ function planFinal() {
     return { lc, lcWrites: [...logicRestoreWrites(lcBackup, W.lcTouched, planned), ...planned], mixer };
 }
 
+// The plan becomes the run's
+function takeFinal() {
+    const { lc, lcWrites, mixer } = planFinal();
+    Object.assign(W, { lc, lcWrites });
+    const problem = lc.problems[0] ?? mixer.problems.find((p) => p.severity === 'error');
+    if (problem) throw new Error(problemText(problem));
+    W.mixer = mixer;
+}
+
 // Final mixer as "to control" will build it (same inputs), for the CLI preview
 function plannedMixer() {
     if (!W.backup) return null;
@@ -1792,7 +1801,18 @@ function currentFcPlain() {
     };
 }
 
+// The servo config from before the session is back, read back
+async function endSession() {
+    stopWatchdog();
+    if (!W.session) return;
+    const identical = await W.session.restore();
+    if (!identical) throw new Error(t('servoWizardRestoreMismatch', [t('servoWizardPart_servoConfig')]));
+    W.session = null;
+}
+
 async function beginSession() {
+    // the watchdog of the session replaced here, with its poll pause (not the check page's)
+    if (W.pollPaused) stopWatchdog();
     // a restore that did not get through: first, or the driving state is taken for a leftover
     if (W.session && W.session.pending && !(await W.session.restore())) {
         throw new Error(t('servoWizardRestoreMismatch', [t('servoWizardPart_servoConfig')]));
@@ -1808,8 +1828,9 @@ async function beginSession() {
 }
 
 // Back to identifying (again, or a skipped element taken back): a new session unless one runs
+// under its watchdog
 async function ensureSession() {
-    if (W.session && W.session.active) return;
+    if (W.session && W.session.active && W.watchdog) return;
     await beginSession();
     startWatchdog();
 }
@@ -1845,6 +1866,16 @@ function rebootFc() {
         return;
     }
     manualMode.want('servoWizard', false).catch(logError).finally(() => W.ctx.reboot());
+}
+
+async function identifyAgain() {
+    await releasePose();
+    await ensureSession(); // refused while armed: the page, its pose and assignment stay
+    W.pose = null;
+    W.assignment = [];
+    W.checks = {};
+    W.page = 'identify';
+    await gotoPosition(0, true);
 }
 
 /*
@@ -1930,7 +1961,12 @@ const ACTIONS = {
         if (outputOff()) throw new Error(t('servoWizardOutputStillOff'));
         await manualMode.sync().catch(logError);
         await beginSession();
-        saveRun('identify');
+        try {
+            saveRun('identify');
+        } catch (e) {
+            await endSession(); // no session stays on the safety page
+            throw e;
+        }
         W.assignment = [];
         W.skipped = [];
         W.skipPick = '';
@@ -1973,28 +2009,14 @@ const ACTIONS = {
         else await W.session.oscillate(W.pos);
     },
     prev: async () => { await gotoPosition(W.pos - 1); },
-    redo: async () => {
-        await releasePose();
-        W.pose = null;
-        W.assignment = [];
-        W.checks = {};
-        await ensureSession();
-        W.page = 'identify';
-        await gotoPosition(0, true);
-    },
+    redo: identifyAgain,
     'to-control': async () => {
         // before the watchdog stops: a session still running keeps it
         if (await fcIo.isArmed()) throw new Error(t('servoWizardArmed'));
         requireLogicConditions();
         // Back to the saved servo config first, then the final mixer in RAM
-        stopWatchdog();
-        const identical = await W.session.restore();
-        if (!identical) throw new Error(t('servoWizardRestoreMismatch', [t('servoWizardPart_servoConfig')]));
-        const final = planFinal();
-        W.lc = final.lc;
-        W.lcWrites = final.lcWrites;
-        if (W.lc.problems.length) throw new Error(problemText(W.lc.problems[0]));
-        W.mixer = final.mixer;
+        await endSession();
+        takeFinal();
         // Slots go into the run record before they are written (restored on resume and abort)
         W.lcTouched = [...new Set([...W.lcTouched, ...W.lcWrites.map((c) => c.index)])];
         // Motor rules: normally already as planned (saved with the provisional mixer); if not,
