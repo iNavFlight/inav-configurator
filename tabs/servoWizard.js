@@ -53,7 +53,7 @@ import {
     logicBeforeRun, logicRestoreWrites, finalServoConfigs, nextOpenPosition, reopenEmpty,
 } from './../js/servoWizardSession';
 import {
-    stepStates, smixLines, servoLines, logicLines, mixerSetLines, drivingServos, surfaceLabels,
+    stepStates, smixLines, servoLines, logicLines, mixerSetLines, drivingServos, surfaceLabels, withFreeNames,
     checkDeflections, problemSurfaces, leavePlan, leaveSequence, wizardPreview, mmixLines, directionsFor,
 } from './../js/servoWizardUi';
 import { createServoWizardViewer } from './../js/servoWizardViewer';
@@ -1441,7 +1441,10 @@ function updateModel() {
     $view.find('.servo-wizard-model-hint').text(modelHint());
     const st = modelState();
     if (W.viewer) {
-        W.viewer.show(W.build, st);
+        // skipped: of this run, so not yet on the pages before it
+        const skipped = ['build', 'reboot', 'safety'].includes(W.page) ? [] : W.skipped;
+        // the free channels by name on every page
+        W.viewer.show(W.build, { ...st, labels: withFreeNames(W.gen.surfaces.filter((s) => !skipped.includes(s.id)), st.labels) });
         // Control: lower and from behind, so up / down and left / right movements and their arrows show
         W.viewer.setDefaultDirection(W.page === 'control' ? CHECK_VIEW : null);
         return;

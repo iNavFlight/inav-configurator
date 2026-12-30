@@ -201,35 +201,60 @@ function shapeMesh(shape, material) {
 
 // ---------------------------------------------------------------- labels
 
-function defaultLabelTexture(text, color) {
+// Label canvas in pixels: as wide as the text with its margin, between the width of a servo
+// number and the widest label
+const LABEL_CANVAS = { height: 80, min: 160, max: 800, margin: 20 };
+const LABEL_FONT = 'bold 46px sans-serif';
+
+/*
+ * Text and canvas width of a label. A text too long for the widest label (a free channel may have
+ * any name) is cut and ends in "…". measure(text): its width in pixels.
+ */
+function labelLayout(text, measure) {
+    const { min, max, margin } = LABEL_CANVAS;
+    const room = max - 2 * margin;
+    const letters = [...text];
+    let shown = text;
+    while (letters.length && measure(shown) > room) {
+        letters.pop();
+        shown = `${letters.join('').trimEnd()}…`;
+    }
+    return { text: shown, width: Math.max(min, Math.ceil(measure(shown)) + 2 * margin) };
+}
+
+function defaultLabelTexture(fullText, color) {
     if (typeof document === 'undefined') return null;
     const canvas = document.createElement('canvas');
-    canvas.width = 160;
-    canvas.height = 80;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
+    ctx.font = LABEL_FONT;
+    const { text, width } = labelLayout(fullText, (s) => ctx.measureText(s).width);
+    // a new size clears the canvas and its settings, the font too
+    canvas.width = width;
+    canvas.height = LABEL_CANVAS.height;
+    const right = width - 4;
     ctx.fillStyle = color;
     ctx.strokeStyle = 'rgba(0,0,0,0.55)';
     ctx.lineWidth = 4;
     const r = 18;
     ctx.beginPath();
     ctx.moveTo(r + 4, 4);
-    ctx.arcTo(156, 4, 156, 76, r);
-    ctx.arcTo(156, 76, 4, 76, r);
+    ctx.arcTo(right, 4, right, 76, r);
+    ctx.arcTo(right, 76, 4, 76, r);
     ctx.arcTo(4, 76, 4, 4, r);
-    ctx.arcTo(4, 4, 156, 4, r);
+    ctx.arcTo(4, 4, right, 4, r);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 46px sans-serif';
+    ctx.font = LABEL_FONT;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 5;
     ctx.lineJoin = 'round';
     ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    ctx.strokeText(text, 80, 42);
-    ctx.fillText(text, 80, 42);
+    ctx.strokeText(text, width / 2, 42);
+    ctx.fillText(text, width / 2, 42);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
@@ -390,6 +415,9 @@ function createVehicleModel(description, opts = {}) {
     labelLayer.add(leaders);
     disposables.push(leaders.geometry);
 
+    const isFree = (part) => part.role === 'free';
+    let shown = { labels: true, names: true }; // names: the labels of the free channels
+    const labelShown = (entry) => (isFree(entry.part) ? shown.names : shown.labels);
     const removeLabel = (entry) => {
         if (!entry.label) return;
         labelLayer.remove(entry.label);
@@ -404,12 +432,14 @@ function createVehicleModel(description, opts = {}) {
         if (!tex) return;
         const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true,
             sizeAttenuation: false }));
-        sprite.scale.set(LABEL_SIZE * 2, LABEL_SIZE, 1);
+        entry.labelAspect = tex.image.width / tex.image.height;
+        sprite.scale.set(LABEL_SIZE * entry.labelAspect, LABEL_SIZE, 1);
         entry.anchor = v3(entry.part.labelAt || entry.part.rotor?.origin || [0, 0, 0]);
         sprite.position.copy(entry.anchor);
         sprite.renderOrder = 10;
         sprite.userData.partId = entry.part.id;
         sprite.name = `label:${entry.part.id}`;
+        sprite.visible = labelShown(entry);
         labelLayer.add(sprite);
         entry.label = sprite;
     };
@@ -434,6 +464,19 @@ function createVehicleModel(description, opts = {}) {
         return 2 * labelPixels * tanHalf / labelView.height;
     };
 
+    // Screen rectangles { x, y, w, h } of the free channels' servos
+    const freeSymbolRects = (camera, width, height) => description.parts.filter(isFree).map((p) => {
+        const [{ center, size }] = p.meshes;
+        const box = new THREE.Box2();
+        for (let i = 0; i < 8; i++) {
+            const corner = v3(center.map((c, k) => c + (i >> k & 1 ? 0.5 : -0.5) * size[k]));
+            const ndc = labelLayer.localToWorld(corner).project(camera);
+            box.expandByPoint(new THREE.Vector2((ndc.x + 1) / 2 * width, (1 - ndc.y) / 2 * height));
+        }
+        const c = box.getCenter(new THREE.Vector2()), s = box.getSize(new THREE.Vector2());
+        return { x: c.x, y: c.y, w: s.x, h: s.y };
+    });
+
     const api = {
         object: root,
         description,
@@ -456,7 +499,12 @@ function createVehicleModel(description, opts = {}) {
         resetDeflections() {
             parts.forEach((e) => { if (e.part.movable) { e.deflection = e.part.rest || 0; applyDeflection(e); } });
         },
-        setLabelsVisible(on) { labelLayer.visible = !!on; },
+        /** Labels on or off; names: those of the free channels, if other than the rest. */
+        setLabelsVisible(on, names = on) {
+            shown = { labels: !!on, names: !!names };
+            parts.forEach((e) => { if (e.label) e.label.visible = labelShown(e); });
+            labelLayer.visible = shown.labels || shown.names;
+        },
         /**
          * Size the labels to labelPixels on a canvas of width x height CSS pixels and move
          * overlapping ones apart, with a leader line to their part. Call after camera or
@@ -472,14 +520,19 @@ function createVehicleModel(description, opts = {}) {
             const items = [];
             const sy = labelScaleY();
             parts.forEach((e) => {
-                if (!e.label) return;
-                e.label.scale.set(2 * sy, sy, 1);
+                if (!e.label || !e.label.visible) return;
+                e.label.scale.set(e.labelAspect * sy, sy, 1);
                 const ndc = labelLayer.localToWorld(e.anchor.clone()).project(camera);
                 items.push({ e, id: e.part.id, ndc, ax: (ndc.x + 1) / 2 * width, ay: (1 - ndc.y) / 2 * height,
-                    w: 2 * labelPixels, h: labelPixels, behind: Math.abs(ndc.z) > 1 });
+                    w: e.labelAspect * labelPixels, h: labelPixels, behind: Math.abs(ndc.z) > 1 });
             });
             const visible = items.filter((i) => !i.behind);
-            declutterLabels(visible, width, height, 3);
+            // names of free channels are long: they, and labels on a free symbol, take the space left
+            const symbols = freeSymbolRects(camera, width, height);
+            declutterLabels(visible.filter((i) => !isFree(i.e.part)), width, height, 3);
+            const moves = (i) => isFree(i.e.part) || symbols.some((s) => overlap(i, s, 0));
+            const kept = visible.filter((i) => !moves(i));
+            placeLabels(visible.filter(moves), [...kept, ...symbols], width, height, 3);
             const toLocal = (x, y, z) => labelLayer.worldToLocal(new THREE.Vector3(x / width * 2 - 1, 1 - y / height * 2, z).unproject(camera));
             const lines = [];
             items.forEach((it) => {
@@ -507,19 +560,25 @@ function createVehicleModel(description, opts = {}) {
             return true;
         },
         getLabel(id) { const e = parts.get(id); return e ? e.labelText : undefined; },
-        /** Part id at normalised device coordinates (-1..1), or null (nothing or airframe). */
-        pick(ndc, camera) {
+        /**
+         * Part id at normalised device coordinates (-1..1), or null (nothing or airframe). Labels of
+         * parts that are not pickable(id) let the click through to what they cover.
+         */
+        pick(ndc, camera, pickable = () => true) {
             const raycaster = new THREE.Raycaster();
             raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
             root.updateMatrixWorld(true);
             const targets = pickables.concat(labelLayer.visible ? labelLayer.children : []);
-            const hits = raycaster.intersectObjects(targets, false).filter((h) => isVisible(h.object));
-            return hits.length ? (hits[0].object.userData.partId ?? null) : null;
+            const hits = raycaster.intersectObjects(targets, false).filter((h) => isVisible(h.object)
+                && (!h.object.isSprite || pickable(h.object.userData.partId)));
+            // labels are drawn on top of everything, so a label is what was clicked, not a part in front of it
+            const hit = hits.find((h) => h.object.isSprite) || hits[0];
+            return hit ? (hit.object.userData.partId ?? null) : null;
         },
         /** Part id under a mouse position on the canvas element, or null. */
-        pickAt(clientX, clientY, camera, element) {
+        pickAt(clientX, clientY, camera, element, pickable) {
             const r = element.getBoundingClientRect();
-            return api.pick({ x: ((clientX - r.left) / r.width) * 2 - 1, y: -((clientY - r.top) / r.height) * 2 + 1 }, camera);
+            return api.pick({ x: ((clientX - r.left) / r.width) * 2 - 1, y: -((clientY - r.top) / r.height) * 2 + 1 }, camera, pickable);
         },
         /** Bounding sphere of the model (without labels). */
         bounds() {
@@ -538,7 +597,7 @@ function createVehicleModel(description, opts = {}) {
                 const step = Math.max(1, Math.floor(a.count / 400));
                 for (let i = 0; i < a.count; i += step) pts.push(tmp.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld).clone());
             });
-            if (labelLayer.visible) parts.forEach((e) => { if (e.label) pts.push(labelLayer.localToWorld(e.anchor.clone())); });
+            if (labelLayer.visible) parts.forEach((e) => { if (e.label && e.label.visible) pts.push(labelLayer.localToWorld(e.anchor.clone())); });
             const center = new THREE.Box3().setFromPoints(pts).getCenter(new THREE.Vector3());
             const dir = v3(direction).normalize();
             // camera basis: looks along -dir, up as close to +y as possible
@@ -811,6 +870,38 @@ function pushApart(a, b, order, pad) {
     return true;
 }
 
+// Rectangles { x, y, w, h } (centre, size) closer than pad
+const overlap = (a, b, pad) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + pad && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + pad;
+
+/*
+ * Put labels, the widest first, on the spot nearest to their anchor that touches none of the
+ * `taken` rectangles ({ x, y, w, h }) and no label placed before; sets x, y. That spot is on the
+ * anchor or against the edge of a rectangle or of the view. Without a free spot: on the anchor.
+ */
+function placeLabels(items, taken, width, height, pad) {
+    const placed = [...taken];
+    [...items].sort((a, b) => b.w - a.w).forEach((it) => {
+        const spots = (axis, side, length) => {
+            const min = it[side] / 2, max = Math.max(min, length - min);
+            const edges = placed.flatMap((r) => [-1, 1].map((s) => r[axis] + s * ((r[side] + it[side]) / 2 + pad)));
+            return [Math.min(Math.max(it[`a${axis}`], min), max), ...edges.filter((v) => v >= min && v <= max)];
+        };
+        const xs = spots('x', 'w', width), ys = spots('y', 'h', height);
+        [it.x, it.y] = [xs[0], ys[0]];
+        let best = Infinity;
+        for (const x of xs) {
+            for (const y of ys) {
+                const d = Math.hypot(x - it.ax, y - it.ay);
+                // 0.01: a label against an edge does not overlap it
+                if (d >= best || placed.some((r) => overlap(r, { ...it, x, y }, pad - 0.01))) continue;
+                best = d;
+                [it.x, it.y] = [x, y];
+            }
+        }
+        placed.push(it);
+    });
+}
+
 function isVisible(obj) {
     for (let o = obj; o; o = o.parent) if (!o.visible) return false;
     return true;
@@ -836,4 +927,4 @@ function addDefaultLights(scene) {
     return [hemi, key, fill];
 }
 
-export { createVehicleModel, addDefaultLights, declutterLabels, stepTowards, EASE_MS };
+export { createVehicleModel, addDefaultLights, declutterLabels, placeLabels, labelLayout, stepTowards, EASE_MS };

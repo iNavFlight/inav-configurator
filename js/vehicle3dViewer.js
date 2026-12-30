@@ -157,7 +157,7 @@ function createVehicleViewer(container, opts = {}) {
     // The pickable part under the mouse, or null
     function partAt(e) {
         if (!model) return null;
-        const id = model.pickAt(e.clientX, e.clientY, camera, canvas);
+        const id = model.pickAt(e.clientX, e.clientY, camera, canvas, opts.pickable);
         return id && (!opts.pickable || opts.pickable(id)) ? id : null;
     }
 
@@ -196,7 +196,8 @@ function createVehicleViewer(container, opts = {}) {
     function applyState() {
         if (!model) return;
         applyLabels(state.labels);
-        model.setLabelsVisible(view !== 'rear');
+        // from behind only the names of the free channels: their place does not tell them apart
+        model.setLabelsVisible(view !== 'rear', true);
         // animate: the surfaces move to their new deflection (tick) and stay; else they jump there
         if (!state.animate) {
             model.resetDeflections();
@@ -241,7 +242,7 @@ function createVehicleViewer(container, opts = {}) {
         // Camera direction: 'default' (the model's own view) or 'top' / 'side' / 'front' / 'rear'
         setView(name) {
             view = name || 'default';
-            if (model) model.setLabelsVisible(view !== 'rear');
+            if (model) model.setLabelsVisible(view !== 'rear', true);
             frame();
         },
         /** Direction [x, y, z] the 'default' view uses (null: the model's own); reframes if shown. */

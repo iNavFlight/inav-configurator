@@ -7,7 +7,7 @@
  * FC and the FC's own mixer rules, or the servo wizard build while the FC has
  * exactly the rules the wizard wrote. No numbers on the surfaces: the tab shows
  * the attitude, the numbers belong to the mixer tab. For the same reason no free
- * channels, which only their numbers tell apart.
+ * channels, which only their labels tell apart.
  *
  *   const avatar = createStatusAvatar({ preset, servoRules, motorRules, wizard, reversed }, size);
  *   if (!avatar) -> keep the glTF model

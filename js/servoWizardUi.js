@@ -133,6 +133,19 @@ function surfaceLabels(surfaces, assignment, firstServo = 1) {
     return out;
 }
 
+/*
+ * Labels of the 3D model: a free channel shows the name the pilot typed, after its servo number
+ * once that is known ("3: tow release"). The other surfaces are told apart by their place.
+ * labels: { surfaceId: servo number text|null }; returns a copy.
+ */
+function withFreeNames(surfaces, labels) {
+    const out = { ...labels };
+    surfaces.filter((s) => s.role === 'free' && s.name).forEach((s) => {
+        out[s.id] = labels[s.id] ? `${labels[s.id]}: ${s.name}` : s.name;
+    });
+    return out;
+}
+
 // Deflection of every surface for a control check (expected: { id: +1|-1 }), scaled for the model
 function checkDeflections(surfaces, expected, amount = 0.7) {
     const out = {};
@@ -178,6 +191,7 @@ const plainRule = (r) => (typeof r.getTarget === 'function'
  *   presetFor:    build -> preset id the wizard records
  * Returns { build, labels: { surfaceId: text|null } for every surface } or null.
  * Labels: "S<servo>" from result.servos; results saved before that field hold pad labels.
+ * Free channels with their name (withFreeNames).
  */
 function wizardPreview({ entry, appliedPreset, rules, presetFor }) {
     if (!entry || !entry.result || !entry.build || !Array.isArray(entry.result.rules)) return null;
@@ -196,7 +210,8 @@ function wizardPreview({ entry, appliedPreset, rules, presetFor }) {
         const servo = entry.result.servos && entry.result.servos[s.id];
         labels[s.id] = servo !== undefined ? `S${servo}` : ((entry.result.labels || {})[s.id] || null);
     });
-    return { build, labels };
+    // without a servo: left out of the run, no name either
+    return { build, labels: withFreeNames(surfaces.filter((s) => labels[s.id]), labels) };
 }
 
 /*
@@ -239,6 +254,6 @@ async function leaveSequence({ connected, hold, begin, waitIdle, undo, end, done
 
 export {
     stepStates, smixLines, servoLines, logicLines, mixerSetLines, drivingServos,
-    surfaceLabels, checkDeflections, problemSurfaces, leavePlan, leaveSequence, wizardPreview,
+    surfaceLabels, withFreeNames, checkDeflections, problemSurfaces, leavePlan, leaveSequence, wizardPreview,
     mmixLines, DIRECTIONS, directionsFor,
 };
