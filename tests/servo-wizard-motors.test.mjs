@@ -240,6 +240,38 @@ describe('airplane: two wing motors by their side', () => {
         assert.deepEqual(planMotorRules(swapped, [rule(1, 0, 0, 0)]).rules.map((r) => r.yaw), [-0.3, 0.3]);
     });
 
+    // two rules that do not steer both ways (no yaw, one motor only, the same sign): the FC does not
+    // say which motor is on which side, so the order of the step never turns them into a yaw
+    test('rules whose sides are not known stay as they are: neither an order found nor "Keep order and rotation" makes up a yaw', () => {
+        const unknown = [[0, 0], [0.3, 0], [0, -0.3], [0.3, 0.3], [-0.25, -0.3]].map(([a, b]) => [rule(1, 0, 0, a), rule(1, 0, 0, b)]);
+        for (const fc of unknown) {
+            for (const order of [undefined, ['L', 'R'], ['R', 'L']]) {
+                for (const diffThrust of [null, 0, 30]) {
+                    for (const sign of [1, -1]) {
+                        // Keep: the run starts from the wiring on the FC (startBuildRun), the step finds nothing
+                        const kept = withFcWiring(airplane({ drive: 'twin', motorOrder: order, diffThrust }), { vtolLayout: null, hover: [], rules: fc, sign });
+                        const found = withMotorResult(airplane({ drive: 'twin', diffThrust }), (order ?? ['L', 'R']).map((id) => ({ id, spin: 'cw' })));
+                        for (const b of [kept, found]) {
+                            assert.deepEqual(planMotorRules(b, fc, sign), { rules: fc, write: false, slots: 0 }, JSON.stringify({ fc, order, diffThrust, sign }));
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    test('a VTOL does not take this way: its motor rules come from the layout in both profiles (js/vtolWrite.js)', () => {
+        const unknown = [rule(1, 0, 0, 0.3), rule(1, 0, 0, 0)];
+        for (const layout of Object.keys(PRESET_OF)) {
+            const b = normalizeBuild({ ...vtolBuild(layout), drive: 'twin', motorOrder: ['R', 'L'] });
+            assert.deepEqual([b.drive, b.motorOrder, motorRulesFor(b)], ['none', undefined, null], layout);
+            assert.deepEqual(planMotorRules(b, unknown), { rules: unknown, write: false, slots: 0 }, layout);
+            assert.deepEqual(generateBuild(b).vtol.profiles.map((p) => p.motorRules), generateBuild(vtolBuild(layout)).vtol.profiles.map((p) => p.motorRules), layout);
+        }
+        // the page asks planMotorRules only for an airplane
+        assert.match(read('tabs/servoWizard.js'), /function motorPlanFor\(build\) \{\n[^\n]*\n\s*if \(build\.vtol\) return [^\n]*\n\s*const plan = planMotorRules\(/);
+    });
+
     test('one motor: the spin is kept and drawn, the rule does not change', () => {
         const b = withMotorResult(startBuild(null, 8), [{ id: 'M', spin: 'ccw' }]);
         assert.deepEqual(b.motorSpin, { M: 'ccw' });
