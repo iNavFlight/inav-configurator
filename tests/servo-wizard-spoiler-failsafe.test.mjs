@@ -559,12 +559,14 @@ describe('who reads the conditions and the rules', () => {
     });
 
     test('loading the state: any failed read before or at the modes leaves them unknown, not as they were', async () => {
-        const load = async (failing) => {
-            const W = { modeRanges: [{ channel: 9 }], otherRules: [{ target: 9 }] };        // of the load before
+        let profileOf;
+        const load = async (failing, backup = null) => {
+            const W = { modeRanges: [{ channel: 9 }], otherRules: [{ target: 9 }], backup }; // of the load before
+            profileOf = () => W.mixerProfile;
             const FC = { isMotorOutputEnabled: () => true, SERVO_RULES: { getInactive: () => [{ target: 3 }] }, generateAuxConfig: () => {},
                 MODE_RANGES: [{ range: { start: 900, end: 1300 }, auxChannelIndex: 3, id: 12 }, { range: { start: 900, end: 900 }, auxChannelIndex: 0, id: 0 }],
                 AUX_CONFIG: ['MANUAL'], AUX_CONFIG_IDS: [12] };
-            const env = { W, FC, MSPCodes: new Proxy({}, { get: (_, code) => code }), mspCall: async (code) => { if (code === failing) throw new Error(code); },
+            const env = { W, FC, fcIo: { mixerProfile: async () => 1 }, MSPCodes: new Proxy({}, { get: (_, code) => code }), mspCall: async (code) => { if (code === failing) throw new Error(code); },
                 plainRule: (r) => r, takeMotorMixer: () => {}, loadLogicConditions: async () => {}, withTimeout: (p) => p,
                 mspHelper: { getSetting: async () => null }, MSP_TIMEOUT_MS: 1, SERVO_PROTOCOL_SBUS: [], isVtol: () => false, manualMode: {} };
             const error = await page(['loadState'], env).loadState().then(() => null, (e) => e.message);
@@ -573,6 +575,9 @@ describe('who reads the conditions and the rules', () => {
         assert.deepEqual(await load(null), [null, [{ channel: 8, permanentId: 12, name: 'MANUAL' }], [{ target: 3 }]]);
         for (const code of ['MSP2_INAV_MIXER', 'MSP2_INAV_SERVO_MIXER']) assert.deepEqual(await load(code), [code, null, []]);
         assert.deepEqual(await load('MSP_MODE_RANGES'), [null, null, [{ target: 3 }]]);
+        assert.equal(profileOf(), 1, 'the build is for the active mixer profile');
+        await load(null, {});
+        assert.equal(profileOf(), undefined, 'a run that goes on keeps its own');
     });
 
     test('final mixer: the other profile\'s rules count unless they move the servos identified as spoilers', () => {

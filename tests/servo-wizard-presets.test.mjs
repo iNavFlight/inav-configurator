@@ -202,7 +202,7 @@ describe('single aileron servo and fin without rudder', () => {
 
     test('all direction and role texts exist in English and German', () => {
         const keys = [...new Set(Object.values(DIRECTIONS).flat().map((d) => d[1]))];
-        keys.push('servoWizardRole_elevon', 'servoWizardRole_aileronBoth', 'servoWizardPart_motorRules', 'servoWizardControlTwin',
+        keys.push('servoWizardRole_elevon', 'servoWizardRole_aileronBoth', 'servoWizardPart_motorRules', 'servoWizardControlTwin', 'servoWizardDiffThrustOtherProfile', 'servoWizardProblem_MOTOR_RULES_UNKNOWN', 'servoWizardContinueRefused', 'servoWizardOtherMixerProfile', 'servoWizardNoAirplaneProfile', 'servoWizardMotorShared', 'servoWizardControlTwinOneWay', 'servoWizardMotorSidesKept', 'servoWizardMotorRulesLeftYaw',
             'servoWizardDriveTwin', 'servoWizardDriveTwinTractor', 'servoWizardDrivePusher', 'servoWizardDriveNose',
             'servoWizardProblem_NO_AIRFRAME_PRESET');
         for (const k of keys) {

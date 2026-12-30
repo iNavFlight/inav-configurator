@@ -27,7 +27,7 @@ import {
 import { SPIN } from './../js/vtolMixer.js';
 import { isTailsitter } from './../js/servoWizardGenerator.js';
 import {
-    W, t, fcIo, render, button, helpButton, redoButton, toggleRow, noteP, warningP, errorP, problemText, saveBuild, saveRun, generateForFc, motorPlanFor, endSession, startWatchdog,
+    W, t, fcIo, render, button, helpButton, redoButton, toggleRow, noteP, warningP, errorP, problemText, saveBuild, saveRun, generateForFc, motorPlanFor, otherMotors, endSession, startWatchdog,
 } from './servoWizard.js';
 
 const S = {
@@ -61,10 +61,12 @@ function nameOf(id) {
     return t('servoWizardVtolMotorName', [motorOrderOf(W.build).indexOf(id) + 1, placeOf(id)]);
 }
 
-// An airplane only with a motor rule per motor to find: three or more twin rules keep their order
+// An airplane only with a motor rule per motor to find: three or more twin rules keep their order.
+// None with motors in the other mixer profile: the step would twitch its lift motors, and sides the
+// other way round would change motor rules the wizard keeps then (motorBuild)
 function hasMotorStep() {
     const motors = W.build ? wizardMotors(W.build) : [];
-    return motors.length > 0 && (!!W.build.vtol || motorPlanFor(W.build).rules.length === motors.length);
+    return motors.length > 0 && (!!W.build.vtol || (!otherMotors() && motorPlanFor(W.build).rules.length === motors.length));
 }
 
 /* ---------------- twitch ---------------- */
@@ -342,12 +344,7 @@ const MOTOR_ACTIONS = {
     'motors-stop': async () => emergencyStop(),
 };
 
-// The step of this run found the motors; an order kept from an earlier run is no measurement
-const sidesFound = () => S.result === 'measured';
-// A new run: the step has not been entered (resetRun)
-const forgetMotorStep = () => Object.assign(S, { phase: null, result: null });
-
 export {
-    hasMotorStep, toMotors, enterMotors, contentMotors, summaryMotors, motorLabels, motorModelState, motorDirection, pickMotor, sidesFound, forgetMotorStep,
+    hasMotorStep, toMotors, enterMotors, contentMotors, summaryMotors, motorLabels, motorModelState, motorDirection, pickMotor,
     stopMotorStep, cleanupMotorStep, bindMotors, MOTOR_ACTIONS,
 };

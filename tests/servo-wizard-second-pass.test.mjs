@@ -62,7 +62,7 @@ function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key =
         writeServoRule: async (slot, { target, input, rate, speed, condition }) => {
             fc.rules[slot] = { target, input, rate: fc.skewRule-- > 0 ? rate + 1 : rate, speed, condition };
         },
-        putServoRules: (r) => { fc.rules = r; }, motorPlanFor: () => ({ write: false }), ControlPose: function Pose() {},
+        requireRunProfile: noop, putServoRules: (r) => { fc.rules = r; }, motorPlanFor: () => ({ write: false }), ControlPose: function Pose() {},
         servoOutputs: (n) => ({ positions: Array.from({ length: n }, (_, p) => ({ label: `S${p + 1}` })) }),
         saveToEeprom: async () => {
             if (fc.refuses) throw new Error('refused');

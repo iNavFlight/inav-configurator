@@ -502,7 +502,7 @@ function preflight({ platformType, rules, otherRules, servoConfig, pwmOutput, si
     if (isLeftover(servoConfig || [])) {
         problems.push({ code: 'LEFTOVER', severity: 'error' });
     }
-    const gap = motorSlotGap(motorSlots || []);
+    const gap = motorSlotGap(motorSlots);
     if (gap) problems.push({ code: 'MOTOR_SLOT_GAP', severity: 'error', count: gap.empty, limit: gap.used });
     return problems;
 }
@@ -716,7 +716,7 @@ function safetyNote(provisionalSaved) {
  */
 function makeBackup(fc) {
     return {
-        version: 1,
+        version: 2, // 1: before a mixer with an unused motor slot before a used one was refused (hasMotorSlots)
         date: new Date().toISOString(),
         mixer: { ...fc.mixer },
         servoRules: fc.servoRules.map((r) => ({ ...r })),
@@ -726,6 +726,10 @@ function makeBackup(fc) {
         motorRules: (fc.motorRules || []).map((r) => ({ ...r })),
     };
 }
+
+// Whether the backup's motor rules are known to be the slots 0, 1, 2 ... of the mixer. An older one
+// can be from a mixer with a gap, which the rules read from the FC do not show (motorSlotGap).
+const hasMotorSlots = (backup) => backup.version >= 2;
 
 /*
  * Has the FC booted since the provisional mixer was saved? The servo outputs only
@@ -792,7 +796,7 @@ function motorSlotGap(slots) {
 }
 
 export {
-    freesMotorOutputs, motorMixerSlots, motorSlotGap,
+    freesMotorOutputs, motorMixerSlots, motorSlotGap, hasMotorSlots,
     ServoWizardSession, needsProvisionalMixer, isProvisionalMixer, makeBackup, resumePlan, isLeftover,
     driveTarget, servoRange, preflight, restoreMismatches, mspResult, closePlan, safetyNote, DRIVE_OFFSET_US, DRIVE_OFFSETS_US,
     oscillateTarget, OSCILLATE_PERIOD_MS, poseTargets, ControlPose,

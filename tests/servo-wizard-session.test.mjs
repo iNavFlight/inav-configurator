@@ -136,7 +136,7 @@ describe('provisional mixer and reboot', () => {
         fc.servoConfig[0].rate = 5;
         assert.equal(b.servoRules[0].rate, 100);
         assert.equal(b.servoConfig[0].rate, 100);
-        assert.equal(b.version, 1);
+        assert.equal(b.version, 2);
     });
 });
 

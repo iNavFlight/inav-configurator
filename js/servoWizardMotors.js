@@ -52,8 +52,9 @@ function motorOrderOf(build) {
  *       hover profile, rules: used motor rules of the active profile, sign: -1 with
  *       motor_direction_inverted, which turns the yaw mix round }
  * VTOL: the order wiredMotors() reads from the hover rules if the FC carries this layout, else the
- * layout order. Two wing motors: by the yaw sign of rule 1 (left yaws positive, times sign); both
- * without yaw (differential thrust 0 %) say nothing against the order found before; else left, right.
+ * layout order. Two wing motors: by the yaw sign of rule 1 (left yaws positive, times sign) if their
+ * yaws tell the sides, else none: an order with unknown sides is only the motor step's of this run
+ * (planMotorRules gives them its sides).
  * Spins stay: their sign on the FC depends on motor_direction_inverted too.
  */
 function withFcWiring(build, fc) {
@@ -67,9 +68,7 @@ function withFcWiring(build, fc) {
     }
     const { motorOrder, ...rest } = b;
     const [first, second] = fc.rules;
-    const two = isTwin(b.drive) && fc.rules.length === 2;
-    if (two && first.yaw === 0 && second.yaw === 0) return b;
-    const twin = two && first.yaw * second.yaw < 0;
+    const twin = isTwin(b.drive) && fc.rules.length === 2 && first.yaw * second.yaw < 0;
     return normalizeBuild(twin ? { ...rest, motorOrder: first.yaw * (fc.sign ?? 1) > 0 ? ['L', 'R'] : ['R', 'L'] } : rest);
 }
 

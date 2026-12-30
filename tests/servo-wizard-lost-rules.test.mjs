@@ -79,6 +79,7 @@ describe('the Apply page names them', () => {
         W: { mixer: { compensation: { kept: [], dropped: [], lost: [], ...compensation } }, lostRules },
         FC: { getServoMixInputName: (i) => ({ [RC5]: 'RC Channel 5', [RC12]: 'RC Channel 12', [MAX]: 'Fixed Value' })[i] },
         t: (k, a = []) => `[${[k, ...a].join('|')}]`, noteP: (x) => `<note>${x}</note>`, warningP: (x) => `<warn>${x}</warn>`,
+        lostMotorsNote: () => '', twinWarning: () => '', abortButton: () => '', button: () => '', cliBlock: () => '', mixerSetLines: () => [], presetFor: () => 0, WIZARD_HAS_FLAPS: false,
     })();
 
     test('one line with servo, input, weight and condition; no line without such rules', () => {

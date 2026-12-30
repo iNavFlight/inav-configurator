@@ -8446,8 +8446,26 @@
     "servoWizardMotorRulesRewrite": {
         "message": "The wizard rewrites the motor rules: one per motor, the yaw weight from the differential thrust."
     },
+    "servoWizardMotorRulesLost": {
+        "message": "Roll and pitch weights go, and yaw too unless the build has two wing motors: the wizard changes or removes these motor rules, they do not fit the chosen drive (before: $1)."
+    },
+    "servoWizardMotorSidesKept": {
+        "message": "Both motors keep their outputs and their sides."
+    },
+    "servoWizardMotorRulesLeft": {
+        "message": "The build has no motor, but the motor rules stay on the flight controller: the throttle keeps driving these motor outputs."
+    },
+    "servoWizardMotorRulesLeftYaw": {
+        "message": "The build has no motor, but the motor rules stay on the flight controller: the throttle and the rudder keep driving these motor outputs."
+    },
+    "servoWizardMotorShared": {
+        "message": "In airplane mode the throttle drives motor output $1, which is also a motor in the other mixer profile. On a tilt-rotor that is right, otherwise check the motor rules."
+    },
     "servoWizardControlTwin": {
-        "message": "Differential thrust cannot be checked here: the motors only run under power when armed. Check it on the bench with the propellers removed: armed, yaw right must speed up the left motor."
+        "message": "Differential thrust cannot be checked here: the motors only run under power when armed. Check it on the bench with the propellers removed: armed, yaw right must speed up the left motor (motor $1)."
+    },
+    "servoWizardControlTwinOneWay": {
+        "message": "The motor rules have yaw weights, but not in both directions. Check on the bench with the propellers removed what the rudder does to the motors."
     },
     "servoWizardApplyMotors": {
         "message": "The motor mixer is saved with $1 motor(s)."
@@ -8496,6 +8514,9 @@
     },
     "servoWizardDiffThrustLocked": {
         "message": "The slider is locked because the wizard does not know which motor is on which side. Enter the yaw values in the Mixer tab first, one for the left and one for the right motor: opposite signs, with normal motor direction positive for the left motor, and choose Save and Reboot. Then open the wizard again: it takes the sides from them."
+    },
+    "servoWizardDiffThrustOtherProfile": {
+        "message": "The slider is locked because the other mixer profile has motors too: the wizard leaves the motor rules as they are. Set the yaw values in the Mixer tab."
     },
     "servoWizardResult": {
         "message": "Result"
@@ -8974,6 +8995,9 @@
     "servoWizardStopped": {
         "message": "Stopped. The mixer from before the run is not restored yet, because the reboot for it needs your confirmation. Restore it now, or continue the run?"
     },
+    "servoWizardContinueOverwrites": {
+        "message": "Continuing this run overwrites any change made to the mixer since the run began, also in the Mixer tab."
+    },
     "servoWizardResume": {
         "message": "Continue"
     },
@@ -8982,6 +9006,15 @@
     },
     "servoWizardProblem_MOTOR_SLOT_GAP": {
         "message": "Motor mixer: slot $1 (mmix $1) is empty, but slot $2 behind it is in use. The wizard cannot keep such a gap, so it changes nothing. To close the gap, first remove all propellers: a filled slot can add motor outputs, and a servo output can then become a motor output. In the CLI, fill every empty slot before slot $2 with a placeholder (mmix $1 -1 0 0 0), save and check all motor and servo outputs."
+    },
+    "servoWizardProblem_MOTOR_PLACEHOLDERS": {
+        "message": "The motor mixer has placeholders (throttle below 0), and its other motor rules do not fit the chosen drive. The wizard cannot know which motor belongs to which slot, so it changes nothing. Remove all propellers, then set the motor rules in the CLI (mmix): throttle 1 for each motor of this airplane on its own slot, -1 for every other motor, roll and pitch 0. Enter save at the end."
+    },
+    "servoWizardProblem_OTHER_PROFILE_MOTORS": {
+        "message": "The motor rules do not fit the chosen drive, and the wizard does not change them while the other mixer profile has motors too, as on a VTOL. Remove the propellers and set up the motors of this profile in the Mixer tab or in the CLI (mmix), then open the wizard again."
+    },
+    "servoWizardProblem_MOTOR_RULES_UNKNOWN": {
+        "message": "The motor rules could not be read from the flight controller. Close the wizard and open it again."
     },
     "servoWizardProblem_PWM_OUTPUT_DISABLED": {
         "message": "PWM output is off (feature PWM_OUTPUT_ENABLE): the flight controller holds the motor and servo outputs low and no servo moves. Switch it on here; the wizard saves it with the provisional mixer and reboots."
@@ -8994,6 +9027,18 @@
     },
     "servoWizardMotorOutputsFreed": {
         "message": "After this reboot there can be fewer motor outputs, and an output that drove a motor before can become a servo output. An ESC still connected there can get about half throttle. First unplug the ESCs of all motors this mixer no longer uses and remove the propellers."
+    },
+    "servoWizardMotorSlotsCheck": {
+        "message": "The backup of this run is from an earlier version of the wizard, and it does not tell whether there were empty motor slots. After restoring, check in the CLI (mmix) that every motor is on its slot, before you fit the propellers."
+    },
+    "servoWizardContinueRefused": {
+        "message": "This run cannot go on, only \"Abort and restore\" is left. $1"
+    },
+    "servoWizardOtherMixerProfile": {
+        "message": "Another mixer profile is active, so nothing was written. Switch back to mixer profile $1 of this run and try again."
+    },
+    "servoWizardNoAirplaneProfile": {
+        "message": "The active mixer profile is not saved as an airplane, so it cannot be the one of this run, and nothing was written. Switch back to the mixer profile of this run and try again."
     },
     "servoWizardOutputRefused": {
         "message": "The flight controller did not take the change of PWM output (feature PWM_OUTPUT_ENABLE). Nothing was saved; try again."
@@ -9104,7 +9149,7 @@
         "message": "Rear"
     },
     "servoWizardRebootMissing": {
-        "message": "The flight controller has not been rebooted since the provisional mixer was saved, or that mixer is no longer on it. The servo outputs are only set up at boot, so write the mixer and reboot first."
+        "message": "The provisional mixer of this run is not active on the flight controller yet. The servo outputs are only set up at boot, so write the mixer and reboot first."
     },
     "servoWizardViewHint": {
         "message": "Drag to turn, wheel to zoom, double-click resets the view."

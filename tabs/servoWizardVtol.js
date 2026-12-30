@@ -160,7 +160,7 @@ function vtolPreflight(state) {
 function slotGaps() {
     const active = FC.CONFIG.mixer_profile === 1 ? 1 : 0;
     return [W.ownMotorRules, W.otherMotorRules].flatMap((slots, i) => {
-        const gap = motorSlotGap(slots || []);
+        const gap = motorSlotGap(slots);
         const profile = i ? 1 - active : active;
         return gap ? [{ code: 'MOTOR_SLOT_GAP', text: `${profileName(profile)}: ${t('servoWizardProblem_MOTOR_SLOT_GAP', [gap.empty, gap.used])}` }] : [];
     });
@@ -288,8 +288,9 @@ const contentReboot = () => (W.backup ? warningP(t('servoWizardVtolContinued')) 
 async function writeFailed(e) {
     const text = reasonText(e);
     if (e.restored) {
-        // the reboot that follows gives the backup's outputs back: an ESC on a former motor output says so
-        const freed = vtolAbortFrees();
+        // the reboot that follows gives the backup's outputs back: an ESC on an output that drives a
+        // motor since the last boot, and no more after it, says so; without its backup nothing was written
+        const freed = W.backup?.profiles ? motorsFreed([], backupOutputs()) : null;
         endRun();
         GUI.log(t('servoWizardVtolNotWritten', [text]));
         await dialog.alert(t('servoWizardVtolNotWritten', [text]) + (freed ? ` ${freedText(freed)}` : ''));
@@ -640,9 +641,10 @@ async function restoreServos() {
 
 // Only offered once the provisional mixer and its backup are saved
 async function abort() {
-    // asked: the page before was the one that asks for the propellers (abortAsks)
+    // "Propellers removed" counts for this try only, and only from the page that asks for it (abortAsks)
     const asked = W.page === 'interrupted';
-    if (!asked) W.safety.prop = false; // ticked for something else, also if the stop below fails
+    const confirmed = !!W.safety.prop;
+    W.safety.prop = false;
     // First of all: cut off anywhere from here, the next connection asks (resumePlan; as 'safety' it
     // would open that box as if the run went on) and "continue" starts with the provisional mixer.
     // A store that cannot write must not hold up the stop: the run record of the earlier phase stays then.
@@ -660,7 +662,7 @@ async function abort() {
     }
     // The tilt servos are free now. A reboot that gives a motor output to a servo waits for
     // "Propellers removed", ticked on that page; stopping never waits
-    const asks = abortAsks(asked);
+    const asks = abortAsks(asked, confirmed);
     if (asks) {
         W.stopped = true;
         W.page = 'interrupted';

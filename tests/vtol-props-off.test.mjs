@@ -39,10 +39,10 @@ function run({ layout, fc, motors, backup = null, saved = false, resumed = false
         endSession: async () => {}, restoreServos: async () => log.push('tilt servos free'), vtolTask: (fn) => fn({}), reasonText: (e) => e.message,
         restoreVtol: async () => log.push('restored'), writeProvisionalVtol: async () => log.push('written'), markBoot: async () => {},
         endRun: () => log.push('ended'), hideView: () => {}, GUI: { log: () => {} }, rebootFc: () => log.push('reboot'),
-        dialog: { alert: async (text) => log.push(text) },
+        dialog: { alert: async (text) => log.push(text) }, lostMotorsNote: () => '', motorPlanFor: () => ({ write: false }),
     };
-    for (const s of ['function motorPads(', 'function motorsFreed(', 'function rebootHtml(', 'function abortFrees(', 'function abortAsks(', 'function toReboot(']) env[name(s)] = cutLoose(wizard, s, env);
-    for (const s of ['const motorCount = ', 'const freedText = ', 'const rebootFrees = ', 'const rebootAsks = ', 'const provisionalReady = ', 'const propRow = ']) env[name(s)] = cutLoose(wizard, s, env, ';\n');
+    for (const s of ['function motorPads(', 'function motorsFreed(', 'function rebootHtml(', 'function abortFrees(', 'function toReboot(']) env[name(s)] = cutLoose(wizard, s, env);
+    for (const s of ['const motorCount = ', 'const abortAsks = ', 'const freedText = ', 'const rebootFrees = ', 'const rebootAsks = ', 'const provisionalReady = ', 'const propRow = ']) env[name(s)] = cutLoose(wizard, s, env, ';\n');
     for (const s of ['function provisionalProfiles(', 'function vtolRebootFrees(', 'function vtolAbortFrees(', 'function slotGaps(', 'async function abort(', 'async function writeProvisional(', 'async function writeFailed(']) env[name(s)] = cutLoose(page, s, env);
     for (const s of ['const outputsOf = ', 'const backupOutputs = ', 'const provisionalOutputs = ']) env[name(s)] = cutLoose(page, s, env, ';\n');
     env.VTOL_ACTIONS = cutLoose(page, 'const VTOL_ACTIONS = ', env, '\n};');
@@ -131,6 +131,16 @@ describe('"Abort and restore"', () => {
         assert.deepEqual(log, ['ended', `[servoWizardVtolNotWritten|x] ${pads('S4')}`, 'reboot']);
     });
 
+    test('a first write that failed and was restored: the FC never booted with the build\'s motors, nothing to say', async () => {
+        const { log, env } = run({ layout: 'tiltQuad', fc: [TRI, EMPTY], motors: 3, backup: backupOf(TRI, EMPTY), saved: true, at: 'reboot' });
+        await env.writeFailed(Object.assign(new Error('x'), { restored: true }));
+        assert.deepEqual(log, ['ended', '[servoWizardVtolNotWritten|x]', 'reboot']);
+        // failed before its backup of the profiles: nothing written, nothing to say
+        const early = run({ layout: 'tiltQuad', fc: [TRI, EMPTY], motors: 4, backup: { servoConfig: [] }, at: 'reboot' });
+        await early.env.writeFailed(Object.assign(new Error('x'), { restored: true }));
+        assert.deepEqual(early.log, ['ended', '[servoWizardVtolNotWritten|x]', 'reboot']);
+    });
+
     test('a backup that does not tell its motors: asked', () => {
         const { env } = run({ layout: 'tiltQuad', fc: provisional('tiltQuad'), motors: 4, backup: { servoConfig: [] }, saved: true, at: 'tilt' });
         assert.deepEqual(env.abortFrees(), { pads: [] });
@@ -154,6 +164,5 @@ describe('gaps in the motor slots', () => {
         assert.deepEqual(gaps(EMPTY, gap), ['P1: [servoWizardProblem_MOTOR_SLOT_GAP|1|2]']);
         assert.deepEqual(gaps(EMPTY, gap, 1), ['P0: [servoWizardProblem_MOTOR_SLOT_GAP|1|2]'], 'hover active: the other one is the airplane profile');
         assert.deepEqual(gaps(slots([m(-1), m(-1), m(1)]), QUAD), []);
-        assert.deepEqual(gaps(null, null), [], 'an answer that could not be read: not a gap');
     });
 });
