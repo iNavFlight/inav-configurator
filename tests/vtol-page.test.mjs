@@ -152,7 +152,7 @@ function applyPage(now, backup, { language = 'en', preset = 38, problems = [], a
         hasTilt: () => tilts ?? motors.some((m) => m.tilt && m.tilt !== TILT.NONE), motorName: (id) => id, TILT, VTOL_SWITCH_DEFAULTS,
         fitTransition, transitionTimer, shortestTimer, FULL_POWER, TRANSITION_RAMP, TRANSITION_TIMER_SETTING,
         toggleRow: (attr, key, checked, text) => `<toggle ${attr}="${key}">${text}</toggle>`,
-        button: (action, label, cls, disabled) => `[${action}${disabled ? ' disabled' : ''}]`, cliBlock: (lines) => lines.join('\n') };
+        button: (action, label, cls, disabled) => `[${action}${disabled ? ' disabled' : ''}]`, abortButton: () => '[abort]', cliBlock: (lines) => lines.join('\n') };
     env.seconds = cut(page, 'const seconds = ', { i18n: { getCurrentLanguage: () => language } }, ';\n');
     for (const name of ['switchAfter', 'channelsOf', 'channelsOfSwitch', 'settingBefore', 'timerOf', 'sharedLines']) env[name] = cut(page, `const ${name} = `, env, ';\n');
     for (const name of ['forThisFc', 'withTimers']) env[name] = cut(page, `const ${name} = `, env, '\n});\n');

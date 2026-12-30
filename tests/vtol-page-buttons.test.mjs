@@ -62,7 +62,7 @@ test('tilt check: next to each position its switch, free only while the servos s
     const POSITIONS = ['horizontal', 'middle', 'vertical', 'rear'];
     const W = { vtol: { shown: null, confirmed: {} } };
     const html = () => cutLoose(page, 'function contentTilt(step) {', { W, t, checkTable, POSITIONS, FIELDS: [], tiltServos: () => [], errorHtml: () => '',
-        hasMotorStep: () => false, box: (step, content) => content, button: () => '' })('tilt');
+        hasMotorStep: () => false, box: (step, content) => content, button: () => '', redoButton: () => '', abortButton: () => '' })('tilt');
     const free = () => rowsOf(html()).filter((r) => !r.disabled).map((r) => r.button);
     assert.deepEqual(rowsOf(html()).map((r) => [r.button, r.ok]), POSITIONS.map((p) => [p, p]));
     assert.deepEqual(free(), []);
@@ -93,8 +93,9 @@ function controlPage() {
     } };
     const W = { ctrl: null, reached: null, working: false, checks: {}, driveOffset: 100, mixer: { rules: [], servos: [] }, vtol: { hover: {} } };
     W.pose = new ControlPose(io, [{ index: 1, min: 1000, max: 2000, middle: 1500, rate: 100 }], { sleep: async () => {} });
-    const env = { W, t, checkTable, runChecks: () => CHECKS, vtolChecks: () => CHECKS, runGen: () => ({}), checkName: (c) => c.id, hasTilt: () => false,
-        surfaceById: (id) => id, surfaceName: (s) => s, dirsFor: () => [[1, 'up']], warningP: () => '', button: () => '', cliBlock: () => '', servoLines: () => [], runServoConfigs: () => [] };
+    const env = { W, t, checkTable, runChecks: () => CHECKS, checkName: (c) => c.id, hasTilt: () => false,
+        surfaceById: (id) => id, surfaceName: (s) => s, dirsFor: () => [[1, 'up']], warningP: () => '', button: () => '', redoButton: () => '', abortButton: () => '',
+        cliBlock: () => '', servoLines: () => [], runServoConfigs: () => [] };
     env.isPosed = cut(wizard, 'const isPosed = ', env, ';\n');
     env.checkRows = cut(wizard, 'const checkRows = ', env, '\n});');
     const content = cutLoose(page, 'function contentControl() {', env);
@@ -153,7 +154,7 @@ test('control: between the click and the position nothing is reached', async () 
 test('apply page: every confirmation is an original switch', () => {
     const toggleRow = cut(wizard, 'function toggleRow(attr, key, checked, label, help) {', { helpIcon: () => '' });
     const html = cutLoose(page, 'function contentApply() {', { W: { mixer: { servos: [], rules: [] }, vtol: { hover: { rules: [] }, accepted: { swapped: true } }, lcWrites: [] }, t, toggleRow,
-        confirmations: () => [{ key: 'experimental', text: 'one' }, { key: 'swapped', text: 'two' }], canApply: () => false, noteP: () => '', button: () => '', cliBlock: () => '', motorTable: () => '',
+        confirmations: () => [{ key: 'experimental', text: 'one' }, { key: 'swapped', text: 'two' }], canApply: () => false, noteP: () => '', button: () => '', abortButton: () => '', cliBlock: () => '', motorTable: () => '',
         switchNotes: () => '', transitionNotes: () => '', profileLines: () => [], servoLines: () => [], logicLines: () => [], sharedLines: () => [], finalProfiles: () => [], forThisFc: (p) => p, withTimers: (p) => p, runServoConfigs: () => [] })();
     assert.deepEqual([...html.matchAll(/<input type="checkbox" class="toggle" id="[\w-]+" data-accept="(\w+)" (checked)?>/g)].map((m) => [m[1], !!m[2]]), [['experimental', false], ['swapped', true]]);
     assert.match(html, /<span>one<\/span>[\s\S]*<span>two<\/span>/);

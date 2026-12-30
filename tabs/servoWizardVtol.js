@@ -25,7 +25,7 @@ import { profileLines, servoLines, logicLines } from './../js/servoWizardUi';
 import { sliderRange } from './../js/servoDeflections';
 import { fixedWingKind, tuningLog } from './../js/fixedWingTuning.js';
 import { PROP, SPIN, TILT, LAYOUTS, MIN_MOTORS_TO_DROP } from './../js/vtolMixer.js';
-import { isTilt, isTiltOrdered, TILT_POSITIONS, tiltRear, limitTilt, tiltStart, vtolProfiles, vtolChecks } from './../js/vtolBuild.js';
+import { isTilt, isTiltOrdered, TILT_POSITIONS, tiltRear, limitTilt, tiltStart, vtolProfiles } from './../js/vtolBuild.js';
 import { writeProvisionalVtol, writeFinalVtol, restoreVtol, latestSwitch, hadAutotransition, vtolSwitchProblems, mixerIo, fitTransition, FULL_POWER, TRANSITION_RAMP, TRANSITION_TIMER_SETTING } from './../js/vtolWrite.js';
 import { differs, helperChannel, readVtolSwitch, hasAutotransition, transitionTimer, shortestTimer, VTOL_SWITCH_DEFAULTS } from './../js/vtolSwitch.js';
 import { hasHoverProfile, vtolSwitchIo, problemTexts, reasonText } from './vtolSwitch.js';
@@ -34,10 +34,10 @@ import { motorOrderOf } from './../js/servoWizardMotors.js';
 import { hasMotorStep, toMotors } from './servoWizardMotors.js';
 import {
     W, t, logError, fcIo, manualMode, mspCall, readLogicConditionsPlain, putServoRules, sendServoRules, writeMotorRule, writeServoConfigs, savedEntry,
-    render, box, button, selectRow, toggleRow, options, noteP, warningP, errorHtml, cliBlock, rebootHtml, isPosed, problemText, checkTable, checkRows,
-    surfaceName, surfaceById, dirsFor, pickSurface,
-    runGen, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck, releasePose,
-    identifyAgain, runApplied, endRun, hideView, rebootFc,
+    render, box, button, redoButton, abortButton, selectRow, toggleRow, options, noteP, warningP, errorHtml, cliBlock, rebootHtml, isPosed, problemText,
+    checkTable, checkRows, surfaceName, surfaceById, dirsFor, pickSurface,
+    runGen, runChecks, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck,
+    releasePose, identifyAgain, runApplied, endRun, hideView, rebootFc,
 } from './servoWizard.js';
 
 // Part of W for a VTOL, new for every run
@@ -358,8 +358,8 @@ function contentTilt(step) {
         box(step, `<p>${t('servoWizardVtolTiltCheck')}</p>
           ${checkTable(rows)}
           <div class="servo-wizard-buttons">
-            ${button('redo', t('servoWizardRedo'))}
-            ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
+            ${redoButton()}
+            ${abortButton()}
             ${button('to-control', t(hasMotorStep() ? 'servoWizardNext' : 'servoWizardToControl'), 'modal__button--main')}
           </div>`, t('servoWizardVtolTiltCheckTitle')),
     ].join('');
@@ -447,13 +447,13 @@ async function toControl() {
     W.page = 'control';
     W.pose = new ControlPose(fcIo, W.mixer.servos, { offset: W.driveOffset, scaled: endStopServos(W.gen.surfaces, W.assignment) });
     startWatchdog();
-    await showCheck(vtolChecks(runGen())[0].id);
+    await showCheck(runChecks()[0].id);
 }
 
 const checkName = ({ id, profile }) => `${profileName(profile)}: ${t(`servoWizardCheck_${id.replace(/^hover(.)/, (_, c) => c.toLowerCase())}`)}`;
 
 function contentControl() {
-    const checks = vtolChecks(runGen());
+    const checks = runChecks();
     const current = isPosed() && checks.find((c) => c.id === W.reached);
     const moves = current && Object.entries(current.expected).map(([id, dir]) => {
         const s = surfaceById(id);
@@ -465,8 +465,8 @@ function contentControl() {
     ${moves ? `<p class="servo-wizard-hint">${t('servoWizardVtolExpected', [moves.join(', ')])}</p>` : ''}
     ${warningP(t('servoWizardVtolControlMotors'))}
     <div class="servo-wizard-buttons">
-      ${button('redo', t('servoWizardRedo'))}
-      ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
+      ${redoButton()}
+      ${abortButton()}
       ${button('to-apply', t('servoWizardNext'), 'modal__button--main', !checks.every((c) => W.checks[c.id]))}
     </div>
     ${cliBlock(servoLines(runServoConfigs()), 'servoWizardCliRam')}`;
@@ -557,7 +557,7 @@ function contentApply() {
     ${confirmations().map(({ key, text }) => toggleRow('data-accept', key, !!W.vtol.accepted[key], text)).join('')}
     ${noteP(`${W.mixer.servos.length ? `${t('servoWizardVtolApplyThrows')} ` : ''}${t('servoWizardVtolApplyNote')}`)}
     <div class="servo-wizard-buttons">
-      ${button('abort', t('servoWizardAbortRestore'), 'modal__button--warning')}
+      ${abortButton()}
       ${button('apply', t('servoWizardApply'), 'modal__button--main', !canApply())}
     </div>
     ${cliBlock(lines, 'servoWizardCliSaved')}`;
