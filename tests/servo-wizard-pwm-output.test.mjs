@@ -25,7 +25,7 @@ function cut(start, end) {
 const SOURCE = [
     ...['function preflightProblems() {', 'async function writePwmOutput(', 'function toggleRow(', 'function safetyComplete() {',
         'function endStopFunctions(', 'async function restoreBackupToFc() {', 'async function abortAndRestore() {', 'async function identifyAgain() {', 'function endRun() {', 'function startBuildRun() {', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
-    ...['const outputOff = ', 'const outputWanted = ', 'const outputRow = ', 'const provisionalReady = ', 'const propRow = '].map((s) => cut(s, ';\n')),
+    ...['const outputOff = ', 'const outputWanted = ', 'const outputRow = ', 'const rebootFrees = ', 'const provisionalReady = ', 'const propRow = '].map((s) => cut(s, ';\n')),
 ].join('\n');
 
 const PWM = 1 << 28;
@@ -41,7 +41,7 @@ const copy = (x) => JSON.parse(JSON.stringify(x));
 function wizard({ features = TELEMETRY | AUTOTRIM, pwmOutput = false, sitl = false, fcMode = 'ok', reboot = false, vtol = false, build = { ailerons: 1 } } = {}) {
     const fc = { features: u32(features), eeprom: null, calls: [], runs: [], reboots: 0, rules: [], servo: [{ min: 1000, max: 2000, middle: 1500, rate: 100 }] };
     const gen = G.generate(build);
-    const W = { build: gen.build, gen, safety: {}, page: 'build', pwmOutput, enableOutput: false, outputEnabled: false, otherRules: [], otherMotorRules: [],
+    const W = { build: gen.build, gen, safety: {}, page: 'build', pwmOutput, enableOutput: false, outputEnabled: false, otherRules: [], ownMotorRules: [], otherMotorRules: [],
         lcTouched: [], motorSlots: 0, provisionalSaved: false, backup: null, session: null };
     const FC = {
         FEATURES: 0,
@@ -75,6 +75,8 @@ function wizard({ features = TELEMETRY | AUTOTRIM, pwmOutput = false, sitl = fal
         putServoRules: (r) => { fc.rules = copy(r); }, readServoRulesPlain: () => copy(fc.rules), readMotorRulesPlain: () => [],
         readLogicConditionsPlain: () => [], currentFcPlain: () => ({ mixer: { ...FC.MIXER_CONFIG }, servoRules: copy(fc.rules), servoConfig: copy(fc.servo), motorRules: [] }),
         motorPlanFor: () => ({ write: false, outputs: 1 }), provisionalNeeded: () => reboot,
+        // the build has as many motors as the FC (servo-wizard-props-off.test.mjs)
+        motorCount: () => 1, provisionalFrees: () => null, bootedWithMore: () => false, toReboot: () => { W.page = 'reboot'; }, abortAsks: () => null,
         isSitl: () => sitl, problemText: (p) => p.code, readUptime: async () => 1,
         saveBuild: () => {}, clearRun: () => { fc.runs.push({ cleared: true }); }, hideView: () => {}, GUI: { log: () => {} },
         writeServoConfigs: noop, writeLogicConditionSlots: noop, backupSlots: () => [],

@@ -7931,17 +7931,29 @@
     "servoWizardInterrupted": {
         "message": "Für diesen FC gibt es einen abgebrochenen Lauf des Servo-Wizards. Fortsetzen oder den Mischer von vor dem Lauf wiederherstellen?"
     },
+    "servoWizardStopped": {
+        "message": "Gestoppt. Der Mischer von vor dem Lauf ist noch nicht wiederhergestellt, denn der Neustart dafür braucht deine Bestätigung. Jetzt wiederherstellen oder den Lauf fortsetzen?"
+    },
     "servoWizardResume": {
         "message": "Fortsetzen"
     },
     "servoWizardProblem_LEFTOVER": {
         "message": "Servo 1 und 2 haben Rate 0: Der Flugcontroller hat vermutlich noch den Fahrzustand eines abgebrochenen Servo-Wizard-Laufs. Einmal stromlos machen, dann neu starten. Ist Rate 0 gewollt, erst im Outputs-Tab eine andere Rate setzen."
     },
+    "servoWizardProblem_MOTOR_SLOT_GAP": {
+        "message": "Motormischer: Platz $1 (mmix $1) ist leer, aber Platz $2 dahinter ist belegt. So eine Lücke kann der Wizard nicht erhalten, deshalb ändert er nichts. Zum Schließen zuerst alle Propeller abnehmen: Ein gefüllter Platz kann weitere Motor-Ausgänge schaffen, und ein Servo-Ausgang kann dann zum Motor-Ausgang werden. In der CLI jeden leeren Platz vor Platz $2 mit einem Platzhalter füllen (mmix $1 -1 0 0 0), speichern und alle Motor- und Servo-Ausgänge prüfen."
+    },
     "servoWizardProblem_PWM_OUTPUT_DISABLED": {
         "message": "PWM-Ausgabe ist aus (Feature PWM_OUTPUT_ENABLE): Der Flugcontroller hält die Motor- und Servoausgänge auf Low, kein Servo bewegt sich. Hier einschalten; der Wizard speichert sie mit dem vorläufigen Mixer und startet neu."
     },
     "servoWizardOutputOnReboot": {
         "message": "Dieser Neustart schaltet den Motor- und Servo-Ausgang ein, mit den Motor- und Servoausgängen dieses Builds: Ab dann bekommen Regler und Servos ein Signal, auch nach dem Aus- und Einschalten. Vorher die Propeller abnehmen."
+    },
+    "servoWizardMotorOutputsFreedPads": {
+        "message": "Nach diesem Neustart treiben die Ausgänge $1 keinen Motor mehr an und können Servo-Ausgänge werden. Ein Regler, der dort noch angeschlossen ist, kann etwa Halbgas bekommen. Vorher die Regler von diesen Ausgängen abstecken und die Propeller abnehmen."
+    },
+    "servoWizardMotorOutputsFreed": {
+        "message": "Nach diesem Neustart kann es weniger Motor-Ausgänge geben, und ein Ausgang, der bisher einen Motor angetrieben hat, kann ein Servo-Ausgang werden. Ein Regler, der dort noch angeschlossen ist, kann etwa Halbgas bekommen. Vorher die Regler aller Motoren abstecken, die dieser Mischer nicht mehr nutzt, und die Propeller abnehmen."
     },
     "servoWizardOutputRefused": {
         "message": "Der Flugcontroller hat die Änderung der PWM-Ausgabe nicht übernommen (Feature PWM_OUTPUT_ENABLE). Nichts wurde gespeichert; noch einmal versuchen."

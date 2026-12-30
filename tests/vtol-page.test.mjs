@@ -243,7 +243,7 @@ test('continued or restored: the page says what becomes of the modes and logic c
         warningP: (x) => `${x} `, rebootHtml: () => 'reboot', profileLines: () => [], provisionalProfiles: () => [], forThisFc: (p) => p }, ';\n')();
     assert.equal(reboot(null), 'reboot', 'a new run: the backup is taken now, nothing is lost');
     assert.equal(reboot(NONE), 'servoWizardVtolContinued reboot');
-    const interrupted = (vtol) => cut(wizard, 'function contentInterrupted() {', { t, isVtol: () => vtol, noteP: (x) => x, button: () => '', abortButton: () => '' })();
+    const interrupted = (vtol) => cut(wizard, 'function contentInterrupted() {', { t, W: { stopped: false }, abortFrees: () => null, isVtol: () => vtol, noteP: (x) => x, button: () => '', abortButton: () => '' })();
     assert.match(interrupted(true), /servoWizardVtolRestoreModes/);
     assert.doesNotMatch(interrupted(false), /servoWizardVtolRestoreModes/);
 });
@@ -540,4 +540,12 @@ test('help texts of the VTOL and motor pages: in English and German, and used wh
         for (const l of ['en', 'de']) assert.ok(texts[l][key]?.message, `${l} ${key}`);
         assert.ok(read(file).includes(`t('${key}')`), `${file} ${key}`);
     }
+});
+
+test('"Continue" after a stop: a VTOL gets its servo configs back, its backup has no servo rules of its own', async () => {
+    const log = [];
+    const restoreRunRam = cutLoose(wizard, 'async function restoreRunRam() {', { isVtol: () => true, restoreServos: async () => log.push('servos'),
+        W: { backup: { servoConfig: [], profiles: [{ servoRules: [] }, { servoRules: [] }] }, lcTouched: [] } });
+    await restoreRunRam();
+    assert.deepEqual(log, ['servos']);
 });

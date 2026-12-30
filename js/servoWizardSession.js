@@ -482,8 +482,10 @@ function provisionalNeeded({ rules, count, otherRules = [], flapsNow, flapsAfter
  * pwmOutput: feature PWM_OUTPUT_ENABLE (undefined = not known). Without it the firmware drives
  * the servo pins low as GPIO (pwm_output.c:220-227): nothing would move while identifying.
  * sitl: the SITL has no servo pins, the feature does not matter there.
+ * motorSlots: every motor slot of the current mixer profile (motorMixerSlots). A gap is refused: the
+ * wizard writes and restores the rules without it, which would move a motor to another output.
  */
-function preflight({ platformType, rules, otherRules, servoConfig, pwmOutput, sitl }) {
+function preflight({ platformType, rules, otherRules, servoConfig, pwmOutput, sitl, motorSlots }) {
     const problems = [];
     if (Number(platformType) !== PLATFORM_AIRPLANE) {
         problems.push({ code: 'NOT_AIRPLANE', severity: 'error' });
@@ -500,6 +502,8 @@ function preflight({ platformType, rules, otherRules, servoConfig, pwmOutput, si
     if (isLeftover(servoConfig || [])) {
         problems.push({ code: 'LEFTOVER', severity: 'error' });
     }
+    const gap = motorSlotGap(motorSlots || []);
+    if (gap) problems.push({ code: 'MOTOR_SLOT_GAP', severity: 'error', count: gap.empty, limit: gap.used });
     return problems;
 }
 
@@ -757,7 +761,38 @@ function continuePage({ provisionalSaved, provisionalOnFc, booted }) {
     return provisionalOnFc && booted ? 'safety' : 'reboot';
 }
 
+/*
+ * Whether a reboot leaves fewer motor outputs than there are: outputs that drove a motor can then
+ * carry a servo signal. before: motor counts the FC may have now (rules, backup, boot); a count
+ * that is not known (null) counts as yes.
+ */
+function freesMotorOutputs(before, after) {
+    return ![...before, after].every(Number.isInteger) || Math.max(...before) > after;
+}
+
+/*
+ * MSP2_COMMON_MOTOR_MIXER as answered: { own, other }, every motor slot of the mixer profile (the
+ * first `count`) and of the other one, unused ones too (throttle 0). FC.MOTOR_RULES drops those, so
+ * a rule behind an unused slot moves up there. null if the answer cannot be read.
+ */
+function motorMixerSlots(data, count) {
+    if (!data || !data.byteLength || data.byteLength % 8 !== 0) return { own: null, other: null };
+    const value = (at) => (data.getUint16(at, true) - 2000) / 1000;
+    const slots = Array.from({ length: data.byteLength / 8 }, (_, i) => (
+        { throttle: value(i * 8), roll: value(i * 8 + 2), pitch: value(i * 8 + 4), yaw: value(i * 8 + 6) }));
+    return { own: slots.slice(0, count), other: slots.slice(count) };
+}
+
+// The first unused motor slot with a used one behind it: { empty, used } (slot numbers), else null.
+// A placeholder (throttle -1) is used.
+function motorSlotGap(slots) {
+    const empty = slots.findIndex((r) => !r.throttle);
+    const used = empty < 0 ? -1 : slots.findIndex((r, i) => i > empty && r.throttle);
+    return used < 0 ? null : { empty, used };
+}
+
 export {
+    freesMotorOutputs, motorMixerSlots, motorSlotGap,
     ServoWizardSession, needsProvisionalMixer, isProvisionalMixer, makeBackup, resumePlan, isLeftover,
     driveTarget, servoRange, preflight, restoreMismatches, mspResult, closePlan, safetyNote, DRIVE_OFFSET_US, DRIVE_OFFSETS_US,
     oscillateTarget, OSCILLATE_PERIOD_MS, poseTargets, ControlPose,

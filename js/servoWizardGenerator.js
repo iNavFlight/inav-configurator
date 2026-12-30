@@ -883,11 +883,13 @@ function planMotorRules(build, current, sign = 1, before = current) {
 
 /*
  * Motor outputs at boot: the firmware counts motor slots used in any mixer profile, from
- * slot 0 up to the first unused one (mixer.c computeMotorCount); servo outputs follow
- * after them (pwm_mapping.c). other: motor rules of the other mixer profile.
+ * slot 0 up to the first one unused in all of them (mixer.c computeMotorCount); servo outputs
+ * follow after them (pwm_mapping.c). other: motor rules of the other mixer profile, by slot.
  */
 function motorOutputCount(rules, other = []) {
-    return Math.max(usedMotorRules(rules).length, usedMotorRules(other).length);
+    let count = 0;
+    while (rules[count]?.throttle || other[count]?.throttle) count++;
+    return count;
 }
 
 /*

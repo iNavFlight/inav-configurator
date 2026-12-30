@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { cut, cutLoose, read } from './helpers/cut.mjs';
 import { turn, stubTexture } from './helpers/vehicle3d.mjs';
-import { startBuild, normalizeBuild, motorRulesFor, planMotorRules } from '../js/servoWizardGenerator.js';
+import { startBuild, normalizeBuild, motorRulesFor, planMotorRules, usedMotorRules } from '../js/servoWizardGenerator.js';
 import { generateBuild, vtolProfiles } from '../js/vtolBuild.js';
 import { describeBuild, jointAngle } from '../js/vehicle3dModel.js';
 import { createVehicleModel } from '../js/vehicle3dScene.js';
@@ -205,9 +205,15 @@ describe('a new run starts from the wiring on the FC, not from an earlier run', 
         assert.deepEqual(W.gen.vtol.profiles[1].motorRules.map(place), rewired.map(place));
         // what the FC reports: the VTOL preset of the active profile, the hover rules of the other one
         const FC = { MIXER_CONFIG: { appliedMixerPreset: 39 }, CONFIG: { mixer_profile: 0 } };
-        const fcWiring = cutLoose(wizard, 'function fcWiring() {', { W: { otherMotorRules: rewired }, FC, mixer: { getById: (id) => (id === 39 ? { vtol: 'tiltQuad' } : { }) },
-            readMotorRulesPlain: () => [rule(1, 0, 0, 0)], motorSign: () => 1 });
+        // the other profile as answered: every slot, the unused ones too (takeMotorMixer)
+        const fc = { otherMotorRules: [...rewired, ...Array(8).fill(rule(0, 0, 0, 0))] };
+        const fcWiring = cutLoose(wizard, 'function fcWiring() {', { W: fc, FC, mixer: { getById: (id) => (id === 39 ? { vtol: 'tiltQuad' } : { }) },
+            readMotorRulesPlain: () => [rule(1, 0, 0, 0)], motorSign: () => 1, usedMotorRules });
         assert.deepEqual(fcWiring(), { vtolLayout: 'tiltQuad', hover: rewired, rules: [rule(1, 0, 0, 0)], sign: 1 });
+        // an answer that could not be read: no hover rules, the layout order
+        fc.otherMotorRules = null;
+        assert.deepEqual(fcWiring().hover, []);
+        fc.otherMotorRules = [...rewired, ...Array(8).fill(rule(0, 0, 0, 0))];
         // the hover profile active (mixer profile 2) reports the VTOL preset too: its own rules are hover's
         FC.CONFIG.mixer_profile = 1;
         assert.deepEqual(fcWiring().hover, [rule(1, 0, 0, 0)]);

@@ -70,7 +70,8 @@ function wizard({ mixerProblems = [] } = {}) {
         },
         manualMode: { tick: () => false, offTicks: 0, sync: none, without: (fn) => fn() }, gotoPosition: async (p) => W.session.oscillate(p),
         leavePlan: (s) => ({ hold: s.sessionActive, restoreSession: s.sessionActive, restoreBackup: false }),
-        planFinal: () => ({ lc: { problems: [] }, lcWrites: [], mixer: { rules: [], servos: [], problems: mixerProblems, compensation: { kept: [], dropped: [], lost: [] } } }), problemText: (p) => p.code, motorPlanFor: () => ({ write: false }),
+        planFinal: () => ({ lc: { problems: [] }, lcWrites: [], mixer: { rules: [], servos: [], problems: mixerProblems, compensation: { kept: [], dropped: [], lost: [] } } }), problemText: (p) => p.code, motorPlanFor: () => ({ write: false, outputs: 1 }),
+        readMotorRulesPlain: () => [], motorCount: () => 1, bootedWithMore: () => false, toReboot: () => { W.page = 'reboot'; }, abortAsks: () => null,
         endStopServos: () => [], hasMotorStep: () => false, runChecks: () => [], runGen: () => ({}), savedEntry: () => null,
         applyFixedWingTuning: () => new Promise((resolve) => { fc.tuning = resolve; }), tuningLog: () => [], MSPCodes: { MSP_EEPROM_WRITE: 'EEPROM', MSPV2_INAV_STATUS: 'STATUS' },
         mspCall: async (code) => {
