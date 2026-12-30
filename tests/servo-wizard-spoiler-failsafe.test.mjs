@@ -561,12 +561,11 @@ describe('who reads the conditions and the rules', () => {
     test('loading the state: any failed read before or at the modes leaves them unknown, not as they were', async () => {
         const load = async (failing) => {
             const W = { modeRanges: [{ channel: 9 }], otherRules: [{ target: 9 }] };        // of the load before
-            const none = { getInactive: () => [] };
-            const FC = { isMotorOutputEnabled: () => true, SERVO_RULES: { getInactive: () => [{ target: 3 }] }, MOTOR_RULES: none, generateAuxConfig: () => {},
+            const FC = { isMotorOutputEnabled: () => true, SERVO_RULES: { getInactive: () => [{ target: 3 }] }, generateAuxConfig: () => {},
                 MODE_RANGES: [{ range: { start: 900, end: 1300 }, auxChannelIndex: 3, id: 12 }, { range: { start: 900, end: 900 }, auxChannelIndex: 0, id: 0 }],
                 AUX_CONFIG: ['MANUAL'], AUX_CONFIG_IDS: [12] };
             const env = { W, FC, MSPCodes: new Proxy({}, { get: (_, code) => code }), mspCall: async (code) => { if (code === failing) throw new Error(code); },
-                plainRule: (r) => r, plainMotorRule: (r) => r, usedMotorRules: (r) => r, loadLogicConditions: async () => {}, withTimeout: (p) => p,
+                plainRule: (r) => r, takeMotorMixer: () => {}, loadLogicConditions: async () => {}, withTimeout: (p) => p,
                 mspHelper: { getSetting: async () => null }, MSP_TIMEOUT_MS: 1, SERVO_PROTOCOL_SBUS: [], manualMode: {} };
             const error = await page(['loadState'], env).loadState().then(() => null, (e) => e.message);
             return [error, W.modeRanges, W.otherRules];

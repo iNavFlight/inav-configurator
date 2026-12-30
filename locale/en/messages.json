@@ -8773,17 +8773,29 @@
     "servoWizardInterrupted": {
         "message": "An interrupted servo wizard run was found for this flight controller. Continue, or restore the mixer from before the run?"
     },
+    "servoWizardStopped": {
+        "message": "Stopped. The mixer from before the run is not restored yet, because the reboot for it needs your confirmation. Restore it now, or continue the run?"
+    },
     "servoWizardResume": {
         "message": "Continue"
     },
     "servoWizardProblem_LEFTOVER": {
         "message": "Servo 1 and 2 have rate 0: the flight controller probably still holds the driving state of an interrupted servo wizard run. Power cycle it, then start again. If rate 0 is intended, set another rate in the Outputs tab first."
     },
+    "servoWizardProblem_MOTOR_SLOT_GAP": {
+        "message": "Motor mixer: slot $1 (mmix $1) is empty, but slot $2 behind it is in use. The wizard cannot keep such a gap, so it changes nothing. To close the gap, first remove all propellers: a filled slot can add motor outputs, and a servo output can then become a motor output. In the CLI, fill every empty slot before slot $2 with a placeholder (mmix $1 -1 0 0 0), save and check all motor and servo outputs."
+    },
     "servoWizardProblem_PWM_OUTPUT_DISABLED": {
         "message": "PWM output is off (feature PWM_OUTPUT_ENABLE): the flight controller holds the motor and servo outputs low and no servo moves. Switch it on here; the wizard saves it with the provisional mixer and reboots."
     },
     "servoWizardOutputOnReboot": {
         "message": "This reboot switches the motor and servo output on, with the motor and servo outputs of this build: from then on ESCs and servos get a signal, also after a power cycle. Remove the propellers first."
+    },
+    "servoWizardMotorOutputsFreedPads": {
+        "message": "After this reboot the outputs $1 no longer drive a motor and can become servo outputs. An ESC still connected there can get about half throttle. First unplug the ESCs from these outputs and remove the propellers."
+    },
+    "servoWizardMotorOutputsFreed": {
+        "message": "After this reboot there can be fewer motor outputs, and an output that drove a motor before can become a servo output. An ESC still connected there can get about half throttle. First unplug the ESCs of all motors this mixer no longer uses and remove the propellers."
     },
     "servoWizardOutputRefused": {
         "message": "The flight controller did not take the change of PWM output (feature PWM_OUTPUT_ENABLE). Nothing was saved; try again."

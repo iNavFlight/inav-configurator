@@ -83,10 +83,19 @@ describe('1: saving, then the reboot', () => {
 
     test('write, apply and an abort that reboots go through it, an abort without a reboot and the rest do not', () => {
         const W = { provisionalSaved: false };
-        const saves = cut(tab, 'const savesAndReboots = (name) =>', { W }, ';\n');
+        let asks = null;
+        const saves = cut(tab, 'const savesAndReboots = (name) =>', { W, abortAsks: (asked) => (asked && W.safety?.prop ? null : asks) }, ';\n');
         assert.deepEqual(['write-provisional', 'apply', 'abort', 'build-next', 'start', 'to-apply', 'leave'].filter(saves), ['write-provisional', 'apply']);
         W.provisionalSaved = true;
         assert.equal(saves('abort'), true);
+        // it only stops and waits for "Propeller removed": nothing is saved, no reboot is announced
+        asks = { pads: [] };
+        for (const page of ['control', 'interrupted']) assert.equal(saves('abort'), false, W.page = page);
+        W.safety = { prop: true };
+        W.page = 'interrupted';
+        assert.equal(saves('abort'), true, 'confirmed there: saved, rebooted');
+        W.page = 'control';
+        assert.equal(saves('abort'), false, 'confirmed on the safety page, for something else');
         // abortAndRestore reboots exactly then
         assert.match(cut(tab, 'async function abortAndRestore() {', {}).toString(), /const reboot = W\.provisionalSaved;[\s\S]*if \(reboot\) rebootFc\(\);/);
         // the click: the action itself, or inside saving
