@@ -7721,6 +7721,9 @@
     "servoWizardApplyCompensationLost": {
         "message": "Diese Mischerregeln von Höhenruder oder V-Leitwerk werden nicht übernommen: $1. Notiere sie, wenn du sie im Mixer-Tab wieder brauchst. Prüfe Servo, Richtung und Logic Condition, bevor du sie wieder einträgst."
     },
+    "servoWizardApplyRulesLost": {
+        "message": "„Übernehmen“ ersetzt den Servo-Mischer. Diese Regeln werden nicht wieder geschrieben: $1. Für die Servos, die du zugeordnet hast, hat der Wizard eigene Regeln. Trag deshalb nur Regeln wieder ein, die du selbst angelegt hast. Prüfe vorher Servo, Richtung und Logic Condition."
+    },
     "servoWizardApplyButterflyNeutral": {
         "message": "Butterfly lässt Höhenruder / V-Leitwerk neutral. Ein Ausgleich für MANUAL gehört in den Mixer-Tab: Eingang Fixed Value, Logic Condition $1."
     },

@@ -8761,6 +8761,9 @@
     "servoWizardApplyCompensationLost": {
         "message": "These mixer rules of the elevator or V-tail are not taken over: $1. Write them down if you need them on the Mixer tab. Check servo, direction and logic condition before you set them again."
     },
+    "servoWizardApplyRulesLost": {
+        "message": "Apply replaces the servo mixer. These rules are not written again: $1. The wizard has its own rules for the servos you identified, so add back only rules you made yourself. Check servo, direction and logic condition first."
+    },
     "servoWizardApplyButterflyNeutral": {
         "message": "Butterfly leaves the elevator / V-tail neutral. A compensation for MANUAL goes on the Mixer tab: input Fixed Value, logic condition $1."
     },

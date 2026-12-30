@@ -1770,6 +1770,7 @@ export {
     isSpoilerCondition,
     lcLinks,
     logicRoleMatches,
+    isPlaceholder,
     sameLogicCondition,
     EMPTY_LOGIC_CONDITION,
     isTwin,

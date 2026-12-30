@@ -19,7 +19,7 @@
  *   io.isArmed()                  -> Promise<boolean>
  */
 
-import { SW_INPUT, ruleActive, inputValue, sameLogicCondition as sameLogicConditionFields, sameMotorRule } from './servoWizardGenerator.js';
+import { SW_INPUT, ruleActive, inputValue, isPlaceholder, sameLogicCondition as sameLogicConditionFields, sameMotorRule } from './servoWizardGenerator.js';
 
 // Distance from middle a servo is driven to while identifying, chosen on the safety page.
 // Small by default: a servo that is not centred, or a function whose end stop is near 1500 us
@@ -539,6 +539,39 @@ function sameRule(a, b) {
         && (a.speed || 0) === (b.speed || 0) && (a.condition ?? -1) === (b.condition ?? -1);
 }
 
+/*
+ * The pilot's own servo rules of a mixer profile that the final mixer deletes, to be named before
+ * Apply. Not among them: rules written again as they are, rules of the last run, the wizard's
+ * placeholders, and `told` (keepCompensation's, the page has notes of its own for them).
+ *   before: the FC's rules before the run, after: the final mixer
+ *   last:   stored result of the last run { rules: [[target, input, rate]], lc: [{ index }] } or
+ *           null. A rule is one of these by servo and input, as in wizardPreview: weights are
+ *           tuned on the Mixer tab. Several on one servo and input (camber): the same weight
+ *           first, and none with a condition that is not the wizard's. A rule with the wizard's
+ *           condition comes before one without.
+ * Every rule of `last` and `after` stands for one rule only.
+ */
+function lostServoRules(before, after, last, told = []) {
+    const take = (list, match) => {
+        const i = list.findIndex(match);
+        if (i >= 0) list.splice(i, 1);
+        return i >= 0;
+    };
+    const slots = last?.lc && new Set(last.lc.map((c) => c.index));
+    const lastRules = [...(last?.rules || [])];
+    const written = [...after];
+    const all = usedRules(before);
+    const wizardFirst = [...all.filter((r) => slots?.has(r.condition)), ...all.filter((r) => !slots?.has(r.condition))];
+    const replaced = new Set();
+    for (const sameRate of [true, false]) {
+        wizardFirst.filter((r) => !replaced.has(r) && (!slots || (r.condition ?? -1) === -1 || slots.has(r.condition))).forEach((r) => {
+            if (take(lastRules, ([target, input, rate]) => target === r.target && input === r.input && (!sameRate || rate === r.rate))) replaced.add(r);
+        });
+    }
+    replaced.forEach((r) => take(written, (w) => sameRule(w, r)));
+    return all.filter((r) => !replaced.has(r) && !take(written, (w) => sameRule(w, r)) && !told.includes(r) && !isPlaceholder(r));
+}
+
 // Field by field, flags included
 function sameLogicCondition(a, b) {
     return sameLogicConditionFields(a, b) && (a.flags || 0) === (b.flags || 0);
@@ -724,6 +757,6 @@ export {
     driveTarget, servoRange, preflight, restoreMismatches, mspResult, closePlan, safetyNote, DRIVE_OFFSET_US, DRIVE_OFFSETS_US,
     oscillateTarget, OSCILLATE_PERIOD_MS, poseTargets, ControlPose,
     bootedSince, continuePage, BOOT_TOLERANCE_S, motorRestoreWrites, provisionalNeeded, motorRulePayload,
-    holdRecoveryPlan, usedRules, readArmed, sameServoConfig,
+    holdRecoveryPlan, usedRules, lostServoRules, readArmed, sameServoConfig,
     logicBeforeRun, logicRestoreWrites, finalServoConfigs, nextOpenPosition, reopenEmpty,
 };

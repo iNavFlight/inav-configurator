@@ -47,7 +47,7 @@ function wizard({ mixerProblems = [] } = {}) {
         lost: () => false, slow: 0, saves: 0, finalWrites: 0, saveError: null, restoreError: null, storeError: null };
     const answered = () => (fc.slow ? new Promise((resolve) => { setTimeout(resolve, fc.slow); }) : Promise.resolve());
     interval.add(POLL, () => { fc.polls++; }, 300);
-    const W = { page: 'safety', busy: false, working: false, error: null, session: null, pose: null, watchdog: null, pollPaused: false, pollHolds: 0, provisionalSaved: false, ramDirty: false,
+    const W = { page: 'safety', busy: false, working: false, error: null, session: null, pose: null, watchdog: null, pollPaused: false, pollHolds: 0, provisionalSaved: false, ramDirty: false, backup: { servoRules: [] },
         applied: false, rebootDue: false, gen: { servoCount: 2, surfaces: [] }, driveOffset: 100, pos: 0, lcTouched: [], motorSlots: 0 };
     const noop = () => {};
     const none = async () => {};
@@ -70,8 +70,8 @@ function wizard({ mixerProblems = [] } = {}) {
         },
         manualMode: { tick: () => false, offTicks: 0, sync: none, without: (fn) => fn() }, gotoPosition: async (p) => W.session.oscillate(p),
         leavePlan: (s) => ({ hold: s.sessionActive, restoreSession: s.sessionActive, restoreBackup: false }),
-        planFinal: () => ({ lc: { problems: [] }, lcWrites: [], mixer: { rules: [], servos: [], problems: mixerProblems } }), problemText: (p) => p.code, motorPlanFor: () => ({ write: false }),
-        endStopServos: () => [], runChecks: () => [], runGen: () => ({}),
+        planFinal: () => ({ lc: { problems: [] }, lcWrites: [], mixer: { rules: [], servos: [], problems: mixerProblems, compensation: { kept: [], dropped: [], lost: [] } } }), problemText: (p) => p.code, motorPlanFor: () => ({ write: false }),
+        endStopServos: () => [], runChecks: () => [], runGen: () => ({}), savedEntry: () => null,
         applyFixedWingTuning: () => new Promise((resolve) => { fc.tuning = resolve; }), tuningLog: () => [], MSPCodes: { MSP_EEPROM_WRITE: 'EEPROM', MSPV2_INAV_STATUS: 'STATUS' },
         mspCall: async (code) => {
             if (code === 'STATUS') {

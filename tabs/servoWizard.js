@@ -50,7 +50,7 @@ import {
     ServoWizardSession, makeBackup, resumePlan, preflight, restoreMismatches,
     mspResult, safetyNote, driveTarget, isProvisionalMixer, bootedSince, continuePage, DRIVE_OFFSETS_US, DRIVE_OFFSET_US,
     provisionalNeeded, motorRestoreWrites, motorRulePayload, ControlPose, holdRecoveryPlan, sameServoConfig,
-    logicBeforeRun, logicRestoreWrites, finalServoConfigs, nextOpenPosition, reopenEmpty,
+    lostServoRules, logicBeforeRun, logicRestoreWrites, finalServoConfigs, nextOpenPosition, reopenEmpty,
 } from './../js/servoWizardSession';
 import {
     stepStates, smixLines, servoLines, logicLines, mixerSetLines, drivingServos, surfaceLabels, withFreeNames,
@@ -124,6 +124,7 @@ const W = {
     enableOutput: false, // switched on on the build page, written with the provisional mixer
     outputEnabled: false, // the run switched PWM_OUTPUT_ENABLE on ("abort" switches it off again)
     mixer: null,
+    lostRules: [],       // the pilot's own servo rules that Apply deletes (takeFinal)
     lc: null,
     lcWrites: [],        // logic condition slots of the final mixer to write (planFinal)
     lcTouched: [],       // logic condition slots written in RAM since the backup
@@ -1184,6 +1185,8 @@ function takeFinal() {
     const problem = lc.problems[0] ?? mixer.problems.find((p) => p.severity === 'error');
     if (problem) throw new Error(problemText(problem));
     W.mixer = mixer;
+    const { kept, dropped, lost } = mixer.compensation;
+    W.lostRules = lostServoRules(W.backup.servoRules, mixer.rules, savedEntry()?.result, [...kept, ...dropped, ...lost]);
 }
 
 // Final mixer as "to control" will build it (same inputs), for the CLI preview
@@ -1279,9 +1282,10 @@ function contentControl() {
 function contentApply() {
     const lcCount = W.lc ? W.lc.conditions.length : 0;
     const cleared = W.lc ? W.lc.clears.map((c) => c.index) : [];
-    // rules on elevator / V-tail from before the run (keepCompensation), inputs named as on the Mixer tab
+    // rules on elevator / V-tail from before the run (keepCompensation), and the pilot's other
+    // rules that Apply deletes (lostServoRules), inputs named as on the Mixer tab
     const { kept, dropped, lost } = W.mixer.compensation;
-    const lostRules = lost.map((r) => `S${r.target}: ${FC.getServoMixInputName(r.input)} ${r.rate} %${r.condition >= 0 ? ` (LC ${r.condition})` : ''}`);
+    const ruleList = (rules) => rules.map((r) => `S${r.target}: ${FC.getServoMixInputName(r.input)} ${r.rate} %${r.condition >= 0 ? ` (LC ${r.condition})` : ''}`).join(', ');
     const butterflyLc = W.lc?.ruleConditions.butterfly;
     return `
     <p>${t('servoWizardApplySummary', [W.mixer.servos.length, W.mixer.rules.length, lcCount])}</p>
@@ -1292,7 +1296,8 @@ function contentApply() {
     ${W.motorSlots > 0 ? noteP(t('servoWizardApplyMotors', [motorPlanFor(W.build).rules.length])) : ''}
     ${twinWarning()}
     ${dropped.length ? noteP(t('servoWizardApplyCompensationDropped')) : ''}
-    ${lost.length ? warningP(t('servoWizardApplyCompensationLost', [lostRules.join(', ')])) : ''}
+    ${lost.length ? warningP(t('servoWizardApplyCompensationLost', [ruleList(lost)])) : ''}
+    ${W.lostRules.length ? warningP(t('servoWizardApplyRulesLost', [ruleList(W.lostRules)])) : ''}
     ${butterflyLc !== undefined && !kept.length ? noteP(t('servoWizardApplyButterflyNeutral', [butterflyLc])) : ''}
     ${noteP(t('servoWizardApplyNote'))}
     <div class="servo-wizard-buttons">
@@ -2386,7 +2391,7 @@ async function withPollPaused(fn) {
 // Per-run state; a new run starts from the FC as it is, never from a previous run or FC
 function resetRun() {
     Object.assign(W, {
-        provisionalSaved: false, backup: null, lc: null, lcWrites: [], lcTouched: [], motorSlots: 0, motorPlan: null, ramDirty: false, mixer: null,
+        provisionalSaved: false, backup: null, lc: null, lcWrites: [], lcTouched: [], motorSlots: 0, motorPlan: null, ramDirty: false, mixer: null, lostRules: [],
         assignment: [], skipped: [], skipPick: '', checks: {}, session: null, applied: false, provisionalBoot: null, resumed: false, pose: null,
         safety: {}, enableOutput: false, outputEnabled: false,
     });

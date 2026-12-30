@@ -706,3 +706,50 @@ describe('armed flight controller', () => {
         assert.equal(manual.isOff(), false, 'a new tab load starts from zero');
     });
 });
+
+// tests/servo-wizard-lost-rules.test.mjs has the comparison itself; here the page: rules before
+// the run, the stored result and the final mixer
+describe('the pilot\'s own servo rules, through the page', () => {
+    const build = { ailerons: 1, flaps: 1 };
+    const answers = ['flap1L', 'aileron1L', 'flap1R', 'aileron1R', 'elevator', 'rudder'].map((id) => ans(id));
+    const { MAX } = G.SW_INPUT;
+    // the FC after a first run plus rules from the Mixer tab, elevator = servo 5
+    async function second(own = () => [], tuned = (rule) => rule) {
+        const first = wizard(build);
+        await first.pass(answers);
+        await first.apply();
+        const { result } = first.db.entry;
+        return wizard(build, { rules: [...first.fc.rules.map(tuned), ...own(result.lcRules)], lcs: first.fc.eeprom.lc, servos: first.fc.eeprom.servo, result });
+    }
+    const named = (w) => w.W.lostRules.map((r) => [r.target, r.input, r.rate, r.condition]);
+    const free = { target: 10, input: 18, rate: 50, speed: 0, condition: -1 };
+    const onOwnCondition = { target: 1, input: MAX, rate: -30, speed: 0, condition: 40 };
+
+    test('two of them beside the wizard\'s rules: named, also after "identify again"', async () => {
+        const w = await second(() => [free, onOwnCondition]);
+        await w.pass(answers);
+        assert.deepEqual(named(w), [[10, 18, 50, -1], [1, MAX, -30, 40]]);
+        await w.pass(answers);
+        assert.deepEqual(named(w), [[10, 18, 50, -1], [1, MAX, -30, 40]]);
+    });
+
+    test('a wizard\'s rule tuned on the Mixer tab since is one of the last run: not named', async () => {
+        const w = await second(() => [free], (r) => (r.target === 5 ? { ...r, rate: r.rate - 7 } : r));
+        await w.pass(answers);
+        assert.deepEqual(named(w), [[10, 18, 50, -1]]);
+    });
+
+    test('a clean second run names nothing', async () => {
+        const w = await second();
+        await w.pass(answers);
+        assert.deepEqual(named(w), []);
+    });
+
+    test('elevator compensation: the old default, a tuned one and one that is lost have their own notes', async () => {
+        for (const [rate, condition, list] of [[-4, null, 'dropped'], [-7, null, 'kept'], [-7, 40, 'lost']]) {
+            const w = await second(({ butterfly }) => [{ target: 5, input: MAX, rate, speed: 0, condition: condition ?? butterfly }, free]);
+            await w.pass(answers);
+            assert.deepEqual([w.W.mixer.compensation[list].length, named(w)], [1, [[10, 18, 50, -1]]], list);
+        }
+    });
+});
