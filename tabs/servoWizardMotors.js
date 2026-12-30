@@ -27,7 +27,7 @@ import {
 import { SPIN } from './../js/vtolMixer.js';
 import { isTailsitter } from './../js/servoWizardGenerator.js';
 import {
-    W, t, fcIo, render, button, helpIcon, toggleRow, noteP, warningP, errorP, problemText, saveBuild, saveRun, generateForFc, motorPlanFor, endSession, startWatchdog,
+    W, t, fcIo, render, button, helpButton, redoButton, toggleRow, noteP, warningP, errorP, problemText, saveBuild, saveRun, generateForFc, motorPlanFor, endSession, startWatchdog,
 } from './servoWizard.js';
 
 const S = {
@@ -262,16 +262,16 @@ function locatingHtml() {
       </div>`;
 }
 
-const cancelButton = () => button('motors-cancel', t('servoWizardMotorsCancel')) + helpIcon(t('servoWizardMotorsCancelHelp'));
+const cancelButton = () => helpButton('motors-cancel', t('servoWizardMotorsCancel'), t('servoWizardMotorsCancelHelp'));
 
 const planError = () => W.gen.problems.some((p) => p.severity === 'error');
 
 // Next: never on while the plan has an error, in any phase (the action refuses it too: refusePlanErrors).
 // The abort of the whole run says so here, next to the button that only cancels the step.
-const nextButtons = (next, help = '') => `<div class="servo-wizard-buttons">
-      ${W.gen.servoCount ? button('redo', t('servoWizardRedo')) : ''}
+const nextButtons = (next, help) => `<div class="servo-wizard-buttons">
+      ${W.gen.servoCount ? redoButton() : ''}
       ${button('abort', t('servoWizardMotorsAbortRun'), 'modal__button--warning')}
-      ${button('to-control', next, 'modal__button--main', planError())}${helpIcon(help)}
+      ${helpButton('to-control', next, help, 'modal__button--main', planError())}
     </div>`;
 
 function contentMotors() {

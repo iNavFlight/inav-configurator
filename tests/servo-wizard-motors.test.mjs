@@ -370,7 +370,7 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         probe();
         assert.deepEqual([S.phase, S.result, rendered], ['none', 'kept', 1]);
         const button = (action, label, cls = '', disabled = false) => `[${action}${disabled ? ' disabled' : ''}]`;
-        const nextButtons = cut(page, 'const nextButtons = ', { W, button, t: (k) => k, planError: () => false, helpIcon: (text) => (text ? `(?${text})` : '') }, ';\n');
+        const nextButtons = cut(page, 'const nextButtons = ', { W, button, t: (k) => k, planError: () => false, helpButton: (a, l, h, c, d) => button(a, l, c, d) + (h ? `(?${h})` : ''), redoButton: () => '[redo]' }, ';\n');
         const html = cut(page, 'function contentMotors() {', { S, W, t: (k) => k, hasTilt: () => true, noteP: (x) => `<${x}>`, nextButtons })();
         // the line, then on to the checks; no Start, nothing to tick
         assert.match(html, /^<servoWizardMotorsNoFirmware><div class="servo-wizard-buttons">\s*\[redo\]\s*\[abort\]\s*\[to-control\]\s*<\/div>$/, html);
@@ -552,7 +552,7 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         const W = { page: 'motors', gen: generateBuild(allCw(vtolBuild('quadPusher'))) };
         const button = (action, label, cls = '', disabled = false) => `[${action}${disabled ? ' disabled' : ''}]`;
         const planError = cut(page, 'const planError = ', { W }, ';\n');
-        const nextButtons = cut(page, 'const nextButtons = ', { W, button, t: (k) => k, planError, helpIcon: (text) => (text ? `(?${text})` : '') }, ';\n');
+        const nextButtons = cut(page, 'const nextButtons = ', { W, button, t: (k) => k, planError, helpButton: (a, l, h, c, d) => button(a, l, c, d) + (h ? `(?${h})` : ''), redoButton: () => '[redo]' }, ';\n');
         assert.match(nextButtons('keep'), /\[to-control disabled\]/);
         const refusePlanErrors = cutLoose(wizardSrc, 'function refusePlanErrors() {', { W, problemText: (p) => `problem ${p.code}` });
         assert.throws(refusePlanErrors, /problem SPIN_NO_YAW/);
@@ -725,7 +725,7 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         const html = (phase) => {
             const S = { phase, propsOff: false, found: [], picked: null };
             const env = { S, W: { viewer: {}, gen: { servoCount: 4 } }, t, button, hasTilt: () => false, motors: () => [], planError: () => false,
-                noteP: (x) => x, warningP: (x) => x, errorP: (x) => x, toggleRow: () => '', foundTable: () => '', resultProblems: () => '', helpIcon: (text) => (text ? `(?${text})` : '') };
+                noteP: (x) => x, warningP: (x) => x, errorP: (x) => x, toggleRow: () => '', foundTable: () => '', resultProblems: () => '', helpButton: (a, l, h, c, d) => button(a, l, c, d) + (h ? `(?${h})` : ''), redoButton: () => '[redo]' };
             env.cancelButton = cut(page, 'const cancelButton = ', env, ';\n');
             env.nextButtons = cut(page, 'const nextButtons = ', env, ';\n');
             env.locatingHtml = cut(page, 'function locatingHtml() {', env);

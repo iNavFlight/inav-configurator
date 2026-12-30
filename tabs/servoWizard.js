@@ -749,8 +749,8 @@ function helpIcon(text) {
 }
 
 // A button with its help icon right next to it, also where the row of buttons wraps
-function helpButton(action, label, help, cls) {
-    return `<div class="servo-wizard-buttons">${button(action, label, cls)}${helpIcon(help)}</div>`;
+function helpButton(action, label, help, cls, disabled) {
+    return `<div class="servo-wizard-buttons">${button(action, label, cls, disabled)}${helpIcon(help)}</div>`;
 }
 
 const redoButton = () => helpButton('redo', t('servoWizardRedo'), t('servoWizardRedoHelp'));
@@ -2928,7 +2928,7 @@ export function servoWizardRunPending() {
 export {
     W, t, logError, fcIo, manualMode, mspCall, loadLogicConditions, readLogicConditionsPlain, writeLogicConditionSlots, putServoRules, sendServoRules,
     writeMotorRule, writeServoConfigs, savedEntry, saveBuild, generateForFc, motorPlanFor,
-    render, box, button, helpIcon, redoButton, abortButton, spoilerWarnings, compensationNotes, selectRow, toggleRow, options, noteP, warningP, errorP, errorHtml, cliBlock, rebootHtml, isPosed, problemText,
+    render, box, button, helpButton, redoButton, abortButton, spoilerWarnings, compensationNotes, selectRow, toggleRow, options, noteP, warningP, errorP, errorHtml, cliBlock, rebootHtml, isPosed, problemText,
     checkTable, checkRows, surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, runChecks, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck,
     releasePose, identifyAgain, runApplied, endRun, hideView, rebootFc, withPollPaused, withTimeout, MSP_TIMEOUT_MS,

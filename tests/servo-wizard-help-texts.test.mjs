@@ -117,6 +117,8 @@ describe('safety page and step buttons', () => {
         assert.equal(count(wizard, /t\('servoWizardRedo'\)/g), 1);
         // on the VTOL pages too
         assert.equal(count(read('tabs/servoWizardVtol.js'), /button\('(abort|redo)'/g), 0);
+        // the motor step: its abort keeps a label of its own (the whole run, not the step), "Identify again" as everywhere
+        assert.equal(count(read('tabs/servoWizardMotors.js'), /button\('redo'/g), 0);
     });
 
     test('a button and its icon stay together', () => {
