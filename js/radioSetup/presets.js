@@ -53,7 +53,7 @@
 
 import { BOX, MODES, modeById, modeName } from './modes.js';
 import { findElement } from './templates.js';
-import { PROFILES } from './profiles.js';
+import { PROFILES, presetProfile } from './profiles.js';
 import { resolveAssignment, cellModes, armPair, armPlace, armCountText } from './radioSetup.js';
 import { validateRanges, armTuneFindings, switchModes } from './validate.js';
 import { MIN_MARGIN_US, FIRST_AUX_CHANNEL, RC_CHANNEL_COUNT, MAX_MODE_ACTIVATION_CONDITION_COUNT } from './ranges.js';
@@ -67,6 +67,7 @@ import { basics, timersLines, flightModeLines, switchWarningLines, basicsSchemaB
 import { ELRS_MODES, ELRS_SWITCH_LAST_CHANNEL, levelMicros } from './elrs.js';
 // knobs.js imports this file as well; both only use the other's exports inside functions
 import { KNOB_SOURCES, stepThresholds } from './knobs.js';
+import { ETHOS_RADIOS } from './radios.js';
 
 export const PRESETS = Object.freeze(['maidenTuning', 'flightNav']);
 export const PRESET_STAGE = Object.freeze({ maidenTuning: 'proving', flightNav: 'mission' });
@@ -395,7 +396,7 @@ function pocketStyle(id, button = 'SF') {
     });
 }
 
-export const PRESET_DEFS = Object.freeze({
+const BUILT_IN_DEFS = {
     // proving: SC Up AUTO LEVEL TRIM / Down AUTO TUNE, SD Up POSHOLD, SE Up NAV LAUNCH, SG Up SERVO AUTOTRIM
     // mission: SB Up CRUISE / Down WP, SD Up POSHOLD, SE Up NAV LAUNCH, SH pressed MULTI FUNCTION
     horus: horusStyle('horus'),
@@ -410,6 +411,12 @@ export const PRESET_DEFS = Object.freeze({
     tx15: buttonsStyle('tx15', 'SC'),
     t15: buttonsStyle('t15', 'SD'),
     boxer: pocketStyle('boxer'),
+};
+
+// With the Ethos rows that have the layout of one of these radios (radios.js layoutOf); their model: ethosModel.js
+export const PRESET_DEFS = Object.freeze({
+    ...BUILT_IN_DEFS,
+    ...Object.fromEntries(ETHOS_RADIOS.filter((row) => row.layoutOf).map((row) => [row.id, BUILT_IN_DEFS[row.layoutOf]])),
 });
 
 // The momentary button of the chain of stick commands (the one that carries or can carry MULTI FUNCTION)
@@ -946,7 +953,8 @@ function withoutModes({ defs, cells }, ids) {
 // buildModeRanges().ranges ({ id, auxChannelIndex, range: { start, end }, channel, sw, ... }), so
 // toFcModeRanges() and the apply path take them as they are. tuning: { selectChannel, valueChannel } of Adj P / Adj V
 // (the FC's adjustment ranges, adjustments.js), null without. chain: { button, commands } (commands: false = the
-// stick commands are left out), null without.
+// stick commands are left out), null without. A template of an Ethos row (template.ethos) has no yaml, path, name and chain;
+// its channels have base, the level without any line on, for ethosModel.js.
 export function generatePresetModel({
     template, preset, reservedChannels = [], modelName = DEFAULT_MODEL_NAME, voice = false, rcmap = DEFAULT_RCMAP,
     existingFiles = [], knobs = [], definitions = PRESET_DEFS, board: radioBoard = null, arming = null, changes = {}, knownIds = null, knobArm = [],
@@ -969,7 +977,7 @@ export function generatePresetModel({
         return fail();
     }
     const defs = definitions[template.id];
-    const profile = PROFILES[template.id];
+    const profile = presetProfile(template.id);
     if (!defs || !profile) {
         findings.push(error('NO_PRESET_SUPPORT', `Transmitter "${template.id}" has no preset models`));
         return fail();
@@ -1178,6 +1186,7 @@ export function generatePresetModel({
         role: c.role,
         name: c.name,
         source: c.source,
+        ...(template.ethos ? { base: c.base } : {}),
         ...(c.pair ? { pair: c.pair.slice() } : {}),
         ...(c.step ? { step: c.step } : {}),
         levels: c.levels.map((l, i) => ({
@@ -1192,6 +1201,12 @@ export function generatePresetModel({
     const incomplete = () => ({ yaml: null, path: null, name: null, modeRanges: [], channels: summary(), tuning: null, chain: null, findings });
     // Without one place for ARM there is no arm lock to build the rest on
     if (!edited.place) return incomplete();
+    if (template.ethos) {
+        // No EdgeTX file: ethosModel.js makes the model of these channels, without the button chain and announcements
+        const channelOf = (role) => (channels.find((c) => c.role === role) || {}).channel || null;
+        const [selectChannel, valueChannel] = [channelOf('ADJP'), channelOf('ADJV')];
+        return { ...incomplete(), modeRanges, tuning: selectChannel && valueChannel ? { selectChannel, valueChannel } : null };
+    }
 
     // --- model text ---
     const mixes = [];

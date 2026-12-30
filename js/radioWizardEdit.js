@@ -11,7 +11,7 @@
 //          Every function returns a new one.
 
 import {
-    TEMPLATES, PROFILES, BOX, LATCH_REQUIRED, modeById, isKnobMode, radioTemplateId, radioForBoard, findElement, isSwitch, templateKnobs, sanitizeKnobs,
+    TEMPLATES, PROFILES, presetProfile, BOX, LATCH_REQUIRED, modeById, isKnobMode, radioTemplateId, radioForBoard, findElement, isSwitch, templateKnobs, sanitizeKnobs,
     PRESET_STAGE, resolveAssignment, modesNotOffered, cellWithout, cellModes, isNavigation, knobArms, presetKnobs,
 } from './radioSetup/index.js';
 import { RADIO_WIZARD_MODEL_ASSIGNMENT, RADIO_WIZARD_MODELS, wizardModelPreset } from './radioWizard.js';
@@ -181,7 +181,7 @@ export function applyControl(state, dialog, values, channel = undefined, knownId
     if (!changes.length && !pinChanged) return { status: 'unchanged', state };
     if (preset) {
         const before = presetChangesOf(state, id, preset);
-        const own = resolveAssignment(template, PROFILES[id], PRESET_STAGE[preset]).cells[dialog.sw];
+        const own = resolveAssignment(template, presetProfile(id), PRESET_STAGE[preset]).cells[dialog.sw];
         const missing = modesNotOffered(knownIds);
         const chosen = ({ pos }) => {
             const value = own[pos] ? own[pos].value : null;

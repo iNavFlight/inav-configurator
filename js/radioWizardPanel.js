@@ -8,7 +8,7 @@
 // text of js/radioSetup/; findings made here also carry i18n: { key, params } for the tab.
 
 import {
-    TEMPLATES, PROFILES, ACRO, modeById, modeName, isSwitch,
+    TEMPLATES, PROFILES, presetProfile, ACRO, modeById, modeName, isSwitch,
     buildModeRanges, toFcModeRanges, validateStage, validateProfile, generateEdgetxModel,
     MAX_MODE_ACTIVATION_CONDITION_COUNT, FIRST_AUX_CHANNEL, DEFAULT_RCMAP, DEFAULT_MODEL_NAME,
     generatePresetModel, PRESET_STAGE, resolveAssignment, armPlace, ARM_CHANNEL_KEY, RC_CHANNEL_COUNT, WIZARD_PLATFORMS,
@@ -107,7 +107,7 @@ export function foldStage(templateId, stage, overrides = {}) {
 // preset's stage, so a cell set back to the preset's own value is no change any more.
 export function presetCellChanges(templateId, preset, raw) {
     const template = TEMPLATES[templateId];
-    const profile = PROFILES[templateId];
+    const profile = presetProfile(templateId);
     const stage = PRESET_STAGE[preset];
     if (!template || !profile || !stage) return {};
     const { cells } = resolveAssignment(template, profile, stage);
@@ -229,7 +229,7 @@ export function steppedArm(arm, own) {
 // Every cell is editable (locked false); src 'core' marks what the proposal filled in.
 export function buildWizardView({ transmitter, stage = CUSTOM_STAGE, overrides = {}, layout = null, profile: proposal = null }) {
     const template = TEMPLATES[transmitter];
-    const profile = proposal || PROFILES[transmitter];
+    const profile = proposal || (stage === CUSTOM_STAGE ? PROFILES[transmitter] : presetProfile(transmitter));
     if (!template || !profile) {
         throw new Error(`Unknown transmitter "${transmitter}"`);
     }

@@ -150,7 +150,7 @@ describe('templates of the Ethos rows', () => {
             assert.equal(radioTemplateId(id), id, id);
             assert.deepEqual([t.ethos, t.generated, t.custom, t.noModelFile, t.edgetxRadioBoard], [true, true, true, true, null], id);
             assert.equal(TEMPLATE_RADIO_BOARDS[id], undefined, id);
-            assert.equal(templateWithoutPresets(id), true, id);
+            assert.equal(templateWithoutPresets(id), !id.startsWith('x20'), id);
         });
     });
 
@@ -212,14 +212,15 @@ describe('model files and Ethos rows', () => {
         });
     });
 
-    test('a file naming an Ethos template on another row goes to the Ethos row; a preset on it is refused; EdgeTX as before', () => {
+    test('a file naming an Ethos template on another row goes to the Ethos row; a preset only on a row that has them; EdgeTX as before', () => {
         const raw = (id, template, model = { kind: 'custom', overrides: {}, channels: {} }) => JSON.stringify({
             format: MODEL_FILE_FORMAT, formatVersion: MODEL_FILE_VERSION, configurator: '10.0.0', name: 'Glider',
             transmitter: { id, template, radio: null }, model, knobs: {}, videoSystem: null, linkChannels: 12, positions: null,
         });
         const resolve = (...args) => resolveModelFile(parseModelFile(raw(...args)).file);
         assert.deepEqual(resolve('horus', 'x20'), { ok: true, transmitter: 'x20', templateId: 'x20' });
-        assert.deepEqual(resolve('x20', 'x20', { kind: 'preset', preset: PRESETS[0], changes: {} }), { ok: false, code: 'NO_PRESETS', params: [] });
+        assert.deepEqual(resolve('x20', 'x20', { kind: 'preset', preset: PRESETS[0], changes: {} }), { ok: true, transmitter: 'x20', templateId: 'x20' });
+        assert.deepEqual(resolve('xe', 'xe', { kind: 'preset', preset: PRESETS[0], changes: {} }), { ok: false, code: 'NO_PRESETS', params: [] });
         assert.deepEqual(resolve('tx16s', 'horus'), { ok: true, transmitter: 'tx16s', templateId: 'horus' });
         const moved = resolve('x20', 'horus');
         assert.deepEqual([moved.ok, radioTemplateId(moved.transmitter), moved.templateId], [true, 'horus', 'horus']);

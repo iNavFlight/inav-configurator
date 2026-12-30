@@ -12,9 +12,9 @@
 //      locateFile, wasmBinary, instantiateWasm or mainScriptUrlOrBlob), its in-memory file system only (MEMFS, no
 //      host folder), /persist/<board>/models created as the firmware expects it
 //   2. default settings and model, start(); base = the model JSON of that default model
-//   3. target = base with the keys of patch (name, mixes, logicSwitches); jsonToBin(target, /models/<file>), binToJson back
+//   3. target = base with the keys of patch (name, mixes, logicSwitches, vars); jsonToBin(target, /models/<file>), binToJson back
 //   4. loadModel(<file>): the .bin itself becomes the running model; its JSON
-//   5. steps: switch and analog positions set, the channel outputs read once they hold still
+//   5. steps: switch and analog positions set, trim buttons pressed shortly (taps) or held (trims), the channel outputs read once they hold still
 // Answer: { type: 'result', base, target, readback, running, loaded, bin, outputs, errors } (strings and numbers only, bin
 // as bytes) or { type: 'error', message }. Judging happens in the parent (js/radioSetup/ethosModel.js).
 // Everything the firmware hands back (log lines, JSON) is data only: parsed, never run.
@@ -28,6 +28,7 @@ const JSON_TIMEOUT_MS = 3000;
 const LOAD_TIMEOUT_MS = 3000;
 const START_SETTLE_MS = 1500;
 const SETTLE_MS = 150;
+const TAP_MS = 60;         // shorter than the time after which a held trim repeats
 const READ_GAP_MS = 40;
 const READS_MAX = 25;
 
@@ -178,6 +179,13 @@ export async function runSimulator(message) {
     for (const step of steps) {
         (step.switches || []).forEach(([index, value]) => M.ccall('setSwitchPosition', null, ['number', 'number'], [index, value]));
         (step.analogs || []).forEach(([index, value]) => M.ccall('setAnalogPosition', null, ['number', 'number'], [index, value]));
+        const trim = (index, value) => M.ccall('setTrimPressed', null, ['number', 'number'], [index, value]);
+        (step.trims || []).forEach(([index, value]) => trim(index, value));
+        for (const [index, value] of step.taps || []) {
+            trim(index, value);
+            await sleep(TAP_MS);
+            trim(index, 0);
+        }
         if (step.wait) await sleep(step.wait);
         observed.push(await settled());
     }

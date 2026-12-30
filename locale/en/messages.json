@@ -2630,10 +2630,19 @@
         "message": "CH$1 carries both $2 and $3."
     },
     "auxiliaryRadioWizardEthos_NO_BASICS": {
-        "message": "The Ethos model has no arm lock, flight timer, trim lock or switch warning. Set them up on the radio if you want them."
+        "message": "The Ethos model has no arm lock, flight timer, stick trims or switch warning. Set them up on the radio if you want them."
+    },
+    "auxiliaryRadioWizardEthos_NO_BASICS_PRESET": {
+        "message": "On Ethos the presets have no voice announcements and no button for stick commands yet."
+    },
+    "auxiliaryRadioWizardEthos_TOO_MANY_LINES": {
+        "message": "CH$1 has modes on more switch positions than Ethos can take on one channel. Remove a mode from one of its switches."
+    },
+    "auxiliaryRadioWizardEthos_LAUNCH_THEN": {
+        "message": "$1: NAV LAUNCH and another navigation mode on the same switch position are not available for Ethos radios yet."
     },
     "auxiliaryRadioWizardEthos_NO_BASICS_ARM_STEP": {
-        "message": "The arm lock of the Ethos model does not check the throttle. After a restart of the radio, also in flight, it arms only once the control has left the ARM step and come back. Until then it sends disarm. The model has no flight timer, trim lock or switch warning. Set them up on the radio if you want them."
+        "message": "The arm lock of the Ethos model does not check the throttle. After a restart of the radio, also in flight, it arms only once the control has left the ARM step and come back. Until then it sends disarm. The model has no flight timer, stick trims or switch warning. Set them up on the radio if you want them."
     },
     "auxiliaryRadioWizardEthos_RF_NOT_SET": {
         "message": "The model has no RF module settings: set up the internal or external module on the radio before you fly."

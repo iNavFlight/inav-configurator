@@ -22,8 +22,16 @@
 //   ARM on a step of a knob or slider: one free mix without input, offset +100 % while the last of these logic switches is
 //            on, else -100 % (armLogic()): on once the knob stood 0.5 s outside the step since power on and
 //            then 0.5 s inside it, STEP_MARGIN % clear of its borders; off as soon as it leaves the step
+//   presets  the channels of generatePresetModel() (presets.js), several switches on one: one free mix with the input
+//            "max" and one weight per line of the channel as a rate, the highest priority first, because Ethos takes the first
+//            rate whose condition is on; without any the weight is that of the base level. A line with several conditions
+//            goes through an "and" logic switch, the steps of the OSD knob through "gt" ones.
+//            In-flight tuning (S1 at the top for 0.5 s, not in MANUAL): the throttle trim counts the variable "Parameter" 0..5, the
+//            rudder trim puts the variable "Adjust" to -100 / +100 % while it is pressed ("repurpose trim": by the stick the
+//            trim belongs to, so in every stick mode) and back to 0
+//            once no trim at all is pressed (trim_position goes by place, not by stick). No other mix uses a trim.
 // Not in an Ethos model (findings say so): the arm lock, flight timer, trims only in MANUAL and switch warning of the
-// EdgeTX models (edgetxBasics.js), other modes on knob steps, ARM on a pair of buttons, RF module settings.
+// EdgeTX models (edgetxBasics.js), other modes on knob steps than the OSD layouts of a preset, ARM on a pair of buttons, RF module settings.
 // Output scale: 100 % = 1024 in the simulator's channel outputs (getChannelsOutputs). On the RC link it is assumed to be
 // the scale of EdgeTX, 1500 us + value / 2 (988..2012 us), which the wizard's ranges use (ranges.js
 // edgetxValueToMicros()); not measured on an Ethos radio.
@@ -33,7 +41,9 @@ import { positionMicros, isRangeActive, NON_AUX_CHANNEL_COUNT, RC_CHANNEL_COUNT,
 import { BOX } from './modes.js';
 import { cleanName, parseRcmap, armStep, DEFAULT_RCMAP, DEFAULT_MODEL_NAME } from './edgetxModel.js';
 import { STEP_MARGIN, ARM_STEP_DELAY } from './edgetxBasics.js';
+import { calc100toRESX } from './elrs.js';
 import { KNOB_STEP_COUNTS, stepThresholds } from './knobs.js';
+import { OSD_KNOB } from './presets.js';
 import { ethosBoard } from './ethosBoards.js';
 
 export const ETHOS_MODEL_NAME_MAX = 15;       // schema: name maxLength 15
@@ -42,10 +52,22 @@ export const ETHOS_FLIGHT_MODES = 20;         // activeFlightModes of a mix acti
 export const ETHOS_FULL_SCALE = 1024;         // channel output at 100 % (simulator getChannelsOutputs)
 export const ETHOS_SWEEP_TOLERANCE = 8;       // output units (4 us) a channel may differ from the value of its position
 export const ETHOS_STICKS = Object.freeze({ A: 'Aileron', E: 'Elevator', T: 'Throttle', R: 'Rudder' });
+// Ethos stores the variables with the model: at power on this delay (0.1 s) lets "not tuning" put them back to 0
+const TUNING_DELAY = ARM_STEP_DELAY;
+const RATES_MAX = 9;                          // rates of one weight; with more the converter gives no model back (measured, 26.2.1)
 const ARM_SWEEP_WAIT_MS = 800;                // longer than ARM_STEP_DELAY (delayOn of a logic switch counts in 0.1 s too)
 const STICK_NAMES = Object.freeze({ A: 'Ail', E: 'Ele', T: 'Thr', R: 'Rud' });
 
 const ALWAYS = Object.freeze({ category: 'always_on', member: 0 });
+const MAX = Object.freeze({ category: 'special', member: 'SPECIAL_VALUE_MAX' });
+const source = (category, member) => ({ category, member });
+const not = (condition) => ({ ...condition, options: 1 });      // options bit 0: inverted
+// In-flight tuning of a preset. trim: members of the category trim, in the order of the sticks; button: index of
+// setTrimPressed() in the simulator (its sticks stand in mode 2)
+const TUNING_TRIMS = Object.freeze({ select: { trim: 2, button: 1 }, value: { trim: 0, button: 0 } });
+const TRIM_BUTTONS = 8;                       // both ends of the four stick trims (category trim_position)
+const PARAMETER = source('var', 0);
+const ADJUST = source('var', 1);
 const KINDS = Object.freeze({ '3pos': '3POS', '2pos': '2POS', momentary: 'TOGGLE' });
 
 const finding = (level, code, text, params = []) => ({ level, code, text, i18n: { key: `auxiliaryRadioWizardEthos_${code}`, params: params.map(String) } });
@@ -95,14 +117,16 @@ function knobAnalog(element, sources) {
     return { firmware, status: member === null ? 'unclear' : status, member };
 }
 
-// ethosModel({ template, view, board, rcmap, modelName })
+// ethosModel({ template, view, board, rcmap, modelName, preset })
 //   template:  TEMPLATES entry of the Ethos row; view: assignmentModel().view (rows, knobs, ranges) of the same model
 //   board:     ETHOS_BOARDS target whose simulator makes the file (ethosBoards.js), with a source table
 //   rcmap:     INAV stick order (letter k = stick of CH(k+1)), default AETR; modelName: as the EdgeTX file's
-// Returns { ok, patch: { name, mixes }, channels, findings }. channels: [{ channel, kind 'stick' | 'switch' | 'knob',
+//   preset:    the channels of a preset (generatePresetModel()), which then stand for those of the switches of view and of its
+//             OSD knob; null = Custom model
+// Returns { ok, patch: { name, mixes }, channels, findings }. channels: [{ channel, kind 'stick' | 'switch' | 'knob' | 'levels',
 // name, member, simKind?, values? (per position), modes? (box ids per position), source? (firmware name of a knob) }].
 // ok = no error finding: only then may it go to the simulator.
-export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, modelName = DEFAULT_MODEL_NAME }) {
+export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, modelName = DEFAULT_MODEL_NAME, preset = null }) {
     const findings = [];
     const entry = ethosBoard(board);
     const sources = entry && entry.sources;
@@ -114,8 +138,23 @@ export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, model
     parseRcmap(rcmap || DEFAULT_RCMAP).forEach((letter, k) => {
         channels.push({ channel: k + 1, kind: 'stick', name: STICK_NAMES[letter], stick: letter, member: sources.analogs[ETHOS_STICKS[letter]] });
     });
-    view.rows.filter((row) => row.channel).forEach((row) => {
-        const element = findElement(template, row.sw);
+    // The channel of one switch
+    const addSwitch = (name, channel, modes) => {
+        const element = findElement(template, name);
+        const entryOf = Object.hasOwn(sources.switches, name) ? sources.switches[name] : null;
+        if (!isSwitch(element) || !KINDS[element.type] || !entryOf) {
+            findings.push(finding('error', 'UNKNOWN_SWITCH', `${name} is no switch of the Ethos target ${board}`, [name, board]));
+            return;
+        }
+        const [member, kind] = entryOf;
+        if (KINDS[element.type] !== kind) {
+            findings.push(finding('error', 'SWITCH_KIND', `${name} is ${kind} on ${board}, the radio's row says ${KINDS[element.type]}`, [name, kind, board]));
+            return;
+        }
+        channels.push({ channel, kind: 'switch', name, sw: name, member, simKind: kind, values: ethosPositionValues(element), modes });
+    };
+    if (preset) presetChannels({ template, sources, board, preset, findings, addSwitch }).forEach((c) => channels.push(c));
+    else view.rows.filter((row) => row.channel).forEach((row) => {
         if (row.cells.some((cell) => cell.pair)) {
             findings.push(finding('error', 'ARM_PAIR', `ARM on a pair of buttons (${row.sw}) is not available on Ethos yet`, [row.sw]));
             return;
@@ -124,23 +163,11 @@ export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, model
             findings.push(finding('error', 'BAD_CHANNEL', `${row.sw} maps to CH${row.channel}`, [row.sw, row.channel]));
             return;
         }
-        const switchEntry = Object.hasOwn(sources.switches, row.sw) ? sources.switches[row.sw] : null;
-        if (!isSwitch(element) || !KINDS[element.type] || !switchEntry) {
-            findings.push(finding('error', 'UNKNOWN_SWITCH', `${row.sw} is no switch of the Ethos target ${board}`, [row.sw, board]));
-            return;
-        }
-        const [member, kind] = switchEntry;
-        if (KINDS[element.type] !== kind) {
-            findings.push(finding('error', 'SWITCH_KIND', `${row.sw} is ${kind} on ${board}, the radio's row says ${KINDS[element.type]}`, [row.sw, kind, board]));
-            return;
-        }
-        channels.push({
-            channel: row.channel, kind: 'switch', name: row.sw, sw: row.sw, member, simKind: kind,
-            values: ethosPositionValues(element), modes: row.cells.map((cell) => modeIds(cell.value)),
-        });
+        addSwitch(row.sw, row.channel, row.cells.map((cell) => modeIds(cell.value)));
     });
     (view.knobs || []).filter((knob) => knob.channel).forEach((knob) => {
-        if (knob.steps && knob.armOnly === undefined) {
+        const steps = channels.find((c) => c.knob === knob.sw);     // the OSD knob of a preset
+        if (knob.steps && knob.armOnly === undefined && !steps) {
             findings.push(finding('error', 'KNOB_STEPS', `${knob.sw}: steps are not available on Ethos yet`, [knob.sw]));
             return;
         }
@@ -153,6 +180,11 @@ export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, model
         if (analog.status === 'assumed') {
             findings.push(finding('warn', 'KNOB_ASSUMED', `${knob.sw} is taken as the Ethos source ${analog.firmware} (not measured)`, [knob.sw, analog.firmware]));
         }
+        if (steps) {
+            steps.member = analog.member;
+            steps.source = analog.firmware;
+            return;
+        }
         if (knob.steps) {
             const count = knob.cells.length;
             const { lo, hi } = armStep(template, { stepped: true, sw: knob.sw, pos: knob.armOnly, source: analog.firmware, thresholds: stepThresholds(count) });
@@ -164,6 +196,9 @@ export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, model
         }
         channels.push({ channel: knob.channel, kind: 'knob', name: knob.sw, source: analog.firmware, member: analog.member });
     });
+    channels.filter((c) => c.kind === 'levels' && rateLines(c).length > RATES_MAX).forEach((c) => {
+        findings.push(finding('error', 'TOO_MANY_LINES', `CH${c.channel} has more switch positions than one Ethos mix takes`, [c.channel]));
+    });
     const used = new Map();
     channels.forEach((c) => {
         if (used.has(c.channel)) {
@@ -172,9 +207,12 @@ export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, model
         used.set(c.channel, c.name);
     });
     channels.sort((a, b) => a.channel - b.channel);
-    findings.push(channels.some((c) => c.kind === 'arm')
-        ? finding('info', 'NO_BASICS_ARM_STEP', 'The arm lock of the Ethos model does not check the throttle. After a restart of the radio, also in flight, it arms only once the control has left the ARM step and come back. Until then it sends disarm. No flight timer, trim lock or switch warning; set them up on the radio if wanted')
-        : finding('info', 'NO_BASICS', 'The Ethos model has no arm lock, flight timer, trim lock or switch warning; set them up on the radio if wanted'));
+    if (channels.some((c) => c.kind === 'arm')) {
+        findings.push(finding('info', 'NO_BASICS_ARM_STEP', 'The arm lock of the Ethos model does not check the throttle. After a restart of the radio, also in flight, it arms only once the control has left the ARM step and come back. Until then it sends disarm. No flight timer, stick trims or switch warning; set them up on the radio if wanted'));
+    } else {
+        findings.push(finding('info', 'NO_BASICS', 'The Ethos model has no arm lock, flight timer, stick trims or switch warning; set them up on the radio if wanted'));
+    }
+    if (preset) findings.push(finding('info', 'NO_BASICS_PRESET', 'The Ethos model of a preset has no voice announcements and no button for stick commands yet'));
     findings.push(finding('warn', 'RF_NOT_SET', 'No RF module settings in the model: it transmits nothing until the module is set up on the radio'));
 
     const nameFindings = [];
@@ -184,8 +222,53 @@ export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, model
     return { ok, patch: ok ? { name, ...ethosParts(channels) } : null, channels: ok ? channels : [], findings };
 }
 
+// The channels of a preset for ethosModel(): the one of a switch as addSwitch() makes it, every other one of kind 'levels':
+// { channel, kind, name, base, values, modes (both per level), lines: [{ when, level }], knob? (its name; member and source
+// come with the knob) }. when: positions as [switch, member of switch_position], the names of the generator as text ('@armed').
+// ARM on a step of a knob is the knob's own channel.
+function presetChannels({ template, sources, board, preset, findings, addSwitch }) {
+    const out = [];
+    preset.filter((c) => !c.step).forEach((c) => {
+        const modes = c.levels.map((level) => level.modes.slice());
+        if (c.pair) {
+            findings.push(finding('error', 'ARM_PAIR', `ARM on a pair of buttons (${c.pair.join(' + ')}) is not available on Ethos yet`, [c.pair.join(' + ')]));
+            return;
+        }
+        if (c.source) {
+            addSwitch(c.source, c.channel, modes);
+            return;
+        }
+        const conditions = c.lines.flatMap((l) => l.when);
+        if (conditions.some((w) => /^!?@left/.test(w))) {
+            findings.push(finding('error', 'LAUNCH_THEN', `${c.name}: NAV LAUNCH and another navigation mode on one position are not available on Ethos yet`, [c.name]));
+            return;
+        }
+        const condition = (w) => {
+            const [sw, pos] = [w.slice(0, -1), Number(w.slice(-1))];
+            return w.startsWith('@') || w.startsWith('Trim') ? w : [sw, 3 * sources.switches[sw][0] + pos];
+        };
+        const unknown = conditions.map((w) => w.slice(0, -1)).find((sw, i) => !/^(@|Trim)/.test(conditions[i]) && (!findElement(template, sw) || !Object.hasOwn(sources.switches, sw)));
+        if (unknown) {
+            findings.push(finding('error', 'UNKNOWN_SWITCH', `${unknown} is no switch of the Ethos target ${board}`, [unknown, board]));
+            return;
+        }
+        out.push({
+            channel: c.channel, kind: 'levels', name: c.name, base: c.base, values: c.levels.map((level) => calc100toRESX(level.weight)), modes,
+            lines: c.role === 'OSD' ? stepThresholds(c.levels.length).map((_, k) => ({ when: [`@step${k + 1}`], level: k + 1 }))
+                : c.lines.map((l) => ({ when: l.when.map(condition), level: l.level })),
+            ...(c.role === 'OSD' ? { knob: OSD_KNOB } : {}),
+        });
+    });
+    return out;
+}
+
 // The arm lock of a channel of kind 'arm': the logic switches of the model, in this order (member = index)
 const ARM_LOGIC = Object.freeze({ outer: 0, inner: 1, away: 2, seen: 3, go: 4, hold: 5, armed: 6 });
+
+const logicSwitch = (name, [key, values], options = {}) => ({
+    activeCondition: { ...ALWAYS }, checkInterval: 10, comment: '', confirmOff: false, confirmOn: false, delayOff: 0, delayOn: 0,
+    key, maxDuration: 0, minDuration: 0, name, negative: false, values, ...options,
+});
 
 function armLogic({ member, lo, hi }) {
     const at = (name) => ({ category: 'logic_switch', member: ARM_LOGIC[name] });
@@ -196,10 +279,7 @@ function armLogic({ member, lo, hi }) {
         if (hi === null) return ['gt', [analog, lo + margin]];
         return ['range', [analog, lo + margin, hi - margin]];
     };
-    const logic = (name, [key, values], options = {}) => ({
-        activeCondition: { ...ALWAYS }, checkInterval: 10, comment: '', confirmOff: false, confirmOn: false, delayOff: 0, delayOn: 0,
-        key, maxDuration: 0, minDuration: 0, name: `Arm ${name}`, negative: false, values, ...options,
-    });
+    const logic = (name, test, options) => logicSwitch(`Arm ${name}`, test, options);
     return [
         logic('outer', step(0)),
         logic('inner', step(STEP_MARGIN)),
@@ -212,15 +292,82 @@ function armLogic({ member, lo, hi }) {
     ];
 }
 
-// The keys of the model the channels make: mixes, and logicSwitches with ARM on a step
+// The keys of the model the channels make: mixes, logicSwitches with ARM on a step or a preset, vars with in-flight tuning
 export function ethosParts(channels) {
     const arm = channels.find((c) => c.kind === 'arm');
-    return { mixes: ethosMixes(channels), ...(arm ? { logicSwitches: armLogic(arm) } : {}) };
+    const logicSwitches = arm ? armLogic(arm) : [];
+    const { rateOf, vars } = levelLogic(channels, logicSwitches);
+    return { mixes: ethosMixes(channels, rateOf), ...(logicSwitches.length ? { logicSwitches } : {}), ...(vars ? { vars } : {}) };
 }
 
-// The mixes of channels (ethosModel().channels), one per channel in their order
-export function ethosMixes(channels) {
+// The lines of a channel of kind 'levels' for its rates, the highest priority first: one each, with more than RATES_MAX
+// those of the same level next to each other together
+function rateLines({ lines }) {
+    const each = lines.map((l) => [l]).reverse();
+    if (each.length <= RATES_MAX) return each;
+    return each.reduce((out, [l]) => {
+        if (out.length && out.at(-1)[0].level === l.level) out.at(-1).push(l);
+        else out.push([l]);
+        return out;
+    }, []);
+}
+
+const armSwitchOf = (channels) => channels.find((c) => c.kind === 'switch' && c.modes.some((ids) => ids.includes(BOX.ARM)));
+const holds = (c, name) => c.lines.some((l) => l.when.includes(name));
+
+// Levels lo..hi of a channel as [from, to] in %, half way to the neighbours
+const levelWindow = ({ values }, lo, hi) => [lo > 0 ? percent((values[lo - 1] + values[lo]) / 2) : -110, hi < values.length - 1 ? percent((values[hi] + values[hi + 1]) / 2) : 110];
+
+// The conditions of the lines of the channels of kind 'levels': adds their logic switches to logicSwitches; rateOf(lines)
+// = the source that is on while one of these lines is. vars: the variables of the in-flight tuning, null without
+function levelLogic(channels, logicSwitches) {
+    const levels = channels.filter((c) => c.kind === 'levels');
+    const add = (name, test, options) => source('logic_switch', logicSwitches.push(logicSwitch(name, test, options)) - 1);
+    const named = new Map();
+    const arm = armSwitchOf(channels);
+    if (arm) named.set('@armed', source('switch_position', ethosSwitchPosition(arm.member, arm.simKind, arm.modes.findIndex((ids) => ids.includes(BOX.ARM)))));
+    else if (channels.some((c) => c.kind === 'arm')) named.set('@armed', source('logic_switch', ARM_LOGIC.armed));
+    const knob = levels.find((c) => c.knob);
+    if (knob) stepThresholds(knob.values.length).forEach((t, k) => named.set(`@step${k + 1}`, add(`${knob.name} ${k + 2}`, ['gt', [source('analog', knob.member), t]])));
+    const select = levels.find((c) => holds(c, '@sel1'));
+    let vars = null;
+    if (select && knob) {
+        const manual = channels.filter((c) => c.kind === 'levels' || c.kind === 'switch').flatMap((c) => c.modes.map((ids, i) => (ids.includes(BOX.MANUAL) ? add('Manual', ['range', [source('channel', c.channel - 1), ...levelWindow(c, i, i)]]) : null))).filter(Boolean);
+        // Ethos drops an "and" with a single condition
+        const tuning = add('Tuning', ['and', [named.get(`@step${knob.values.length - 1}`), ...(manual.length ? manual.map(not) : [{ ...ALWAYS }])]], { delayOn: TUNING_DELAY });
+        named.set('@tuning', tuning);
+        select.lines.forEach((l, k) => named.set(`@sel${k + 1}`, add(`Parameter ${k + 1}`, ['gt', [{ ...PARAMETER }, k]])));
+        named.set('@chosen', named.get('@sel1'));
+        named.set('TrimRudLeft', add('Adjust down', ['lt', [{ ...ADJUST }, -50]]));
+        named.set('TrimRudRight', add('Adjust up', ['gt', [{ ...ADJUST }, 50]]));
+        const pressed = add('Trim pressed', ['or', Array.from({ length: TRIM_BUTTONS }, (_, i) => source('trim_position', i))]);
+        // numbers of a variable count in 0.1
+        const set0 = (condition) => ({ condition, function: 0, source: 0, step: 10 });
+        const trim = ({ trim: member }, step) => ({ condition: { ...tuning }, function: 8, source: source('trim', member), step });
+        const variable = (name, min, max, actions) => ({ key: 0, name, comment: '', values: { defaultValue: 0, rates: [] }, min, max, actions });
+        vars = [
+            variable('Parameter', 0, 10 * select.lines.length, [trim(TUNING_TRIMS.select, 10), set0(not(tuning))]),
+            variable('Adjust', -1000, 1000, [trim(TUNING_TRIMS.value, 1000), set0(not(pressed)), set0(not(tuning))]),
+        ];
+    }
+    const single = (w) => (Array.isArray(w) ? source('switch_position', w[1]) : { ...named.get(w) });
+    const conditionOf = (when) => {
+        const key = when.join();
+        if (when.length > 1 && !named.has(key)) named.set(key, add(when.map((w) => (Array.isArray(w) ? w[0] : w.replace('@', ''))).join('+').slice(0, ETHOS_MIX_NAME_MAX), ['and', when.map(single)]));
+        return when.length > 1 ? { ...named.get(key) } : single(when[0]);
+    };
+    const rateOf = (lines) => (lines.length === 1 ? conditionOf(lines[0].when)
+        : add(lines.map((l) => conditionOf(l.when).member).join('/').slice(0, ETHOS_MIX_NAME_MAX), ['or', lines.map((l) => conditionOf(l.when))]));
+    return { rateOf, vars };
+}
+
+// The mixes of channels (ethosModel().channels), one per channel in their order. rateOf: levelLogic()
+export function ethosMixes(channels, rateOf = null) {
     return channels.map((c) => {
+        if (c.kind === 'levels') {
+            const rates = rateLines(c).map((lines) => ({ condition: rateOf(lines), value: percent(c.values[lines[0].level]) }));
+            return freeMix(c.name, c.channel, { ...MAX }, [{ activeCondition: { ...ALWAYS }, key: 'weight', weight: { defaultValue: percent(c.values[c.base]), rates } }]);
+        }
         if (c.kind === 'switch') {
             return freeMix(c.name, c.channel, null, c.values.map((value, pos) => ({
                 activeCondition: { category: 'switch_position', member: ethosSwitchPosition(c.member, c.simKind, pos) },
@@ -246,11 +393,12 @@ const isInt = (value, min, max) => Number.isInteger(value) && value >= min && va
 // one of its equal steps; and patch exactly the mixes and logic switches of these channels (ethosParts()), so the sweep plan made from the channels covers every mix.
 export function ethosModelMatches({ patch, channels, sources }) {
     if (!patch || typeof patch.name !== 'string' || patch.name.length === 0 || patch.name.length > ETHOS_MODEL_NAME_MAX) return false;
-    if (!Array.isArray(patch.mixes) || !Array.isArray(channels) || channels.length < NON_AUX_CHANNEL_COUNT || !sources || !sources.analogs) return false;
+    if (!Array.isArray(patch.mixes) || !Array.isArray(channels) || channels.includes(undefined) || channels.length < NON_AUX_CHANNEL_COUNT || !sources || !sources.analogs) return false;
     const sticks = new Set();
     const fits = channels.every((c, i) => {
         if (!c || typeof c !== 'object' || !isInt(c.channel, 1, RC_CHANNEL_COUNT) || (i > 0 && c.channel <= channels[i - 1].channel)) return false;
-        if (typeof c.name !== 'string' || c.name.length === 0 || !Number.isInteger(c.member)) return false;
+        if (typeof c.name !== 'string' || c.name.length === 0 || (c.kind !== 'levels' && !Number.isInteger(c.member))) return false;
+        if ((c.kind === 'stick' || c.kind === 'knob') && c.modes !== undefined) return false;
         if (c.kind === 'stick') {
             if (c.channel > NON_AUX_CHANNEL_COUNT || !Object.hasOwn(ETHOS_STICKS, c.stick) || sticks.has(c.stick)) return false;
             sticks.add(c.stick);
@@ -268,6 +416,7 @@ export function ethosModelMatches({ patch, channels, sources }) {
             return Object.hasOwn(sources.analogs, c.source) && sources.analogs[c.source] === c.member
                 && Boolean(sources.analogIndex) && Object.hasOwn(sources.analogIndex, c.member);
         }
+        if (c.kind === 'levels') return levelsMatch(c, sources);
         if (c.kind === 'arm') {
             const borders = KNOB_STEP_COUNTS.includes(c.count) ? [null, ...stepThresholds(c.count), null] : [];
             const pos = borders.findIndex((lo, i) => i < c.count && lo === c.lo && borders[i + 1] === c.hi);
@@ -278,20 +427,71 @@ export function ethosModelMatches({ patch, channels, sources }) {
         }
         return false;
     });
-    if (!fits || sticks.size !== NON_AUX_CHANNEL_COUNT) return false;
+    if (!fits || sticks.size !== NON_AUX_CHANNEL_COUNT || channels.filter((c) => c.knob).length > 1) return false;
+    // a condition that needs a channel the model does not have
+    const levels = channels.filter((c) => c.kind === 'levels');
+    const select = levels.some((c) => c.knob) ? levels.find((c) => holds(c, '@sel1')) : null;
+    const given = (c, w) => {
+        if (w === '@armed') return channels.some((other) => other.kind === 'arm') || Boolean(armSwitchOf(channels));
+        if (w.startsWith('@step')) return Boolean(c.knob);
+        return w.startsWith('@sel') ? c === select : Boolean(select);
+    };
+    if (levels.some((c) => c.lines.some((l) => l.when.some((w) => !Array.isArray(w) && !given(c, w))))) return false;
     const parts = ethosParts(channels);
-    return ['mixes', 'logicSwitches'].every((key) => JSON.stringify(patch[key]) === JSON.stringify(parts[key]));
+    return ['mixes', 'logicSwitches', 'vars'].every((key) => JSON.stringify(patch[key]) === JSON.stringify(parts[key]));
 }
 
-// What each channel must send in a state: { channel: value }, sticks and knobs at value (0 = centre unless moved)
-function expectedOutputs(channels, positions, moved, armed = false) {
+const NAMED_CONDITION = /^(@armed|@tuning|@chosen|@sel[1-5]|@step[1-5]|TrimRudLeft|TrimRudRight)$/;
+
+// A channel of kind 'levels' as presetChannels() makes it: never with ARM, every condition a position of a switch of the
+// table or one of the names above
+function levelsMatch(c, sources) {
+    const count = Array.isArray(c.values) ? c.values.length : 0;
+    const position = ([sw, member]) => {
+        const entry = Object.hasOwn(sources.switches || {}, sw) ? sources.switches[sw] : null;
+        return Boolean(entry) && isInt(member, 0, Infinity) && Math.floor(member / 3) === entry[0] && (entry[1] === '3POS' || member % 3 !== 1);
+    };
+    return count > 0 && c.values.every((v, i) => isInt(v, -ETHOS_FULL_SCALE, ETHOS_FULL_SCALE) && (i === 0 || v > c.values[i - 1])) && isInt(c.base, 0, count - 1)
+        && Array.isArray(c.modes) && c.modes.length === count && c.modes.every((ids) => Array.isArray(ids) && ids.every((id) => Number.isInteger(id) && id !== BOX.ARM))
+        && Array.isArray(c.lines) && c.lines.every((l) => l && isInt(l.level, 0, count - 1) && Array.isArray(l.when) && l.when.length > 0
+            && l.when.every((w) => (Array.isArray(w) ? w.length === 2 && position(w) : NAMED_CONDITION.test(w))))
+        && c.lines.every((l, k) => l.when.every((w) => !/^@s(el|tep)/.test(w) || w.endsWith(String(k + 1))))
+        && (c.knob === undefined || (Object.hasOwn(sources.analogs, c.source) && sources.analogs[c.source] === c.member && KNOB_STEP_COUNTS.includes(count) && c.lines.length < count
+            && Boolean(sources.analogIndex) && Object.hasOwn(sources.analogIndex, c.member)));
+}
+
+// Position of a switch as the category switch_position counts it: 0 up, 1 middle, 2 down
+const positionIn = (kind, pos) => ethosSwitchPosition(0, kind, pos);
+
+// What each channel must send in a state: { channel: value }, sticks and knobs at value (0 = centre unless moved).
+// positions: { switch: 0 up | 1 middle | 2 down }.
+// at: the state for the channels of kind 'levels': knob (% of the OSD knob), parameter (0..5), adjust (-1, 0, 1)
+function expectedOutputs(channels, positions, moved, armed = false, at = {}) {
+    const { knob = 0, parameter = 0, adjust = 0 } = at;
     const out = {};
+    const arm = armSwitchOf(channels);
+    const osd = channels.find((c) => c.knob);
+    const top = osd ? stepThresholds(osd.values.length).at(-1) : null;
+    const indexAt = (c) => (c.simKind === '3POS' ? positions[c.sw] : positions[c.sw] / 2);
+    const isOn = (w) => {
+        if (Array.isArray(w)) return positions[w[0]] === w[1] % 3;
+        if (w === '@armed') return arm ? arm.modes[indexAt(arm)].includes(BOX.ARM) : armed;
+        if (w.startsWith('@step')) return knob > stepThresholds(osd.values.length)[Number(w.slice(5)) - 1];
+        if (w === '@tuning') return knob > top;
+        if (w.startsWith('Trim')) return adjust === (w === 'TrimRudLeft' ? -1 : 1);
+        return parameter >= (w === '@chosen' ? 1 : Number(w.slice(4)));
+    };
     channels.forEach((c) => {
         if (c.kind === 'arm') {
             out[c.channel] = c.values[armed ? 1 : 0];
             return;
         }
-        if (c.kind === 'switch') out[c.channel] = c.values[positions[c.sw]];
+        if (c.kind === 'levels') {
+            const on = c.lines.filter((l) => l.when.every(isOn));
+            out[c.channel] = c.values[on.length ? on.at(-1).level : c.base];
+            return;
+        }
+        if (c.kind === 'switch') out[c.channel] = c.values[indexAt(c)];
         else out[c.channel] = moved === c.channel ? ETHOS_FULL_SCALE : 0;
     });
     return out;
@@ -301,22 +501,27 @@ function expectedOutputs(channels, positions, moved, armed = false) {
 // First every switch up and every stick and knob centred, then each position of each switch on its own (the others
 // up), then each stick and knob to its end on its own. Last a knob with ARM on a step: until then it stands centred, not
 // armed even when that is the ARM step (it stood there from the start); then every other step, the ARM step after a
-// wait (wait: ms before the outputs are read), and every other step again. sources: the target's table (setAnalogPosition() indexes).
+// wait (wait: ms before the outputs are read), and every other step again. A preset: levelSteps() before that. sources: the target's table (setAnalogPosition() indexes).
 export function ethosSweepPlan(channels, sources) {
     const switches = channels.filter((c) => c.kind === 'switch');
-    const analogs = channels.filter((c) => c.kind !== 'switch' && c.kind !== 'arm');
+    const analogs = channels.filter((c) => c.kind === 'stick' || c.kind === 'knob');
+    const levels = channels.filter((c) => c.kind === 'levels');
+    const osd = levels.find((c) => c.knob);
     const arm = channels.find((c) => c.kind === 'arm');
     const indexOf = (member) => (sources.analogIndex && Object.hasOwn(sources.analogIndex, member) ? sources.analogIndex[member] : null);
-    const positions = Object.fromEntries(switches.map((c) => [c.sw, 0]));
+    const kinds = new Map(switches.map((c) => [c.sw, [c.member, c.simKind]]));
+    levels.forEach((c) => c.lines.forEach((l) => l.when.filter(Array.isArray).forEach(([sw]) => kinds.set(sw, sources.switches[sw]))));
+    const positions = Object.fromEntries([...kinds.keys()].map((sw) => [sw, 0]));
+    const switchesNow = () => [...kinds].map(([sw, [member]]) => [member, [-100, 0, 100][positions[sw]]]);
     const steps = [{
         label: 'start',
-        switches: switches.map((c) => [c.member, ethosSimulatorPosition(c.simKind, 0)]),
-        analogs: analogs.concat(arm || []).map((c) => indexOf(c.member)).filter((i) => i !== null).map((i) => [i, 0]),
+        switches: switchesNow(),
+        analogs: analogs.concat(arm || [], osd || []).map((c) => indexOf(c.member)).filter((i) => i !== null).map((i) => [i, 0]),
         expect: expectedOutputs(channels, positions, null),
     }];
     switches.forEach((c) => {
         for (let pos = 1; pos < c.values.length; pos++) {
-            positions[c.sw] = pos;
+            positions[c.sw] = positionIn(c.simKind, pos);
             steps.push({ label: `${c.sw} ${pos}`, sw: c.sw, pos, switches: [[c.member, ethosSimulatorPosition(c.simKind, pos)]], analogs: [], expect: expectedOutputs(channels, positions, null) });
         }
         positions[c.sw] = 0;
@@ -328,6 +533,7 @@ export function ethosSweepPlan(channels, sources) {
         steps.push({ label: `${c.name} max`, switches: [], analogs: [[index, 100]], expect: expectedOutputs(channels, positions, c.channel) });
         steps.push({ label: `${c.name} centre`, switches: [], analogs: [[index, 0]], expect: expectedOutputs(channels, positions, null) });
     });
+    if (levels.length) steps.push(...levelSteps({ channels, levels, osd, kinds, positions, switchesNow, knobIndex: osd ? indexOf(osd.member) : null }));
     if (arm && indexOf(arm.member) !== null) {
         const borders = [-100, ...stepThresholds(arm.count), 100];
         const centres = borders.slice(1).map((hi, i) => ({ at: Math.round((borders[i] + hi) / 2), on: (arm.lo ?? -100) === borders[i] }));
@@ -337,8 +543,88 @@ export function ethosSweepPlan(channels, sources) {
         const others = centres.filter((c) => !c.on);
         others.forEach((c, i) => step(c, i === others.length - 1));
         step(centres.find((c) => c.on), true);
+        // the lines of a preset that need ARM (MULTI FUNCTION), armed
+        levels.flatMap((c) => c.lines).filter((l) => l.when.includes('@armed')).forEach((l) => {
+            const at = l.when.filter(Array.isArray);
+            [2, 0].forEach((back) => {
+                at.forEach(([sw, member]) => { positions[sw] = back ? member % 3 : 0; });
+                steps.push({ label: `${arm.name} + ${at.map(([sw]) => sw).join(' + ')} ${back}`, switches: switchesNow(), analogs: [], expect: expectedOutputs(channels, positions, null, true) });
+            });
+        });
         others.forEach((c) => step(c, false));
     }
+    return steps;
+}
+
+// The steps for the channels of kind 'levels': the switches of each channel in every combination (in every combination of two
+// of them where that is more than SWEEP_COMBINATIONS), the steps of the OSD knob, and at its top the in-flight tuning
+// (taps: trim buttons pressed shortly, trims: held or released before the outputs are read): the parameters up and
+// down, the values, both in MANUAL, and none left after the knob was turned back
+const SWEEP_COMBINATIONS = 100;
+function levelSteps({ channels, levels, osd, kinds, positions, switchesNow, knobIndex }) {
+    const steps = [];
+    const at = { knob: 0, parameter: 0, adjust: 0 };
+    const push = (label, more = {}) => steps.push({ label, switches: switchesNow(), analogs: [], expect: expectedOutputs(channels, positions, null, false, at), ...more });
+    const place = (combination) => Object.keys(positions).forEach((sw) => { positions[sw] = combination[sw] || 0; });
+    const armSwitch = (armSwitchOf(channels) || {}).sw;
+    const combinations = (names) => names.reduce((list, sw) => list.flatMap((c) => (kinds.get(sw)[1] === '3POS' ? [0, 1, 2] : [0, 2]).map((pos) => ({ ...c, [sw]: pos }))), [{}]);
+    const switchesOf = (c) => [...new Set(c.lines.flatMap((l) => l.when.flatMap((w) => (Array.isArray(w) ? [w[0]] : w === '@armed' && armSwitch ? [armSwitch] : []))))];
+    const all = (c) => combinations(switchesOf(c));
+    const seen = new Set([Object.values(positions).join()]);         // all up: the start of the sweep
+    levels.forEach((c) => {
+        const names = switchesOf(c);
+        const every = all(c);
+        const list = every.length <= SWEEP_COMBINATIONS ? every
+            : names.flatMap((a, i) => names.slice(i + 1).flatMap((b) => combinations([a, b])));
+        list.forEach((combination) => {
+            place(combination);
+            const key = Object.values(positions).join();
+            if (!seen.has(key)) push(names.map((sw) => `${sw} ${positions[sw]}`).join(' '));
+            seen.add(key);
+        });
+    });
+    place({});
+    if (!osd || knobIndex === null) return steps;
+    const borders = [-100, ...stepThresholds(osd.values.length), 100];
+    const turn = (value, more) => { at.knob = value; push(`${osd.name} ${value} %`, { analogs: [[knobIndex, value]], ...more }); };
+    borders.slice(1).forEach((hi, i) => turn(Math.round((borders[i] + hi) / 2)));
+    if (levels.some((c) => holds(c, '@sel1'))) {
+        const sends = (parameter) => expectedOutputs(channels, positions, null, false, { ...at, parameter });
+        const flies = (id) => channels.some((c) => c.modes && c.kind !== 'arm' && c.modes[c.values.indexOf(sends(0)[c.channel])].includes(id));
+        const find = (test) => levels.flatMap(all).concat(channels.filter((c) => c.kind === 'switch').flatMap((c) => combinations([c.sw])))
+            .find((combination) => { place(combination); return test(); });
+        const chosen = levels.find((c) => holds(c, '@chosen'));
+        // tuning modes on, so the chosen parameter must take them away
+        const tuning = find(() => !flies(BOX.MANUAL) && Boolean(chosen) && sends(0)[chosen.channel] !== sends(1)[chosen.channel]) || find(() => !flies(BOX.MANUAL)) || {};
+        const manual = find(() => flies(BOX.MANUAL));
+        const { select, value } = TUNING_TRIMS;
+        const last = channels.find((c) => c.kind === 'levels' && holds(c, '@sel1')).lines.length;
+        const tap = (direction, parameter) => { at.parameter = parameter; push(`${osd.name} top, parameter ${parameter}`, { taps: [[select.button, direction]] }); };
+        const hold = (direction, adjust, label) => { at.adjust = adjust; push(`${osd.name} top, ${label}`, { trims: [[value.button, direction]] }); };
+        const wait = { wait: ARM_SWEEP_WAIT_MS };        // TUNING_DELAY
+        place(tuning);
+        push(`${osd.name} top`, wait);
+        for (let k = 1; k <= last; k++) tap(1, k);
+        tap(1, last);
+        tap(-1, last - 1);
+        [-1, 1].forEach((direction) => { hold(direction, direction, `adjust ${direction}`); hold(0, 0, 'adjust released'); });
+        if (manual) {
+            place(manual);
+            at.parameter = 0;
+            push(`${osd.name} top, MANUAL`);
+            tap(1, 0);
+            hold(1, 0, 'adjust in MANUAL');
+            hold(0, 0, 'adjust released in MANUAL');
+            place(tuning);
+            push(`${osd.name} top, tuning again`, wait);
+            tap(1, 1);
+        }
+        at.parameter = 0;
+        turn(0);
+        turn(Math.round((borders.at(-2) + 100) / 2), wait);
+        place({});
+    }
+    turn(0);
     return steps;
 }
 
@@ -410,6 +696,10 @@ export function ethosCheckRun({ run, steps, channels, ranges }) {
             // A value off is said already; within the tolerance the modes must still be the same
             if (!valueOff && JSON.stringify(gotIds) !== JSON.stringify(wantIds)) {
                 problem('RANGES', `${step.label}: CH${channel} switches modes ${gotIds.join('+') || '-'} instead of ${wantIds.join('+') || '-'}`, [step.label, channel]);
+            }
+            // the levels of a preset: the ranges must be those of the modes the wizard shows
+            if (c.kind === 'levels' && JSON.stringify(wantIds) !== JSON.stringify([...(c.modes[pos] || [])].sort((a, b) => a - b))) {
+                problem('RANGES', `${step.label}: CH${channel} has ranges for ${wantIds.join('+') || '-'}, the wizard shows ${(c.modes[pos] || []).join('+') || '-'}`, [step.label, channel]);
             }
             const armWanted = pos >= 0 && c.modes[pos].includes(BOX.ARM);
             if (!armWanted && gotIds.includes(BOX.ARM)) problem('ARM', `${step.label}: CH${channel} arms where ${c.sw} has no ARM`, [step.label, channel, c.sw]);

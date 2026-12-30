@@ -1052,7 +1052,7 @@ function radioWizardOfferedIds() {
     return CONFIGURATOR.connectionValid ? FC.AUX_CONFIG_IDS : null;
 }
 
-// No preset in the Model dropdown: a radio of the pilot's own, a row's generated template, or an FC that is no fixed wing
+// No preset in the Model dropdown: a radio of the pilot's own, most of the rows' generated templates, or an FC that is no fixed wing
 function radioWizardWithoutPresets() {
     return templateWithoutPresets(radioWizardTemplateId()) || !presetsOffered(radioWizardPlatform());
 }
@@ -1773,7 +1773,7 @@ function radioWizardCompute(cardFiles) {
         return {
             view: view,
             edgetx: checked.edgetx,
-            ethos: ethos && { ...ethos, ok: ethos.ok && !view.hasErrors && checked.findings.length === 0 },
+            ethos: ethos && { ...ethos, ok: ethos.ok && !view.hasErrors && !edgetx.hasErrors && checked.findings.length === 0 },
             plan: plan,
             adjust: adjust,
             osd: osd,
@@ -1811,7 +1811,7 @@ function radioWizardEthosModel(view, edgetx, modelName, target) {
     }
     const targets = ethosRowTargets(radioWizardState.transmitter);
     const board = target || targets.usable[0] || targets.all[0] || null;
-    const model = ethosModel({ template: TEMPLATES[radioWizardTemplateId()], view: view, board: board, rcmap: edgetx.rcmap, modelName: modelName });
+    const model = ethosModel({ template: TEMPLATES[radioWizardTemplateId()], view: view, board: board, rcmap: edgetx.rcmap, modelName: modelName, preset: edgetx.preset ? edgetx.channels : null });
     const rcmapKnown = rcMapToString(FC.RC_MAP) !== null;
     const findings = rcmapKnown ? model.findings : model.findings.concat({
         level: 'info', code: 'RCMAP_DEFAULT', text: 'Stick order of the flight controller unknown; the model uses ' + DEFAULT_RCMAP,
@@ -1885,6 +1885,7 @@ function renderRadioWizard() {
     // the radio is not there yet; the note says so
     const ethos = radioWizardEthosShown();
     $('.tab-auxiliary .radio-wizard-ethos').toggle(ethos);
+    $('.tab-auxiliary .radio-wizard-voice').toggle(!ethos);
     lock('.radio-wizard-apply-fc', !computed || !computed.plan.ok || !computed.adjust.ok);
     lock('.radio-wizard-apply-radio', !computed || !(ethos ? computed.ethos && computed.ethos.ok : computed.edgetx.ok));
     lock('.radio-wizard-load', ethos || !computed);
@@ -3278,7 +3279,7 @@ async function applyEthosRadioWizardToRadio(title) {
     const { computed, ethos } = now;
     const checking = radioWizardProgress(title, radioWizardPlainMessage('auxiliaryRadioWizardEthosChecking', [target]));
     const made = await radioWizardEthosCall('ethosMakeModel', {
-        target: target, file: file, patch: ethos.patch, channels: ethos.channels, ranges: computed.view.ranges,
+        target: target, file: file, patch: ethos.patch, channels: ethos.channels, ranges: (computed.preset ? computed.edgetx : computed.view).ranges,
     });
     checking.close();
     if (!made.ok) {

@@ -23,9 +23,9 @@ import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 import { createEthosSim, writeCheckedModel } from '../js/main/ethosSim.js';
 import { createEthosStorage } from '../js/main/ethosStorage.js';
-import { ETHOS_BOARDS, TEMPLATES, registerRowTemplates, unregisterRowTemplates, ethosModel, ethosMixes } from '../js/radioSetup/index.js';
+import { ETHOS_BOARDS, TEMPLATES, PRESETS, registerRowTemplates, unregisterRowTemplates, ethosModel, ethosMixes } from '../js/radioSetup/index.js';
 import { BOX } from '../js/radioSetup/modes.js';
-import { assignmentModel } from '../js/radioWizardKnobs.js';
+import { assignmentModel, presetModel } from '../js/radioWizardKnobs.js';
 
 const sha = (data) => createHash('sha256').update(data).digest('hex');
 const CHILD = fileURLToPath(new URL('../js/main/ethosSimChild.js', import.meta.url));
@@ -590,6 +590,18 @@ describe('integration with the Ethos simulator X20S (INAV_ETHOS_SIM_ZIP)', { ski
         const made = await s.makeModel(request());
         assert.equal(made.ok, true, JSON.stringify(made));
         assert.ok(made.bytes > 100);
+    });
+
+    test('both presets: several switches on a channel, OSD knob, in-flight tuning', { timeout: 240000 }, async () => {
+        const s = real();
+        assert.equal((await s.download('X20S')).ok, true);
+        registerRowTemplates();
+        for (const preset of PRESETS) {
+            const { view, edgetx } = presetModel({ transmitter: 'x20', preset, reservedChannels: [], linkChannels: 12 });
+            const model = ethosModel({ template: TEMPLATES.x20, view, board: 'X20S', rcmap: 'AETR', modelName: 'Preset', preset: edgetx.channels });
+            const made = await s.makeModel(structuredClone({ target: 'X20S', file: 'model05.bin', patch: model.patch, channels: model.channels, ranges: edgetx.ranges }));
+            assert.equal(made.ok, true, JSON.stringify(made));
+        }
     });
 
     test('FC ranges that arm in the other position of the switch fail the sweep', { timeout: 120000 }, async () => {

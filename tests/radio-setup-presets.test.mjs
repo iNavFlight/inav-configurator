@@ -358,7 +358,7 @@ describe('preset models: channels and mode ranges', () => {
     });
 
     test('every switch line carries the modes of its stage cells (RTH and the ANGLE fallback lines excluded)', () => {
-        Object.keys(PRESET_DEFS).forEach((tpl) => Object.keys(PRESET_DEFS[tpl]).forEach((preset) => {
+        Object.keys(PRESET_DEFS).filter((id) => TEMPLATES[id]).forEach((tpl) => Object.keys(PRESET_DEFS[tpl]).forEach((preset) => {
             const { cells } = resolveAssignment(TEMPLATES[tpl], PROFILES[tpl], PRESET_STAGE[preset]);
             // conditions the generator makes itself (ARMED, CHOSEN) are no switch of the stage; a line of only those (the
             // tuning channel neutral while a parameter is chosen) has nothing to compare
@@ -390,7 +390,7 @@ describe('preset models: channels and mode ranges', () => {
     test('total channels: no more than the IFWG models (Std 4 AUX, Pro 6 AUX), the GX12 family included', () => {
         const count = (tpl, preset) => gen(tpl, preset).channels.length;
         ['horus', 'tx16smk3', 'pocket', 'boxer', 'gx12', 'tx15', 't15'].forEach((tpl) => assert.equal(count(tpl, 'flightNav'), 4, tpl));
-        Object.keys(PRESET_DEFS).forEach((tpl) => assert.equal(count(tpl, 'maidenTuning'), 6, tpl));
+        Object.keys(PRESET_DEFS).filter((id) => TEMPLATES[id]).forEach((tpl) => assert.equal(count(tpl, 'maidenTuning'), 6, tpl));
     });
 });
 
@@ -568,7 +568,7 @@ describe('preset models: YAML', () => {
     });
 
     test('every emitted key exists in the board schema, mixes sorted by channel', () => {
-        Object.keys(PRESET_DEFS).forEach((tpl) => ['maidenTuning', 'flightNav'].forEach((preset) => [false, 'en'].forEach((voice) => {
+        Object.keys(PRESET_DEFS).filter((id) => TEMPLATES[id]).forEach((tpl) => ['maidenTuning', 'flightNav'].forEach((preset) => [false, 'en'].forEach((voice) => {
             const result = gen(tpl, preset, { voice });
             const model = parseModel(result.yaml);
             const schema = SCHEMA[BOARD[tpl]];
@@ -1349,7 +1349,7 @@ describe('NAV LAUNCH and SERVO AUTOTRIM left out when the FC does not offer them
     const positionsWith = (view, ids) => view.rows.flatMap((row) => row.cells
         .filter((cell) => cellModes(decodeCell(cell.value)).some((id) => ids.includes(id))).map((cell) => [row.sw, cell.pos]));
 
-    for (const tpl of Object.keys(PRESET_DEFS)) {
+    for (const tpl of Object.keys(PRESET_DEFS).filter((id) => TEMPLATES[id])) {
         for (const preset of Object.keys(PRESET_STAGE)) {
             const plain = presetModel({ ...INPUT, transmitter: tpl, preset });
 

@@ -4,7 +4,7 @@
 // Modes & Radio Wizard panel: which switch feeds which channel, for the avatar, the switch table
 // and the SD card check. Pure: no DOM, no FC, no MSP.
 
-import { TEMPLATES, PROFILES, PRESET_STAGE, EDGETX_BOARDS, BOX, ACRO, findElement, isSwitch, cellModes, resolveAssignment } from './radioSetup/index.js';
+import { TEMPLATES, PROFILES, presetProfile, PRESET_STAGE, EDGETX_BOARDS, BOX, ACRO, findElement, isSwitch, cellModes, resolveAssignment } from './radioSetup/index.js';
 import { CHAIN_COMMANDS, CHAIN_TICKS, modesNotOffered, cellWithout, isNavigation } from './radioSetup/presets.js';
 import { encodeCell, decodeCell, cellText, buildWizardView, presetExport, sanitizeOverrides, steppedArm } from './radioWizardPanel.js';
 
@@ -103,9 +103,13 @@ export function presetShownOverrides(templateId, preset, changes = {}, knownIds 
     const stage = PRESET_STAGE[preset];
     const { channels } = presetExport({ transmitter: templateId, preset });
     const view = presetAvatarView(buildWizardView({ transmitter: templateId, stage }), channels);
+    const proposal = resolveAssignment(TEMPLATES[templateId], PROFILES[templateId], 'none').cells;
+    // a Custom model of the row has a proposal of its own (profiles.js presetProfile()): all cells are named, free ones too
+    const sameCore = presetProfile(templateId) === PROFILES[templateId];
     const out = {};
+    if (!sameCore) Object.keys(proposal).forEach((sw) => { out[sw] = Object.fromEntries(proposal[sw].flatMap((cell, pos) => (cell ? [[pos, null]] : []))); });
     view.rows.forEach((row) => row.cells.forEach((cell) => {
-        if (cell.src === 'core' || cell.value === '') return;
+        if (cell.src === 'core' && sameCore || cell.value === '') return;
         out[row.sw] = out[row.sw] || {};
         out[row.sw][cell.pos] = decodeCell(cell.value);
     }));
@@ -119,7 +123,6 @@ export function presetShownOverrides(templateId, preset, changes = {}, knownIds 
     };
     // a change that clears a cell: nothing there in the Custom model either (kept as null where the Custom model's own core
     // would fill it)
-    const proposal = resolveAssignment(TEMPLATES[templateId], PROFILES[templateId], 'none').cells;
     Object.keys(out).forEach((sw) => {
         Object.keys(out[sw]).forEach((pos) => {
             out[sw][pos] = known(out[sw][pos]);

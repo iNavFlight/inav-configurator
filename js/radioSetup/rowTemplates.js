@@ -37,6 +37,7 @@ import { PROFILES } from './profiles.js';
 import { TEMPLATE_RADIO_BOARDS, compareRadioWithTemplate } from './radioSd.js';
 import { RADIOS, ETHOS_RADIOS, radioTemplateId, setGeneratedTemplateIds } from './radios.js';
 import { knobSource } from './knobs.js';
+import { PRESET_DEFS } from './presets.js';
 import { isCustomRadioId, customRadioTemplate, customRadioProfile, coreProblems, boardSchema, elementNameProblem, normalizeElements } from './customRadios.js';
 import { radioDrawing } from './drawings/index.js';
 import { deepFreeze } from './util.js';
@@ -150,8 +151,16 @@ export function templateForCard(radio) {
     return fits.map((id) => [id, rank(id)]).reduce((best, next) => (next[1] < best[1] ? next : best))[0];
 }
 
+// Profile of a row without a template of its own; with layoutOf also that of the other template for the presets
+// (profiles.js presetProfile()). A Custom model keeps the proposal every row has, so saved ones mean the same as before.
+function rowProfile(row) {
+    const own = customRadioProfile({ elements: rowElements(row), core: {} });
+    return row.layoutOf ? deepFreeze({ ...own, presets: PROFILES[row.layoutOf] }) : own;
+}
+
 // Template of an Ethos row (radios.js ETHOS_RADIOS) as rowTemplate() makes it, but without an EdgeTX model file (edgetx
 // null: noModelFile; its model comes from the Ethos simulator, ethosModel.js) and with ethos: true; null for any other row.
+// A row with layoutOf has the presets of that template (rowProfile()).
 export function ethosTemplate(row, drawing = radioDrawing(row.id)) {
     if (!row || row.system !== 'ethos') return null;
     const entry = { id: row.id, name: row.label, elements: rowElements(row, drawing), core: {}, edgetx: null };
@@ -191,7 +200,7 @@ export function registerRowTemplates() {
         if (!template) return;
         TEMPLATES[row.id] = template;
         PROFILES[row.id] = row.variantOf ? deepFreeze({ core: PROFILES[radioTemplateId(row.variantOf)].core, stages: { none: {} }, explain: '' })
-            : customRadioProfile({ elements: rowElements(row), core: {} });
+            : rowProfile(row);
         if (row.variants.length) TEMPLATE_RADIO_BOARDS[row.id] = Object.freeze(row.variants.map((v) => v.board));
         registered.push(row.id);
     });
@@ -209,7 +218,8 @@ export function unregisterRowTemplates() {
     setGeneratedTemplateIds([]);
 }
 
-// A template of the wizard without presets: a radio of the pilot's own or a row's generated one.
+// A template of the wizard without presets: a radio of the pilot's own or a row's generated one, except the rows with the
+// layout of a built-in template (radios.js layoutOf).
 export function templateWithoutPresets(id) {
-    return Boolean(id && TEMPLATES[id] && TEMPLATES[id].custom === true);
+    return Boolean(id && TEMPLATES[id] && !PRESET_DEFS[id]);
 }

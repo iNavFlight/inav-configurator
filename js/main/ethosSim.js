@@ -27,6 +27,8 @@ import { ethosBoard, ethosAssetUrl, ethosSimulatorFiles, ETHOS_RELEASE } from '.
 import { ethosCheckRun, ethosSweepPlan, ethosModelMatches } from '../radioSetup/ethosModel.js';
 
 export const ETHOS_SIM_TIMEOUT_MS = 60000;
+// A preset has more steps than that is made for: more time for each beyond
+const LONG_SWEEP = { steps: 100, stepMs: 500 };
 
 // deps:
 //   fs:          node:fs/promises
@@ -176,7 +178,7 @@ export function createEthosSim(deps) {
                 }
                 resolve(answer);
             };
-            const timer = setTimeout(() => finish({ type: 'error', message: 'timeout', timeout: true }), timeoutMs);
+            const timer = setTimeout(() => finish({ type: 'error', message: 'timeout', timeout: true }), timeoutMs + LONG_SWEEP.stepMs * Math.max(0, request.steps.length - LONG_SWEEP.steps));
             child.on('message', (message) => {
                 if (message && message.type === 'ready') {
                     child.send({ type: 'run', ...request, glue: cache.glue });
@@ -204,8 +206,8 @@ export function createEthosSim(deps) {
             if (!cache.ok) return cache;
             verified = null;
             const answer = await runChild(cache, {
-                board: target, file, patch: { name: patch.name, mixes: patch.mixes, ...(patch.logicSwitches ? { logicSwitches: patch.logicSwitches } : {}) },
-                steps: steps.map((s) => ({ switches: s.switches, analogs: s.analogs, ...(s.wait ? { wait: s.wait } : {}) })),
+                board: target, file, patch: { name: patch.name, mixes: patch.mixes, ...(patch.logicSwitches ? { logicSwitches: patch.logicSwitches } : {}), ...(patch.vars ? { vars: patch.vars } : {}) },
+                steps: steps.map((s) => ({ switches: s.switches, analogs: s.analogs, ...(s.taps ? { taps: s.taps } : {}), ...(s.trims ? { trims: s.trims } : {}), ...(s.wait ? { wait: s.wait } : {}) })),
             });
             if (!answer || answer.type !== 'result') {
                 return fail(answer && answer.timeout ? 'TIMEOUT' : 'SIMULATOR', { message: answer && answer.message });

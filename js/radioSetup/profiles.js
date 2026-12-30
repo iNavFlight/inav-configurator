@@ -215,6 +215,11 @@ export function wizardPlatform(platformType) {
     return WIZARD_PLATFORMS.other;
 }
 
+// The profile the presets of a template rest on: its own, or that of the template whose layout it has (rowTemplates.js)
+export function presetProfile(id) {
+    return PROFILES[id] && (PROFILES[id].presets || PROFILES[id]);
+}
+
 // Stabilisation switch Up / Mid / Down of a multirotor: ANGLE, HORIZON, ACRO. inav src/main/fc/fc_msp_box.c
 // (maintenance-10.x): ANGLE and HORIZON only with an accelerometer (:205-209), MANUAL only on AIRPLANE, ROVER and BOAT
 // (:281-284), so a multirotor never gets MANUAL. ACRO is no box (always there).

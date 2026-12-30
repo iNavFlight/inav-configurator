@@ -194,21 +194,22 @@ const X14_SWITCHES = ['SA:3POS', 'SB:3POS', 'SC:3POS', 'SD:3POS', 'SE:TOGGLE', '
 const V15_SWITCHES = ['SA:3POS', 'SB:3POS', 'SC:3POS', 'SD:3POS', 'SE:2POS', 'SF:TOGGLE', 'SG:TOGGLE', 'SH:TOGGLE', 'SW1:FS', 'SW2:FS', 'SW3:FS', 'SW4:FS'];
 const X20_POTS = ['P1:POT', 'P2:POT', 'SL1:SLIDER', 'SL2:SLIDER', 'SL3:SLIDER'];
 
-function ethos(id, maker, label, targets, switches, pots) {
-    return { ...radio(id, maker, label, null, null, null, [], switches, pots), system: 'ethos', targets };
+// layoutOf: the built-in template whose presets the row has too, null = none (presets.js, rowTemplates.js)
+function ethos(id, maker, label, targets, switches, pots, layoutOf = null) {
+    return { ...radio(id, maker, label, null, null, null, [], switches, pots), system: 'ethos', targets, layoutOf };
 }
 
 export const ETHOS_RADIOS = deepFreeze([
     ethos('x18', 'FrSky', 'FrSky Tandem X18/X18S/X18SE/X18R/X18RS', ['X18', 'X18S', 'X18R', 'X18RS'],
         [...X20_SWITCHES, ...FS6], ['P1:POT', 'P2:POT', 'SL1:SLIDER', 'SL2:SLIDER']),
     ethos('x20pro', 'FrSky', 'FrSky Tandem X20 Pro', ['X20PRO'],
-        [...X20_SWITCHES, 'SK:2POS', 'SL:2POS', ...FS6], X20_POTS),
+        [...X20_SWITCHES, 'SK:2POS', 'SL:2POS', ...FS6], X20_POTS, 'horus'),
     ethos('x20proaw', 'FrSky', 'FrSky Tandem X20 Pro AW', ['X20PROAW'],
-        [...POS3_8.map((s) => (s === 'SG:3POS' ? 'SG:2POS' : s)), 'SI:TOGGLE', 'SJ:TOGGLE', 'SK:2POS', 'SL:2POS', ...FS6], X20_POTS),
+        [...POS3_8.map((s) => (s === 'SG:3POS' ? 'SG:2POS' : s)), 'SI:TOGGLE', 'SJ:TOGGLE', 'SK:2POS', 'SL:2POS', ...FS6], X20_POTS, 'horus'),
     ethos('x20', 'FrSky', 'FrSky Tandem X20/X20S/X20 HD', ['X20', 'X20S', 'X20HD', 'X20SHD'],
-        [...X20_SWITCHES, ...FS6], X20_POTS),
+        [...X20_SWITCHES, ...FS6], X20_POTS, 'horus'),
     ethos('x20r', 'FrSky', 'FrSky Tandem X20R/X20RS', ['X20R', 'X20RS'],
-        [...X20_SWITCHES, ...FS6], X20_POTS),
+        [...X20_SWITCHES, ...FS6], X20_POTS, 'horus'),
     ethos('xe', 'FrSky', 'FrSky Tandem XE/XE RS', ['XE', 'XES', 'XERS', 'XERSHD'],
         ['SA:3POS', 'SB:2POS', 'SD:3POS', 'SE:3POS', 'SH:2POS', 'SI:3POS', 'SK:3POS', 'SL:3POS', ...FS6],
         ['P1:POT', 'P2:POT', 'P3:POT', 'P4:POT', 'SL1:SLIDER', 'SL2:SLIDER', 'SL3:SLIDER', 'SL4:SLIDER']),

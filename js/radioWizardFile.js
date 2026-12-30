@@ -28,7 +28,7 @@
 // (NEWER) rather than drop the own channels silently. Further fields (positions of older files) are read over.
 
 import {
-    TEMPLATES, PROFILES, RADIOS, radioById, radioTemplateId, sanitizeKnobs, isCustomRadioId, normalizeCustomRadios,
+    TEMPLATES, PROFILES, RADIOS, radioById, radioTemplateId, sanitizeKnobs, isCustomRadioId, templateWithoutPresets, normalizeCustomRadios,
     findRadio, newRadioId, RADIO_NAME_MAX, PRESETS, ETHOS_RADIOS,
 } from './radioSetup/index.js';
 import { isObject, canonical, same, normalizeName } from './radioSetup/util.js';
@@ -160,7 +160,7 @@ function freeRadioName(radios, name) {
 
 // Where the model of a file goes: { ok: true, transmitter (row of the dropdown), templateId, addRadio } or
 // { ok: false, code, params } (as parseModelFile(), and UNKNOWN_TRANSMITTER $1 = the file's transmitter,
-// NO_PRESETS = a preset on a radio of the pilot's own or on a generated template, the Ethos rows' among them).
+// NO_PRESETS = a preset on a radio of the pilot's own or on a generated template without presets).
 //   built-in transmitter:  the file's row if it still has that template, else the first row with it (EdgeTX rows, then
 //                          the Ethos rows of radios.js ETHOS_RADIOS)
 //   radio of the pilot's own: the one with the same elements, core and radio.yml (the file's id first, then any);
@@ -183,7 +183,7 @@ export function resolveModelFile(file, radios = [], now = Date.now()) {
     if (isCustomRadioId(template) || !TEMPLATES[template] || (TEMPLATES[template].custom && !TEMPLATES[template].generated)) {
         return fail('UNKNOWN_TRANSMITTER', [id]);
     }
-    if (file.model.kind === 'preset' && TEMPLATES[template].custom) return fail('NO_PRESETS');
+    if (file.model.kind === 'preset' && templateWithoutPresets(template)) return fail('NO_PRESETS');
     const row = radioById(id);
     const found = row && radioTemplateId(row.id) === template ? row : RADIOS.concat(ETHOS_RADIOS).find((r) => radioTemplateId(r.id) === template);
     if (!found) return fail('UNKNOWN_TRANSMITTER', [id]);

@@ -1,5 +1,6 @@
 // Checks that a model patch of the wizard (js/radioSetup/ethosModel.js) has only the keys and value kinds that Ethos 26.2
-// takes for what the wizard writes: the name, free mixes of the actions weight and offset, logic switches. Written for these
+// takes for what the wizard writes: the name, free mixes of the actions weight and offset, logic switches, variables
+// that a trim button changes. Written for these
 // tests; the wizard reads every model back from the Ethos simulator and sweeps it before it goes to a radio (js/main/ethosSim.js).
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -21,10 +22,13 @@ const record = (rules, optional = []) => (v, path) => {
     ];
 };
 
-const source = record({ category: oneOf('always_on', 'analog', 'switch_position', 'logic_switch'), member: whole(0) });
+const numbered = record({ category: oneOf('always_on', 'analog', 'switch_position', 'logic_switch', 'channel', 'var', 'trim', 'trim_position'), member: whole(0), options: whole(1) }, ['options']);
+const special = record({ category: oneOf('special'), member: oneOf('SPECIAL_VALUE_MAX') });
+const source = (v, path) => (v?.category === 'special' ? special : numbered)(v, path);
 const number = is(Number.isFinite, 'a number');
+const rate = record({ condition: source, value: number });
 const ACTIONS = {
-    weight: record({ activeCondition: source, key: text(), weight: record({ defaultValue: number, rates: listOf((v, path) => [`${path}: not used`]) }) }),
+    weight: record({ activeCondition: source, key: text(), weight: record({ defaultValue: number, rates: listOf(rate) }) }),
     offset: record({ activeCondition: source, key: text(), offsetActive: number, offsetInactive: number }),
 };
 const action = (v, path) => (Object.hasOwn(ACTIONS, v?.key) ? ACTIONS[v.key](v, path) : [`${path}: action ${v?.key} unknown`]);
@@ -40,7 +44,11 @@ const model = record({
         activeCondition: source, delayOn: whole(0), delayOff: whole(0), minDuration: whole(0), maxDuration: whole(0),
         confirmOn: bool, confirmOff: bool, checkInterval: whole(0),
     })),
-}, ['logicSwitches']);
+    vars: listOf(record({
+        key: whole(0), name: text(15), comment: text(), values: record({ defaultValue: number, rates: listOf(rate) }), min: number, max: number,
+        actions: listOf(record({ condition: source, function: whole(0, 8), source: numberOr(source), step: number })),
+    })),
+}, ['logicSwitches', 'vars']);
 
 // What is wrong with the patch, [] = nothing
 export const ethosFormatErrors = (patch) => model(patch, 'model');
