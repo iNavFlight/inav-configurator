@@ -2872,6 +2872,12 @@
     "motorReorderSaveFailed": {
         "message": "Saving failed. Close the dialog, check the mixer and start again."
     },
+    "motorReorderRestored": {
+        "message": "Saving failed. The old motor rules are back and nothing was saved. Close the dialog and start again."
+    },
+    "motorReorderPowerOff": {
+        "message": "Saving failed, and it is not certain which motor rules the flight controller has now. Take USB and battery off the flight controller before you save anything or fly. Then connect again and run Reorder motors once more."
+    },
     "motorReorderReasonCheckingFirmware": {
         "message": "Checking whether the firmware supports reordering..."
     },

@@ -7,17 +7,22 @@
 
 import MSP from './msp';
 import MSPCodes from './msp/MSPCodes';
-import mspHelper from './msp/MSPHelper';
 import GUI from './gui';
 import FC from './fc';
+import CONFIGURATOR from './data_storage';
+import BitHelper from './bitHelper';
+import dialog from './dialog';
 import i18n from './localization';
 import { mixer, PLATFORM } from './model';
 import { getMotorPositions } from './motorPositions';
 import {
-    getReorderAvailability, reorderMotorRules, matchRulesToPositions, motorRuleWireValues,
-    motorSpinDirection,
+    getReorderAvailability, reorderMotorRules, motorRuleWireValues, motorSpinDirection, REORDER_REASON,
 } from './motorReorder';
 import motorReorderDialog from './motorReorderDialog';
+
+// The MSP queue calls nobody back after its last retry. This leaves every request
+// time for a second try (js/serial_queue.js: 3 to 6 s each).
+const REPLY_TIMEOUT_MS = 8000;
 
 let hooks = null;      // callbacks from the Outputs tab
 
@@ -55,50 +60,102 @@ function refreshButton() {
 
 function snapshotFc() {
     return {
+        profile: FC.CONFIG.mixer_profile,
         presetId: FC.MIXER_CONFIG.appliedMixerPreset,
         platformType: FC.MIXER_CONFIG.platformType,
         rules: motorRules().map(motorRuleWireValues),
     };
 }
 
-function fcUnchangedSince(snapshot) {
-    const now = snapshotFc();
-    return now.presetId === snapshot.presetId && now.platformType === snapshot.platformType &&
-        JSON.stringify(now.rules) === JSON.stringify(snapshot.rules);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Resolves with the reply; rejects if the request is refused, given up or not answered.
+async function request(code, data) {
+    const reply = await Promise.race([
+        MSP.promise(code, data),
+        new Promise(resolve => setTimeout(resolve, REPLY_TIMEOUT_MS)),
+    ]);
+    if (!reply || reply.error) {
+        throw new Error('No valid reply to ' + MSP.getCodeName(code));
+    }
+    return reply;
 }
 
-// Reads the mixer back first: if the preset or the rules changed on the FC while
-// the dialog was open (CLI, another tool), the clicks no longer fit.
-function saveReordered(snapshot, assignment, stillSaving) {
-    return new Promise(function (resolve, reject) {
-        mspHelper.loadMixerConfig(function () {
-            mspHelper.loadMotorMixRules(function () {
-                if (!stillSaving()) {
-                    resolve();
-                    return;
-                }
-                const current = motorRules();
-                const preset = currentPreset();
-                const positionToCurrent = preset ? matchRulesToPositions(preset.motorMixer, current) : null;
-                const reordered = fcUnchangedSince(snapshot) && positionToCurrent !== null ?
-                    reorderMotorRules(current, positionToCurrent, assignment) : null;
-                if (reordered === null) {
-                    reject('motorReorderFcChanged');
-                    return;
-                }
+// Motor rules go to the active mixer profile, and it can change at any time.
+async function requireProfile(profile) {
+    await request(MSPCodes.MSPV2_INAV_STATUS);
+    if (FC.CONFIG.mixer_profile !== profile) {
+        throw 'motorReorderFcChanged';
+    }
+}
 
-                FC.MOTOR_RULES.flush();
-                reordered.forEach(rule => FC.MOTOR_RULES.put(rule));
+// Wire values of every motor rule slot, the active mixer profile first, then the other one.
+async function readSlots() {
+    const { data } = await request(MSPCodes.MSP2_COMMON_MOTOR_MIXER);
+    return Array.from({ length: data.byteLength / 8 }, (_, slot) =>
+        [0, 2, 4, 6].map(at => data.getUint16(slot * 8 + at, true)));
+}
 
-                mspHelper.sendMotorMixer(function () {
-                    mspHelper.saveToEeprom(function () {
-                        GUI.log(i18n.getMessage('configurationEepromSaved'));
-                        resolve();
-                    });
-                });
-            });
-        });
-    });
+// Writes the first `count` slots; rejects unless both profiles read back as `slots`.
+async function writeSlots(profile, slots, count) {
+    await requireProfile(profile);
+    for (let i = 0; i < count; i++) {
+        await request(MSPCodes.MSP2_COMMON_SET_MOTOR_MIXER, slots[i].reduce((buffer, value) => buffer.push16(value), [i]));
+    }
+    await requireProfile(profile);
+    if (!same(await readSlots(), slots)) {
+        throw new Error('Motor rules read back differently');
+    }
+}
+
+// Nobody knows which rules the FC holds. Disconnecting keeps the other tabs from
+// saving them; it closes the dialog too, so the message gets its own window.
+function powerOff() {
+    dialog.alert(i18n.getMessage('motorReorderPowerOff'));
+    GUI.connect_lock = false;
+    CONFIGURATOR.connection.abort();
+    return 'motorReorderPowerOff';
+}
+
+// Two outputs with the same rule can flip the craft at take-off, so only a complete
+// new order that was read back is saved. Otherwise the old rules go back.
+async function saveReordered(snapshot, positionToCurrent, assignment, stillSaving) {
+    const { profile } = snapshot;
+    const count = snapshot.rules.length;
+    // The clicks no longer fit if the mixer changed while the dialog was open (CLI, another tool)
+    await requireProfile(profile);
+    await request(MSPCodes.MSP2_INAV_MIXER);
+    const before = await readSlots();
+    const used = before.slice(0, count);
+    const reordered = same(snapshotFc(), snapshot) && same(used, snapshot.rules) ?
+        reorderMotorRules(used, positionToCurrent, assignment) : null;
+    if (reordered === null) {
+        throw 'motorReorderFcChanged';
+    }
+    const requireDisarmed = () => {
+        if (BitHelper.bit_check(FC.CONFIG.armingFlags, 2)) {
+            throw REORDER_REASON.ARMED;
+        }
+    };
+    requireDisarmed();
+    if (!stillSaving()) {
+        return;
+    }
+
+    GUI.connect_lock = true;    // no tab change and no disconnect with half of the rules written
+    try {
+        await writeSlots(profile, reordered.concat(before.slice(count)), count);
+        requireDisarmed();
+    } catch (error) {
+        await writeSlots(profile, before, count).catch(() => { throw powerOff(); });
+        GUI.connect_lock = false;
+        console.error(error);
+        throw 'motorReorderRestored';
+    }
+    // Without a reply it may be saved or not
+    await request(MSPCodes.MSP_EEPROM_WRITE).catch(() => { throw powerOff(); });
+    GUI.connect_lock = false;
+    GUI.log(i18n.getMessage('configurationEepromSaved'));
 }
 
 function reboot() {
@@ -139,7 +196,7 @@ function openDialog() {
         // The picture is the one the tab shows, with the propeller arrows for
         // motor_direction_inverted (props-out pictures end in _reverse).
         directions: directionsFor(result.positionToCurrent),
-        save: (assignment, stillSaving) => saveReordered(snapshot, assignment, stillSaving),
+        save: (assignment, stillSaving) => saveReordered(snapshot, result.positionToCurrent, assignment, stillSaving),
         afterSave: reboot,
         onOpen: hooks.onOpen,
         onClose: hooks.onClose,

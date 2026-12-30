@@ -1,0 +1,448 @@
+#!/usr/bin/env node
+/**
+ * Saving in the motor reorder dialog: what the FC holds afterwards when a request is refused, given
+ * up or not answered, when the link is lost, the FC armed or the mixer profile switched meanwhile.
+ * A craft with one motor rule on two outputs can flip at take-off, so only the complete new order
+ * may be saved.
+ *
+ * js/motorReorderOutputs.js and js/motorReorderDialog.js over the real MSP stack (queue, retries,
+ * decoder) against a simulated FC with two mixer profiles, RAM and EEPROM. Time is simulated, the
+ * page is a stub that keeps the click handlers.
+ * Firmware (fc_msp.c): writes go to the active mixer profile, reads answer it first, then the other
+ * one; the EEPROM write saves both and is refused while armed.
+ */
+
+import { test, describe, mock, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { dataModule } from './helpers/dataModule.mjs';
+import { makeHarness } from './helpers/harness.mjs';
+import { makeMspLoader } from './helpers/mspHelperLoader.mjs';
+import { motorRuleWireValues } from '../js/motorReorder.js';
+import { getMotorPositions } from '../js/motorPositions.js';
+
+mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.UTC(2026, 0, 1) });
+
+const { repoRoot, rewriteAndWrite } = makeHarness(import.meta.url, 'motor-reorder-save.test.mjs', 'motor-reorder-save-');
+const { urls, realModuleUrl, loadMspHelper } = makeMspLoader(repoRoot, rewriteAndWrite);
+
+const env = globalThis.__motorReorderSave = { FC: {}, GUI: {}, alerts: [], closed: 0 };
+const stub = (name) => dataModule(`export default globalThis.__motorReorderSave.${name};`);
+// Like jBox: a disabled modal neither opens nor closes
+env.jBox = class {
+    constructor(type, options) { this.options = options; }
+    open() { this.isOpen = true; this.options.onOpen(); return this; }
+    close() { if (this.isOpen && !this.disabled) { this.isOpen = false; this.options.onClose(); } return this; }
+    disable() { this.disabled = true; return this; }
+    enable() { this.disabled = false; return this; }
+    destroy() { this.close(); this.isOpen = false; }
+};
+
+const urlOf = { helpers: realModuleUrl('js/helpers.js'), servoMixRule: realModuleUrl('js/servoMixRule.js') };
+const load = (name) => {
+    urlOf[name] = rewriteAndWrite(`js/${name}.js`, [[/from '(?:\.\/)?([^']+)'/g, (_, spec) => {
+        assert.ok(urlOf[spec], `${name}.js imports ${spec}`);
+        return `from '${urlOf[spec]}'`;
+    }, 'imports']], name);
+    return import(urlOf[name]);
+};
+await load('motorMixRule');
+const { default: MotorMixerRuleCollection } = await load('motorMixerRuleCollection');
+const { mixer, PLATFORM } = await load('model');
+Object.assign(urlOf, {
+    msp: urls.msp, 'msp/MSPCodes': urls.mspCodes, data_storage: urls.configurator,
+    gui: stub('GUI'), fc: stub('FC'), jbox: stub('jBox'),
+    localization: dataModule('export default { getMessage: (key) => key };'),
+    dialog: dataModule('export default { alert: (text) => globalThis.__motorReorderSave.alerts.push(text) };'),
+    'motorReorderDialog.html?raw': dataModule("export default '';"),
+    bitHelper: realModuleUrl('js/bitHelper.js'),
+    motorReorder: realModuleUrl('js/motorReorder.js'), motorPositions: realModuleUrl('js/motorPositions.js'),
+});
+urlOf['msp/MSPHelper'] = loadMspHelper({ GUI: urlOf.gui, FC: urlOf.fc, i18n: urlOf.localization, BitHelper: urlOf.bitHelper, MotorMixRule: urlOf.motorMixRule });
+
+const [MSP, MSPCodes, mspHelper, mspQueue, dedup, CONFIGURATOR] = (await Promise.all(
+    [urls.msp, urls.mspCodes, urlOf['msp/MSPHelper'], urls.mspQueue, urls.dedup, urls.configurator].map(url => import(url)))).map(m => m.default);
+MSP.init();
+mspHelper.init();
+
+// The page: $(selector) keeps handlers by selector and event, texts by selector
+const page = { handlers: {}, texts: {} };
+globalThis.document = 'document';
+globalThis.$ = (selector) => new Proxy({}, {
+    get: (_, method) => {
+        const self = globalThis.$(selector);
+        switch (method) {
+            case 'on': return (event, ...rest) => { page.handlers[`${selector} ${event}`] = rest.at(-1); return self; };
+            case 'is': return () => true;
+            case 'hasClass': return () => false;
+            case 'attr': return (name, value) => (value === undefined && name === 'data-position' ? selector.position : self);
+            case 'text': return (text) => { page.texts[selector] = text; return self; };
+            case 'find': return () => self;
+            default: return () => self;
+        }
+    },
+});
+const fire = (selector, event = 'click', target = selector) => page.handlers[`${selector} ${event}`].call(target, { preventDefault() { env.prevented = true; }, key: 'Escape' });
+
+const { default: outputs } = await load('motorReorderDialog').then(() => load('motorReorderOutputs'));
+
+const NAMES = Object.fromEntries(Object.entries(MSPCodes).map(([name, code]) => [code, name]));
+const WRITE = 'MSP2_COMMON_SET_MOTOR_MIXER';
+const READ = 'MSP2_COMMON_MOTOR_MIXER';
+const copy = (x) => JSON.parse(JSON.stringify(x));
+
+// The FC keeps float32 (U16 / 1000 - 2) and drops the fraction on the way back
+const f32 = Math.fround;
+const answered = (word) => Math.trunc(f32(f32(f32(f32(word / 1000) - 2) + 2) * 1000));
+
+// Quad X (js/model.js) as wire values by hand: throttle, roll, pitch, yaw; the fifth slot is unused
+const REAR_R = [3000, 1000, 3000, 1000];
+const FRONT_R = [3000, 1000, 1000, 3000];
+const REAR_L = [3000, 3000, 3000, 3000];
+const FRONT_L = [3000, 3000, 1000, 1000];
+const NONE = [2000, 2000, 2000, 2000];
+const OLD = [REAR_R, FRONT_R, REAR_L, FRONT_L, NONE];
+const EMPTY = [NONE, NONE, NONE, NONE, NONE];
+// Clicked: output 1 sits front left, 2 rear right, 3 front right, 4 rear left
+const CLICKS = [3, 0, 1, 2];
+const NEW = [FRONT_L, REAR_R, FRONT_R, REAR_L, NONE];
+
+class SimulatedFc {
+    constructor(rules = OLD, preset = 3, platform = PLATFORM.MULTIROTOR) {
+        this.ram = copy([rules, rules.map(() => NONE)]);    // both mixer profiles
+        this.eeprom = copy(this.ram);
+        Object.assign(this, { preset, platform, active: 0, armed: false, saves: 0, writes: 0, fault: () => {} });
+    }
+    // Payload of the reply, null: refused, undefined: none
+    reply(name, data) {
+        if (name === WRITE) this.writes++;
+        const fault = this.fault(name);
+        if (fault === 'silent') return undefined;
+        if (fault === 'refused') return null;
+        switch (name) {
+            case 'MSP2_INAV_MOTOR_WIZARD_START': case 'MSP2_INAV_MOTOR_WIZARD_STOP': return [];
+            case 'MSPV2_INAV_STATUS': return [...new Array(9).fill(0), this.armed ? 1 << 2 : 0, 0, 0, 0, ...new Array(8).fill(0), this.active];
+            case 'MSP2_INAV_MIXER': return [0, 0, 0, this.platform, 0, this.preset, 0, this.ram[0].length, 0];
+            case READ: return [this.ram[this.active], this.ram[1 - this.active]].flat(2).map(answered).flatMap(word => [word & 0xFF, word >> 8]);
+            case WRITE:
+                if (fault !== 'ignored') this.ram[this.active][data[0]] = [1, 3, 5, 7].map(at => data[at] | data[at + 1] << 8);
+                return [];
+            case 'MSP_EEPROM_WRITE':
+                if (this.armed) return null;
+                this.eeprom = copy(this.ram);
+                this.saves++;
+                return fault === 'reply lost' ? undefined : [];
+            default: throw new Error(`simulated FC: ${name}`);
+        }
+    }
+}
+
+function dropRequests() {
+    MSP.callbacks_cleanup();
+    mspQueue.flush();
+    mspQueue.freeHardLock();
+    mspQueue.freeSoftLock();
+    dedup.flush();
+}
+
+// Tab clicks and the Disconnect button, also when the port is gone: js/configurator_main.js, js/serial_backend.js
+function leaveTab() {
+    if (env.GUI.connect_lock) return;
+    dropRequests();
+    outputs.cleanup();
+}
+function disconnect() {
+    if (env.GUI.connect_lock) return;
+    leaveTab();
+    env.connected = false;
+}
+
+const crc = (sum, bytes) => bytes.reduce((c, byte) => MSP._crc8_dvb_s2(c, byte), sum);
+function connect(fc) {
+    env.connected = true;
+    CONFIGURATOR.connectionValid = true;
+    CONFIGURATOR.connection = {
+        getTimeout: () => 3000,
+        abort: disconnect,
+        send(buffer, sent) {
+            const frame = new Uint8Array(buffer);
+            const code = frame[4] | frame[5] << 8;
+            const payload = env.connected ? fc.reply(NAMES[code], frame.slice(8, -1)) : undefined;
+            sent?.({ bytesSent: buffer.byteLength });
+            if (payload === undefined) return;
+            const body = [0, code & 0xFF, code >> 8, payload?.length ?? 0, 0, ...(payload ?? [])];
+            const bytes = Uint8Array.from([0x24, 0x58, (payload ? '>' : '!').charCodeAt(0), ...body, crc(0, body)]);
+            setTimeout(() => MSP.read({ data: bytes.buffer }), fc.delay?.(NAMES[code]) ?? 1);
+        },
+    };
+}
+
+async function until(done, limit = 120_000) {
+    for (let ms = 0; ms < limit && !done(); ms += 10) {
+        mock.timers.tick(10);
+        await new Promise(setImmediate);
+    }
+}
+
+// The Outputs tab with the dialog open and every output clicked. save() returns how it ended:
+// 'saved', the message in the dialog or, with the dialog gone, null; 'hangs' after two minutes
+async function opened(clicks = CLICKS, ...fcArgs) {
+    const fc = new SimulatedFc(...fcArgs);
+    connect(fc);
+    let loaded = false;
+    outputs.probeFirmware(() => mspHelper.loadMixerConfig(() => mspHelper.loadMotorMixRules(() => { loaded = true; })));
+    await until(() => loaded);
+    outputs.init({ isArmed: () => false, motorDirectionInverted: () => null, onOpen() {}, onClose() { env.closed++; } });
+    fire('#motor-reorder-open');
+    assert.ok(outputs.isOpen(), 'the dialog opens');
+    fire('#motor-reorder-start');
+    for (const position of clicks) fire('#motor-reorder-frame', 'click', { position });
+    await until(() => false, 200);
+    page.texts = {};
+    return {
+        fc,
+        async save() {
+            page.texts['#motor-reorder-error'] = '';
+            fire('#motor-reorder-save');
+            await until(() => env.rebooted || page.texts['#motor-reorder-error'] || (!outputs.isOpen() && env.alerts.length));
+            if (env.rebooted) return 'saved';
+            return page.texts['#motor-reorder-error'] || (outputs.isOpen() ? 'hangs' : null);
+        },
+    };
+}
+
+const atWrite = (fc, nth, fault) => { fc.fault = (name) => (name === WRITE && fc.writes === nth ? fault() : undefined); };
+const RESTORED = 'motorReorderRestored';
+
+function assertOldRules(fc) {
+    assert.deepEqual([fc.saves, fc.eeprom], [0, [OLD, EMPTY]], 'nothing saved');
+    assert.deepEqual(fc.ram, [OLD, EMPTY], 'the old rules are in the FC');
+    assert.deepEqual(env.alerts, []);
+    assert.equal(env.GUI.connect_lock, false);
+}
+
+// Unknown rules in the FC: told in a window of its own, and disconnected so that no tab can save them
+function assertPowerOff(fc) {
+    assert.deepEqual([fc.saves, fc.eeprom], [0, [OLD, EMPTY]], 'nothing saved');
+    assert.deepEqual(env.alerts, ['motorReorderPowerOff']);
+    assert.deepEqual([env.connected, outputs.isOpen(), env.GUI.connect_lock], [false, false, false]);
+}
+
+beforeEach(() => {
+    env.GUI.connect_lock = false;
+    env.connected = false;
+    outputs.cleanup();
+    dropRequests();
+    mspQueue.unlock();
+    Object.assign(env, { alerts: [], closed: 0, rebooted: false });
+    Object.assign(env.GUI, {
+        PROFILES_CHANGED: { CONTROL: 1, BATTERY: 2, MIXER: 4 }, log() {}, switchery() {}, updateStatusBar() {}, updateProfileChange: (changed) => { if (changed) leaveTab(); }, handleReconnect() {},
+        tab_switch_cleanup: () => { env.rebooted = true; },
+    });
+    Object.assign(env.FC, {
+        CONFIG: { profile: 0, battery_profile: 0, mixer_profile: 0, armingFlags: 0 }, MIXER_CONFIG: {},
+        MOTOR_RULES: new MotorMixerRuleCollection(), SERVO_RULES: { setServoCount() {} },
+    });
+});
+
+describe('saving the motor order', () => {
+    test('all goes well: the new order is saved, the other profile stays', async () => {
+        const { fc, save } = await opened();
+        assert.equal(await save(), 'saved');
+        assert.deepEqual([fc.saves, fc.eeprom], [1, [NEW, EMPTY]]);
+        assert.deepEqual([env.closed, env.GUI.connect_lock], [1, false]);
+    });
+
+    test('every preset the dialog offers can be saved, whatever the FC rounds', async () => {
+        const presets = mixer.getList().filter(m => [PLATFORM.MULTIROTOR, PLATFORM.TRICOPTER].includes(m.platform) && m.motorMixer.length && getMotorPositions(m.image));
+        assert.ok(presets.length > 5);
+        for (const preset of presets) {
+            env.rebooted = false;
+            const rules = preset.motorMixer.map(motorRuleWireValues);
+            const { fc, save } = await opened(rules.map((_, i) => (i + 1) % rules.length), [...rules, NONE, NONE], preset.id, preset.platform);
+            assert.equal(await save(), 'saved', preset.name);
+            assert.deepEqual(fc.eeprom[0].map(r => r.map(answered)), [...rules.slice(1), rules[0], NONE, NONE].map(r => r.map(answered)), preset.name);
+            outputs.cleanup();
+        }
+    });
+
+    test('a rule the FC refuses: the old rules are back', async () => {
+        const { fc, save } = await opened();
+        atWrite(fc, 2, () => 'refused');
+        assert.equal(await save(), RESTORED);
+        assertOldRules(fc);
+        // and the dialog can be used again
+        fire('#motor-reorder-start-over');
+        for (const position of CLICKS) fire('#motor-reorder-frame', 'click', { position });
+        assert.equal(await save(), 'saved');
+        assert.deepEqual(fc.eeprom, [NEW, EMPTY]);
+    });
+
+    test('a rule the queue gives up: the old rules are back', async () => {
+        const { fc, save } = await opened();
+        atWrite(fc, 1, () => { mspQueue.lock(); setTimeout(() => mspQueue.unlock(), 4000); });
+        assert.equal(await save(), RESTORED);
+        assertOldRules(fc);
+    });
+
+    test('a rule that is acknowledged but lost: the old rules are back', async () => {
+        const { fc, save } = await opened();
+        atWrite(fc, 2, () => 'ignored');
+        assert.equal(await save(), RESTORED);
+        assertOldRules(fc);
+    });
+
+    test('a rule that is never answered: the old rules are back', async () => {
+        const { fc, save } = await opened();
+        fc.fault = (name) => (name === WRITE && fc.writes >= 2 && fc.writes <= 4 ? 'silent' : undefined);
+        assert.equal(await save(), RESTORED);
+        assertOldRules(fc);
+    });
+
+    test('a late reply to an earlier try hides that a rule is lost: the old rules are back', async () => {
+        const { fc, save } = await opened();
+        // Rule 2 and its retry (write 3) are answered late; the second reply arrives while rule 3 (write 4) waits
+        fc.delay = (name) => (name === WRITE ? { 2: 3500, 3: 2000 }[fc.writes] ?? 1 : 1);
+        atWrite(fc, 4, () => 'silent');
+        assert.equal(await save(), RESTORED);
+        assertOldRules(fc);
+    });
+
+    test('the old rules do not go back either: USB and battery off', async () => {
+        const { fc, save } = await opened();
+        fc.fault = (name) => (name === WRITE && fc.writes >= 2 ? 'ignored' : undefined);
+        assert.equal(await save(), null);
+        assertPowerOff(fc);
+    });
+
+    test('the link is lost while writing: the dialog ends, USB and battery off', async () => {
+        const { fc, save } = await opened();
+        fc.fault = () => (fc.writes >= 2 ? 'silent' : undefined);
+        assert.equal(await save(), null);
+        assertPowerOff(fc);
+    });
+
+    test('the link is lost before the first rule: the dialog ends, nothing is written', async () => {
+        const { fc, save } = await opened();
+        fc.fault = () => 'silent';
+        assert.equal(await save(), 'motorReorderSaveFailed');
+        assert.equal(fc.writes, 0);
+        assertOldRules(fc);
+    });
+
+    test('the reply to the save is lost: USB and battery off, and what it may have saved is complete', async () => {
+        const { fc, save } = await opened();
+        fc.fault = (name) => (name === 'MSP_EEPROM_WRITE' ? 'reply lost' : undefined);
+        assert.equal(await save(), null);
+        assert.deepEqual([fc.ram, fc.eeprom, env.alerts], [[NEW, EMPTY], [NEW, EMPTY], ['motorReorderPowerOff']]);
+    });
+
+    test('armed before the first rule: nothing is written', async () => {
+        const { fc, save } = await opened();
+        fc.armed = true;
+        assert.equal(await save(), 'motorReorderReasonArmed');
+        assert.equal(fc.writes, 0);
+        assertOldRules(fc);
+    });
+
+    test('armed while writing: the old rules are back', async () => {
+        const { fc, save } = await opened();
+        atWrite(fc, 3, () => { fc.armed = true; });
+        assert.equal(await save(), RESTORED);
+        assertOldRules(fc);
+    });
+
+    test('armed right before the save: the FC refuses it, USB and battery off', async () => {
+        const { fc, save } = await opened();
+        fc.fault = (name) => { if (name === 'MSP_EEPROM_WRITE') fc.armed = true; };
+        assert.equal(await save(), null);
+        assertPowerOff(fc);
+    });
+
+    test('mixer profile switched before saving: nothing is written, even with the same rules in both', async () => {
+        const { fc, save } = await opened();
+        fc.ram[1] = copy(OLD);
+        fc.active = 1;
+        assert.equal(await save(), null, 'the tab reloads');
+        assert.deepEqual([fc.writes, fc.saves], [0, 0]);
+    });
+
+    for (const [what, change] of [
+        ['rules', (fc) => { fc.ram[0].splice(0, 2, FRONT_R, REAR_R); }],
+        ['preset', (fc) => { fc.preset = 2; }],
+    ]) {
+        test(`${what} changed on the FC while the dialog was open: nothing is written`, async () => {
+            const { fc, save } = await opened();
+            change(fc);
+            assert.equal(await save(), 'motorReorderFcChanged');
+            assert.deepEqual([fc.writes, fc.saves], [0, 0]);
+        });
+    }
+
+    for (const back of [null, 4]) {
+        test(`mixer profile switched while writing${back ? ' and back' : ''}: nothing is saved, USB and battery off`, async () => {
+            const { fc, save } = await opened();
+            fc.fault = (name) => {
+                if (name === WRITE && fc.writes === 2) fc.active = 1;
+                if (name === WRITE && fc.writes === back) fc.active = 0;
+            };
+            assert.equal(await save(), null);
+            assertPowerOff(fc);
+            if (!back) assert.equal(fc.writes, 4, 'the old rules do not go into the other profile');
+        });
+    }
+
+    test('mixer profile switched after the last rule: nothing is saved', async () => {
+        const { fc, save } = await opened();
+        fc.fault = (name) => { if (name === READ && fc.writes) fc.active = 1; };
+        assert.equal(await save(), null);
+        assertPowerOff(fc);
+    });
+
+    test('an unused slot between the rules: nothing is written', async () => {
+        const { fc, save } = await opened(CLICKS, [REAR_R, NONE, FRONT_R, REAR_L, FRONT_L]);
+        assert.equal(await save(), 'motorReorderFcChanged');
+        assert.deepEqual([fc.writes, fc.saves], [0, 0]);
+    });
+
+    for (const [name, leave] of [
+        ['closing the dialog', () => fire('document', 'keydown.motorReorder')],
+        ['a click on another tab', leaveTab],
+        ['Disconnect', disconnect],
+    ]) {
+        test(`${name} while writing waits until the FC has a complete order`, async () => {
+            const { fc, save } = await opened();
+            let open;
+            atWrite(fc, 2, () => { setTimeout(() => { leave(); open = outputs.isOpen() && env.connected; }, 0); });
+            assert.equal(await save(), 'saved');
+            assert.equal(open, true, 'the dialog stays');
+            assert.deepEqual(fc.eeprom, [NEW, EMPTY]);
+        });
+    }
+
+    test('no key reaches the page behind the dialog while writing', async () => {
+        const { fc, save } = await opened();
+        atWrite(fc, 2, () => { env.prevented = false; fire('document', 'keydown.motorReorder'); });
+        assert.equal(await save(), 'saved');
+        assert.equal(env.prevented, true);
+    });
+
+    test('the tab is left while the first request still waits for a status poll: nothing is written', async () => {
+        const { fc } = await opened();
+        dedup.put(MSPCodes.MSPV2_INAV_STATUS);
+        fire('#motor-reorder-save');
+        leaveTab();
+        await until(() => false, 30_000);
+        assert.equal(fc.writes, 0);
+        assertOldRules(fc);
+    });
+
+    test('the tab is left before the first rule: nothing is written', async () => {
+        const { fc, save } = await opened();
+        fc.fault = (name) => { if (name === READ) setTimeout(leaveTab, 0); };
+        fire('#motor-reorder-save');
+        await until(() => false, 30_000);
+        assert.equal(outputs.isOpen(), false);
+        assert.equal(fc.writes, 0);
+        assertOldRules(fc);
+    });
+});
