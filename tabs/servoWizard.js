@@ -113,6 +113,8 @@ const W = {
     selected: null,
     session: null,
     watchdog: null,
+    pollPaused: false,   // the status poll is paused while a session drives servos (startWatchdog)
+    pollHolds: 0,        // status reads and tasks under way that keep it paused (withPollPaused)
     checks: {},
     ctrl: null,
     reached: null,       // the check the servos were driven to (showCheck); null while driving and after a failed drive
@@ -512,10 +514,11 @@ const fcIo = {
         return readServoRulesPlain();
     },
     writeServoConfig: (index, cfg) => mspCall(MSPCodes.MSP2_INAV_SET_SERVO_CONFIG, servoConfigPayload(index, cfg)),
-    isArmed: async () => {
+    // without the status poll, whose own request can keep this one out of the MSP queue
+    isArmed: () => withPollPaused(async () => {
         await mspCall(MSPCodes.MSPV2_INAV_STATUS);
         return BitHelper.bit_check(FC.CONFIG.armingFlags, ARMED_BIT);
-    },
+    }),
 };
 
 function logicConditionPayload(c) {
@@ -2079,25 +2082,18 @@ const ACTIONS = {
 
 // Flight values of the preset in all control profiles, then saved (apply, after the mixer)
 function applyTuning(kind) {
-    return manualMode.without(async () => {
+    return manualMode.without(() => withPollPaused(async () => {
         // fresh status: armed flag and the active control profile (MSPV2_INAV_STATUS)
         if (await fcIo.isArmed()) throw new Error(t('servoWizardArmed'));
-        const currentProfile = FC.CONFIG.profile;
-        const paused = interval.pause('global_data_refresh');
-        let tuning;
-        try {
-            tuning = await applyFixedWingTuning({
-                getSetting: (n) => servoWizard.fc.getSetting(n).then((value) => ({ value })),
-                setSetting: (n, v) => withTimeout(mspHelper.setSetting(n, v), MSP_TIMEOUT_MS, n),
-                selectProfile: (i) => mspCall(MSPCodes.MSP_SELECT_SETTING, [i]).then(() => true),
-                currentProfile,
-            }, kind);
-        } finally {
-            if (paused) interval.resume('global_data_refresh');
-        }
+        const tuning = await applyFixedWingTuning({
+            getSetting: (n) => servoWizard.fc.getSetting(n).then((value) => ({ value })),
+            setSetting: (n, v) => withTimeout(mspHelper.setSetting(n, v), MSP_TIMEOUT_MS, n),
+            selectProfile: (i) => mspCall(MSPCodes.MSP_SELECT_SETTING, [i]).then(() => true),
+            currentProfile: FC.CONFIG.profile,
+        }, kind);
         tuningLog(kind, tuning, t).forEach((line) => GUI.log(line));
         await mspCall(MSPCodes.MSP_EEPROM_WRITE);
-    });
+    }));
 }
 
 async function writeLogicConditionSlots(conditions) {
@@ -2319,14 +2315,50 @@ async function watchdogTick() {
     render();
 }
 
+/*
+ * While a session drives servos the status poll pauses, exactly as long as its watchdog runs:
+ * the MSP queue takes one request per code, so on a slow link the poll's MSPV2_INAV_STATUS can
+ * keep the watchdog's own one out until that gives up, though the FC answers. The watchdog's
+ * read keeps the arming flags fresh meanwhile. Not on the check page: manualMode.tick() needs
+ * the active modes of the poll there.
+ */
 function startWatchdog() {
     stopWatchdog();
+    if (W.session && W.session.active) W.pollPaused = interval.pause('global_data_refresh');
     W.watchdog = setInterval(() => watchdogTick().catch(logError), 500);
 }
 
+// Every end of a session comes through here: the status poll goes on (only if paused by
+// startWatchdog and not held by withPollPaused)
 function stopWatchdog() {
     if (W.watchdog) clearInterval(W.watchdog);
     W.watchdog = null;
+    if (W.pollPaused && !W.pollHolds) interval.resume('global_data_refresh');
+    W.pollPaused = false;
+}
+
+/*
+ * fn without the status poll: every arming status read (startWatchdog says why), and tasks that
+ * switch profiles, which the poll would see and reload the tab. interval.pause does not nest, so
+ * the calls under way are counted: the poll goes on, also after an error, once the last one is
+ * through and no watchdog keeps it paused. Going on starts its interval anew, so with a status
+ * read every 500 ms it might never come due: it then runs at once.
+ */
+const pollRun = { fired: -1, at: 0 }; // the poll's run counter, and when a run was last seen or made
+async function withPollPaused(fn) {
+    W.pollHolds++;
+    interval.pause('global_data_refresh');
+    try {
+        return await fn();
+    } finally {
+        W.pollHolds--;
+        if (!W.pollHolds && !W.pollPaused && interval.resume('global_data_refresh')) {
+            const poll = interval.list().find((i) => i.name === 'global_data_refresh');
+            const due = poll.fired === pollRun.fired && Date.now() - pollRun.at >= poll.interval;
+            if (due) poll.code();
+            if (due || poll.fired !== pollRun.fired) Object.assign(pollRun, { fired: poll.fired, at: Date.now() });
+        }
+    }
 }
 
 // Per-run state; a new run starts from the FC as it is, never from a previous run or FC

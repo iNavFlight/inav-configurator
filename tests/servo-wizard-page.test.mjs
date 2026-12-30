@@ -373,10 +373,9 @@ describe('nothing held or half written reaches the EEPROM', () => {
         }
         assert.match(apply, /try \{\s*await applyTuning\(kind\);\s*\} catch \(e\) \{/);
         const tuning = tab.slice(tab.indexOf('function applyTuning(kind) {'), tab.indexOf('async function writeLogicConditionSlots'));
-        assert.match(tuning, /return manualMode\.without\(async \(\) => \{/);
-        assert.match(tuning, /if \(await fcIo\.isArmed\(\)\) throw[\s\S]*?const currentProfile = FC\.CONFIG\.profile;/);
+        assert.match(tuning, /return manualMode\.without\(\(\) => withPollPaused\(async \(\) => \{/);
+        assert.match(tuning, /if \(await fcIo\.isArmed\(\)\) throw[\s\S]*?currentProfile: FC\.CONFIG\.profile,/);
         assert.match(tuning, /selectProfile: \(i\) => mspCall\(MSPCodes\.MSP_SELECT_SETTING, \[i\]\)/);
-        assert.match(tuning, /interval\.pause\('global_data_refresh'\)[\s\S]*?finally \{\s*if \(paused\) interval\.resume\('global_data_refresh'\);/);
         assert.ok(tuning.indexOf('applyFixedWingTuning(') < tuning.indexOf('await mspCall(MSPCodes.MSP_EEPROM_WRITE)'));
     });
 

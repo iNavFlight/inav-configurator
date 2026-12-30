@@ -66,7 +66,7 @@ describe('1: saving, then the reboot', () => {
         const withTimeout = cut(tab, 'function withTimeout(promise, ms, name) {', {});
         const asked = [];
         const applyTuning = cut(tab, 'function applyTuning(kind) {', {
-            manualMode: { without: (fn) => fn() }, fcIo: { isArmed: async () => false }, FC: { CONFIG: { profile: 0 } }, interval: { pause: () => false, resume() {} },
+            manualMode: { without: (fn) => fn() }, fcIo: { isArmed: async () => false }, FC: { CONFIG: { profile: 0 } }, withPollPaused: (fn) => fn(),
             applyFixedWingTuning: (io) => io.setSetting('fw_p_roll', 20), mspHelper: { setSetting: (n) => { asked.push(n); return new Promise(() => {}); } },
             withTimeout, MSP_TIMEOUT_MS: 20, servoWizard: {}, mspCall: async () => {}, MSPCodes: {}, tuningLog: () => [], GUI: { log() {} }, t });
         await assert.rejects(applyTuning('tail'), /No answer to fw_p_roll/);
