@@ -219,7 +219,7 @@ describe('nothing above the channels the radio link transmits', () => {
         const table = Object.fromEntries(['horus', 'gx12', 'pocket'].map((t) => [t, ['none', 'proving', 'mission'].map((s) => highest(t, s))]));
         assert.deepEqual(table, {
             horus: [[8, 9, 10, 11], [11, 12, 13, 14], [12, 13, 14, 15]],      // 0, 3 and 4 further switches
-            gx12: [[8, 9, 10, 11], [9, 10, 11, 12], [12, 13, 14, 15]],        // 0, 1 and 4
+            gx12: [[8, 9, 10, 11], [10, 11, 12, 13], [12, 13, 14, 15]],      // 0, 2 and 4
             pocket: [[8, 9, 10, 11], [10, 11, 12, 13], [10, 11, 12, 13]],     // 0, 2 and 2
         });
     });

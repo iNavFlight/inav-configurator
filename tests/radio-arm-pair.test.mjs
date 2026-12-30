@@ -113,10 +113,10 @@ describe('GX12 presets: ARM on SA + SG pressed together', () => {
         test(`${preset}: every check of the simulation`, () => assert.deepEqual(failed(gen(preset).yaml), []));
     }
 
-    test('Maiden & Tuning: no arming while a tuning mode is on (SC Down AUTO TUNE, SC Up AUTO LEVEL TRIM)', () => {
+    test('Maiden & Tuning: no arming while a tuning mode is on (SC Down AUTO TUNE, SF Down AUTO LEVEL TRIM)', () => {
         const yaml = gen('maidenTuning').yaml;
-        for (const sc of ['down', 'up']) {
-            const tune = { ...REST, switches: { ...REST.switches, SC: sc } };
+        for (const sc of ['SC', 'SF']) {
+            const tune = { ...REST, switches: { ...REST.switches, [sc]: 'down' } };
             const sim = simulate(yaml);
             assert.equal(everArmed(run(sim, [[tune, 30], [BOTH(tune), 30], [tune, 30]])), false, sc);
             // released, back to Mid: the next press arms
@@ -234,8 +234,9 @@ describe('GX12 preset files: the lock by hand', () => {
             ' -\r\n   destCh: 4\r\n   srcRaw: "MAX"\r\n   mltpx: REPL\r\n   weight: 100\r\n   swtch: "L22"',
         ]);
         assert.equal(block(yaml, 'timers'), '   0:\r\n      swtch: "L25"\r\n      mode: ON\r\n      name: "Flt"');
-        assert.equal(block(yaml, 'switchWarning'), '   SC:\r\n      pos: mid\r\n   SE:\r\n      pos: mid');
-        assert.doesNotMatch(yaml, /"!?SF[0-2]"|srcRaw: "SF"/);
+        assert.equal(block(yaml, 'switchWarning'), '   SC:\r\n      pos: mid\r\n   SE:\r\n      pos: mid\r\n   SF:\r\n      pos: mid');
+        // SF only in the line of AUTO LEVEL TRIM (Down) on CH7
+        assert.deepEqual(yaml.match(/"!?SF[0-2]"|srcRaw: "SF"/g), ['"SF2"']);
     });
 
     test('only the GX12: TX15 and T15 keep their ARM switch', () => {
@@ -308,13 +309,13 @@ describe('the pair in the evaluator and the loader', () => {
     });
 
     for (const preset of PRESETS) {
-        test(`load: the ${preset} file is the preset, the view shows ARM on SA and SG with each other, SF free`, () => {
+        test(`load: the ${preset} file is the preset, the view shows ARM on SA and SG with each other`, () => {
             const now = wizard(preset)('gx12');
             const result = load(now.yaml, now.ranges);
             assert.deepEqual([result.state, result.model, result.skipped], ['done', preset, []]);
             const arm = result.taken.filter((t) => t.ids.includes(BOX.ARM)).map((t) => `${t.sw} ${t.label}`).sort();
             assert.deepEqual(arm, ['SA Pressed', 'SG Pressed']);
-            assert.equal(result.taken.some((t) => t.sw === 'SF' && t.ids.length), false);
+            assert.deepEqual(result.taken.filter((t) => t.sw === 'SF' && t.ids.length).map((t) => [t.pos, t.ids]), preset === 'maidenTuning' ? [[2, [BOX.AUTO_LEVEL_TRIM]]] : []);
         });
     }
 });
@@ -346,9 +347,9 @@ describe('the avatar of a GX12 preset', () => {
         const top = buildAvatarModel(tuning, { readOnly: true });
         const live = top.faces.map((face) => renderAvatarSvg(top, face, TEXTS)).join('').match(/<text class="radio-avatar-live" data-sw="SH"[^>]*>([^<]*)</);
         assert.equal(live[1], 'on the radio');
-        // a free switch without a chain keeps "no channel" (SF, free since the pair)
-        const sf = top.faces.map((face) => renderAvatarSvg(top, face, TEXTS)).join('').match(/<text class="radio-avatar-live" data-sw="SF"[^>]*>([^<]*)</);
-        assert.equal(sf[1], 'no channel');
+        // a free switch without a chain keeps "no channel" (SD in Maiden & Tuning)
+        const sd = top.faces.map((face) => renderAvatarSvg(top, face, TEXTS)).join('').match(/<text class="radio-avatar-live" data-sw="SD"[^>]*>([^<]*)</);
+        assert.equal(sd[1], 'no channel');
     });
 
     test('chain lines by hand: reset < 1.5 s, OSD menu 1.5-3, save 3-4.5, mission 4.5-6, then a tone', () => {
@@ -369,8 +370,9 @@ describe('the GX12 Custom model: ARM on SA + SG, SF free', () => {
             const { view, edgetx } = custom(stage);
             assert.deepEqual([view.hasErrors, edgetx.ok], [false, true]);
             assert.deepEqual(failed(edgetx.yaml), []);
-            // CH5 = the lock alone, SF in no line and no logical switch
-            assert.doesNotMatch(edgetx.yaml, /"!?SF[0-2]"|srcRaw: "SF"/);
+            // CH5 = the lock alone, SF in no logical switch; it feeds a channel only in the stage with AUTO LEVEL TRIM on it
+            assert.doesNotMatch(edgetx.yaml, /"!?SF[0-2]"/);
+            assert.equal(edgetx.yaml.includes('srcRaw: "SF"'), stage === 'proving');
             assert.deepEqual(view.fcRanges.filter((r) => r.id === BOX.ARM), [{ id: BOX.ARM, auxChannelIndex: 0, range: { start: 1500, end: 2100 } }]);
         });
     }
@@ -422,11 +424,11 @@ describe('the GX12 Custom model: ARM on SA + SG, SF free', () => {
             SC: { 0: BOX.NAV_CRUISE, 1: BOX.NAV_POSHOLD, 2: BOX.NAV_WP }, SE: { 0: BOX.NAV_LAUNCH }, SD: { 1: BOX.MISSION_CHANGE }, SH: { 1: BOX.MULTI_FUNCTION },
         });
         // Maiden & Tuning: SE Up NAV LAUNCH, SC Up AUTO LEVEL TRIM, Down AUTO TUNE
-        assert.deepEqual(presetShownOverrides('gx12', 'maidenTuning'), { SE: { 0: BOX.NAV_LAUNCH }, SC: { 0: BOX.AUTO_LEVEL_TRIM, 2: BOX.AUTO_TUNE } });
+        assert.deepEqual(presetShownOverrides('gx12', 'maidenTuning'), { SE: { 0: BOX.NAV_LAUNCH }, SC: { 0: BOX.NAV_POSHOLD, 2: BOX.AUTO_TUNE }, SF: { 2: BOX.AUTO_LEVEL_TRIM } });
         // the pilot's change on top, a cleared cell stays out; a change on the pair comes along (no lock),
         // the Custom model then flags it (ARM_PAIR)
         assert.deepEqual(presetShownOverrides('gx12', 'maidenTuning', { SF: { 1: BOX.BEEPER }, SC: { 2: null }, SA: { 0: BOX.BEEPER } }),
-            { SE: { 0: BOX.NAV_LAUNCH }, SC: { 0: BOX.AUTO_LEVEL_TRIM }, SF: { 1: BOX.BEEPER }, SA: { 0: BOX.BEEPER } });
+            { SE: { 0: BOX.NAV_LAUNCH }, SC: { 0: BOX.NAV_POSHOLD }, SF: { 1: BOX.BEEPER, 2: BOX.AUTO_LEVEL_TRIM }, SA: { 0: BOX.BEEPER } });
         assert.ok(custom(undefined, presetShownOverrides('gx12', 'maidenTuning', { SA: { 0: BOX.BEEPER } })).view.findings.some((f) => f.code === 'ARM_PAIR'));
         // the Custom model of it arms with the pair, like the preset
         const { view, edgetx } = custom(undefined, presetShownOverrides('gx12', 'flightNav'));

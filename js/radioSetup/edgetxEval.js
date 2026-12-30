@@ -669,6 +669,29 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return either && either[1] === name ? { set: either[0], while: kept[1] } : null;
     }
 
+    // { position: "SC0", armed: "L22" } when logical switch <number> is the memory "position left in flight" of the presets
+    // (presets.js LEFT), else null:
+    //   left OR !<position>, left  with the AND switch AND flying, armed;  armed the output of the wizard's arm lock;
+    //   flying STICKY (AND armed, <throttle above n>), <any>   (edgetxBasics.js, the memory behind the flight timer)
+    // The pilot is taken to have launched: in flight counts as armed.
+    // With NAV LAUNCH and a navigation mode on one position it tells which of them is on. It counts as a control of its own,
+    // positions off and on (leftControl), that only matters armed and in that position.
+    function leftMemory(number) {
+        const ls = logical.get(number - 1);
+        const m = /^L(\d{1,2})$/.exec(text(ls, 'andsw', 'NONE'));
+        const position = /^!(S(?:[A-Z]|W\d)[0-2]),L(\d{1,2})$/.exec(text(ls, 'def', ''));
+        if (text(ls, 'func', '') !== 'FUNC_OR' || !m || !position || Number(position[2]) !== number) return null;
+        const [flying, armed] = lockParts(m[0], 'FUNC_AND') || [];
+        const set = lockParts(flying, 'FUNC_STICKY');
+        const airborne = set && lockParts(set[0], 'FUNC_AND', [0, 2]);
+        const run = airborne && airborne[0] === armed && lockParts(airborne[1], 'FUNC_VPOS');
+        if (!run || !STICKS.includes(run[0]) || !/^L\d{1,2}$/.test(armed)) return null;
+        const lock = Number(armed.slice(1));
+        return armLockSwitch(lock) || armLockStep(lock) || armPairLock(lock) ? { position: position[1], armed } : null;
+    }
+
+    const leftControl = (position) => addControl(`${position} left`, 'left', [{ pos: 0, value: -RESX, label: 'Off' }, { pos: 1, value: RESX, label: 'On' }]);
+
     // Whether <name> is "armed <self> and throttle given" beside ok <okName>, its stick and above its value
     function lockAirborne(name, self, okName) {
         const airborne = lockParts(name, 'FUNC_AND', [0, 2]);
@@ -826,6 +849,13 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
             if (toggle) return { compute: () => toggle.positions[env[toggle.id]].pos === 1 };
             if (['FUNC_EDGE', 'FUNC_STICKY', 'FUNC_TIMER', 'FUNC_DIFFEGREATER', 'FUNC_ADIFFEGREATER'].includes(func)) no('MEMORY', name);
             if (int(ls, 'delay') !== 0 || int(ls, 'duration') !== 0) no('TIME', name);
+            // before its AND switch, the memory behind the flight timer, which is not computed
+            const memory = func === 'FUNC_OR' && follows(ls, 'def', 'func') ? leftMemory(number) : null;
+            if (memory) {
+                const [armed, within] = [condition(memory.armed), condition(memory.position)];
+                const control = leftControl(memory.position);
+                return { compute: () => armed() && (!within() || control.positions[env[control.id]].pos === 1) };
+            }
             const and = condition(text(ls, 'andsw', 'NONE'));
             const def = text(ls, 'def', '');
             if (!follows(ls, 'def', 'func')) no('UNKNOWN', name);        // read by the func known so far, r_logicSw :2215-2275

@@ -30,6 +30,7 @@ import { SOUND_FILES, ACRO_SOUND } from '../js/radioSetup/presets.js';
 import { presetExport, planApply, decodeCell } from '../js/radioWizardPanel.js';
 import { presetShownOverrides } from '../js/radioWizardPreset.js';
 import { presetModel } from '../js/radioWizardKnobs.js';
+import { simulate as runInTime } from './helpers/basics.mjs';
 import { goldenLogical, goldenLockLines, goldenTimer, goldenFlightModes, goldenWarnings } from './helpers/basics.mjs';
 import { crlf, mix, repl, lim, lsLine, POCKET_CHAIN_LS, POCKET_CHAIN_FN } from './helpers/presetFiles.mjs';
 
@@ -158,12 +159,16 @@ function switchSourceWeight(src, state, template) {
 
 // Returns { weights: {channel: weight}, ls: [bool] } after the mixer has settled.
 // The arm lock's memories (STICKY, edgetxBasics.js) are taken as set unless state.sticky === false: the pilot armed
-// the way the lock wants it (switch off, throttle down, then on); state.Thr = throttle stick % (default -100, down).
+// the way the lock wants it (switch off, throttle down, then on). state.flown === false: but without throttle since, so the
+// memory behind the flight timer (STICKY of "armed and throttle above 10 %") is not set. state.Thr = throttle stick % (default -100, down).
 // Its sequence in time is simulated tick by tick in radio-basics.test.mjs.
-function simulate(model, state, template) {
+// from: the result of the state before this one (a logical switch that reads itself holds what it had).
+function simulate(model, state, template, from = null) {
     const logical = model.logicalSw ? Object.keys(model.logicalSw).map(Number).sort((a, b) => a - b).map((k) => model.logicalSw[k]) : [];
-    const ls = logical.map(() => false);
+    const ls = from ? from.ls.slice() : logical.map(() => false);
     const resx = (p) => Math.round(p * 1024 / 100);
+    const entry = (name) => logical[Number(name.slice(1)) - 1];
+    const isFlown = (l) => { const set = entry(l.def.split(',')[0]); return set.func === 'FUNC_AND' && /^L\d+$/.test(set.def.split(',')[1]) && /^Thr,/.test(entry(set.def.split(',')[1]).def) && entry(set.def.split(',')[1]).func === 'FUNC_VPOS'; };
     let weights = null;
     // Value comparisons on channels read the value of the LAST run (ex_chans): three passes settle everything here.
     const cmp = (l) => {
@@ -188,7 +193,7 @@ function simulate(model, state, template) {
             const [a, b] = l.def.split(',');
             if (l.func === 'FUNC_AND') ls[i] = and && switchOn(a, state, ls) && switchOn(b, state, ls);
             else if (l.func === 'FUNC_OR') ls[i] = and && (switchOn(a, state, ls) || switchOn(b, state, ls));
-            else if (l.func === 'FUNC_STICKY') ls[i] = state.sticky !== false;
+            else if (l.func === 'FUNC_STICKY') ls[i] = state.sticky !== false && !(state.flown === false && isFlown(l));
             else if (l.func === 'FUNC_EDGE') ls[i] = false;
             else ls[i] = and && cmp(l);
         });
@@ -301,10 +306,7 @@ const R = (id, channel, start, end) => ({ id, channel, start, end });
 const OSD_ON = (ch) => [R(19, ch, 900, 1150), R(42, ch, 1400, 1625), R(43, ch, 1625, 1875), R(44, ch, 1875, 2100)];
 const PRESET_OSD_IDS = [19, 42, 43, 44];
 // Channels as the IFWG models: CH6 carries RTH (top level, with ANGLE) and NAV LAUNCH (with ANGLE).
-// CH6 Maiden & Tuning, 5 levels MANUAL / ACRO / ANGLE / LAUNCH+ANGLE / RTH+ANGLE, edges 900/1150/1400/1625/1875/2100:
-// MANUAL 900-1150, ANGLE 1400-2100, LAUNCH 1625-1875, RTH 1875-2100.
-const CH6_MAIDEN = [R(12, 6, 900, 1150), R(1, 6, 1400, 2100), R(36, 6, 1625, 1875), R(10, 6, 1875, 2100)];
-// CH6 Flight & Navigation, 6 levels MANUAL / ACRO / ANGLE / POSHOLD+ANGLE / LAUNCH+ANGLE / RTH+ANGLE, edges
+// CH6 of Maiden & Tuning and of Flight & Navigation, 6 levels MANUAL / ACRO / ANGLE / POSHOLD+ANGLE / LAUNCH+ANGLE / RTH+ANGLE, edges
 // 900/1150/1350/1500/1650/1875/2100: MANUAL 900-1150, ANGLE 1350-2100, POSHOLD 1500-1650, LAUNCH 1650-1875, RTH 1875-2100.
 const CH6_NAV = [R(12, 6, 900, 1150), R(1, 6, 1350, 2100), R(11, 6, 1500, 1650), R(36, 6, 1650, 1875), R(10, 6, 1875, 2100)];
 // CH6 Flight & Navigation of the GX12 family, 7 levels MANUAL / ACRO / ANGLE / POSHOLD+ANGLE / WP+ANGLE /
@@ -313,17 +315,17 @@ const CH6_NAV = [R(12, 6, 900, 1150), R(1, 6, 1350, 2100), R(11, 6, 1500, 1650),
 const CH6_NAV7 = [R(12, 6, 900, 1150), R(1, 6, 1350, 2100), R(11, 6, 1475, 1550), R(28, 6, 1550, 1650), R(36, 6, 1650, 1875), R(10, 6, 1875, 2100)];
 const EXPECTED_RANGES = {
     // TUNE on CH7, 6 levels ALT / ALT+SERVO / SERVO / AT+SERVO / AT / none: ALT 900-1350, SERVO 1150-1650, AT 1500-1875
-    'horus/maidenTuning': [R(0, 5, 1500, 2100), ...CH6_MAIDEN, R(54, 7, 900, 1350), R(37, 7, 1150, 1650), R(21, 7, 1500, 1875), ...OSD_ON(8)],
+    'horus/maidenTuning': [R(0, 5, 1500, 2100), ...CH6_NAV, R(54, 7, 900, 1350), R(37, 7, 1150, 1650), R(21, 7, 1500, 1875), ...OSD_ON(8)],
     // FUNC on CH7, 6 levels none / CRUISE / CRUISE+MF / MF / WP+MF / WP: CRUISE 1150-1500, MF 1350-1875, WP 1650-2100
     'horus/flightNav': [R(0, 5, 1500, 2100), ...CH6_NAV, R(53, 7, 1150, 1500), R(61, 7, 1350, 1875), R(28, 7, 1650, 2100), ...OSD_ON(8)],
-    // TUNE = SC on CH7 (3 levels). ARM on the toggle of SA + SG: CH5 2 levels off / ARM, edges
+    // TUNE on CH7, 3 levels ALT / none / AT. ARM on the toggle of SA + SG: CH5 2 levels off / ARM, edges
     // 900/1500/2100, ARM 1500-2100
-    'gx12/maidenTuning': [R(0, 5, 1500, 2100), ...CH6_MAIDEN, R(54, 7, 900, 1250), R(21, 7, 1750, 2100), ...OSD_ON(8)],
+    'gx12/maidenTuning': [R(0, 5, 1500, 2100), ...CH6_NAV, R(54, 7, 900, 1250), R(21, 7, 1750, 2100), ...OSD_ON(8)],
     // WP on CH6 (7 levels); FUNC on CH7, 6 levels none / MC / MC+MF / MF / CRUISE+MF / CRUISE, edges
     // 900/1150/1350/1500/1650/1875/2100: MC 1150-1500, MF 1350-1875, CRUISE 1650-2100
     'gx12/flightNav': [R(0, 5, 1500, 2100), ...CH6_NAV7, R(59, 7, 1150, 1500), R(61, 7, 1350, 1875), R(53, 7, 1650, 2100), ...OSD_ON(8)],
     // FUNC on CH7, 4 levels none / AT / AT+MF / MF
-    'pocket/maidenTuning': [R(0, 5, 1500, 2100), ...CH6_MAIDEN, R(21, 7, 1150, 1875), R(61, 7, 1500, 2100), ...OSD_ON(8)],
+    'pocket/maidenTuning': [R(0, 5, 1500, 2100), ...CH6_NAV, R(21, 7, 1150, 1875), R(61, 7, 1500, 2100), ...OSD_ON(8)],
     // FUNC on CH7, MULTI FUNCTION alone (2 levels)
     'pocket/flightNav': [R(0, 5, 1500, 2100), ...CH6_NAV, R(61, 7, 1500, 2100), ...OSD_ON(8)],
 };
@@ -375,7 +377,10 @@ describe('preset models: channels and mode ranges', () => {
                 switches(l).forEach(([sw, pos]) => {
                     const cell = cells[sw][pos];
                     assert.ok(cell, `${tpl}/${preset} ${c.name}: ${sw}${pos} is free in the stage`);
-                    cellModes(cell.value).forEach((id) => assert.ok(level.includes(id), `${tpl}/${preset} ${c.name}: ${sw}${pos} mode ${id} missing`));
+                    // NAV LAUNCH and POSHOLD on one position: two lines, each with one of them
+                    const both = c.role === 'MODE' && l.when.length === 2;
+                    const has = (id) => level.includes(id) || (both && c.lines.some((o) => o !== l && o.when[0] === l.when[0] && c.levels[o.level].modes.includes(id)));
+                    cellModes(cell.value).forEach((id) => assert.ok(has(id), `${tpl}/${preset} ${c.name}: ${sw}${pos} mode ${id} missing`));
                     if (cell.value === ACRO) assert.deepEqual([...level], [], `${tpl}/${preset}: ACRO level must be empty`);
                 });
             }));
@@ -806,8 +811,9 @@ const ch6 = ({ rth, manual, launch, wp = false, poshold = false, angle }) => {
 const oracle = {
     tx16smk3: {
         maidenTuning: (s) => {
-            const m = ch6({ rth: s.SD === 2, manual: s.SA === 2, launch: s.SE === 0, angle: s.SA === 0 });
+            const m = ch6({ rth: s.SD === 2, manual: s.SA === 2, launch: s.SE === 0, poshold: s.SD === 0, angle: s.SA === 0 });
             if (s.SF === 2) m.push(B.ARM);
+            if (s.SD === 0) return m;       // POSHOLD: no tuning mode
             if (s.SC === 0) m.push(B.AUTO_LEVEL_TRIM);
             if (s.SC === 2) m.push(B.AUTO_TUNE);
             if (s.SG === 0) m.push(B.SERVO_AUTOTRIM);
@@ -827,10 +833,10 @@ const oracle = {
 // TX15 and T15: arm, rth, nav switch of the transmitter
 const buttonsOracle = ({ arm, rth, nav }) => ({
     maidenTuning: (s) => {
-        const m = ch6({ rth: s[rth] === 2, manual: s.SA === 2, launch: s[rth] === 0, angle: s.SA === 0 });
+        const m = ch6({ rth: s[rth] === 2, manual: s.SA === 2, launch: s[rth] === 0, poshold: s[nav] === 0, angle: s.SA === 0 });
         if (s[arm] === 2) m.push(B.ARM);
-        if (s[nav] === 0) m.push(B.AUTO_LEVEL_TRIM);
         if (s[nav] === 2) m.push(B.AUTO_TUNE);
+        else if (s[nav] === 1 && s.SE === 2) m.push(B.AUTO_LEVEL_TRIM);
         return m;
     },
     flightNav: (s) => {
@@ -852,7 +858,7 @@ oracle.boxer = {
     maidenTuning: (s) => {
         const m = ch6({ rth: s.SC === 2, manual: s.SB === 2, launch: s.SC === 0, angle: s.SB === 0 });
         if (s.SA === 2) m.push(B.ARM);
-        if (s.SD === 2) m.push(B.AUTO_TUNE);
+        if (s.SD === 2 && s.SC !== 0) m.push(B.AUTO_TUNE);
         if (s.SF === 2 && s.SA === 2) m.push(B.MULTI_FUNCTION);   // only while armed
         return m;
     },
@@ -916,13 +922,14 @@ describe('preset models: beta transmitters', () => {
         // tx16smk3: SH+armed, that+SB Up, that+SB Down 3 (FUNC), S1 4 = 7 own -> L14;
         // tx15: SF+armed, that+SE, that+SC Up 3 (FUNC), S1 4 = 7 own -> L14;
         // t15 maidenTuning: S1 4, Adj P 5, Adj V 2 = 11 own, 3 tuning (Up, Down, OR) + ok -> L22;
-        // boxer maidenTuning: SF+armed, that+SD, that+chosen 3, S1 4, Adj P 5, Adj V 2 = 14 own, 2 tuning + ok -> L24
+        // boxer maidenTuning: SC Up before / after it was left 2, SF+armed, that+SD, that+SC Up, that+chosen 4, S1 4, Adj P 5,
+        // Adj V 2 = 17 own, 2 tuning + ok -> L27
         const lines = (sw, weight, n) => [{ destCh: 4, srcRaw: sw, weight: 100 }, { destCh: 4, srcRaw: 'MAX', mltpx: 'REPL', weight, swtch: `${sw}2` },
             { destCh: 4, srcRaw: sw, mltpx: 'REPL', weight: 100, swtch: `L${n}` }];
         assert.deepEqual(mixes('tx16smk3', 'flightNav'), lines('SF', -100, 14));
         assert.deepEqual(mixes('tx15', 'flightNav'), lines('SB', 0, 14));
         assert.deepEqual(mixes('t15', 'maidenTuning'), lines('SC', 0, 22));
-        assert.deepEqual(mixes('boxer', 'maidenTuning'), lines('SA', -100, 24));
+        assert.deepEqual(mixes('boxer', 'maidenTuning'), lines('SA', -100, 27));
         ['maidenTuning', 'flightNav'].forEach((preset) => {
             assert.deepEqual(parseModel(gen('tx16smk3', preset).yaml).mixData, parseModel(gen('horus', preset).yaml).mixData, preset);
         });
@@ -958,28 +965,24 @@ describe('preset models: no more channels than the IFWG models, RTH and NAV LAUN
     }));
 
     test('CH6 levels in us for every ELRS mode, by hand, each inside its range with 50 us to the edge (seven levels: 25 us)', () => {
-        // Hand tables (top of this file): Hybrid / Wide / Full Res per weight; ranges 900-1150-1400-1625-1875-2100 (5
-        // levels), 900-1150-1350-1500-1650-1875-2100 (6 levels) and 900-1150-1350-1475-1550-1650-1875-2100 (7 levels, the
+        // Hand tables (top of this file): Hybrid / Wide / Full Res per weight; ranges 900-1150-1350-1500-1650-1875-2100
+        // (6 levels) and 900-1150-1350-1475-1550-1650-1875-2100 (7 levels, the
         // GX12 family's Flight & Navigation, 25 us to the edges as the IFWG models)
         const GX12_FAMILY = ['gx12', 'tx15', 't15'];
         const seven = [[-100, [1000, 1000, 988], 900, 1150], [-44, [1275, 1270, 1275], 1150, 1350], [-16, [1425, 1412, 1418], 1350, 1475],
             [0, [1500, 1508, 1500], 1475, 1550], [16, [1575, 1587, 1581], 1550, 1650], [44, [1725, 1730, 1725], 1650, 1875],
             [100, [2000, 2000, 2011], 1875, 2100]];
         const sevenModes = [[12], [], [1], [1, 11], [1, 28], [1, 36], [1, 10]];
-        const want = {
-            maidenTuning: [[-100, [1000, 1000, 988], 900, 1150], [-44, [1275, 1270, 1275], 1150, 1400], [0, [1500, 1508, 1500], 1400, 1625],
-                [44, [1725, 1730, 1725], 1625, 1875], [100, [2000, 2000, 2011], 1875, 2100]],
-            flightNav: [[-100, [1000, 1000, 988], 900, 1150], [-44, [1275, 1270, 1275], 1150, 1350], [-15, [1425, 1428, 1423], 1350, 1500],
-                [15, [1575, 1571, 1576], 1500, 1650], [44, [1725, 1730, 1725], 1650, 1875], [100, [2000, 2000, 2011], 1875, 2100]],
-        };
-        const MODES = { maidenTuning: [[12], [], [1], [1, 36], [1, 10]], flightNav: [[12], [], [1], [1, 11], [1, 36], [1, 10]] };
+        const six = [[-100, [1000, 1000, 988], 900, 1150], [-44, [1275, 1270, 1275], 1150, 1350], [-15, [1425, 1428, 1423], 1350, 1500],
+                [15, [1575, 1571, 1576], 1500, 1650], [44, [1725, 1730, 1725], 1650, 1875], [100, [2000, 2000, 2011], 1875, 2100]];
+        const sixModes = [[12], [], [1], [1, 11], [1, 36], [1, 10]];
         Object.keys(PATTERN).forEach((tpl) => ['maidenTuning', 'flightNav'].forEach((preset) => {
             const ch6 = gen(tpl, preset).channels.find((c) => c.channel === 6);
             const isSeven = preset === 'flightNav' && GX12_FAMILY.includes(tpl);
-            const table = isSeven ? seven : want[preset];
+            const table = isSeven ? seven : six;
             const margin = isSeven ? 25 : 50;
             assert.deepEqual(ch6.levels.map((l) => [l.weight, ELRS.map((m) => l.micros[m]), l.range.start, l.range.end]), table, `${tpl} ${preset}`);
-            assert.deepEqual(ch6.levels.map((l) => sorted(l.modes)), isSeven ? sevenModes : MODES[preset], `${tpl} ${preset}`);
+            assert.deepEqual(ch6.levels.map((l) => sorted(l.modes)), isSeven ? sevenModes : sixModes, `${tpl} ${preset}`);
             table.forEach(([, us, start, end]) => us.forEach((v) => assert.ok(v - start >= margin && end - v >= margin, `${tpl} ${preset} ${v}`)));
         }));
         // exactly 25 us somewhere: the centre level's Wide value 1508 to 1550 is 42, Hybrid / Full Res 1500 to 1475 is 25
@@ -1098,8 +1101,8 @@ describe('preset models: no more channels than the IFWG models, RTH and NAV LAUN
         const probes = [
             ['LAUNCH above MANUAL', 'horus', 'maidenTuning', swap, 'LAUNCH_EXCLUSIVE'],
             ['LAUNCH above MANUAL (6 levels)', 'pocket', 'flightNav', swap, 'LAUNCH_EXCLUSIVE'],
-            ['LAUNCH level with MANUAL', 'horus', 'maidenTuning', mode((c) => levelsAt(c, 3, [BOX.NAV_LAUNCH, BOX.MANUAL])), 'LAUNCH_EXCLUSIVE'],
-            ['LAUNCH level with RTH', 'horus', 'maidenTuning', mode((c) => levelsAt(c, 3, [BOX.NAV_LAUNCH, BOX.NAV_RTH, BOX.ANGLE])), 'LAUNCH_EXCLUSIVE'],
+            ['LAUNCH level with MANUAL', 'horus', 'maidenTuning', mode((c) => levelsAt(c, 4, [BOX.NAV_LAUNCH, BOX.MANUAL])), 'LAUNCH_EXCLUSIVE'],
+            ['LAUNCH level with RTH', 'horus', 'maidenTuning', mode((c) => levelsAt(c, 4, [BOX.NAV_LAUNCH, BOX.NAV_RTH, BOX.ANGLE])), 'LAUNCH_EXCLUSIVE'],
             ['LAUNCH on FUNC', 'pocket', 'flightNav', (list) => list.map((c) => (c.role === 'FUNC' ? levelsAt(c, 1, [BOX.MULTI_FUNCTION, BOX.NAV_LAUNCH]) : c)), 'LAUNCH_EXCLUSIVE'],
             ['RTH level without ANGLE', 'horus', 'flightNav', mode((c) => levelsAt(c, 5, [BOX.NAV_RTH])), 'CORE_RTH'],
             ['RTH level with MANUAL', 'horus', 'flightNav', mode((c) => levelsAt(c, 5, [BOX.NAV_RTH, BOX.ANGLE, BOX.MANUAL])), 'CORE_RTH'],
@@ -1117,7 +1120,7 @@ describe('preset models: no more channels than the IFWG models, RTH and NAV LAUN
 });
 
 // --- a preset with the pilot's switch changes (applyPresetChanges) ------------------------------------------------------
-// Goldens by hand from the preset definitions (presets.js horusStyle, LV_STAB) and the level tables above. Horus core:
+// Goldens by hand from the preset definitions (presets.js horusStyle, LV_NAV) and the level tables above. Horus core:
 // ARM SF Down, STAB SA (Up ANGLE / Mid ACRO / Down MANUAL), RTH SD Down. Maiden & Tuning: ARM 5, MODE 6, TUNE 7, OSD 8,
 // Adj P 9, Adj V 10, so the first free channel is CH11.
 describe('a preset with the pilot\'s switch changes', () => {
@@ -1149,23 +1152,23 @@ describe('a preset with the pilot\'s switch changes', () => {
         // RTH > MANUAL > POSHOLD > ACRO / ANGLE, in every ELRS mode (oracle by hand, inav navigation.c:6233-6274)
         for (const SA of [0, 1, 2]) for (const SD of [0, 1, 2]) for (const SE of [0, 1, 2]) {
             let want = SA === 1 ? [] : [ANGLE];
-            if (SE === 0) want = [ANGLE, NAV_POSHOLD];
+            if (SE === 0 || SD === 0) want = [ANGLE, NAV_POSHOLD];      // SD Up POSHOLD of the preset
             if (SA === 2) want = [MANUAL];
             if (SD === 2) want = [ANGLE, NAV_RTH];
             ELRS.forEach((mode) => assert.deepEqual(flying(result, { SA, SD, SE, SC: 1, SG: 1 }, mode), sorted(want), `SA${SA} SD${SD} SE${SE} ${mode}`));
         }
     });
 
-    test('a cell set free shrinks its channel: SE Up free -> CH6 with 4 levels', () => {
+    test('a cell set free shrinks its channel: SE Up free -> CH6 with 5 levels', () => {
         const result = edited('maidenTuning', { SE: { 0: null } });
         assert.deepEqual(errors(result), []);
         assert.deepEqual(channelsOf(result), MAIDEN_CHANNELS);
-        // 4 levels: weights -100/-44/44/100, edges 900/1150/1500/1875/2100 (level table above)
-        assert.deepEqual(result.channels[1].levels.map((l) => [l.weight, l.modes]), [[-100, [MANUAL]], [-44, []], [44, [ANGLE]], [100, [NAV_RTH, ANGLE]]]);
-        assert.deepEqual(rangesOf(result, 6), [R(12, 6, 900, 1150), R(1, 6, 1500, 2100), R(10, 6, 1875, 2100)]);
+        // 5 levels: weights -100/-44/0/44/100, edges 900/1150/1400/1625/1875/2100 (level table above)
+        assert.deepEqual(result.channels[1].levels.map((l) => [l.weight, l.modes]), [[-100, [MANUAL]], [-44, []], [0, [ANGLE]], [44, [NAV_POSHOLD, ANGLE]], [100, [NAV_RTH, ANGLE]]]);
+        assert.deepEqual(rangesOf(result, 6), [R(12, 6, 900, 1150), R(1, 6, 1400, 2100), R(11, 6, 1625, 1875), R(10, 6, 1875, 2100)]);
         // SE Up does nothing any more: SA Mid stays ACRO
-        assert.deepEqual(flying(result, { SA: 1, SE: 0, SC: 1, SG: 1 }), []);
-        assert.deepEqual(flying(result, { SA: 0, SE: 0, SC: 1, SG: 1 }), [ANGLE]);
+        assert.deepEqual(flying(result, { SA: 1, SD: 1, SE: 0, SC: 1, SG: 1 }), []);
+        assert.deepEqual(flying(result, { SA: 0, SD: 1, SE: 0, SC: 1, SG: 1 }), [ANGLE]);
     });
 
     test('a switch the preset does not use gets the next free channel, past the Servo Wizard\'s', () => {
@@ -1179,8 +1182,8 @@ describe('a preset with the pilot\'s switch changes', () => {
         const servo = edited('maidenTuning', { SB: { 0: NAV_WP } }, { reservedChannels: [8] });
         assert.deepEqual(channelsOf(servo), [[5, 'ARM'], [6, 'MODE'], [7, 'TUNE'], [9, 'OSD'], [10, 'ADJP'], [11, 'ADJV'], [12, 'SWITCH']]);
         // WP elsewhere puts CH6 on ANGLE (from ACRO), under MANUAL and RTH
-        assert.deepEqual(flying(result, { SA: 1, SB: 0, SE: 1, SC: 1, SG: 1 }), sorted([ANGLE, NAV_WP]));
-        assert.deepEqual(flying(result, { SA: 1, SB: 1, SE: 1, SC: 1, SG: 1 }), []);
+        assert.deepEqual(flying(result, { SA: 1, SB: 0, SD: 1, SE: 1, SC: 1, SG: 1 }), sorted([ANGLE, NAV_WP]));
+        assert.deepEqual(flying(result, { SA: 1, SB: 1, SD: 1, SE: 1, SC: 1, SG: 1 }), []);
         assert.deepEqual(flying(result, { SA: 2, SB: 0, SE: 1, SC: 1, SG: 1 }), sorted([MANUAL, NAV_WP]));
         assert.deepEqual(flying(result, { SA: 2, SB: 0, SD: 2, SE: 1, SC: 1, SG: 1 }), sorted([ANGLE, NAV_RTH, NAV_WP]));
     });
@@ -1242,7 +1245,7 @@ describe('a preset with the pilot\'s switch changes', () => {
         assert.deepEqual(errors(result), []);
         assert.deepEqual(flying(result, { SA: 2, SE: 0, SC: 1, SG: 1 }), sorted([ANGLE, NAV_RTH]));
         assert.deepEqual(flying(result, { SA: 2, SE: 1, SC: 1, SG: 1 }), [MANUAL]);
-        assert.equal(result.channels[1].levels.length, 4);   // MANUAL / ACRO / ANGLE / RTH+ANGLE: the RTH level is shared
+        assert.equal(result.channels[1].levels.length, 5);   // MANUAL / ACRO / ANGLE / POSHOLD+ANGLE / RTH+ANGLE: the RTH level is shared
     });
 
     test('MULTI FUNCTION taken off the button: its ARM condition goes; put on a position: it gets one', () => {
@@ -1300,10 +1303,12 @@ describe('preset view = preset file, every radio and preset', () => {
                 const used = view.rows.filter((row) => row.channels.length).map((row) => row.sw);
                 const states = used.reduce((list, sw) => list.flatMap((s) => element(sw).positions.map((_, pos) => ({ ...s, [sw]: stateOf(sw, pos) }))), [{}]);
                 const seen = new Set();
-                for (const sticky of [true, false]) {
+                // also after every switch was somewhere else while armed (Pocket and Boxer SC Up: POSHOLD instead of LAUNCH)
+                const middle = simulate(model, Object.fromEntries(used.map((sw) => [sw, element(sw).positions.length === 2 ? 2 : 1])), template);
+                for (const [sticky, from] of [[true, null], [false, null], [true, middle]]) {
                     states.forEach((s) => {
                         const state = { ...s, sticky };
-                        const active = activeModes(result, simulate(model, state, template).weights, 'hybrid');
+                        const active = activeModes(result, simulate(model, state, template, from).weights, 'hybrid');
                         active.forEach((id) => {
                             used.forEach((sw) => { if ((shown[`${sw}:${state[sw]}`] || []).includes(id)) seen.add(`${sw}:${state[sw]}:${id}`); });
                             if (EXEMPT.has(id)) return;
@@ -1367,7 +1372,10 @@ describe('NAV LAUNCH and SERVO AUTOTRIM left out when the FC does not offer them
                     if (missing.includes(NAV_LAUNCH)) assert.ok(freed.length > 0);
                     const values = (v) => Object.fromEntries(v.rows.flatMap((row) => row.cells.map((c) => [`${row.sw}:${c.pos}`, c.value])));
                     const expected = values(plain.view);
+                    // a position that carries POSHOLD after the launch keeps it (Pocket and Boxer SC Up)
+                    const keeps = freed.filter(([sw, pos]) => expected[`${sw}:${pos}`] === '36+11');
                     freed.forEach(([sw, pos]) => { expected[`${sw}:${pos}`] = ''; });
+                    keeps.forEach(([sw, pos]) => { expected[`${sw}:${pos}`] = '11'; });
                     assert.deepEqual(values(view), expected);
                     // the announcements
                     if (missing.includes(NAV_LAUNCH)) assert.ok(plain.edgetx.yaml.includes('lncmod') && !edgetx.yaml.includes('lncmod'));
@@ -1380,10 +1388,13 @@ describe('NAV LAUNCH and SERVO AUTOTRIM left out when the FC does not offer them
                     const states = switches.reduce((list, sw) => list.flatMap((s) => Array.from({ length: count(sw) }, (_, pos) => ({ ...s, [sw]: pos }))), [{}]);
                     states.forEach((state) => {
                         const same = { ...state };
-                        freed.forEach(([sw, pos]) => { if (state[sw] === pos) same[sw] = free(sw); });
+                        const kept = keeps.some(([sw, pos]) => state[sw] === pos);
+                        if (!kept) freed.forEach(([sw, pos]) => { if (state[sw] === pos) same[sw] = free(sw); });
                         for (const sticky of [true, false]) {
-                            assert.deepEqual(simulate(after, { ...stateOf(state), sticky }, template).weights,
-                                simulate(before, { ...stateOf(same), sticky }, template).weights, JSON.stringify(state));
+                            const want = simulate(before, { ...stateOf(same), sticky }, template).weights;
+                            // without NAV LAUNCH Pocket and Boxer SC Up is POSHOLD at once (level 15 %) unless SB is on MANUAL
+                            if (kept && state.SB !== 2) want[6] = 15;
+                            assert.deepEqual(simulate(after, { ...stateOf(state), sticky }, template).weights, want, JSON.stringify(state));
                         }
                     });
                 });
@@ -1420,8 +1431,8 @@ describe('logical switches: EdgeTX holds 64', () => {
     // With the stick commands of the button chain, the largest files.
     // [Tuning, Tuning with voice, Flight & Navigation, the same with voice]
     const COUNT = {
-        horus: [45, 60, 34, 49], tx16smk3: [45, 60, 34, 49], gx12: [47, 59, 36, 51], tx15: [45, 57, 34, 49], t15: [45, 57, 34, 49],
-        pocket: [47, 59, 32, 44], boxer: [47, 59, 32, 44],
+        horus: [45, 57, 34, 45], tx16smk3: [45, 57, 34, 45], gx12: [47, 55, 36, 47], tx15: [45, 53, 34, 45], t15: [45, 53, 34, 45],
+        pocket: [51, 59, 32, 40], boxer: [51, 59, 32, 40],
     };
     const count = (yaml) => yaml.split('\r\nlogicalSw:')[1].split(/\r\n(?=\S)/)[0].match(/^ {3}\d+:/gm).length;
     test('every preset on every radio fits', () => {
@@ -1432,5 +1443,234 @@ describe('logical switches: EdgeTX holds 64', () => {
             assert.deepEqual(made.map((r) => count(r.yaml)), want, tx);
             assert.ok(made.every((r) => !r.findings.some((f) => f.level === 'error')), tx);
         }
+    });
+});
+
+// --- NAV POSHOLD in Maiden & Tuning ------------------------------------------------------------------------------------
+// By hand: the places per transmitter as [switch, value] (value 0 Up / released, 1 Mid, 2 Down / pressed). Order of the modes
+// from inav navigation.c:6233-6274; INAV refuses to arm with POSHOLD on (navigation.c:6397-6400), NAV LAUNCH has to be on
+// before arming.
+describe('Maiden & Tuning: NAV POSHOLD on every transmitter', () => {
+    const { ARM, ANGLE, MANUAL, NAV_RTH, NAV_POSHOLD, NAV_LAUNCH, AUTO_TUNE, AUTO_LEVEL_TRIM, SERVO_AUTOTRIM, MULTI_FUNCTION, NAV_CRUISE, BEEPER } = BOX;
+    const HORUS = { arm: ['SF', 2], stab: 'SA', rth: ['SD', 2], poshold: ['SD', 0], launch: ['SE', 0], tune: ['SC', 2], trim: ['SC', 0], servo: ['SG', 0] };
+    const POCKET = { arm: ['SA', 2], stab: 'SB', rth: ['SC', 2], poshold: ['SC', 0], launch: ['SC', 0], tune: ['SD', 2] };
+    const PLACES = {
+        horus: HORUS, tx16smk3: HORUS,
+        gx12: { arm: null, stab: 'SB', rth: ['SE', 2], poshold: ['SC', 0], launch: ['SE', 0], tune: ['SC', 2], trim: ['SF', 2] },
+        tx15: { arm: ['SB', 2], stab: 'SA', rth: ['SD', 2], poshold: ['SC', 0], launch: ['SD', 0], tune: ['SC', 2], trim: ['SE', 2] },
+        t15: { arm: ['SC', 2], stab: 'SA', rth: ['SB', 2], poshold: ['SD', 0], launch: ['SB', 0], tune: ['SD', 2], trim: ['SE', 2] },
+        pocket: { ...POCKET, multi: ['SE', 2] }, boxer: { ...POCKET, multi: ['SF', 2] },
+    };
+    const SPEC = {
+        horus: STATES.tx16smk3, tx16smk3: STATES.tx16smk3, gx12: { SA: 2, SB: 3, SC: 3, SD: 2, SE: 3, SF: 3, SG: 2, SH: 2 },
+        tx15: { ...STATES.tx15, GR1: 1 }, t15: { ...STATES.t15, GR1: 1 }, pocket: { SA: 2, SB: 3, SC: 3, SD: 2, SE: 2 }, boxer: STATES.boxer,
+    };
+    // left: the launch position was left since the throttle was up, armed (only asked where one position carries both)
+    const expected = (p, s, armed, left) => {
+        const on = (place) => Boolean(place) && s[place[0]] === place[1];
+        const shared = p.launch.join() === p.poshold.join();
+        const launch = on(p.launch) && !(shared && armed && left);
+        const poshold = on(p.poshold) && !(shared && !(armed && left));
+        const ids = armed ? [ARM] : [];
+        if (on(p.rth)) ids.push(NAV_RTH, ANGLE);
+        else if (s[p.stab] === 2) ids.push(MANUAL);
+        else if (launch) ids.push(NAV_LAUNCH, ANGLE);
+        else if (poshold) ids.push(NAV_POSHOLD, ANGLE);
+        else if (s[p.stab] === 0) ids.push(ANGLE);
+        if (!on(p.poshold)) {
+            if (on(p.tune)) ids.push(AUTO_TUNE);
+            else if (on(p.trim)) ids.push(AUTO_LEVEL_TRIM);
+            if (on(p.servo)) ids.push(SERVO_AUTOTRIM);
+        }
+        if (on(p.multi) && armed) ids.push(MULTI_FUNCTION);
+        return sorted(ids);
+    };
+    const TUNING_MODES = [AUTO_TUNE, AUTO_LEVEL_TRIM, SERVO_AUTOTRIM];
+
+    for (const [tpl, p] of Object.entries(PLACES)) {
+        test(`${tpl}: every switch state, armed and not, with and without throttle since, the launch position left or not, every ELRS mode`, () => {
+            const result = gen(tpl, 'maidenTuning', { voice: 'en' });
+            const model = parseModel(result.yaml);
+            const counts = { [NAV_POSHOLD]: 0, [NAV_LAUNCH]: 0 };
+            for (const state of allStates(SPEC[tpl])) {
+                for (const sticky of p.arm ? [true] : [true, false]) {
+                    const armed = p.arm ? state[p.arm[0]] === p.arm[1] : sticky;
+                    for (const [out, flown] of [[false, false], [false, true], [true, false], [true, true]]) {
+                        // before this state: disarmed without a tuning mode, then armed at the launch position or somewhere else,
+                        // with the throttle down all the time or not
+                        const off = Object.fromEntries(Object.keys(state).map((sw) => [sw, [p.arm, p.tune, p.trim, p.servo].some((x) => x && x[0] === sw) ? 1 : state[sw]]));
+                        if (p.arm) off[p.arm[0]] = 0;
+                        [p.tune, p.trim, p.servo].filter(Boolean).forEach(([sw, pos]) => { if (off[sw] === pos) off[sw] = 0; });
+                        const before = { ...off, flown, sticky: true, ...(p.arm ? { [p.arm[0]]: p.arm[1] } : {}), [p.launch[0]]: out ? 1 : p.launch[1] };
+                        const ready = simulate(model, { ...off, flown, sticky: false }, TEMPLATES[tpl]);
+                        const from = simulate(model, before, TEMPLATES[tpl], ready);
+                        assert.ok(activeModes(result, from.weights, 'hybrid').includes(ARM), `${JSON.stringify(before)} arms`);
+                        const { weights } = simulate(model, { ...state, sticky, flown }, TEMPLATES[tpl], from);
+                        const left = out && flown;
+                        const want = expected(p, state, armed, left);
+                        ELRS.forEach((mode) => {
+                            const ids = activeModes(result, weights, mode);
+                            assert.deepEqual(ids, want, `${JSON.stringify(state)} armed ${armed} out ${out} flown ${flown} ${mode}`);
+                            if (ids.includes(NAV_POSHOLD)) assert.ok(!ids.some((id) => [...TUNING_MODES, NAV_RTH, MANUAL, NAV_LAUNCH].includes(id)));
+                        });
+                        [NAV_POSHOLD, NAV_LAUNCH].forEach((id) => { if (want.includes(id)) counts[id]++; });
+                    }
+                }
+            }
+            assert.ok(counts[NAV_POSHOLD] > 0 && counts[NAV_LAUNCH] > 0);
+        });
+    }
+
+    // Pocket / Boxer in time (helpers/basics.mjs: mixer runs of 4 ms, logical switches every 10 ms, 100 ms ticks). CH6 by level:
+    // POSHOLD+ANGLE 15 % = 154, LAUNCH+ANGLE 44 % = 451 (x 1024 / 100, rounded).
+    const level = (r) => (Math.abs(r.ch[5] - 154) <= 1 ? 'POSHOLD' : Math.abs(r.ch[5] - 451) <= 1 ? 'LAUNCH' : 'other');
+    const env = (switches, Thr = -100) => ({ switches: { SA: 'up', SB: 'up', SC: 'mid', SD: 'up', SE: 'up', SF: 'up', ...switches }, Thr });
+    const spoken = (list) => list.flatMap((r) => r.sounds).filter((name) => ['ennavpos', 'enlncmod'].includes(name));
+    for (const tpl of ['pocket', 'boxer']) {
+        test(`${tpl} in time: SC Up is NAV LAUNCH, from the first way out in flight POSHOLD, disarmed NAV LAUNCH again; never the wrong announcement`, () => {
+            const sim = runInTime(gen(tpl, 'maidenTuning', { voice: 'en' }).yaml, { period: 4 });
+            const during = (e, n) => Array.from({ length: n }, () => sim.step(e));
+            const armedNow = (r) => r.ch5 === 1024;
+            during(env({}), 200);
+            const ground = during(env({ SC: 'up' }), 100);
+            assert.deepEqual([level(ground.at(-1)), spoken(ground)], ['LAUNCH', ['enlncmod']]);
+            // on the ground, armed, throttle down: LAUNCH however often SC moves, armed at Up or at Mid (a navigation mode would
+            // start the motor, inav mixer.c:975-1007)
+            const taxi = [...during(env({ SA: 'down', SC: 'up' }), 100), ...during(env({ SA: 'down' }), 100), ...during(env({ SA: 'down', SC: 'up' }), 250),
+                ...during(env({ SA: 'down', SC: 'down' }), 100), ...during(env({ SA: 'down', SC: 'up' }), 250)];
+            assert.ok(armedNow(taxi.at(-1)) && level(taxi.at(-1)) === 'LAUNCH' && taxi.every((r) => level(r) !== 'POSHOLD'));
+            during(env({}), 1500);
+            const mid = [...during(env({ SA: 'down' }), 250), ...during(env({ SA: 'down', SC: 'up' }), 250)];
+            assert.ok(armedNow(mid.at(-1)) && level(mid.at(-1)) === 'LAUNCH' && mid.every((r) => level(r) !== 'POSHOLD'));
+            during(env({ SC: 'up' }), 1500);
+            // armed, throttle up, a minute with SC still Up: LAUNCH stays
+            const start = [...during(env({ SA: 'down', SC: 'up' }), 100), ...during(env({ SA: 'down', SC: 'up' }, 60), 15000)];
+            assert.ok(armedNow(start.at(-1)) && start.every((r) => level(r) === 'LAUNCH'));
+            // out for 12 ms, one pass of the logical switches: enough. Back: POSHOLD, not one run with LAUNCH
+            assert.equal(level(during(env({ SA: 'down' }, 60), 3).at(-1)), 'other');
+            const back = during(env({ SA: 'down', SC: 'up' }, 60), 250);
+            assert.deepEqual([level(back.at(-1)), back.some((r) => level(r) === 'LAUNCH'), spoken(back)], ['POSHOLD', false, ['ennavpos']]);
+            // throttle down in a glide, 30 s: still POSHOLD, also after a way out
+            const glide = [...during(env({ SA: 'down', SC: 'up' }), 7500), ...during(env({ SA: 'down' }), 50), ...during(env({ SA: 'down', SC: 'up' }), 250)];
+            assert.deepEqual([level(glide.at(-1)), glide.some((r) => level(r) === 'LAUNCH')], ['POSHOLD', false]);
+            // the same by RTH and back, and with AUTO TUNE on: neutral at SC Up (CH7 -100 % = -1024)
+            during(env({ SA: 'down', SC: 'down' }, 60), 50);
+            const again = during(env({ SA: 'down', SC: 'up', SD: 'down' }, 60), 100);
+            assert.deepEqual([level(again.at(-1)), again.at(-1).ch[6], again.some((r) => level(r) === 'LAUNCH')], ['POSHOLD', -1024, false]);
+            // disarmed at SC Up: CH5 off at once, POSHOLD at most 20 ms longer (two passes), then LAUNCH, ready for the next start
+            const off = during(env({ SC: 'up' }), 250);
+            assert.ok(off.every((r) => !armedNow(r)));
+            assert.ok(off.filter((r) => level(r) === 'POSHOLD').length * 4 <= 24, `${off.filter((r) => level(r) === 'POSHOLD').length} runs`);
+            assert.deepEqual([level(off.at(-1)), spoken(off)], ['LAUNCH', ['enlncmod']]);
+            // disarmed nothing of the way out is kept
+            during(env({}), 100);
+            assert.ok(during(env({ SC: 'up' }), 100).every((r) => level(r) !== 'POSHOLD'));
+        });
+    }
+
+    test('changes on the Pocket: SC Up CRUISE, free, LAUNCH alone, LAUNCH with CRUISE', () => {
+        const at = (changes, state, left) => {
+            const result = gen('pocket', 'maidenTuning', { changes });
+            assert.deepEqual(result.findings.filter((f) => f.level === 'error'), []);
+            const model = parseModel(result.yaml);
+            const from = simulate(model, { SA: 2, SB: 1, SC: left ? 1 : 0 }, TEMPLATES.pocket);
+            return activeModes(result, simulate(model, { SA: 2, SB: 1, SC: 0, ...state }, TEMPLATES.pocket, from).weights, 'hybrid');
+        };
+        const cruise = { SC: { 0: NAV_CRUISE } };
+        [false, true].forEach((left) => assert.deepEqual(at(cruise, { SD: 2 }, left), sorted([ARM, ANGLE, NAV_CRUISE]), `cruise ${left}`));
+        // no navigation mode at SC Up any more: AUTO TUNE is not kept off
+        [false, true].forEach((left) => assert.deepEqual(at({ SC: { 0: null } }, { SD: 2 }, left), sorted([ARM, AUTO_TUNE]), `free ${left}`));
+        [false, true].forEach((left) => assert.deepEqual(at({ SC: { 0: NAV_LAUNCH } }, { SD: 2 }, left), sorted([ARM, ANGLE, NAV_LAUNCH, AUTO_TUNE]), `launch ${left}`));
+        const both = { SC: { 0: [NAV_LAUNCH, NAV_CRUISE] } };
+        assert.deepEqual([at(both, {}, false), at(both, {}, true)], [sorted([ARM, ANGLE, NAV_LAUNCH]), sorted([ARM, ANGLE, NAV_CRUISE])]);
+        // a mode of the pilot's next to AUTO TUNE stays on at SC Up, with MULTI FUNCTION as well
+        assert.deepEqual(at({ SD: { 0: BEEPER } }, { SE: 2 }, true), sorted([ARM, ANGLE, NAV_POSHOLD, BEEPER, MULTI_FUNCTION]));
+        // the position keeps its own other mode while the switch of AUTO TUNE is on
+        assert.deepEqual(at({ SE: { 0: [BEEPER, NAV_POSHOLD] } }, { SC: 1, SE: 0, SD: 2 }, true), sorted([ARM, ANGLE, NAV_POSHOLD, BEEPER]));
+    });
+
+    // Whatever the pilot moves: no tuning mode with a navigation mode, in any switch state; every other mode stays
+    const NAV = [NAV_POSHOLD, NAV_CRUISE, BOX.NAV_WP, BOX.NAV_COURSE_HOLD];
+    const MOVED = {
+        'pocket SC turned round': ['pocket', { SC: { 0: NAV_RTH, 2: [NAV_LAUNCH, NAV_POSHOLD] } }],
+        'horus POSHOLD on SB Up instead of SD Up': ['horus', { SD: { 0: null }, SB: { 0: NAV_POSHOLD } }],
+        'horus POSHOLD on SE Up as well': ['horus', { SE: { 0: NAV_POSHOLD } }],
+        'horus CRUISE on SG Up, on the tuning channel': ['horus', { SG: { 0: NAV_CRUISE } }],
+        'horus BEEPER on SG Up, on the tuning channel': ['horus', { SG: { 0: BEEPER } }],
+        'horus AUTO TUNE and BEEPER on SB, a channel of its own': ['horus', { SB: { 0: AUTO_TUNE, 2: BEEPER } }],
+        'gx12 WP on SC Mid': ['gx12', { SC: { 1: BOX.NAV_WP } }],
+        'tx15 POSHOLD on SF': ['tx15', { SF: { 1: NAV_POSHOLD } }],
+        'boxer BEEPER beside MULTI FUNCTION, CRUISE on SE': ['boxer', { SD: { 0: BEEPER }, SE: { 1: NAV_CRUISE } }],
+    };
+    for (const [name, [tpl, changes]] of Object.entries(MOVED)) {
+        test(`moved: ${name}`, () => {
+            const result = gen(tpl, 'maidenTuning', { changes });
+            assert.deepEqual(result.findings.filter((f) => f.level === 'error'), []);
+            const model = parseModel(result.yaml);
+            const { cells } = resolveAssignment(TEMPLATES[tpl], PROFILES[tpl], 'proving', changes);
+            const count = (sw) => TEMPLATES[tpl].inventory.find((e) => e.name === sw).positions.length;
+            const used = Object.keys(cells).filter((sw) => count(sw) <= 3 && cells[sw].some((c) => c && cellModes(c.value).length));
+            let together = 0;
+            for (const at of allStates(Object.fromEntries(used.map((sw) => [sw, count(sw)])))) {
+                const wanted = used.flatMap((sw) => { const c = cells[sw][count(sw) === 2 ? at[sw] / 2 : at[sw]]; return c ? cellModes(c.value) : []; });
+                const ids = activeModes(result, simulate(model, { ...at, sticky: true }, TEMPLATES[tpl]).weights, 'hybrid');
+                const nav = wanted.some((id) => NAV.includes(id));
+                const tuning = wanted.filter((id) => TUNING_MODES.includes(id));
+                if (nav && tuning.length) together++;
+                if (nav) assert.ok(!ids.some((id) => TUNING_MODES.includes(id)), `${JSON.stringify(at)}: ${ids}`);
+                else assert.equal(ids.some((id) => TUNING_MODES.includes(id)), tuning.length > 0, `${JSON.stringify(at)}: ${ids}`);
+                assert.equal(ids.includes(BEEPER), wanted.includes(BEEPER), `${JSON.stringify(at)}: BEEPER`);
+            }
+            assert.ok(together > 0);
+        });
+    }
+
+    test('GX12 Flight & Navigation has a navigation mode on every SC position: AUTO TUNE the pilot puts on SD still comes on, where MISSION CHANGE did', () => {
+        const result = gen('gx12', 'flightNav', { changes: { SD: { 1: AUTO_TUNE } } });
+        const model = parseModel(result.yaml);
+        // CRUISE (SC Up) beats the button on FUNC, as in the preset
+        [0, 1, 2].forEach((SC) => [0, 2].forEach((SD) => assert.equal(
+            activeModes(result, simulate(model, { SB: 1, SC, SD, SE: 1 }, TEMPLATES.gx12).weights, 'hybrid').includes(AUTO_TUNE), SD === 2 && SC !== 0, `${SC} ${SD}`)));
+    });
+
+    test('without the NAV LAUNCH box: Pocket SC Up is POSHOLD at once, LAUNCH with HORIZON keeps HORIZON', () => {
+        const knownIds = Object.values(BOX).filter((id) => id !== NAV_LAUNCH);
+        const flies = (tpl, changes, state) => {
+            const result = gen(tpl, 'maidenTuning', { changes, knownIds });
+            assert.deepEqual(result.findings.filter((f) => f.level === 'error'), []);
+            return activeModes(result, simulate(parseModel(result.yaml), state, TEMPLATES[tpl]).weights, 'hybrid');
+        };
+        assert.deepEqual(flies('pocket', {}, { SA: 0, SB: 1, SC: 0, SD: 2 }), sorted([ANGLE, NAV_POSHOLD]));
+        assert.deepEqual(flies('pocket', {}, { SA: 2, SB: 1, SC: 0, SD: 2 }), sorted([ARM, ANGLE, NAV_POSHOLD]));
+        const horizon = { SE: { 0: [NAV_LAUNCH, BOX.HORIZON] } };
+        assert.deepEqual(flies('horus', horizon, { SA: 1, SC: 1, SD: 1, SE: 0, SG: 1 }), [BOX.HORIZON]);
+        // below POSHOLD, as HORIZON alone is
+        assert.deepEqual(flies('horus', horizon, { SA: 1, SC: 1, SD: 0, SE: 0, SG: 1 }), sorted([ANGLE, NAV_POSHOLD]));
+    });
+
+    test('NAV LAUNCH with CRUISE beside ARM on a button pair: disarmed the memory ends in the pass ARM does', () => {
+        const sim = runInTime(gen('gx12', 'maidenTuning', { changes: { SE: { 0: [NAV_LAUNCH, NAV_CRUISE] } } }).yaml, { period: 4 });
+        const pads = (switches, Thr) => ({ switches: { SA: 'up', SB: 'up', SC: 'mid', SD: 'up', SE: 'up', SF: 'up', SG: 'up', SH: 'up', ...switches }, Thr });
+        const run = (switches, Thr, n) => Array.from({ length: n }, () => sim.step(pads(switches, Thr)));
+        const PAIR = { SA: 'down', SG: 'down' };
+        run({}, -100, 200);
+        run(PAIR, -100, 50);
+        const launch = run({}, -100, 100).at(-1);
+        const ground = [...run({ SE: 'mid' }, -100, 100), ...run({}, -100, 100)].at(-1);
+        assert.deepEqual([launch.ch5, ground.ch5, ground.ch[5]], [1024, 1024, launch.ch[5]]);
+        run({}, 60, 200);
+        run({ SE: 'mid' }, 60, 50);
+        const flight = run({}, 60, 100).at(-1);
+        assert.notEqual(flight.ch[5], launch.ch[5]);
+        const off = run(PAIR, 60, 100);
+        const first = off.findIndex((r) => r.ch5 !== 1024);
+        assert.ok(first >= 0 && off.slice(first).filter((r) => r.ch[5] === flight.ch[5]).length * 4 <= 24);
+    });
+
+    test('changes on the Horus: SD Up free or BEEPER on SG Down without the servo trim', () => {
+        const free = gen('horus', 'maidenTuning', { changes: { SD: { 0: null } } });
+        assert.deepEqual(activeModes(free, simulate(parseModel(free.yaml), { SA: 1, SC: 2, SD: 0, SE: 1, SG: 1 }, TEMPLATES.horus).weights, 'hybrid'), [AUTO_TUNE]);
+        const cruise = gen('horus', 'maidenTuning', { changes: { SD: { 0: NAV_CRUISE } } });
+        assert.deepEqual(activeModes(cruise, simulate(parseModel(cruise.yaml), { SA: 1, SC: 2, SD: 0, SE: 1, SG: 0 }, TEMPLATES.horus).weights, 'hybrid'), sorted([ANGLE, NAV_CRUISE]));
     });
 });

@@ -18,7 +18,7 @@ import { normalizeKnobs } from '../js/radioSetup/knobs.js';
 import { normalizeName } from '../js/radioSetup/util.js';
 import { normalizeWizardSetup, foldStage, buildWizardView } from '../js/radioWizardPanel.js';
 import { assignmentModel, presetModel } from '../js/radioWizardKnobs.js';
-import { openControl, applyControl, applyLoaded, presetToCustom, presetChangesOf } from '../js/radioWizardEdit.js';
+import { openControl, applyControl, applyLoaded, presetToCustom, presetChangesOf, modeAfterLaunch, groundMotorMode } from '../js/radioWizardEdit.js';
 import { loadRadioModel } from '../js/radioWizardLoad.js';
 import {
     RADIO_WIZARD_CUSTOM_STORE_KEY, CUSTOM_SAVED_PREFIX, customNameMax, customNameProblem, normalizeCustomModels, customStoreValue,
@@ -26,6 +26,7 @@ import {
     linkedPreset, linkedModel, presetUnsaved, modelUnsaved, lostChanges, customNameText, resetModelChanges, suggestedModelName, withoutSuggestedName,
 } from '../js/radioWizardCustom.js';
 import { wizardModelPreset as wizardPreset } from '../js/radioWizard.js';
+import { presetShownOverrides } from '../js/radioWizardPreset.js';
 
 const {
     BEEPER, BLACKBOX, NAV_ALTHOLD, NAV_CRUISE, NAV_WP, NAV_POSHOLD, NAV_LAUNCH, NAV_RTH, OSD_ALT_1, OSD_ALT_2, OSD_ALT_3, MULTI_FUNCTION, MISSION_CHANGE,
@@ -316,7 +317,7 @@ describe('a stage folded into the cells of the Custom model', () => {
             boxer: { SC: { 0: NAV_POSHOLD }, SD: { 1: NAV_LAUNCH }, SF: { 1: MULTI_FUNCTION } },
         });
         assert.deepEqual(foldStage('horus', 'proving', {}),
-            { SC: { 0: AUTO_LEVEL_TRIM, 2: AUTO_TUNE }, SE: { 0: NAV_LAUNCH }, SG: { 0: SERVO_AUTOTRIM } });
+            { SC: { 0: AUTO_LEVEL_TRIM, 2: AUTO_TUNE }, SD: { 0: NAV_POSHOLD }, SE: { 0: NAV_LAUNCH }, SG: { 0: SERVO_AUTOTRIM } });
     });
 
     test('the ranges of stage mission folded, by hand', () => {
@@ -388,6 +389,29 @@ describe('a changed preset stays a preset; as Custom only on the pilot\'s word',
         }));
     });
 
+    test('continue as Custom: NAV LAUNCH with a navigation mode stays NAV LAUNCH, wherever the pilot put the two', () => {
+        const moved = presetShownOverrides('pocket', 'maidenTuning', { SC: { 0: BOX.NAV_RTH, 2: [NAV_LAUNCH, NAV_POSHOLD] } });
+        assert.deepEqual(moved.SC, { 0: BOX.NAV_RTH, 2: NAV_LAUNCH });
+        assert.deepEqual(presetShownOverrides('horus', 'maidenTuning', { SE: { 0: [NAV_LAUNCH, NAV_CRUISE] } }).SE, { 0: NAV_LAUNCH });
+        // without the box there is no launch to keep
+        const knownIds = Object.values(BOX).filter((id) => id !== NAV_LAUNCH);
+        assert.deepEqual(presetShownOverrides('pocket', 'maidenTuning', {}, knownIds).SC, { 0: NAV_POSHOLD });
+    });
+
+    test('the note in the dialog of a switch: the mode after the launch', () => {
+        assert.deepEqual(['36+11', '36+1', '36', '11', '', 'ACRO', '10+36'].map(modeAfterLaunch),
+            [NAV_POSHOLD, null, null, null, null, null, null]);
+        assert.equal(modeAfterLaunch(`${NAV_CRUISE}+${NAV_LAUNCH}`), NAV_CRUISE);
+        assert.deepEqual(['36+11', '36+1', '36', '11', '', 'ACRO', '10+36'].map(groundMotorMode), [NAV_POSHOLD, null, null, NAV_POSHOLD, null, null, null]);
+    });
+
+    test('every radio with presets has a position whose note says that loiter can start the motor on the ground', () => {
+        ['horus', 'gx12', 'pocket', 'tx16smk3', 'tx15', 't15', 'boxer'].forEach((id) => ['maidenTuning', 'flightNav'].forEach((preset) => {
+            const view = presetModel({ ...COMMON, transmitter: id, preset }).view;
+            assert.ok(view.rows.some((r) => r.cells.some((c) => groundMotorMode(c.value) === NAV_POSHOLD)), `${id} ${preset}`);
+        }));
+    });
+
     test('continue as Custom: exactly what the preset showed, plus the change, cell by cell; no error', () => {
         Object.entries({ horus: 'horus', gx12: 'gx12', pocket: 'pocket' }).forEach(([tx, id]) => Object.keys(PRESET_STAGE).forEach((preset) => {
             const s = state({ transmitter: tx, model: preset, setup: { overrides: { [id]: { SB: { 1: BLACKBOX } } }, names: { [id]: 'Mine' }, saved: { [id]: null } } });
@@ -403,7 +427,10 @@ describe('a changed preset stays a preset; as Custom only on the pilot\'s word',
             // stage cell no channel of the preset carries, e.g. OSD on SC of the Horus while the OSD runs on S1, or
             // MULTI FUNCTION on the GX12's chain button SH, is not taken), plus the change. Core cells too: the GX12
             // arms on the pair SA + SG in the preset and in the Custom model alike.
-            const expected = shown(view).map(([sw, pos, value]) => [sw, pos, sw === row.sw && pos === cell.pos ? String(BEEPER) : value]).sort();
+            // One position with NAV LAUNCH before and POSHOLD after the launch (Pocket SC Up) keeps NAV LAUNCH: both at once
+            // would keep INAV from arming.
+            const expected = shown(view).map(([sw, pos, value]) => [sw, pos, sw === row.sw && pos === cell.pos ? String(BEEPER)
+                : value === '36+11' ? '36' : value]).sort();
             assert.deepEqual(shown(after.view), expected, `${id} ${preset}`);
             assert.equal(after.view.hasErrors, false, `${id} ${preset}`);
             assert.deepEqual([next.model, next.setup.names[id], next.setup.saved[id]], ['assignment', '', null]);

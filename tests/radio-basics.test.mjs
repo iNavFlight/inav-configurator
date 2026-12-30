@@ -531,11 +531,14 @@ describe('basic functions per board', () => {
                 assert.ok((ls.match(/^ {3}\d+:$/gm) || []).length <= 64, where);
                 // the ARM and the RTH switch always get a warning; the GX12 arms with the push buttons SA + SG
                 // (Custom and presets: no position to warn of, the lock needs the pair released first) and
-                // leaves SF free: RTH only
+                // SF only where it has a mode: AUTO LEVEL TRIM Down in proving / Maiden & Tuning
                 const core = { horus: ['SF', 'SD'], tx16smk3: ['SF', 'SD'], gx12: ['SE'], pocket: ['SA', 'SC'], tx15: ['SB', 'SD'], t15: ['SC', 'SB'], boxer: ['SA', 'SC'] }[tpl];
                 const warned = r.yaml.split('switchWarning:\r\n')[1].split(/\r\n(?=\S)/)[0];
                 core.forEach((s) => assert.match(warned, new RegExp(`^ {3}${s}:$`, 'm'), `${where}: ${s}`));
-                if (tpl === 'gx12') ['SF', 'SA', 'SG'].forEach((s) => assert.doesNotMatch(warned, new RegExp(`^ {3}${s}:$`, 'm'), `${where}: ${s}`));
+                if (tpl === 'gx12') {
+                    ['SA', 'SG'].forEach((s) => assert.doesNotMatch(warned, new RegExp(`^ {3}${s}:$`, 'm'), `${where}: ${s}`));
+                    assert.equal(/^ {3}SF:$/m.test(warned), what === 'proving' || what.startsWith('maidenTuning'), `${where}: SF`);
+                }
             }
         });
     }));

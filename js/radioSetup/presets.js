@@ -63,7 +63,7 @@ import {
 } from './edgetxModel.js';
 import { EOL, INDENT } from './edgetxRead.js';
 import { coreReservedFinding, blockedChannels } from './reserved.js';
-import { basics, timersLines, flightModeLines, switchWarningLines, basicsSchemaBlocks } from './edgetxBasics.js';
+import { basics, timersLines, flightModeLines, switchWarningLines, basicsSchemaBlocks, TUNE_MODES } from './edgetxBasics.js';
 import { ELRS_MODES, ELRS_SWITCH_LAST_CHANNEL, levelMicros } from './elrs.js';
 // knobs.js imports this file as well; both only use the other's exports inside functions
 import { KNOB_SOURCES, stepThresholds } from './knobs.js';
@@ -181,6 +181,7 @@ export const PRESET_SCHEMA_KEYS = Object.freeze({
 // (array sizes x10:918, 923, 924).
 const MAX_MIXES = 64;
 const MAX_CUSTOM_FUNCTIONS = 64;
+const MAX_CONDITIONS = 4;       // of one line, each beyond the first a logical switch
 export const FIRST_FREE_CHANNEL = 7;
 
 // --- preset definitions ---------------------------------------------------------------------------
@@ -190,35 +191,56 @@ export const FIRST_FREE_CHANNEL = 7;
 //   direct: the switch itself is the mix source (weight 100); its levels are the switch positions
 //           with the modes of the stage cells.
 //   levels: levels low -> high (modes, optional say), base = level without any active line, lines
-//           in rising priority; when = one or two switch positions [switch, positionIndex] (two =
-//           logical switch AND). rth: the line of the core RTH position.
+//           in rising priority; when = one or more conditions (several = logical switches AND). rth: the
+//           line of the core RTH position.
 //   knob:   the template's knob as source, cut on the radio into equal steps (knobs.js technique): level k from
 //           the k-th border of the travel on (stepThresholds), every level one constant value.
 //   tuning: 'select' = Adj P (the parameter of the in-flight tuning, 6 levels from a global variable), 'value' =
 //           Adj V (+100 / 0 / -100 from the rudder trim buttons). Only in "Maiden & Tuning".
-// A condition of a line is a switch position [switch, positionIndex] or one of the conditions below, which the
-// generator makes itself: ARMED (the radio sends ARM, the arm lock of edgetxBasics.js), CHOSEN (a tuning parameter is
-// chosen). A direct channel may have lines too (MAX x the weight of one of its positions, REPLACE): they come after
-// its switch line.
+// A condition of a line is a switch position [switch, positionIndex], one marked as holding() (tuningOff()), or
+// one of the conditions below, which the generator makes itself: ARMED (the radio sends ARM, the arm lock of
+// edgetxBasics.js), CHOSEN (a tuning parameter is chosen), LEFT / BEFORE.
+//
+// LEFT / BEFORE: one position carries NAV LAUNCH before the launch and a navigation mode after it (Pocket and Boxer, SC Up).
+// LEFT is on from the moment the line's own position (its first condition) was left in flight until the radio disarms,
+// BEFORE is "not LEFT". A logical switch that reads itself, as the memories of the arm lock (edgetxBasics.js):
+//   left  OR  !<position>, left   AND switch in flight (armed, and the throttle was above 10 % since; basics() inFlight)
+//   - In flight, not armed: on the ground with the throttle down a navigation mode with automatic throttle would start the
+//     motor (inav mixer.c:975-1007, nav_overrides_motor_stop ALL_NAV). Until the throttle was up the position is NAV LAUNCH,
+//     however often the switch moves, except when armed again within the 5 s after a flight in which the arm lock
+//     lets the pilot arm again in the air. Throttle down in a glide does not end the flight.
+//   - No STICKY: that one takes its inputs only at the 100 ms tick, so it misses a short way out of the position and could
+//     be restored as set after a restart while disarmed. The AND switch ends in the pass armed does, and the lines that
+//     read left (lower numbers) follow one pass later, some 20 ms in all. So a navigation mode that would block arming is
+//     never sent disarmed, whatever happened before.
+//   - Both lines go through a logical switch that reads the same left of the same pass, so the way back into the position
+//     never sends NAV LAUNCH for a pass (and never announces it).
+//   - After the launch with the switch still in the position nothing changes: LAUNCH+ANGLE until the pilot moves it.
+//   - A radio that restarts in flight stays armed (arm lock), left starts off: the position gives LAUNCH+ANGLE, which does
+//     nothing in flight, so ANGLE flies until the switch is moved out and back. The same after a disarm in flight.
+//   - A change of the flight mode of the radio copies the states of all logical switches, left as well.
 const lv = (modes, say) => Object.freeze({ modes: Object.freeze(modes), say });
 const at = (sw, pos) => Object.freeze([sw, pos]);
+// The position of a navigation mode, on a line that takes the tuning modes away as CHOSEN does: AUTO TUNE, AUTO LEVEL TRIM
+// and SERVO AUTOTRIM of INAV would learn from the autopilot's turns. The definitions leave these lines out, tuningOff()
+// makes them for the preset and for the pilot's changes on it.
+const holding = (sw, pos) => Object.freeze([sw, pos, true]);
 // fallback: a line of the mode channel that only gives the ANGLE level for a navigation mode on another channel
 const line = (when, level, rth = false, fallback = false) => Object.freeze({ when: Object.freeze(when), level, rth, fallback });
 export const ARMED = '@armed';
 export const CHOSEN = '@chosen';
+const LEFT = '@left';
+const BEFORE = '!@left';
 
 // CH6 levels, low -> high: MANUAL 1000 us at the bottom, RTH 2000 us at the top as IFWG; ANGLE and every level above
-// it carry ANGLE, so ANGLE is one range. Maiden & Tuning: 5 levels; Flight & Navigation: 6, POSHOLD below LAUNCH.
+// it carry ANGLE, so ANGLE is one range. POSHOLD below LAUNCH.
 const LV_RTH = lv([BOX.NAV_RTH, BOX.ANGLE]);
 const LV_LAUNCH = lv([BOX.NAV_LAUNCH, BOX.ANGLE]);
-const LV_STAB = Object.freeze([lv([BOX.MANUAL]), lv([], ACRO_SOUND), lv([BOX.ANGLE]), LV_LAUNCH, LV_RTH]);
-// lines of the Maiden & Tuning mode channel: c = coreOf(), launch = the position of NAV LAUNCH
-const stabLines = (c, launch) => [line([c.s1], 1), line([launch], 3), line([c.s2], 0), line([c.rth], 4, true)];
 const LV_NAV = Object.freeze([lv([BOX.MANUAL]), lv([], ACRO_SOUND), lv([BOX.ANGLE]), lv([BOX.NAV_POSHOLD, BOX.ANGLE]), LV_LAUNCH, LV_RTH]);
-// lines of the Flight & Navigation mode channel: (ANGLE for the positions of the navigation modes on another channel)
-// < POSHOLD < LAUNCH < MANUAL < RTH
+// lines of the mode channel: (ANGLE for the positions of the navigation modes on another channel) < POSHOLD < LAUNCH <
+// MANUAL < RTH. poshold, launch: the conditions of their line
 const navLines = (c, poshold, launch, elsewhere = []) => [line([c.s1], 1), ...elsewhere.map((pos) => line([pos], 2, false, true)),
-    line([poshold], 3), line([launch], 4), line([c.s2], 0), line([c.rth], 5, true)];
+    line(poshold, 3), line(launch, 4), line([c.s2], 0), line([c.rth], 5, true)];
 // OSD on the knob S1 as IFWG Std CH8: OSD OFF, the default layout (no mode), ALT 1, ALT 2, ALT 3 (top = tuning)
 const LV_OSD = Object.freeze([lv([BOX.OSD_OFF]), lv([]), lv([BOX.OSD_ALT_1]), lv([BOX.OSD_ALT_2]), lv([BOX.OSD_ALT_3])]);
 export const OSD_KNOB = 'S1';
@@ -253,16 +275,18 @@ function armChannel(c, pair = null) {
 // Adj V) with the tuning channel neutral while a parameter is chosen.
 
 // TX16S Mark III = Horus: proving SC Up AUTO LEVEL TRIM / Down AUTO TUNE, SE Up NAV LAUNCH, SG Up SERVO AUTOTRIM;
-// mission SB Up CRUISE / Down WP, SD Up POSHOLD, SE Up NAV LAUNCH, SH MULTI FUNCTION (SC without a mode)
+// mission SB Up CRUISE / Down WP, SE Up NAV LAUNCH, SH MULTI FUNCTION (SC without a mode); both SD Up POSHOLD, where TUNE
+// is neutral
 // Channels: Maiden & Tuning ARM, MODE, TUNE, OSD, Adj P, Adj V (6 as IFWG Pro); Flight & Navigation ARM, MODE, FUNC
 // (CRUISE / WP of SB with MULTI FUNCTION), OSD (4 as IFWG Std).
 function horusStyle(id, c = { ...coreOf(id), launch: 'SE', tune: 'SC', servo: 'SG', cruise: 'SB', poshold: 'SD', button: 'SH' }) {
-    const launch = at(c.launch, 0);
+    const launch = [at(c.launch, 0)];
+    const poshold = [at(c.poshold, 0)];
     const mf = [multi(c.button), ARMED];
     return Object.freeze({
         maidenTuning: Object.freeze([
             armChannel(c),
-            { role: 'MODE', name: 'MODE', channel: 6, levels: LV_STAB, base: 2, lines: stabLines(c, launch) },
+            { role: 'MODE', name: 'MODE', channel: 6, levels: LV_NAV, base: 2, lines: navLines(c, poshold, launch) },
             { role: 'TUNE', name: 'TUNE', base: 5,
                 levels: [lv([BOX.AUTO_LEVEL_TRIM]), lv([BOX.AUTO_LEVEL_TRIM, BOX.SERVO_AUTOTRIM]), lv([BOX.SERVO_AUTOTRIM]),
                     lv([BOX.AUTO_TUNE, BOX.SERVO_AUTOTRIM]), lv([BOX.AUTO_TUNE]), lv([])],
@@ -274,7 +298,7 @@ function horusStyle(id, c = { ...coreOf(id), launch: 'SE', tune: 'SC', servo: 'S
         flightNav: Object.freeze([
             armChannel(c),
             { role: 'MODE', name: 'MODE', channel: 6, levels: LV_NAV, base: 2,
-                lines: navLines(c, at(c.poshold, 0), launch, [at(c.cruise, 0), at(c.cruise, 2)]) },
+                lines: navLines(c, poshold, launch, [at(c.cruise, 0), at(c.cruise, 2)]) },
             // SB Up CRUISE / Down WP (one switch: never both), each with and without MULTI FUNCTION: 6 levels, ordered so
             // that every mode is one range: none, CRUISE, CRUISE + MF, MF, WP + MF, WP
             { role: 'FUNC', name: 'FUNC', base: 0,
@@ -287,9 +311,10 @@ function horusStyle(id, c = { ...coreOf(id), launch: 'SE', tune: 'SC', servo: 'S
     });
 }
 
-// TX15 and Jumper T15 = GX12 with their buttons: nav = the 3-position switch for the navigation modes (proving: AUTO
-// LEVEL TRIM / AUTO TUNE), the RTH switch's Up NAV LAUNCH; mission the button pressed MULTI FUNCTION, mc on MISSION
-// CHANGE.
+// TX15 and Jumper T15 = GX12 with their buttons: nav = the 3-position switch for the navigation modes (proving: Up POSHOLD,
+// Down AUTO TUNE, Mid without a mode), the RTH switch's Up NAV LAUNCH; proving trim = the position of a latching switch for
+// AUTO LEVEL TRIM (off at nav Up, and AUTO TUNE beats it as in INAV, rc_modes.c:132-137); mission the button pressed MULTI
+// FUNCTION, mc on MISSION CHANGE.
 // Channels: Maiden & Tuning ARM, MODE, TUNE, OSD, Adj P, Adj V (6 as IFWG Pro); Flight & Navigation ARM, MODE, FUNC, OSD
 // (4 as IFWG Std): the mode channel takes its seventh level (MODE_LEVELS_7) for WP of the navigation switch's
 // Down, next to POSHOLD of its Mid; FUNC carries its CRUISE (Up) with MULTI FUNCTION and MISSION CHANGE. MISSION CHANGE
@@ -309,16 +334,17 @@ export const ARM_PAIRS = Object.freeze(Object.fromEntries(Object.keys(PROFILES).
     .map((id) => [id, Object.freeze(armPair(PROFILES[id]).slice())])));
 
 // ARM on the core's pair when the profile has one, else on the core's ARM switch.
-function buttonsStyle(id, nav, button = 'SF', mc = 'SE') {
+function buttonsStyle(id, nav, button = 'SF', mc = 'SE', trim = at('SE', 1)) {
     const pair = ARM_PAIRS[id] || null;
     const c = coreOf(id);
-    const launch = at(c.rthSw, 0);
+    const launch = [at(c.rthSw, 0)];
     const arm = armChannel(c, pair);
     return Object.freeze({
         maidenTuning: Object.freeze([
             arm,
-            { role: 'MODE', name: 'MODE', channel: 6, levels: LV_STAB, base: 2, lines: stabLines(c, launch) },
-            { role: 'TUNE', name: 'TUNE', direct: nav, lines: [line([CHOSEN], 1)] },
+            { role: 'MODE', name: 'MODE', channel: 6, levels: LV_NAV, base: 2, lines: navLines(c, [at(nav, 0)], launch) },
+            { role: 'TUNE', name: 'TUNE', base: 1, levels: [lv([BOX.AUTO_LEVEL_TRIM]), lv([]), lv([BOX.AUTO_TUNE])],
+                lines: [line([trim], 0), line([at(nav, 2)], 2), line([CHOSEN], 1)] },
             OSD_CHANNEL,
             ...TUNING_CHANNELS,
         ]),
@@ -327,7 +353,7 @@ function buttonsStyle(id, nav, button = 'SF', mc = 'SE') {
             // (ANGLE for CRUISE on FUNC) < POSHOLD < WP < LAUNCH < MANUAL < RTH
             { role: 'MODE', name: 'MODE', channel: 6, levels: LV_NAV7, base: 2,
                 lines: [line([c.s1], 1), line([at(nav, 0)], 2, false, true), line([at(nav, 1)], 3), line([at(nav, 2)], 4),
-                    line([launch], 5), line([c.s2], 0), line([c.rth], 6, true)] },
+                    line(launch, 5), line([c.s2], 0), line([c.rth], 6, true)] },
             // none, MISSION CHANGE, MC + MULTI FUNCTION, MF, CRUISE + MF, CRUISE: every mode one range
             { role: 'FUNC', name: 'FUNC', base: 0,
                 levels: [lv([]), lv([BOX.MISSION_CHANGE]), lv([BOX.MISSION_CHANGE, BOX.MULTI_FUNCTION]), lv([BOX.MULTI_FUNCTION]),
@@ -339,17 +365,20 @@ function buttonsStyle(id, nav, button = 'SF', mc = 'SE') {
     });
 }
 
-// Boxer = Pocket with its push button SF: proving SC Up NAV LAUNCH, SD Down AUTO TUNE, the button pressed MULTI
-// FUNCTION; mission SC Up POSHOLD, SD Down NAV LAUNCH, the button pressed MULTI FUNCTION
+// Boxer = Pocket with its push button SF: proving SC Up NAV LAUNCH before the launch and POSHOLD once SC was moved out of it
+// in flight (LEFT), SD Down AUTO TUNE but not at SC Up, the button pressed MULTI FUNCTION; mission SC Up POSHOLD, SD Down
+// NAV LAUNCH, the button pressed MULTI FUNCTION
 // Channels: Maiden & Tuning ARM, MODE, FUNC (AUTO TUNE, MULTI FUNCTION), OSD, Adj P, Adj V (6 as IFWG Pro); Flight &
 // Navigation ARM, MODE (POSHOLD, LAUNCH on SD), FUNC, OSD (4 as IFWG Std).
 function pocketStyle(id, button = 'SF') {
     const c = coreOf(id);
+    const up = at(c.rthSw, 0);
     return Object.freeze({
         maidenTuning: Object.freeze([
             armChannel(c),
-            { role: 'MODE', name: 'MODE', channel: 6, levels: LV_STAB, base: 2, lines: stabLines(c, at(c.rthSw, 0)) },
-            // AUTO TUNE shares the channel with MULTI FUNCTION: a chosen parameter takes AUTO TUNE away, not MULTI FUNCTION
+            { role: 'MODE', name: 'MODE', channel: 6, levels: LV_NAV, base: 2, lines: navLines(c, [up, LEFT], [up, BEFORE]) },
+            // AUTO TUNE shares the channel with MULTI FUNCTION: SC Up (tuningOff()) and a chosen parameter take
+            // AUTO TUNE away, not MULTI FUNCTION
             { role: 'FUNC', name: 'FUNC', base: 0,
                 levels: [lv([]), lv([BOX.AUTO_TUNE]), lv([BOX.AUTO_TUNE, BOX.MULTI_FUNCTION]), lv([BOX.MULTI_FUNCTION])],
                 lines: [line([at('SD', 1)], 1), line([multi(button), ARMED], 3), line([multi(button), ARMED, at('SD', 1)], 2),
@@ -359,7 +388,7 @@ function pocketStyle(id, button = 'SF') {
         ]),
         flightNav: Object.freeze([
             armChannel(c),
-            { role: 'MODE', name: 'MODE', channel: 6, levels: LV_NAV, base: 2, lines: navLines(c, at(c.rthSw, 0), at('SD', 1)) },
+            { role: 'MODE', name: 'MODE', channel: 6, levels: LV_NAV, base: 2, lines: navLines(c, [up], [at('SD', 1)]) },
             { role: 'FUNC', name: 'FUNC', base: 0, levels: [lv([]), lv([BOX.MULTI_FUNCTION])], lines: [line([multi(button), ARMED], 1)] },
             OSD_CHANNEL,
         ]),
@@ -367,14 +396,14 @@ function pocketStyle(id, button = 'SF') {
 }
 
 export const PRESET_DEFS = Object.freeze({
-    // proving: SC Up AUTO LEVEL TRIM / Down AUTO TUNE, SE Up NAV LAUNCH, SG Up SERVO AUTOTRIM
+    // proving: SC Up AUTO LEVEL TRIM / Down AUTO TUNE, SD Up POSHOLD, SE Up NAV LAUNCH, SG Up SERVO AUTOTRIM
     // mission: SB Up CRUISE / Down WP, SD Up POSHOLD, SE Up NAV LAUNCH, SH pressed MULTI FUNCTION
     horus: horusStyle('horus'),
-    // proving: SC Up AUTO LEVEL TRIM / Down AUTO TUNE, SE Up NAV LAUNCH (SE Down = core RTH)
+    // proving: SC Up POSHOLD / Down AUTO TUNE, SF Down AUTO LEVEL TRIM, SE Up NAV LAUNCH (SE Down = core RTH)
     // mission: SC Up CRUISE / Mid POSHOLD / Down WP, SE Up NAV LAUNCH, SH MULTI FUNCTION, SD MISSION CHANGE
-    // both: ARM on SA + SG pressed together (ARM_PAIRS); SF stays free
-    gx12: buttonsStyle('gx12', 'SC', 'SH', 'SD'),
-    // proving: SC Up NAV LAUNCH (SC Down = core RTH), SD Down AUTO TUNE, SE pressed MULTI FUNCTION
+    // both: ARM on SA + SG pressed together (ARM_PAIRS)
+    gx12: buttonsStyle('gx12', 'SC', 'SH', 'SD', at('SF', 2)),
+    // proving: SC Up NAV LAUNCH, after the launch POSHOLD (SC Down = core RTH), SD Down AUTO TUNE, SE pressed MULTI FUNCTION
     // mission: SC Up POSHOLD, SD Down NAV LAUNCH, SE pressed MULTI FUNCTION
     pocket: pocketStyle('pocket', 'SE'),
     tx16smk3: horusStyle('tx16smk3'),
@@ -468,11 +497,14 @@ function threshold(weights, i) {
 //   - a switch the preset does not use: a channel of its own, the next free one after the preset's (Servo Wizard
 //     channels stay free), its positions as the levels;
 //   - a navigation mode on another channel puts the mode channel on its ANGLE level, as the preset's own do (navLines);
-//   - MULTI FUNCTION only while the radio sends ARM, as in the preset (multi()).
+//   - MULTI FUNCTION only while the radio sends ARM, as in the preset (multi());
+//   - a position of the mode channel with NAV LAUNCH and a navigation mode is NAV LAUNCH before the launch and the navigation
+//     mode after it (LEFT);
+//   - every position with a navigation mode takes the tuning modes away, wherever the pilot put either (tuningOff()),
+//     unless its switch has one in every position.
 // The mode channel takes only modes INAV ranks against each other (MODE_RANK): one level is on at a time there, so any
-// other mode would go off whenever a higher position wins. That, more levels than fit, a line of more than three
-// conditions, a free position that a line of the preset takes for something else (TUNE while a parameter is chosen),
-// or margins that do not hold are errors: the pilot continues as Custom model. The safety guards of the generator (CORE_ARM,
+// other mode would go off whenever a higher position wins. That, more levels than fit, a line of more than MAX_CONDITIONS
+// conditions, or margins that do not hold are errors: the pilot continues as Custom model. The safety guards of the generator (CORE_ARM,
 // CORE_RTH, LAUNCH_EXCLUSIVE, RTH_PRIORITY) check the changed preset as they check the preset; a change that breaks one
 // is refused, never corrected.
 // The core is no lock: ARM may move to another latching switch or button pair that no other channel of the
@@ -489,13 +521,48 @@ const MODE_RANK = Object.freeze({
     [BOX.NAV_RTH]: 8, [BOX.MANUAL]: 7, [BOX.NAV_LAUNCH]: 6, [BOX.NAV_WP]: 5, [BOX.NAV_POSHOLD]: 4, [BOX.NAV_CRUISE]: 3,
     [BOX.NAV_COURSE_HOLD]: 2, [BOX.ANGLE]: 1, [BOX.HORIZON]: 1,
 });
-const isNavigation = (id) => { const m = modeById(id); return Boolean(m) && m.exclusive === 'nav' && id !== BOX.NAV_RTH; };
+export const isNavigation = (id) => { const m = modeById(id); return Boolean(m) && m.exclusive === 'nav' && id !== BOX.NAV_RTH; };
 const isStabilisation = (id) => { const m = modeById(id); return Boolean(m) && m.exclusive === 'stab'; };
 const modesKey = (modes) => [...new Set(modes)].sort((a, b) => a - b).join(',');
 const uniqueModes = (modes) => [...new Set(modes)];
 // A level of the mode channel with a navigation mode or NAV LAUNCH carries ANGLE, as every preset level does (LV_NAV)
 const withAngle = (modes) => (modes.some((id) => isNavigation(id) || id === BOX.NAV_LAUNCH || id === BOX.NAV_RTH)
     && !modes.some(isStabilisation) ? uniqueModes([...modes, BOX.ANGLE]) : modes.slice());
+// Lines of the mode channel for a position with these modes
+function positionLines(position, modes) {
+    const later = modes.filter(isNavigation);
+    const make = (when, set) => ({ when: [position, ...when], set: withAngle(set), rth: false, fallback: false, origin: null });
+    return modes.includes(BOX.NAV_LAUNCH) && later.length
+        ? [make([LEFT], modes.filter((id) => id !== BOX.NAV_LAUNCH)), make([BEFORE], modes.filter((id) => !later.includes(id)))]
+        : [make([], modes)];
+}
+// The lines of a channel ({ when, set } each) with the ones that keep AUTO TUNE, AUTO LEVEL TRIM and SERVO AUTOTRIM off while a
+// navigation mode is on (isNavigation(): not RTH and not NAV ALTHOLD). holds: the positions with one; baseSet: the modes of the channel without a line. Per position a
+// line without the tuning modes, and one with each of the channel's other modes that it must not take away; below the
+// lines for a chosen tuning parameter.
+function tuningOff(list, baseSet, holds) {
+    const tunes = (set) => set.some((id) => TUNE_MODES.includes(id));
+    if (!tunes(baseSet) && !list.some((l) => tunes(l.set))) return list;
+    const off = (set) => set.filter((id) => !TUNE_MODES.includes(id));
+    const same = (w, [sw, pos]) => Array.isArray(w) && w[0] === sw && w[1] === pos;
+    const chosen = list.findIndex((l) => l.when.includes(CHOSEN));
+    // a tuning mode together with such a position never comes on
+    const before = chosen < 0 ? list : list.slice(0, chosen);
+    const own = before.filter((l) => !tunes(l.set) || !holds.some((h) => l.when.some((w) => same(w, h))));
+    const lines = holds.flatMap(([sw, pos]) => {
+        const made = [{ when: [], set: off(baseSet), origin: null }];
+        before.forEach((l) => {
+            if (l.when.some((w) => Array.isArray(w) && w[0] === sw && w[1] !== pos)) return;
+            const when = l.when.filter((w) => !same(w, [sw, pos]));
+            const set = off(l.set);
+            const under = made.filter((m) => m.when.every((w) => when.some((v) => String(v) === String(w)))).pop();
+            if (modesKey(under.set) !== modesKey(set)) made.push({ when, set, origin: l.origin });
+        });
+        return made.map((m) => ({ when: [...m.when, holding(sw, pos)], set: m.set, rth: false, fallback: false, origin: m.origin }));
+    });
+    return [...own, ...lines, ...(chosen < 0 ? [] : list.slice(chosen))];
+}
+
 const modeLineRank = (l) => (l.rth ? Infinity : Math.max(0, ...l.set.map((id) => MODE_RANK[id] || 0)));
 
 // Number of ranges the levels give: one per run of neighbouring levels with the mode
@@ -570,7 +637,22 @@ export function applyPresetChanges({ template, profile, stage, channelDefs: defs
     let armDef = channelDefs.find((c) => c.role === 'ARM');
     let place = armPlace(template, cells, knobArm);
     if (place && !place.pair && armDef && (armDef.pair || []).includes(place.sw)) place = null;
-    if (!changed.length && !knobArm.length) return { defs: channelDefs, cells, findings, rth: null, place };
+    // the positions with a navigation mode. A tuning mode the pilot put on the same one stays; a switch with one in every
+    // position (SC of the GX12 in Flight & Navigation) is left out: with it a tuning mode of the pilot's could never come on
+    const navigates = (sw, pos) => modesAt(cells, sw, pos).some(isNavigation);
+    const holdsOf = () => Object.keys(cells).filter((sw) => !cells[sw].every((_, pos) => navigates(sw, pos)))
+        .flatMap((sw) => cells[sw].map((_, pos) => [sw, pos]))
+        .filter(([sw, pos]) => navigates(sw, pos) && !modesAt(cells, sw, pos).some((id) => TUNE_MODES.includes(id)));
+    const listOf = (c) => c.lines.map((l) => ({ when: l.when.slice(), set: c.levels[l.level].modes.slice(), rth: l.rth, fallback: l.fallback, origin: l.level }));
+    // a channel as defined, with the lines of tuningOff(), on the levels it has
+    const asDefined = (c) => {
+        if (!c.levels || !c.lines || !c.levels.some((l) => l.modes.some((id) => TUNE_MODES.includes(id)))) return c;
+        const baseSet = c.levels[c.base || 0].modes;
+        const list = tuningOff(listOf(c), baseSet, holdsOf());
+        const lines = list.map((l) => ({ when: l.when, level: c.levels.findIndex((v) => modesKey(v.modes) === modesKey(l.set)), rth: Boolean(l.rth), fallback: Boolean(l.fallback) }));
+        return lines.some((l) => l.level < 0) ? rebuildLevels({ ...c, baseSet, list }) : { ...c, lines };
+    };
+    if (!changed.length && !knobArm.length) return { defs: channelDefs.map(asDefined), cells, findings, rth: null, place };
 
     const label = (sw, pos) => {
         const element = findElement(template, sw);
@@ -639,7 +721,7 @@ export function applyPresetChanges({ template, profile, stage, channelDefs: defs
     const edits = channelDefs.map((c) => (c.levels && c.lines && !c.direct && !c.knob && !c.tuning
         ? {
             ...c, edit: true, baseSet: c.levels[c.base || 0].modes.slice(),
-            list: c.lines.map((l) => ({ when: l.when.slice(), set: c.levels[l.level].modes.slice(), rth: l.rth, fallback: l.fallback, origin: l.level })),
+            list: listOf(c),
         }
         : { ...c }));
     const mode = edits.find((c) => c.role === 'MODE' && c.edit);
@@ -654,27 +736,27 @@ export function applyPresetChanges({ template, profile, stage, channelDefs: defs
     const added = [];
 
     changed.forEach(({ sw, pos, old, now }) => {
-        const direct = edits.find((c) => c.direct === sw);
-        if (direct) {
-            // Its levels are the positions; a line of the preset that takes this position's level would now switch the modes
-            if ((direct.lines || []).some((l) => l.level === pos) && now.length) {
-                misfit('SHARED_LEVEL', `${label(sw, pos)}: ${direct.name} takes this position's level for something else (while a tuning parameter is chosen)`,
-                    [label(sw, pos), direct.name]);
-            }
-            return;
-        }
+        if (edits.some((c) => c.direct === sw)) return;        // its levels are the positions
         const lined = edits.filter((c) => c.edit && c.list.some((l) => mentions(l, sw, pos)));
         if (lined.length) {
             lined.forEach((c) => {
                 c.touched = true;
-                if (c === mode && !fitsModeChannel(sw, pos, now)) return;
+                if (c === mode) {
+                    if (!fitsModeChannel(sw, pos, now)) return;
+                    // the lines of the position anew, each on the level of the line it takes the place of
+                    const own = c.list.filter((l) => mentions(l, sw, pos));
+                    const launches = (l) => l.set.includes(BOX.NAV_LAUNCH);
+                    const lines = now.length ? positionLines([sw, pos], now).map((l) => ({ ...l, origin: (own.find((o) => launches(o) === launches(l)) || own[0]).origin })) : [];
+                    c.list = c.list.flatMap((l) => (l === own[0] ? lines : own.includes(l) ? [] : [l]));
+                    return;
+                }
                 c.list = c.list.flatMap((l) => {
                     if (!mentions(l, sw, pos)) return [l];
                     if (!now.length && l.when.length === 1) return [];
                     let when = l.when;
                     if (old.includes(BOX.MULTI_FUNCTION) && !now.includes(BOX.MULTI_FUNCTION)) when = when.filter((w) => w !== ARMED);
                     if (!old.includes(BOX.MULTI_FUNCTION) && now.includes(BOX.MULTI_FUNCTION) && !when.includes(ARMED)) when = [...when, ARMED];
-                    const set = c === mode ? withAngle(now) : uniqueModes(l.set.filter((id) => !old.includes(id)).concat(now));
+                    const set = uniqueModes(l.set.filter((id) => !old.includes(id)).concat(now));
                     return [{ ...l, when, set }];
                 });
             });
@@ -691,7 +773,7 @@ export function applyPresetChanges({ template, profile, stage, channelDefs: defs
         home.touched = true;
         const p = [sw, pos];
         if (home === mode) {
-            if (fitsModeChannel(sw, pos, now)) home.list.push({ when: [p], set: withAngle(now), rth: false, fallback: false, origin: null });
+            if (fitsModeChannel(sw, pos, now)) home.list.push(...positionLines(p, now));
             return;
         }
         if (home.baseSet.length) {
@@ -726,12 +808,14 @@ export function applyPresetChanges({ template, profile, stage, channelDefs: defs
     }
 
     // A switch the preset does not use: its own channel, in inventory order; a switch with up to three positions as the
-    // mix source itself (as ARM), one with more as a line per position (constant values, exact in every ELRS mode)
+    // mix source itself (as ARM), one with more or with a tuning mode (tuningOff()) as a line per position (constant values,
+    // exact in every ELRS mode)
     // ARM on a multi-position switch goes through the ARM channel, its position is free here
     const ownModes = (sw, pos) => modesAt(cells, sw, pos).filter((id) => !(id === BOX.ARM && place && place.stepped));
     template.inventory.filter((e) => added.includes(e.name)).forEach((element) => {
         const sw = element.name;
-        if (element.positions.length <= 3) {
+        const tunes = element.positions.some((_, pos) => ownModes(sw, pos).some((id) => TUNE_MODES.includes(id)));
+        if (element.positions.length <= 3 && !(tunes && holdsOf().length)) {
             edits.push({ role: 'SWITCH', name: sw, direct: sw });
             return;
         }
@@ -762,9 +846,9 @@ export function applyPresetChanges({ template, profile, stage, channelDefs: defs
     const defs = edits.map((c) => {
         if (!c.edit || !c.touched) {
             const { edit, touched, baseSet, list, ...plain } = c;
-            return plain;
+            return asDefined(plain);
         }
-        const { edit, touched, baseSet, list, ...plain } = rebuildLevels(c);
+        const { edit, touched, baseSet, list, ...plain } = rebuildLevels({ ...c, list: tuningOff(c.list, c.baseSet, holdsOf()) });
         if (plain.levels.length === 1 && plain.levels[0].modes.length === 0) return { ...plain, empty: true };
         return plain;
     });
@@ -814,7 +898,16 @@ function withoutModes({ defs, cells }, ids) {
         cells: left,
         defs: defs.map((c) => {
             if (!c.levels || !c.levels.some((l) => l.modes.some((id) => ids.includes(id)))) return c;
-            const lines = (c.lines || []).filter((l) => !l.when.some(freed));
+            let lines = (c.lines || []).filter((l) => !l.when.some(freed));
+            if (ids.includes(BOX.NAV_LAUNCH)) {
+                // no launch to wait for: the position is its navigation mode at once
+                lines = lines.filter((l) => !l.when.includes(BEFORE)).map((l) => (l.when.includes(LEFT) ? { ...l, when: l.when.filter((w) => w !== LEFT) } : l));
+            }
+            if (c.role === 'MODE') {
+                // INAV's order by what is left on the levels (LAUNCH with HORIZON is HORIZON, below POSHOLD)
+                const rank = (l) => modeLineRank({ rth: l.rth, set: c.levels[l.level].modes.filter((id) => !ids.includes(id)) });
+                lines = lines.map((l, i) => ({ l, i })).sort((a, b) => rank(a.l) - rank(b.l) || a.i - b.i).map((e) => e.l);
+            }
             return {
                 ...c, lines,
                 levels: c.levels.map((l, i) => {
@@ -932,6 +1025,8 @@ export function generatePresetModel({
     const channels = [];
     // A condition: a switch position of the template, or a name the generator gives a logical switch itself (ARMED ..)
     const conditionOf = (when) => (typeof when === 'string' ? when : edgetxSwitchPosition(template, when[0], when[1]));
+    // LEFT and BEFORE are about the first condition of their line: "@left" -> "@leftSC0"
+    const conditionsOf = (l) => l.when.map((when) => (when === LEFT || when === BEFORE ? `${when}${conditionOf(l.when[0])}` : conditionOf(when)));
     for (const c of placed) {
         if (c.empty) continue;
         let levels;
@@ -958,7 +1053,6 @@ export function generatePresetModel({
                 edgetxSwitchPosition(template, c.direct, 0);   // throws for unverified / unsupported elements
                 source = c.direct;
                 levels = cells[c.direct].map((cell) => lv(cell ? cellModes(cell.value) : []));
-                lines = (c.lines || []).map((l) => ({ ...l, conditions: l.when.map(conditionOf) }));
             } else if (c.knob) {
                 // No such knob: the channel stays out
                 if (!presetKnobs(template).includes(c.knob)) continue;
@@ -973,7 +1067,7 @@ export function generatePresetModel({
                     .map(([trim, level]) => ({ when: ['@tuning', trim], level, rth: false, conditions: ['@tuning', trim] }));
             } else {
                 levels = c.levels;
-                lines = c.lines.map((l) => ({ ...l, conditions: l.when.map(conditionOf) }));
+                lines = c.lines.map((l) => ({ ...l, conditions: conditionsOf(l) }));
             }
         } catch (e) {
             findings.push(error('UNKNOWN_SWITCH', `${c.name}: ${e.message}`));
@@ -992,7 +1086,7 @@ export function generatePresetModel({
             continue;
         }
         lines.forEach((l) => {
-            if (l.conditions.length > 3) findings.push(error('BAD_LINE', `${c.name}: a line may combine three conditions at most`));
+            if (l.conditions.length > MAX_CONDITIONS) findings.push(error('BAD_LINE', `${c.name}: a line may combine ${MAX_CONDITIONS} conditions at most`));
         });
         // Adj P: every level is another parameter (the FC's adjustment ranges), so each needs its margin
         checkLevelMargins(c.channel, weights, edges, c.tuning === 'select' ? null : levels.map((l) => l.modes), minMargin).forEach((p) => {
@@ -1155,42 +1249,47 @@ export function generatePresetModel({
         limits.splice(place(limits, (l) => l[0] + 1), 0, [knob.channel - 1, knob.name]);
     });
 
+    // "This channel is between these two range edges" of the announcements, for the basic functions (EdgeTX holds 64 logical
+    // switches): `<channel>,<start>,<end>` -> logical switch
+    const windows = new Map();
     if (voice) {
         // RTH is a level of CH6 with its own announcement (navrth), so CH6 is not muted while RTH is on
         channels.filter((c) => c.role !== 'ARM').forEach((c) => {
             const says = c.levels.map(sayOf);
-            let p = 0;
-            while (p < says.length) {
-                if (!says[p]) { p++; continue; }
-                let q = p;
-                while (q + 1 < says.length && says[q + 1] === says[p]) q++;
-                const src = `ch(${c.channel - 1})`;
-                const lo = p > 0 ? threshold(c.weights, p - 1) : null;
-                const hi = q < says.length - 1 ? threshold(c.weights, q) : null;
-                const ls = (func, value, andsw) => {
-                    logical.push([['func', func], ['def', `"${src},${value}"`], ...(andsw ? [['andsw', `"${andsw}"`]] : [])]);
-                    return `L${logical.length}`;
-                };
-                let trigger;
+            const runs = [];        // neighbouring levels with the same announcement: levels p..q
+            says.forEach((say, i) => {
+                const last = runs[runs.length - 1];
+                if (last && last.q === i - 1 && last.say === say) last.q = i;
+                else if (say) runs.push({ p: i, q: i, say });
+            });
+            const src = `ch(${c.channel - 1})`;
+            const top = says.length - 1;
+            const ls = (func, value, andsw) => addLogical([['func', func], ['def', `"${src},${value}"`], ...(andsw ? [['andsw', `"${andsw}"`]] : [])]);
+            const triggerOf = ({ p, q }) => {
+                if (p === 0 && q === top) return null;
                 if (c.knob) {
                     // the knob's own step switches: level p from line p - 1 on, up to line q (fewer logical switches)
                     const on = p > 0 ? c.lines[p - 1].conditions[0] : null;
-                    const off = q < says.length - 1 ? c.lines[q].conditions[0] : null;
-                    trigger = on && off ? andSwitch(on, `!${off}`) : (on || (off ? `!${off}` : null));
-                } else if (lo === null && hi === null) {
-                    trigger = null;
-                } else if (lo === null) {
-                    trigger = ls('FUNC_VNEG', hi);
-                } else if (hi === null) {
-                    trigger = ls('FUNC_VPOS', lo);
-                } else {
-                    trigger = ls('FUNC_VPOS', lo, ls('FUNC_VNEG', hi));
+                    const off = q < top ? c.lines[q].conditions[0] : null;
+                    return on && off ? andSwitch(on, `!${off}`) : on || `!${off}`;
                 }
-                if (trigger) {
-                    functions.push([['swtch', `"${trigger}"`], ['func', 'PLAY_TRACK'], ['def', `"${voice}${says[p]},1,!1x"`]]);
-                }
-                p = q + 1;
-            }
+                const lo = p > 0 ? threshold(c.weights, p - 1) : null;
+                const hi = q < top ? threshold(c.weights, q) : null;
+                if (lo === null) return ls('FUNC_VNEG', hi);
+                if (hi === null) return ls('FUNC_VPOS', lo);
+                // the run at the end of the channel next to this one, if it has a switch, is its other border
+                const below = runs.find((r) => r.p === 0 && r.q === p - 1);
+                const above = runs.find((r) => r.q === top && r.p === q + 1);
+                return below ? ls('FUNC_VNEG', hi, `!${below.trigger}`) : ls('FUNC_VPOS', lo, above ? `!${above.trigger}` : ls('FUNC_VNEG', hi));
+            };
+            const atEnd = (r) => r.p === 0 || r.q === top;
+            [...runs.filter(atEnd), ...runs.filter((r) => !atEnd(r))].forEach((r) => {
+                r.trigger = triggerOf(r);
+                if (r.trigger && !c.knob) windows.set([c.channel, c.edges[r.p], c.edges[r.q + 1]].join(), r.trigger);
+            });
+            runs.filter((r) => r.trigger).forEach((r) => {
+                functions.push([['swtch', `"${r.trigger}"`], ['func', 'PLAY_TRACK'], ['def', `"${voice}${r.say},1,!1x"`]]);
+            });
         });
         // Modes that are never part of an announced level (ARM is not announced on purpose: the
         // radio cannot know whether INAV accepted the arming; the arm lock of edgetxBasics.js does not either).
@@ -1219,7 +1318,7 @@ export function generatePresetModel({
         position: (sw, pos) => edgetxSwitchPosition(template, sw, pos),
         tuning: tuning ? tokens.get('top') : null,
         pair: armPair ? armPair.pair.map((sw) => edgetxSwitchPosition(template, sw, 1)) : null,
-        step: armStep(template, edited.place),
+        step: armStep(template, edited.place), windows,
     });
     findings.push(...extra.findings);
     if (extra.arm) {
@@ -1228,6 +1327,13 @@ export function generatePresetModel({
             mixes.splice(at + 1, 0, ...extra.arm.mix);
         }
         tokens.set('armed', extra.armed);
+        // the memory of LEFT, behind "in flight": it sees its result of the same pass
+        const lefts = new Set(channels.flatMap((c) => c.lines.flatMap((l) => l.conditions)).filter((w) => w.startsWith(LEFT)));
+        const inFlight = lefts.size ? extra.inFlight() : null;
+        lefts.forEach((w) => {
+            const left = `L${logical.length + 1}`;
+            tokens.set(w.slice(1), addLogical([['func', 'FUNC_OR'], ['def', `"!${w.slice(LEFT.length)},${left}"`], ['andsw', `"${inFlight}"`]]));
+        });
     }
     if (extra.tuning) tokens.set('tuning', extra.tuning);
 

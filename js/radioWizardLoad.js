@@ -53,6 +53,8 @@ const OFF = 0;
 const ON = 1;
 const OPEN = null;       // not known
 
+// Something the pilot moves, not a memory of a switch (edgetxEval.js leftMemory), whose switch is a control itself
+const isHandle = (control) => control.type !== 'left';
 const unique = (list) => [...new Set(list)];
 const entry = (code, more) => ({ code, sw: null, pos: null, ids: [], channel: null, reason: null, detail: '', ...more });
 
@@ -128,7 +130,7 @@ function traceSwitches(table, id, nameOf) {
     const on = throughout(ON);
     if (unique(on.map((p) => p.d)).length > 1 || values.some((v, i) => v === ON && !within(on, i))) {
         const matters = controls.filter((_, d) => values.some((v, i) => indexOf(i, d) > 0 && values[i - strides[d]] !== v));
-        return { problem: 'COMBINED', reason: null, detail: matters.map((c) => nameOf(c.id)).join(' + ') };
+        return { problem: 'COMBINED', reason: null, detail: matters.filter(isHandle).map((c) => nameOf(c.id)).join(' + ') };
     }
     const unknown = values.flatMap((v, i) => (v === OPEN && !within(on, i) ? [i] : []));
     const because = (i) => ({ reason: cells[i].reason, detail: cells[i].detail || '' });
@@ -559,6 +561,7 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
         if (control.type === 'pair') {
             return control.members.every((name) => template.inventory.some((e) => e.name === name && e.type === 'momentary'));
         }
+        if (!isHandle(control)) return true;
         if (!element || control.positions.length !== element.positions.length) return false;
         return ['group', 'multipos'].includes(control.type) ? control.positions.every((p, i) => p.value === (element.edgetxValues || [])[i]) : acceptedSwitchTypes(element).includes(control.type);
     };
@@ -781,7 +784,7 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
         const table = tables(channel);
         const servo = (servoChannels || []).includes(channel);
         skip(servo ? 'SERVO_CHANNEL' : 'LOGIC_CHANNEL', {
-            channel, reason: table.reason || null, detail: table.reason ? table.detail : table.controls.map((c) => nameOf(c.id)).join(' + '),
+            channel, reason: table.reason || null, detail: table.reason ? table.detail : table.controls.filter(isHandle).map((c) => nameOf(c.id)).join(' + '),
         });
     });
 

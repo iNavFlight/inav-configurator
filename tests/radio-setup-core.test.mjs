@@ -104,9 +104,9 @@ describe('channel map', () => {
     });
 
     test('gx12: core fixed, stage switches after it', () => {
-        // The core ARM on the push buttons SA + SG, both on CH5 (the arm lock's channel); SF free, no
-        // mode in any stage: no channel. MISSION CHANGE of stage mission on SD.
-        assert.deepEqual(channelMap(TEMPLATES.gx12, PROFILES.gx12), { SA: 5, SG: 5, SB: 6, SE: 7, SC: 8, SD: 9, SH: 10, GR1: 11 });
+        // The core ARM on the push buttons SA + SG, both on CH5 (the arm lock's channel); SF with
+        // AUTO LEVEL TRIM of stage proving. MISSION CHANGE of stage mission on SD.
+        assert.deepEqual(channelMap(TEMPLATES.gx12, PROFILES.gx12), { SA: 5, SG: 5, SB: 6, SE: 7, SC: 8, SD: 9, SF: 10, SH: 11, GR1: 12 });
     });
 });
 
@@ -118,7 +118,7 @@ describe('mode ranges per stage', () => {
     test('horus none / proving / mission', () => {
         assert.deepEqual(sorted(fc('horus', 'none')), sorted(coreHorus));
         assert.deepEqual(sorted(fc('horus', 'proving')), sorted([...coreHorus,
-            r(54, 4, 900, 1250), r(21, 4, 1750, 2100), r(36, 5, 900, 1250), r(37, 6, 900, 1250)]));
+            r(11, 2, 900, 1250), r(54, 4, 900, 1250), r(21, 4, 1750, 2100), r(36, 5, 900, 1250), r(37, 6, 900, 1250)]));
         assert.deepEqual(sorted(fc('horus', 'mission')), sorted([...coreHorus,
             r(11, 2, 900, 1250), r(53, 3, 900, 1250), r(28, 3, 1750, 2100),
             r(42, 4, 900, 1250), r(43, 4, 1750, 2100), r(36, 5, 900, 1250), r(61, 7, 1500, 2100)]));
@@ -127,11 +127,11 @@ describe('mode ranges per stage', () => {
     test('gx12 none / proving / mission', () => {
         assert.deepEqual(sorted(fc('gx12', 'none')), sorted(coreGx12));
         assert.deepEqual(sorted(fc('gx12', 'proving')), sorted([...coreGx12,
-            r(36, 2, 900, 1250), r(54, 3, 900, 1250), r(21, 3, 1750, 2100)]));
+            r(36, 2, 900, 1250), r(11, 3, 900, 1250), r(21, 3, 1750, 2100), r(54, 5, 1750, 2100)]));
         assert.deepEqual(sorted(fc('gx12', 'mission')), sorted([...coreGx12,
             r(36, 2, 900, 1250), r(53, 3, 900, 1250), r(11, 3, 1250, 1750), r(28, 3, 1750, 2100),
-            r(59, 4, 1500, 2100), r(61, 5, 1500, 2100),
-            r(42, 6, 900, 1100), r(43, 6, 1100, 1300), r(44, 6, 1300, 1500)]));
+            r(59, 4, 1500, 2100), r(61, 6, 1500, 2100),
+            r(42, 7, 900, 1100), r(43, 7, 1100, 1300), r(44, 7, 1300, 1500)]));
     });
 
     test('ACRO (STAB middle) never produces a range', () => {
@@ -162,8 +162,8 @@ describe('mode ranges per stage', () => {
         const out = fc('horus', 'mission', { SC: { 1: BOX.OSD_ALT_1 } }).filter((x) => x.auxChannelIndex === 4);
         assert.deepEqual(sorted(out), sorted([r(42, 4, 900, 1750), r(43, 4, 1750, 2100)]));
         // gx12 GR1: 1+2 = OSD ALT 1 -> 900-1300.
-        const six = fc('gx12', 'mission', { GR1: { 1: BOX.OSD_ALT_1 } }).filter((x) => x.auxChannelIndex === 6);
-        assert.deepEqual(sorted(six), sorted([r(42, 6, 900, 1300), r(44, 6, 1300, 1500)]));
+        const six = fc('gx12', 'mission', { GR1: { 1: BOX.OSD_ALT_1 } }).filter((x) => x.auxChannelIndex === 7);
+        assert.deepEqual(sorted(six), sorted([r(42, 7, 900, 1300), r(44, 7, 1300, 1500)]));
         // Non-neighbours stay separate: SC Up and Down both NAV WP.
         const split = fc('horus', 'proving', { SC: { 0: BOX.NAV_WP, 2: BOX.NAV_WP } }).filter((x) => x.auxChannelIndex === 4);
         assert.deepEqual(sorted(split), sorted([r(28, 4, 900, 1250), r(28, 4, 1750, 2100)]));

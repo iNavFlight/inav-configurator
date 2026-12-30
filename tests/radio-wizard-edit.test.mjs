@@ -205,7 +205,7 @@ describe('a changed preset stays a preset', () => {
         // Cells of the presets by hand from profiles.js: Maiden & Tuning = proving, Flight & Navigation = mission. Since
         // only those the preset shows: OSD on SC of Flight & Navigation is not (the OSD runs on S1 there)
         const cells = {
-            maidenTuning: { SC: { 0: BOX.AUTO_LEVEL_TRIM, 2: BOX.AUTO_TUNE }, SE: { 0: BOX.NAV_LAUNCH }, SG: { 0: BOX.SERVO_AUTOTRIM }, SB: { 1: OSD_ALT_1 } },
+            maidenTuning: { SC: { 0: BOX.AUTO_LEVEL_TRIM, 2: BOX.AUTO_TUNE }, SD: { 0: NAV_POSHOLD }, SE: { 0: BOX.NAV_LAUNCH }, SG: { 0: BOX.SERVO_AUTOTRIM }, SB: { 1: OSD_ALT_1 } },
             flightNav: {
                 SB: { 0: NAV_CRUISE, 1: OSD_ALT_1, 2: NAV_WP }, SD: { 0: NAV_POSHOLD }, SE: { 0: BOX.NAV_LAUNCH }, SH: { 1: BOX.MULTI_FUNCTION },
             },

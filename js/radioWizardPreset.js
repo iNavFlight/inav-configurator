@@ -5,7 +5,7 @@
 // and the SD card check. Pure: no DOM, no FC, no MSP.
 
 import { TEMPLATES, PROFILES, PRESET_STAGE, EDGETX_BOARDS, BOX, ACRO, findElement, isSwitch, cellModes, resolveAssignment } from './radioSetup/index.js';
-import { CHAIN_COMMANDS, CHAIN_TICKS, modesNotOffered, cellWithout } from './radioSetup/presets.js';
+import { CHAIN_COMMANDS, CHAIN_TICKS, modesNotOffered, cellWithout, isNavigation } from './radioSetup/presets.js';
 import { encodeCell, decodeCell, cellText, buildWizardView, presetExport, sanitizeOverrides, steppedArm } from './radioWizardPanel.js';
 
 // Template element of an EdgeTX switch position as the preset lines name it ("SA1", "SD2",
@@ -96,7 +96,9 @@ export function presetAvatarView(view, channels, chain = null) {
 // proposal (src 'core') come from the Custom model's own core, so none is lost; a core cell the pilot changed or cleared on
 // the preset comes with his changes (a cleared one stays an explicit free cell, else the proposal would fill it again). The channels come from the preset without the changes, so a
 // change that does not fit the preset (the reason to continue as Custom) cannot hide the rest. knownIds: the
-// boxes the FC offers (presets.js modesNotOffered()); a mode it leaves out is a free cell.
+// boxes the FC offers (presets.js modesNotOffered()); a mode it leaves out is a free cell. A position with NAV LAUNCH before
+// and a navigation mode after the launch (presets.js LEFT) keeps NAV LAUNCH: a Custom model has no such memory, and with
+// both on at once INAV would refuse to arm.
 export function presetShownOverrides(templateId, preset, changes = {}, knownIds = null) {
     const stage = PRESET_STAGE[preset];
     const { channels } = presetExport({ transmitter: templateId, preset });
@@ -110,12 +112,17 @@ export function presetShownOverrides(templateId, preset, changes = {}, knownIds 
     const own = sanitizeOverrides(TEMPLATES[templateId], PROFILES[templateId], changes);
     Object.keys(own).forEach((sw) => { out[sw] = { ...(out[sw] || {}), ...own[sw] }; });
     const missing = modesNotOffered(knownIds);
+    const known = (value) => {
+        const left = cellWithout(value, missing);
+        const modes = cellModes(left);
+        return modes.includes(BOX.NAV_LAUNCH) && modes.some(isNavigation) ? cellWithout(left, modes.filter(isNavigation)) : left;
+    };
     // a change that clears a cell: nothing there in the Custom model either (kept as null where the Custom model's own core
     // would fill it)
     const proposal = resolveAssignment(TEMPLATES[templateId], PROFILES[templateId], 'none').cells;
     Object.keys(out).forEach((sw) => {
         Object.keys(out[sw]).forEach((pos) => {
-            out[sw][pos] = cellWithout(out[sw][pos], missing);
+            out[sw][pos] = known(out[sw][pos]);
             if (out[sw][pos] === null && !(proposal[sw] && proposal[sw][pos])) delete out[sw][pos];
         });
         if (!Object.keys(out[sw]).length) delete out[sw];

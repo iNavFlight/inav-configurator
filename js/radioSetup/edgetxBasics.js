@@ -182,13 +182,17 @@ const positionPercent = (element, pos) => (element.type === '3pos' ? (pos - 1) *
 //              comes from ranges.
 //   step:      ARM on a step (header): { on: "SW32" } for a button of a group, { source, lo, hi } for an analog input with
 //              the borders of the step in % (null = end of the travel); null = none. ARM is nowhere else then.
+//   windows:   logical switches the model already has for "a channel is between two range edges": "<channel>,<start>,<end>" ->
+//              name (the announcements of the presets), taken instead of new ones
 // No announcement of arming: the radio cannot know whether INAV accepted it.
-// Returns { arm: { channel, mix } | null, armed, lock, tuning, timers, flightModes, switchWarning, findings }. mix: the extra
-// CH5 lines ([[key, value], ...] each) to go right behind the channel's switch line, null with a pair or a step. lock: { on, thrLow, fell },
+// Returns { arm: { channel, mix } | null, armed, inFlight, lock, tuning, timers, flightModes, switchWarning, findings }. mix: the extra
+// CH5 lines ([[key, value], ...] each) to go right behind the channel's switch line, null with a pair or a step.
+// inFlight(): makes sure there is a logical switch "armed, and the throttle was above THROTTLE_RUN_PERCENT since" and returns its
+// name (call it once, with arm only). lock: { on, thrLow, fell },
 // the ARM switch position (with a pair: "both pressed", with a step: outer) and the logical switches "throttle down" and "re-arm window" for
 // the button chain of the presets (null without arm lock). tuning: the switch "tuning on" (null without tuning). Lines of
 // the blocks: basicsLines().
-export function basics({ template, board, cells, ranges, logical, position, throttle = 'Thr', tuning = null, pair = null, step = null }) {
+export function basics({ template, board, cells, ranges, logical, position, throttle = 'Thr', tuning = null, pair = null, step = null, windows = new Map() }) {
     const findings = [];
     const add = (entry) => `L${logical.push(entry)}`;
     const ls = (func, def, andsw = null, duration = 0, delay = 0) => add([['func', func], ['def', `"${def}"`],
@@ -196,21 +200,23 @@ export function basics({ template, board, cells, ranges, logical, position, thro
 
     // Condition "one of these modes is on" from the channel windows of their ranges, null without any.
     const modesOn = (ids, without = () => false) => {
-        const windows = new Map();
+        const spans = new Map();
         ranges.filter((r) => ids.includes(r.id) && r.range.start < r.range.end && !without(r)).forEach((r) => {
-            const list = windows.get(r.channel) || [];
+            const list = spans.get(r.channel) || [];
             list.push([r.range.start, r.range.end]);
-            windows.set(r.channel, list);
+            spans.set(r.channel, list);
         });
         const parts = [];
-        [...windows.keys()].sort((a, b) => a - b).forEach((channel) => {
+        [...spans.keys()].sort((a, b) => a - b).forEach((channel) => {
             const merged = [];
-            windows.get(channel).sort((a, b) => a[0] - b[0]).forEach(([s, e]) => {
+            spans.get(channel).sort((a, b) => a[0] - b[0]).forEach(([s, e]) => {
                 const last = merged[merged.length - 1];
                 if (last && s <= last[1]) last[1] = Math.max(last[1], e);
                 else merged.push([s, e]);
             });
             merged.forEach(([s, e]) => {
+                const known = windows.get([channel, s, e].join());
+                if (known) { parts.push(known); return; }
                 const src = `ch(${channel - 1})`;
                 if (s <= RANGE_MIN && e >= RANGE_MAX) parts.push('ON');
                 else if (s <= RANGE_MIN) parts.push(ls('FUNC_VNEG', `${src},${channelPercent(e)}`));
@@ -225,7 +231,11 @@ export function basics({ template, board, cells, ranges, logical, position, thro
 
     // --- arm lock ---
     const timers = [];
-    const addTimer = (flying) => timers.push([['swtch', `"${flying}"`], ['mode', 'ON'], ['name', `"${board.timerNameMax >= 6 ? 'Flight' : 'Flt'}"`]]);
+    let flight = null;
+    const addTimer = (flying) => {
+        flight = flying;
+        timers.push([['swtch', `"${flying}"`], ['mode', 'ON'], ['name', `"${board.timerNameMax >= 6 ? 'Flight' : 'Flt'}"`]]);
+    };
     // "Throttle down" and "throttle down, no tuning mode on"
     const throttleDown = (without) => {
         const thrLow = ls('FUNC_VNEG', `${throttle},${THROTTLE_LOW_PERCENT}`);
@@ -353,7 +363,11 @@ export function basics({ template, board, cells, ranges, logical, position, thro
         return pos === null ? null : [sw, warnName(element, pos)];
     }).filter(Boolean);
 
-    return { arm, armed, lock, tuning: tuningOn || null, timers, flightModes, switchWarning, findings };
+    // "flying" that ends in the very pass armed does: with ARM on a switch the timer's own, with a pair or a step the memory
+    // behind the timer only ends at a tick
+    const inFlight = () => (pair || step ? ls('FUNC_AND', `${flight},${armed}`) : flight);
+
+    return { arm, armed, inFlight, lock, tuning: tuningOn || null, timers, flightModes, switchWarning, findings };
 }
 
 // Logical switch "the source is in the step", the borders as the mix lines of the steps have them (source > border)

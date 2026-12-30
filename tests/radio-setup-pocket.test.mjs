@@ -88,7 +88,7 @@ describe('Pocket profile', () => {
     test('ranges per stage', () => {
         assert.deepEqual(sorted(fc('none')), sorted(CORE));
         assert.deepEqual(sorted(fc('proving')), sorted([...CORE,
-            r(36, 2, 900, 1250), r(21, 3, 1500, 2100), r(61, 4, 1500, 2100)]));
+            r(36, 2, 900, 1250), r(11, 2, 900, 1250), r(21, 3, 1500, 2100), r(61, 4, 1500, 2100)]));
         assert.deepEqual(sorted(fc('mission')), sorted([...CORE,
             r(11, 2, 900, 1250), r(36, 3, 1500, 2100), r(61, 4, 1500, 2100)]));
     });

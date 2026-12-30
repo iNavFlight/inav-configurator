@@ -54,9 +54,9 @@ const compare = (tpl, options, used, modelBoards = null) => compareRadioWithTemp
 const USED = {
     'tx16smk3/maidenTuning': ['SA', 'SC', 'SD', 'SE', 'SF', 'SG'],
     'tx16smk3/flightNav': ['SA', 'SB', 'SD', 'SE', 'SF', 'SH'],     // SC without a mode since IFWG stage 2 (OSD on S1)
-    'tx15/maidenTuning': ['SA', 'SB', 'SC', 'SD'],
+    'tx15/maidenTuning': ['SA', 'SB', 'SC', 'SD', 'SE'],
     'tx15/flightNav': ['SA', 'SB', 'SC', 'SD', 'SE', 'SF'],          // the function buttons GR1 free (OSD on S1)
-    't15/maidenTuning': ['SA', 'SB', 'SC', 'SD'],
+    't15/maidenTuning': ['SA', 'SB', 'SC', 'SD', 'SE'],
     't15/flightNav': ['SA', 'SB', 'SC', 'SD', 'SE', 'SF'],
     'boxer/maidenTuning': ['SA', 'SB', 'SC', 'SD', 'SF'],
     'boxer/flightNav': ['SA', 'SB', 'SC', 'SD', 'SF'],
@@ -175,9 +175,10 @@ describe('SD card check of the beta transmitters', () => {
         const nav = compare('tx15', { types: { SE: '3POS' } }, USED['tx15/flightNav']);
         assert.deepEqual([nav.blocked, codes(nav.findings)], [true, ['BOARD_OK', 'SWITCH_VALUES_DIFFER']]);
         assert.deepEqual(nav.findings[1].i18n, { key: 'auxiliaryRadioWizardSdSwitchValuesDiffer', params: ['SE', '3POS', '2POS'] });
-        // Maiden & Tuning does not read SE: said, not blocked
-        const maiden = compare('tx15', { types: { SE: '3POS' } }, USED['tx15/maidenTuning']);
-        assert.deepEqual([maiden.blocked, maiden.needsConfirm, maiden.findings[1].level], [false, false, 'info']);
+        // Maiden & Tuning reads SE as well (AUTO LEVEL TRIM); a model that does not: said, not blocked
+        assert.equal(compare('tx15', { types: { SE: '3POS' } }, USED['tx15/maidenTuning']).blocked, true);
+        const without = compare('tx15', { types: { SE: '3POS' } }, ['SA', 'SB', 'SC', 'SD']);
+        assert.deepEqual([without.blocked, without.needsConfirm, without.findings[1].level], [false, false, 'info']);
         const sf = compare('tx15', { types: { SF: '3POS' } }, USED['tx15/flightNav']);
         assert.deepEqual([sf.blocked, sf.mismatches], [true, [{ sw: 'SF', expected: 'TOGGLE', actual: '3POS', used: true }]]);
         // the button set up as 2POS sends the same two values: confirmation only

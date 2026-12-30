@@ -65,11 +65,11 @@ const GOLDEN_GX12_NONE = crlf([
     'mixData:',
     ...mix(0, 'Ail'), ...mix(1, 'Ele'), ...mix(2, 'Thr'), ...mix(3, 'Rud'),
     ...goldenPairLines(), ...mix(5, 'SB'), ...mix(6, 'SE'), ...mix(7, 'SC'),
-    ...mix(8, 'SD'), ...mix(9, 'SH'), ...mix(10, 'GR1'),
+    ...mix(8, 'SD'), ...mix(9, 'SF'), ...mix(10, 'SH'), ...mix(11, 'GR1'),
     'limitData:',
     ...lim(0, 'Ail'), ...lim(1, 'Ele'), ...lim(2, 'Thr'), ...lim(3, 'Rud'),
     ...lim(4, 'ARM'), ...lim(5, 'STAB'), ...lim(6, 'RTH'), ...lim(7, 'SC'),
-    ...lim(8, 'SD'), ...lim(9, 'SH'), ...lim(10, 'GR1'),
+    ...lim(8, 'SD'), ...lim(9, 'SF'), ...lim(10, 'SH'), ...lim(11, 'GR1'),
     'logicalSw:', ...goldenPairLogical({ pressed: ['SA2', 'SG2'], manual: ['FUNC_VPOS', 'ch(5),49'], rth: ['FUNC_VPOS', 'ch(6),49'] }),
     ...goldenPairFlightModes('Stab'), ...warn([['SE', 'mid']]),
     // EdgeTX default of a new GX12 model (model_init.cpp:105-131), schema gx12:824-836, 909-910.
@@ -249,7 +249,7 @@ describe('EdgeTX model generator: golden files', () => {
         assert.deepEqual(codes(r.findings), ['MODULE_NOT_SET']);
     });
 
-    test('gx12 / none (gx12 schema): GR1 on CH11, custom switches in the EdgeTX default', () => {
+    test('gx12 / none (gx12 schema): GR1 on CH12, custom switches in the EdgeTX default', () => {
         const r = gen('gx12', 'none');
         assert.equal(r.yaml, GOLDEN_GX12_NONE);
         assert.equal(r.path, 'MODELS/model00.yml');

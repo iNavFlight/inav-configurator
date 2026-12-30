@@ -35,6 +35,7 @@ export const PROFILES = {
             none: Object.freeze({}),
             proving: Object.freeze({
                 SC: [BOX.AUTO_LEVEL_TRIM, null, BOX.AUTO_TUNE],
+                SD: [BOX.NAV_POSHOLD, null, null],
                 SE: [BOX.NAV_LAUNCH, null, null],
                 SG: [BOX.SERVO_AUTOTRIM, null, null],
             }),
@@ -52,7 +53,6 @@ export const PROFILES = {
         core: Object.freeze({
             // ARM on the push buttons SA + SG pressed together: a toggle the arm lock keeps
             // (edgetxBasics.js "ARM on a pair of push buttons"); both pressed positions carry ARM, CH5 is the lock's.
-            // SF stays a free switch.
             ARM: Object.freeze({ sw: 'SA', pos: 1, pair: Object.freeze(['SA', 'SG']) }),
             RTH: Object.freeze({ sw: 'SE', pos: 2 }),
             STAB: Object.freeze({ sw: 'SB', modes: STAB_MODES }),
@@ -60,8 +60,9 @@ export const PROFILES = {
         stages: Object.freeze({
             none: Object.freeze({}),
             proving: Object.freeze({
-                SC: [BOX.AUTO_LEVEL_TRIM, null, BOX.AUTO_TUNE],
+                SC: [BOX.NAV_POSHOLD, null, BOX.AUTO_TUNE],
                 SE: [BOX.NAV_LAUNCH, null, null],
+                SF: [null, null, BOX.AUTO_LEVEL_TRIM],
             }),
             mission: Object.freeze({
                 SC: [BOX.NAV_CRUISE, BOX.NAV_POSHOLD, BOX.NAV_WP],
@@ -72,7 +73,7 @@ export const PROFILES = {
                 GR1: [BOX.OSD_ALT_1, BOX.OSD_ALT_2, BOX.OSD_ALT_3, null, null, null],
             }),
         }),
-        explain: 'Only four latching switches (SB, SC, SE, SF), the four buttons cannot hold a state. So: SA + SG pressed together arm and disarm (the radio keeps the state), SB stabilisation, SE RTH (+ Launch on the other end), SC carries three navigation modes or the tuning pair, SF is free. Buttons SH/SD take pulse functions. The six front buttons (group GR1) switch the OSD layouts.',
+        explain: 'Only four latching switches (SB, SC, SE, SF), the four buttons cannot hold a state. So: SA + SG pressed together arm and disarm (the radio keeps the state), SB stabilisation, SE RTH (+ Launch on the other end), SC carries three navigation modes, or Poshold and Auto Tune with Auto Level Trim on SF. Buttons SH/SD take pulse functions. The six front buttons (group GR1) switch the OSD layouts.',
     }),
     // Core SA / SB / SC Down; SD and SC Up free for the stages, SE MULTI FUNCTION.
     pocket: Object.freeze({
@@ -84,7 +85,7 @@ export const PROFILES = {
         stages: Object.freeze({
             none: Object.freeze({}),
             proving: Object.freeze({
-                SC: [BOX.NAV_LAUNCH, null, null],
+                SC: [[BOX.NAV_LAUNCH, BOX.NAV_POSHOLD], null, null],     // launch, then hold (presets.js LEFT)
                 SD: [null, BOX.AUTO_TUNE],
                 SE: [null, BOX.MULTI_FUNCTION],
             }),
@@ -110,6 +111,7 @@ export const PROFILES = {
             none: Object.freeze({}),
             proving: Object.freeze({
                 SC: [BOX.AUTO_LEVEL_TRIM, null, BOX.AUTO_TUNE],
+                SD: [BOX.NAV_POSHOLD, null, null],
                 SE: [BOX.NAV_LAUNCH, null, null],
                 SG: [BOX.SERVO_AUTOTRIM, null, null],
             }),
@@ -124,8 +126,8 @@ export const PROFILES = {
         explain: 'Laid out as the Horus / TX16S Mark II: SF Arm, SA stabilisation, SD RTH are the fixed core; the rest follows the stage. The six function buttons are free.',
     }),
     // TX15: outer left SA stabilisation, inner left SB arms (Down only), outer right SD Down RTH; ARM on the
-    // left as on the Horus, not on the shoulder buttons. As the GX12: SC carries the navigation modes or the
-    // tuning pair, the RTH switch's Up launches, the buttons take MULTI FUNCTION / MISSION CHANGE, the
+    // left as on the Horus, not on the shoulder buttons. As the GX12: SC carries the navigation modes or Poshold and
+    // Auto Tune, the RTH switch's Up launches, the buttons take MULTI FUNCTION / MISSION CHANGE, the
     // function buttons the OSD layouts.
     tx15: Object.freeze({
         core: Object.freeze({
@@ -136,8 +138,9 @@ export const PROFILES = {
         stages: Object.freeze({
             none: Object.freeze({}),
             proving: Object.freeze({
-                SC: [BOX.AUTO_LEVEL_TRIM, null, BOX.AUTO_TUNE],
+                SC: [BOX.NAV_POSHOLD, null, BOX.AUTO_TUNE],
                 SD: [BOX.NAV_LAUNCH, null, null],
+                SE: [null, BOX.AUTO_LEVEL_TRIM],
             }),
             mission: Object.freeze({
                 SC: [BOX.NAV_CRUISE, BOX.NAV_POSHOLD, BOX.NAV_WP],
@@ -147,7 +150,7 @@ export const PROFILES = {
                 GR1: [BOX.OSD_ALT_1, BOX.OSD_ALT_2, BOX.OSD_ALT_3, null, null, null],
             }),
         }),
-        explain: 'SA stabilisation, SB Down Arm, SD Down RTH are the fixed core. SC carries three navigation modes or the tuning pair, SD Up launches. The momentary SF takes MULTI FUNCTION, the latching SE MISSION CHANGE, the front buttons 1-3 the OSD layouts.',
+        explain: 'SA stabilisation, SB Down Arm, SD Down RTH are the fixed core. SC carries three navigation modes, or Poshold and Auto Tune, SD Up launches. The momentary SF takes MULTI FUNCTION, the latching SE MISSION CHANGE or Auto Level Trim, the front buttons 1-3 the OSD layouts.',
     }),
     // Jumper T15 / Pro / H7: the TX15 layout on the same places, by the T15's names (outer left SA, inner left SC,
     // inner right SD, outer right SB; drawings/t15.js).
@@ -160,8 +163,9 @@ export const PROFILES = {
         stages: Object.freeze({
             none: Object.freeze({}),
             proving: Object.freeze({
-                SD: [BOX.AUTO_LEVEL_TRIM, null, BOX.AUTO_TUNE],
+                SD: [BOX.NAV_POSHOLD, null, BOX.AUTO_TUNE],
                 SB: [BOX.NAV_LAUNCH, null, null],
+                SE: [null, BOX.AUTO_LEVEL_TRIM],
             }),
             mission: Object.freeze({
                 SD: [BOX.NAV_CRUISE, BOX.NAV_POSHOLD, BOX.NAV_WP],
@@ -171,7 +175,7 @@ export const PROFILES = {
                 GR1: [BOX.OSD_ALT_1, BOX.OSD_ALT_2, BOX.OSD_ALT_3, null, null, null],
             }),
         }),
-        explain: 'SA stabilisation, SC Down Arm, SB Down RTH are the fixed core. SD carries three navigation modes or the tuning pair, SB Up launches. The momentary SF takes MULTI FUNCTION, the latching SE MISSION CHANGE, the front buttons 1-3 the OSD layouts.',
+        explain: 'SA stabilisation, SC Down Arm, SB Down RTH are the fixed core. SD carries three navigation modes, or Poshold and Auto Tune, SB Up launches. The momentary SF takes MULTI FUNCTION, the latching SE MISSION CHANGE or Auto Level Trim, the front buttons 1-3 the OSD layouts.',
     }),
     // Boxer as the Pocket (same names on the same places); the push button is SF here, SE latches.
     boxer: Object.freeze({
@@ -183,7 +187,7 @@ export const PROFILES = {
         stages: Object.freeze({
             none: Object.freeze({}),
             proving: Object.freeze({
-                SC: [BOX.NAV_LAUNCH, null, null],
+                SC: [[BOX.NAV_LAUNCH, BOX.NAV_POSHOLD], null, null],     // launch, then hold (presets.js LEFT)
                 SD: [null, BOX.AUTO_TUNE],
                 SF: [null, BOX.MULTI_FUNCTION],
             }),

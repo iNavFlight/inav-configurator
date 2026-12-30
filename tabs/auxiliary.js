@@ -49,7 +49,7 @@ import {
 } from './../js/radioWizardKnobs';
 import { LINK_IDS, linkOf, normalizeLink } from './../js/radioWizardLink';
 import {
-    modeGroups, editKey, openControl, applyControl, applyLoaded, presetChangesOf, withPresetChanges, presetToCustom, presetEditVerdict, reverseValues, hasVtolMode, latchingSwitches, vtolOffered, vtolValues,
+    modeGroups, editKey, openControl, applyControl, applyLoaded, presetChangesOf, withPresetChanges, presetToCustom, modeAfterLaunch, groundMotorMode, presetEditVerdict, reverseValues, hasVtolMode, latchingSwitches, vtolOffered, vtolValues,
     armOnSlowElement, armNoticeDue,
 } from './../js/radioWizardEdit';
 import {
@@ -2452,7 +2452,7 @@ async function openRadioWizardControl(sw) {
                     selects[pos].val(filled[pos]);
                     values[pos] = filled[pos];
                 });
-                showVtolNote();
+                $rows.triggerHandler('change');
             })).appendTo($actions);
         };
         // What the two modes of a VTOL do, as long as a position has one of them
@@ -2473,6 +2473,27 @@ async function openRadioWizardControl(sw) {
         }
         $vtolNote.appendTo($box);
         showVtolNote();
+        // In a preset: how a position with NAV LAUNCH and a navigation mode changes from one to the other, and that the
+        // navigation mode can start the motor on the ground
+        if (wizardModelPreset(radioWizardModel)) {
+            const $launchNote = $('<p class="note note_spacer">').appendTo($box);
+            const showLaunchNote = function () {
+                const texts = control.cells.flatMap(function (cell) {
+                    const value = selects[cell.pos].val();
+                    const ground = groundMotorMode(value);
+                    if (ground === null) {
+                        return [];
+                    }
+                    const name = radioWizardCellText(String(ground));
+                    const note = radioWizardPlainMessage('auxiliaryRadioWizardGroundNote', [name]);
+                    return modeAfterLaunch(value) === null ? [note]
+                        : [radioWizardPlainMessage('auxiliaryRadioWizardLaunchNote', [sw, cell.label, name]), note];
+                });
+                $launchNote.text([...new Set(texts)].join(' ')).toggle(texts.length > 0);
+            };
+            $rows.on('change', showLaunchNote);
+            showLaunchNote();
+        }
     } else {
         const template = TEMPLATES[radioWizardTemplateId()];
         const $what = radioWizardKnobSelect(draft[sw]).attr('aria-label', sw);
@@ -2798,6 +2819,9 @@ function radioWizardFcConfirmation(title, computed, video, videoLocks, writeVide
     }
     if (computed.outdated) {
         notes.push(radioWizardPlainMessage('auxiliaryRadioWizardApplyRadioToo'));
+        if (computed.preset === 'maidenTuning') {
+            notes.push(radioWizardPlainMessage('auxiliaryRadioWizardApplyRadioPoshold'));
+        }
     }
     if (modeRangesChanged(radioWizardSliderRanges(), FC.MODE_RANGES, radioWizardTab.knownIds)) {
         findings.push(radioWizardPlainMessage('auxiliaryRadioWizardFcUnsaved'));

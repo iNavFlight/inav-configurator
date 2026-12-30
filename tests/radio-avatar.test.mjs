@@ -112,11 +112,11 @@ describe('avatar model', () => {
         assert.deepEqual(m.unplaced, []);
     });
 
-    test('GX12: ARM on the buttons SA + SG (both CH5), SF free, GR1 with six button points, anchor in the middle', () => {
+    test('GX12: ARM on the buttons SA + SG (both CH5), GR1 with six button points, anchor in the middle', () => {
         const m = model('gx12');
         const channels = {};
         m.elements.filter((e) => e.kind === 'switch').forEach((e) => { channels[e.name] = e.channel; });
-        assert.deepEqual(channels, { SA: 5, SB: 6, SC: 8, SD: 9, SE: 7, SF: null, SG: 5, SH: 10, GR1: 11 });
+        assert.deepEqual(channels, { SA: 5, SB: 6, SC: 8, SD: 9, SE: 7, SF: 10, SG: 5, SH: 11, GR1: 12 });
         // the pressed position of each: ARM, with the other one (not locked)
         assert.deepEqual(['SA', 'SG'].map((sw) => avatarElement(m, sw).positions[1]).map((p) => [p.modes, p.locked, p.pair]), [[[BOX.ARM], false, 'SG'], [[BOX.ARM], false, 'SA']]);
         const gr1 = avatarElement(m, 'GR1');
@@ -230,11 +230,11 @@ describe('live state', () => {
         assert.equal(live.SB.state, 'on');
     });
 
-    test('free switches (no channel) and analog elements get no live state', () => {
-        // GX12: SF free (no channel); SA + SG on CH5, but CH5 is the arm lock's output, not where
+    test('switches without a channel of their own and analog elements get no live state', () => {
+        // GX12: SA + SG on CH5, but CH5 is the arm lock's output, not where
         // the buttons are: no live state either, armed would show both pressed
         const live = avatarLiveState(model('gx12'), { channels: rc({ 5: 2012 }), activeChannels: 16 });
-        assert.deepEqual(Object.keys(live).sort(), ['GR1', 'SB', 'SC', 'SD', 'SE', 'SH']);
+        assert.deepEqual(Object.keys(live).sort(), ['GR1', 'SB', 'SC', 'SD', 'SE', 'SF', 'SH']);
     });
 
     test('failure 1: value outside all ranges (failsafe, < 900, >= 2100, no number): no active position', () => {
@@ -278,13 +278,13 @@ describe('live state', () => {
         assert.equal(moved.state.SF.pos, 0);
 
         live.attach(model('gx12'));
-        const gx12 = live.tick(input);
-        assert.deepEqual(Object.keys(gx12.state).sort(), ['GR1', 'SB', 'SC', 'SD', 'SE', 'SH']);
-        assert.deepEqual(gx12.changed.sort(), ['GR1', 'SB', 'SC', 'SD', 'SE', 'SH']);
+        const gx12 = live.tick({ ...input, channels: rc({ 5: 2012, 6: 988, 7: 1500, 8: 1500, 9: 988, 10: 988, 11: 1500, 12: 1500 }) });
+        assert.deepEqual(Object.keys(gx12.state).sort(), ['GR1', 'SB', 'SC', 'SD', 'SE', 'SF', 'SH']);
+        assert.deepEqual(gx12.changed.sort(), ['GR1', 'SB', 'SC', 'SD', 'SE', 'SF', 'SH']);
         assert.equal(gx12.state.SB.pos, 0);             // GX12 SB (stab) on CH6
         assert.deepEqual(gx12.state.SB.modes, [{ mode: BOX.ANGLE, state: 'inRange' }]);
         assert.equal(gx12.state.SE.pos, 1);             // GX12 SE (RTH) on CH7, Mid
-        assert.equal(gx12.state.GR1.pos, 3);            // CH11 1500 = start of button 4 (inclusive)
+        assert.equal(gx12.state.GR1.pos, 3);            // CH12 1500 = start of button 4 (inclusive)
         assert.equal(live.model.transmitter, 'gx12');
 
         const svg = renderAvatarSvg(live.model, 'front', TEXTS) + renderAvatarSvg(live.model, 'top', TEXTS);
@@ -356,16 +356,16 @@ describe('SVG markup', () => {
         assert.equal(count(front, 'class="radio-avatar-el radio-avatar-analog"'), 2 + 2 + 6);   // S1 S2, LS RS, T1-T6
     });
 
-    test('GX12: six GR1 buttons in one click target, free buttons labelled without channel', () => {
+    test('GX12: six GR1 buttons in one click target, every switch with its channel', () => {
         const front = renderAvatarSvg(model('gx12'), 'front', TEXTS);
         assert.equal(count(front, 'class="radio-avatar-btn" data-sw="GR1"'), 6);
         assert.match(front, /<g class="radio-avatar-el radio-avatar-switch used editable" data-sw="GR1"><g class="radio-avatar-btn" /);
-        // the free switch is SF (on the top face), SA is half of the ARM pair
+        // SF on the top face (AUTO LEVEL TRIM in one stage), SA is half of the ARM pair
         const top = renderAvatarSvg(model('gx12'), 'top', TEXTS);
-        assert.match(top, /class="radio-avatar-callout free editable" data-sw="SF"/);
-        assert.match(top, />no channel</);
+        assert.match(top, /class="radio-avatar-callout used editable" data-sw="SF"/);
+        assert.match(top, />SF → CH10</);
         assert.match(front, /class="radio-avatar-callout used editable" data-sw="SA"/);
-        assert.match(front, />GR1 → CH11</);
+        assert.match(front, />GR1 → CH12</);
         assert.match(front, /<tspan data-mode="42">OSD ALT 1<\/tspan>/);
     });
 

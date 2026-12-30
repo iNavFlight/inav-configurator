@@ -12,7 +12,7 @@
 
 import {
     TEMPLATES, PROFILES, BOX, LATCH_REQUIRED, modeById, isKnobMode, radioTemplateId, radioForBoard, findElement, isSwitch, templateKnobs, sanitizeKnobs,
-    PRESET_STAGE, resolveAssignment, modesNotOffered, cellWithout, cellModes, knobArms, presetKnobs,
+    PRESET_STAGE, resolveAssignment, modesNotOffered, cellWithout, cellModes, isNavigation, knobArms, presetKnobs,
 } from './radioSetup/index.js';
 import { RADIO_WIZARD_MODEL_ASSIGNMENT, RADIO_WIZARD_MODELS, wizardModelPreset } from './radioWizard.js';
 import { CUSTOM_NAME_STORE_MAX, encodeCell, decodeCell, sanitizeOverrides, setCellOverride, presetCellChanges, setChannelPin, sanitizeChannelPins } from './radioWizardPanel.js';
@@ -49,6 +49,14 @@ const VTOL_MODES = Object.freeze([BOX.MIXER_PROFILE_2, BOX.MIXER_TRANSITION]);
 // Switches of a view with a mode that needs a switch that stays where it is put (modes.js LATCH_REQUIRED)
 export const latchingSwitches = (view) => view.rows
     .filter((row) => row.cells.some((cell) => cellModes(decodeCell(cell.value)).some((id) => LATCH_REQUIRED.includes(id)))).map((row) => row.sw);
+
+// The navigation mode a position of a preset has after the launch when it carries NAV LAUNCH as well (presets.js LEFT), else null
+export const modeAfterLaunch = (value) => {
+    const modes = cellModes(decodeCell(value));
+    return modes.includes(BOX.NAV_LAUNCH) ? modes.find(isNavigation) ?? null : null;
+};
+// The mode of a position of a preset that can start the motor on the ground (inav nav_overrides_motor_stop), else null
+export const groundMotorMode = (value) => modeAfterLaunch(value) ?? (cellModes(decodeCell(value)).includes(BOX.NAV_POSHOLD) ? BOX.NAV_POSHOLD : null);
 
 export const hasVtolMode = (value) => cellModes(decodeCell(value)).some((id) => VTOL_MODES.includes(id));
 

@@ -22,7 +22,7 @@ import {
 } from '../js/radioWizardCustom.js';
 import { logicConditionChannelUses, logicConditionRcChannels, triggerRcChannels } from '../js/gliderTriggers.js';
 import { readPerFc, writePerFc } from '../js/fcIdentity.js';
-import { presetChangesOf, presetEditVerdict, presetToCustom, withPresetChanges, editKey, armOnSlowElement, armNoticeDue } from '../js/radioWizardEdit.js';
+import { presetChangesOf, presetEditVerdict, presetToCustom, withPresetChanges, editKey, armOnSlowElement, armNoticeDue, modeAfterLaunch, groundMotorMode } from '../js/radioWizardEdit.js';
 import { normalizeWizardSetup } from '../js/radioWizardPanel.js';
 import { videoSystemChoices, hasMspDisplayPort, hasLegacyDjiPort } from '../js/osdVideoSystems.js';
 import { compareVideoSystem, encodeVideoSystem, videoSystemLocks, isArmed, createVideoSystemWriter } from '../js/radioWizardVideo.js';
@@ -60,8 +60,9 @@ function videoSelect() {
 }
 
 // The tab connected to an FC with this video system. sent: every MSP write
-function fcTab({ video = 0, displayPort = false, types = VIDEO_TYPES, blocked = [], glider = false, eeprom = { unsupported: 0 }, radio = true, outdated = false } = {}) {
+function fcTab({ video = 0, displayPort = false, types = VIDEO_TYPES, blocked = [], glider = false, eeprom = { unsupported: 0 }, radio = true, outdated = false, preset = 'flightNav' } = {}) {
     const select = videoSelect();
+    const confirmed = [];
     const sent = [];
     const seen = [];
     const asked = [];
@@ -92,10 +93,10 @@ function fcTab({ video = 0, displayPort = false, types = VIDEO_TYPES, blocked = 
             setSetting: async (_, value) => { sent.push(`video ${types[value]}`); fc.video = value; return true; },
         },
         radioWizardShown: true, showRadioWizardVideo: () => {}, radioWizardPlainMessage: text, modeRangesChanged: () => false, radioWizardSliderRanges: () => [],
-        radioWizardEthosShown: () => false, gliderChanged: () => glider, glider: { busy: false }, radioWizardCompute: () => ({ plan: { ok: true, ranges: [] }, preset: 'flightNav', outdated, fcFindings: [] }),
+        radioWizardEthosShown: () => false, gliderChanged: () => glider, glider: { busy: false }, radioWizardCompute: () => ({ plan: { ok: true, ranges: [] }, preset, outdated, fcFindings: [] }),
         radioWizardTab: { knownIds: [], saveModes: (done) => { sent.push('modes'); done({ status: 'saved' }); } },
         radioWizardProgress: () => ({ close() {} }), setRadioWizardSliders: () => {}, radioWizardFindingTexts: () => [],
-        radioWizardAsk: async (o) => { seen.push({ rows: o.rows.map((r) => r[1]), findings: o.findings }); return true; },
+        radioWizardAsk: async (o) => { seen.push({ rows: o.rows.map((r) => r[1]), findings: o.findings }); confirmed.push(o.notes); return true; },
         radioWizardNotice: (_, o) => { seen.push(o.error || o.intro); notes.push(o.notes); },
         askRadioWizardRadioToo: async (title) => { asked.push(title); },
         GUI: { log() {}, tab_switch_cleanup: () => seen.push('reboot') }, console: { error() {} },
@@ -107,7 +108,7 @@ function fcTab({ video = 0, displayPort = false, types = VIDEO_TYPES, blocked = 
             'finishRadioWizardFcApply', 'radioWizardCancelOr'].map(source),
         block(/^ {4}\$\('#radio-wizard-video-system'\)\.on\('change'[\s\S]*?^ {4}}\);/m),
     ], scope, '{ open: loadRadioWizardVideoSystems, apply: () => applyRadioWizardToFc("Apply") }');
-    return { ...api, select, sent, seen, asked, notes, fc };
+    return { ...api, select, sent, seen, asked, notes, confirmed, fc };
 }
 
 describe('the video system is the one of this aircraft', () => {
@@ -179,6 +180,39 @@ describe('the video system is the one of this aircraft', () => {
         back.select.choose('NTSC');
         await back.apply();
         assert.deepEqual(back.sent, ['modes']);
+    });
+
+    test('the dialog of a switch in a preset says how NAV LAUNCH becomes the navigation mode, as long as a position has both', () => {
+        const note = { on: null, said: '', text(t) { note.said = t; return note; }, toggle(on) { note.on = on; return note; }, appendTo: () => note };
+        const rows = { on: (_, f) => { rows.change = f; } };
+        const selects = ['36+11', '', '10'].map((value) => ({ value, val() { return this.value; } }));
+        const run = (preset) => evaluate([block(/^ {8}if \(wizardModelPreset\(radioWizardModel\)\) {\n {12}const \$launchNote[\s\S]*?^ {8}}\n/m)], {
+            $: () => note, $box: {}, $rows: rows, wizardModelPreset: () => preset, radioWizardModel: '', selects, sw: 'SC', modeAfterLaunch, groundMotorMode,
+            control: { cells: ['Up', 'Mid', 'Down'].map((label, pos) => ({ label, pos })) }, radioWizardPlainMessage: text, radioWizardCellText: (v) => ({ 11: 'NAV POSHOLD', 53: 'NAV CRUISE' })[v],
+        }, 'null');
+        run(null);
+        assert.equal(note.on, null);          // Custom: no such position
+        run('maidenTuning');
+        assert.deepEqual([note.on, note.said], [true, 'SC Up: NAV LAUNCH before the launch. After the launch move SC out of Up and back for NAV POSHOLD. On the ground NAV POSHOLD can start the motor, even with the throttle closed.']);
+        selects[0].value = '36';
+        rows.change();
+        assert.equal(note.on, false);
+        // a position of its own for loiter: only that it can start the motor, said once
+        selects[0].value = selects[1].value = '11';
+        rows.change();
+        assert.deepEqual([note.on, note.said], [true, 'On the ground NAV POSHOLD can start the motor, even with the throttle closed.']);
+        selects[0].value = selects[1].value = '';
+        selects[2].value = '53+36';
+        rows.change();
+        assert.deepEqual([note.on, note.said.startsWith('SC Down: '), note.said.includes('out of Down and back for NAV CRUISE.')], [true, true, true]);
+    });
+
+    test('the confirmation of Maiden & Tuning says what an older model on the radio would do, the other preset does not', async () => {
+        const notesOf = async (options) => { const t = fcTab({ video: 2, ...options }); t.open(); await settled(); await t.apply(); return t.confirmed; };
+        const [radioToo, poshold] = [text('auxiliaryRadioWizardApplyRadioToo'), 'Also write the model to the radio before you fly: with an older Maiden & Tuning model, ANGLE would turn on NAV LOITER.'];
+        assert.deepEqual(await notesOf({ preset: 'maidenTuning', outdated: true }), [[radioToo, poshold]]);
+        assert.deepEqual(await notesOf({ preset: 'flightNav', outdated: true }), [[radioToo]]);
+        assert.deepEqual(await notesOf({ preset: 'maidenTuning' }), [[]]);
     });
 
     test('a choice ends when the FC is read again: next aircraft, next opening of the tab', async () => {
@@ -786,7 +820,7 @@ describe('a switch change on a preset in the tab', () => {
         assert.match(text('auxiliaryRadioWizardPresetEditMisfit'), /Custom/);
         assert.match(text('auxiliaryRadioWizardPresetEditMisfit'), /replaces the Custom model/);
         assert.match(text('auxiliaryRadioWizardPresetEdit_MODE_CHANNEL', ['SE Down', 'BEEPER', '6']), /^SE Down: BEEPER .*CH6/);
-        ['SHARED_LEVEL', 'BASE'].forEach((reason) => assert.doesNotMatch(text(`auxiliaryRadioWizardPresetEdit_${reason}`, ['SC Mid', 'TUNE']), /\$\d|no text/));
+        assert.doesNotMatch(text('auxiliaryRadioWizardPresetEdit_BASE', ['SC Mid', 'TUNE']), /\$\d|no text/);
         assert.equal(messages.auxiliaryRadioWizardControlConverts, undefined);
     });
 });

@@ -3635,7 +3635,7 @@
         "message": "This change is not taken: it would break a safety rule of the preset (fixed core, ARM alone on CH5, RTH on the mode channel CH6 above everything, NAV LAUNCH never together with RTH or MANUAL)."
     },
     "auxiliaryRadioWizardPresetEditMisfit": {
-        "message": "This change does not fit the channels of the preset. It is not taken. You can continue as a Custom model instead: one channel per switch, with exactly what is shown plus this change. It replaces the Custom model of this transmitter; saved models stay as they are, and the preset keeps its earlier changes."
+        "message": "This change does not fit the channels of the preset. It is not taken. You can continue as a Custom model instead: one channel per switch, with exactly what is shown plus this change. A position with NAV LAUNCH and a navigation mode keeps only NAV LAUNCH. It replaces the Custom model of this transmitter; saved models stay as they are, and the preset keeps its earlier changes."
     },
     "auxiliaryRadioWizardPresetEditCustom": {
         "message": "Continue as Custom"
@@ -3687,9 +3687,6 @@
     },
     "auxiliaryRadioWizardVtolNoteSwapped": {
         "message": "VTOL: mixer profile 1 is the multirotor here, so MIXER PROFILE 2 off is the multirotor (hover), on is the airplane. MIXER TRANSITION alone is the transition, run by hand: stay there until it is done. Automatic transition is not needed. On a tail sitter without an airspeed sensor leave it off: it may not get back to hover."
-    },
-    "auxiliaryRadioWizardPresetEdit_SHARED_LEVEL": {
-        "message": "$1: $2 uses the level of this position for something else (while a tuning parameter is chosen)"
     },
     "auxiliaryRadioWizardPresetEdit_BASE": {
         "message": "$1: $2 has modes while none of its lines is on"
@@ -3828,6 +3825,15 @@
     },
     "auxiliaryRadioWizardApplyRadioToo": {
         "message": "Put the model on the radio as well: its switches must match the new modes."
+    },
+    "auxiliaryRadioWizardApplyRadioPoshold": {
+        "message": "Also write the model to the radio before you fly: with an older Maiden & Tuning model, ANGLE would turn on NAV LOITER."
+    },
+    "auxiliaryRadioWizardLaunchNote": {
+        "message": "$1 $2: NAV LAUNCH before the launch. After the launch move $1 out of $2 and back for $3."
+    },
+    "auxiliaryRadioWizardGroundNote": {
+        "message": "On the ground $1 can start the motor, even with the throttle closed."
     },
     "auxiliaryRadioWizardRadioTooTitle": {
         "message": "Save settings to radio?"

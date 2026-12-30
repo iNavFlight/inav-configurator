@@ -435,13 +435,14 @@ describe('a preset only when it is one', () => {
         assert.equal(run(yaml.replace('limitData:', ' -\r\n   destCh: 9\r\n   srcRaw: P1\r\n   weight: 100\r\nlimitData:'), { ranges: ranges.concat(down(NAV_RTH, 10)) }).model, 'assignment');
     });
     test('read without presets: what hangs on one switch alone', () => {
-        // CH6 (with RTH and LAUNCH): RTH over MANUAL over LAUNCH over SA; only RTH itself is clear, ANGLE
-        // and LAUNCH hang on SA, SE and SD, MANUAL on SA and SD; ARM has its own channel; CH7: SC and SG each alone
+        // CH6 (with RTH and LAUNCH): RTH over MANUAL over LAUNCH over POSHOLD over SA; only RTH itself is clear, ANGLE
+        // and LAUNCH hang on SA, SE and SD, MANUAL on SA and SD; ARM has its own channel; CH7: SC and SG, both off at SD Up
         const result = run(yaml, {}, { presets: [] });
         // S1: the preset's OSD knob, five steps (OSD OFF, none, ALT1-3) as the Custom model's knob
-        assert.deepEqual(added(result), ['S1 1 19', 'S1 3 42', 'S1 4 43', 'S1 5 44', 'SC Down 21', 'SC Up 54', 'SG Up 37']);
+        assert.deepEqual(added(result), ['S1 1 19', 'S1 3 42', 'S1 4 43', 'S1 5 44']);
         assert.deepEqual(result.skipped.map((e) => [e.code, e.ids, e.detail]), [
-            ['CORE_COMBINED', [ANGLE], 'SA + SE + SD'], ['CORE_COMBINED', [MANUAL], 'SA + SD'], ['COMBINED', [NAV_LAUNCH], 'SA + SE + SD'],
+            ['CORE_COMBINED', [ANGLE], 'SA + SD + SE'], ['CORE_COMBINED', [MANUAL], 'SA + SD'], ['COMBINED', [NAV_POSHOLD, NAV_LAUNCH], 'SA + SD + SE'],
+            ['COMBINED', [BOX.AUTO_LEVEL_TRIM, BOX.AUTO_TUNE], 'SC + SD'], ['COMBINED', [BOX.SERVO_AUTOTRIM], 'SG + SD'],
         ]);
     });
 });
@@ -624,10 +625,11 @@ describe('counter-check', () => {
 
 test('stage with the fewest changes', () => {
     assert.deepEqual(stageFor('horus', CORE_WANTED), { stage: 'none', overrides: {}, changes: 0 });
-    // proving: SC AUTO LEVEL TRIM / AUTO TUNE, SE LAUNCH, SG SERVO AUTOTRIM
-    const wanted = { ...CORE_WANTED, SC: { 0: [BOX.AUTO_LEVEL_TRIM], 2: [BEEPER] }, SE: { 0: [NAV_LAUNCH] }, SG: { 0: [BOX.SERVO_AUTOTRIM] } };
+    // proving: SC AUTO LEVEL TRIM / AUTO TUNE, SD Up POSHOLD, SE LAUNCH, SG SERVO AUTOTRIM
+    const wanted = { ...CORE_WANTED, SC: { 0: [BOX.AUTO_LEVEL_TRIM], 2: [BEEPER] }, SD: { ...CORE_WANTED.SD, 0: [NAV_POSHOLD] },
+        SE: { 0: [NAV_LAUNCH] }, SG: { 0: [BOX.SERVO_AUTOTRIM] } };
     assert.deepEqual(stageFor('horus', wanted), { stage: 'proving', overrides: { SC: { 2: BEEPER } }, changes: 1 });
-    // two changes with none, two with proving (SC set free): none
+    // two changes with none, three with proving (SC and SD Up set free): none
     assert.deepEqual(stageFor('horus', { ...CORE_WANTED, SE: { 0: [NAV_LAUNCH] }, SG: { 0: [BOX.SERVO_AUTOTRIM] } }),
         { stage: 'none', overrides: { SE: { 0: NAV_LAUNCH }, SG: { 0: BOX.SERVO_AUTOTRIM } }, changes: 2 });
     // the core's cells as any other: another mode on ARM's place
@@ -681,6 +683,32 @@ describe('a changed preset from the radio', () => {
     const CHANGES = { SE: { 0: NAV_POSHOLD } };
     const changed = (preset, changes) => ({ preset, changes, wizard: presetWizard(preset, { changes }) });
 
+    // SC Up of the Pocket and the Boxer: NAV LAUNCH, after the launch POSHOLD (presets.js LEFT)
+    for (const transmitter of ['pocket', 'boxer']) {
+        test(`${transmitter} Maiden & Tuning: loaded with and without voice; a memory that is not the wizard's is not computed`, () => {
+            for (const voice of [false, 'en']) {
+                const { edgetx } = presetModel({ ...COMMON, servoChannels: [], transmitter, preset: 'maidenTuning', voice });
+                const again = (modelText) => load({ modelText, radioText: radioYml(transmitter), fc: { ranges: edgetx.fcRanges } });
+                const result = again(edgetx.yaml);
+                assert.deepEqual([result.model, result.changes, result.skipped], ['maidenTuning', {}, []]);
+                assert.deepEqual(result.taken.find((t) => t.sw === 'SC' && t.pos === 0).ids, [NAV_LAUNCH, NAV_POSHOLD]);
+                const memory = /def: "!SC0,L\d+"\r\n {6}andsw: "L\d+"/;
+                assert.match(edgetx.yaml, memory);
+                // held by the ARM switch itself instead of the lock, and left at another position
+                for (const [from, to] of [[/andsw: "L\d+"/, 'andsw: "SA2"'], [/!SC0/, '!SC1']]) {
+                    const other = again(edgetx.yaml.replace(memory, (m) => m.replace(from, to)));
+                    assert.notEqual(other.model, 'maidenTuning', String(from));
+                }
+            }
+        });
+    }
+
+    test('GX12 with NAV LAUNCH and CRUISE on SE Up (memory beside ARM on the button pair): that preset with its changes', () => {
+        const changes = { SE: { 0: [NAV_LAUNCH, NAV_CRUISE] } };
+        const result = loadGenerated('gx12', { preset: 'maidenTuning', changes }, { presets: [...ALL_PRESETS, changed('maidenTuning', changes)] });
+        assert.deepEqual([result.model, result.changes, result.skipped], ['maidenTuning', changes, []]);
+    });
+
     test('among the candidates: that preset with its changes', () => {
         const result = loadGenerated('horus', { preset: 'maidenTuning', changes: CHANGES }, { presets: [...ALL_PRESETS, changed('maidenTuning', CHANGES)] });
         assert.deepEqual([result.state, result.model, result.changes, result.skipped], ['done', 'maidenTuning', CHANGES, []]);
@@ -695,11 +723,12 @@ describe('a changed preset from the radio', () => {
     });
 
     test('not among the candidates (changed on another computer): the plain preset, and what differs is listed, never dropped silently', () => {
-        const result = loadGenerated('horus', { preset: 'maidenTuning', changes: CHANGES });
-        assert.deepEqual([result.model, result.changes], ['maidenTuning', {}]);
+        // COURSE HOLD, which the plain preset does not have, in place of POSHOLD
+        const result = loadGenerated('horus', { preset: 'flightNav', changes: { SD: { 0: BOX.NAV_COURSE_HOLD } } });
+        assert.deepEqual([result.model, result.changes], ['flightNav', {}]);
         const codesOf = result.skipped.map((e) => [e.code, e.ids]);
-        assert.deepEqual(codesOf.find(([code]) => code === 'PRESET_MISSING'), ['PRESET_MISSING', [NAV_LAUNCH]]);
-        assert.equal(result.skipped.some((e) => e.ids.includes(NAV_POSHOLD)), true);
+        assert.deepEqual(codesOf.find(([code]) => code === 'PRESET_MISSING'), ['PRESET_MISSING', [NAV_POSHOLD]]);
+        assert.equal(result.skipped.some((e) => e.ids.includes(BOX.NAV_COURSE_HOLD)), true);
     });
 });
 

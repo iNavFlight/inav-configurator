@@ -273,8 +273,8 @@ describe('avatar of a preset model: channels per switch', () => {
     test('real presets: Horus Maiden & Tuning, GX12 Flight & Navigation', () => {
         const horus = presetExport({ transmitter: 'horus', preset: 'maidenTuning' });
         assert.equal(horus.ok, true);
-        // RTH (SD) and LAUNCH (SE) on the mode channel CH6, TUNE on CH7
-        assert.deepEqual(presetSwitchChannels('horus', horus.channels), { SF: [5], SA: [6], SD: [6], SE: [6], SC: [7], SG: [7] });
+        // RTH and POSHOLD (SD) and LAUNCH (SE) on the mode channel CH6, TUNE on CH7, which SD Up keeps neutral
+        assert.deepEqual(presetSwitchChannels('horus', horus.channels), { SF: [5], SA: [6], SD: [6, 7], SE: [6], SC: [7], SG: [7] });
         const gx12 = presetExport({ transmitter: 'gx12', preset: 'flightNav' });
         assert.equal(gx12.ok, true);
         // SC: POSHOLD, WP and ANGLE on CH6, CRUISE on CH7 (FUNC); CH8 the OSD layouts on the slider S1, no
@@ -287,11 +287,11 @@ describe('avatar of a preset model: channels per switch', () => {
         const preset = presetExport({ transmitter: 'horus', preset: 'maidenTuning' });
         const view = presetAvatarView(buildWizardView({ transmitter: 'horus', stage: 'proving' }), preset.channels);
         assert.deepEqual(view.rows.map((r) => [r.sw, r.channel, r.channels]), [
-            ['SF', 5, [5]], ['SA', 6, [6]], ['SD', 6, [6]], ['SE', 6, [6]], ['SC', 7, [7]], ['SG', 7, [7]],
+            ['SF', 5, [5]], ['SA', 6, [6]], ['SD', 6, [6, 7]], ['SE', 6, [6]], ['SC', 7, [7]], ['SG', 7, [7]],
             ['SB', null, []], ['SH', null, []], ['6POS', null, []],
         ]);
         const top = renderAvatarSvg(buildAvatarModel(view, { readOnly: true }), 'front', TEXTS);
-        assert.match(top, />SD → CH6</);
+        assert.match(top, />SD → CH6(, | \+ |\/)CH7</);
         assert.match(top, />SA → CH6</);
     });
 });
