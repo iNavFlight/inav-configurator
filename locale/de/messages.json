@@ -7052,6 +7052,9 @@
     "logicWizardOwner_modes_failsafeGate": {
         "message": "Servo Wizard: Failsafe (Butterfly aus, Wölbklappe neutral)"
     },
+    "logicWizardOwner_spoilerFailsafe": {
+        "message": "Servo Wizard: Failsafe (Störklappen ein)"
+    },
     "servoWizardFlaperons": {
         "message": "Flaperons"
     },
@@ -7304,6 +7307,9 @@
     "servoWizardProblem_CHANNEL_USED_BY_MODE": {
         "message": "RC-Kanal $1 schaltet auch den Modus $2. Wer $3 schaltet, schaltet diesen Modus mit. Anderen Kanal wählen, außer das ist so gewollt."
     },
+    "servoWizardProblem_MODE_RANGES_UNKNOWN": {
+        "message": "Die Modi des Flugcontrollers konnten nicht gelesen werden: Es ist nicht bekannt, ob die Kanäle von $3 auch einen Modus schalten. Neu verbinden, um sie erneut zu lesen."
+    },
     "servoWizardProblem_MOTOR_LOCK_IDLE": {
         "message": "throttle_idle steht auf $1 %. Die Motorsperre hält nur den Leerlauf, und im Failsafe oder in Auto-Modi stoppt Gas unten den Motor nicht: Ein eingefahrener Prop würde mit $1 % drehen. Für Klapptriebwerk oder EDF throttle_idle = 0 setzen."
     },
@@ -7320,7 +7326,7 @@
         "message": "Interner Fehler: ungültige Mischerregel."
     },
     "servoWizardProblem_NO_FREE_LOGIC_CONDITIONS": {
-        "message": "Der Wizard braucht $1 freie Logic Conditions (Motorsperre, Stellungen des Wölbklappen-Schalters), frei sind nur $2."
+        "message": "Der Wizard braucht $1 freie Logic Conditions (Motorsperre, Stellungen von Wölbklappen- und Butterfly-Schalter, Failsafe), frei sind nur $2."
     },
     "servoWizardProblem_DUPLICATE_SURFACE": {
         "message": "$1 wurde für mehr als ein Servo angeklickt."
@@ -7641,7 +7647,7 @@
         "message": "$1 Servos, $2 Mischerregeln, $3 Logic Conditions. „Übernehmen“ schreibt sie ins EEPROM und startet den FC neu."
     },
     "servoWizardApplyLogic": {
-        "message": "Vom Wizard genutzte Logic Conditions (Motorsperre, Stellungen von Wölbklappen- und Butterfly-Schalter, Failsafe: Butterfly aus, Wölbklappen neutral): $1"
+        "message": "Vom Wizard genutzte Logic Conditions (Motorsperre, Stellungen von Wölbklappen- und Butterfly-Schalter, Failsafe: Butterfly aus, Wölbklappen neutral, Störklappen ein): $1"
     },
     "servoWizardApplyNote": {
         "message": "Feinabstimmung danach: Ausschläge (Endpunkte) im Throws Wizard, Gewichte im Mixer-Tab."
@@ -7705,6 +7711,18 @@
     },
     "servoWizardApplyLogicNoFailsafe": {
         "message": "Logic Conditions $1 (Wölbklappe / Butterfly) haben einen eigenen Aktivator und bleiben, wie sie sind: Im Failsafe werden sie nicht abgeschaltet."
+    },
+    "servoWizardApplySpoilerShared": {
+        "message": "Die Störklappen fahren im Failsafe nicht ein: CH$1 wird auch für etwas anderes genutzt oder könnte es (andere Funktion, Modus, das andere Mixer-Profil), das würde sich mit ändern. Den Störklappen einen eigenen Kanal geben."
+    },
+    "servoWizardApplySpoilerOverride": {
+        "message": "Die Störklappen fahren im Failsafe nicht ein: Deine eigenen Logic Conditions $2 überschreiben ihren Kanal CH$1 und bleiben, wie sie sind."
+    },
+    "servoWizardApplyOverrides": {
+        "message": "Logic Conditions $1 überschreiben Kanäle dieses Modells und bleiben, wie sie sind: Prüfen, ob sie so gewollt sind, auch im Failsafe."
+    },
+    "servoWizardApplySpoilerReaders": {
+        "message": "Logic Conditions $1 lesen den Störklappen-Kanal CH$2: Im Failsafe sehen sie ihn auf „eingefahren“."
     },
     "servoWizardSafetyProvisional": {
         "message": "Der vorläufige Mischer ist auf dem FC gespeichert: Keine Fläche folgt den Knüppeln, auch nicht nach dem Stromlos-Machen; Motoren folgen weiter dem Gas. „Abbrechen und wiederherstellen“ holt den bisherigen Mischer zurück. Reißt die Verbindung ab, neu verbinden: Der Wizard bietet Fortsetzen oder Wiederherstellen an."

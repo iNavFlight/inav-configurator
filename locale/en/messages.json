@@ -8092,6 +8092,9 @@
     "logicWizardOwner_modes_failsafeGate": {
         "message": "Servo wizard: failsafe (butterfly off, camber neutral)"
     },
+    "logicWizardOwner_spoilerFailsafe": {
+        "message": "Servo wizard: failsafe (spoilers in)"
+    },
     "servoWizardFlaperons": {
         "message": "Flaperons"
     },
@@ -8344,6 +8347,9 @@
     "servoWizardProblem_CHANNEL_USED_BY_MODE": {
         "message": "RC channel $1 also switches the mode $2. Switching $3 changes that mode too. Choose another channel unless this is intended."
     },
+    "servoWizardProblem_MODE_RANGES_UNKNOWN": {
+        "message": "The modes of the flight controller could not be read: it is not known whether the channels of $3 also switch a mode. Reconnect to read them again."
+    },
     "servoWizardProblem_MOTOR_LOCK_IDLE": {
         "message": "throttle_idle is $1 %. The motor lock holds idle, and in failsafe or autonomous modes the motor is not stopped with the stick low: a retracted prop would turn at $1 %. Set throttle_idle = 0 for a mast or retractable EDF."
     },
@@ -8360,7 +8366,7 @@
         "message": "Internal error: invalid mixer rule."
     },
     "servoWizardProblem_NO_FREE_LOGIC_CONDITIONS": {
-        "message": "The wizard needs $1 free logic conditions (motor lock, camber switch positions), only $2 are free."
+        "message": "The wizard needs $1 free logic conditions (motor lock, camber and butterfly switch positions, failsafe), only $2 are free."
     },
     "servoWizardProblem_DUPLICATE_SURFACE": {
         "message": "$1 was clicked for more than one servo."
@@ -8681,7 +8687,7 @@
         "message": "$1 servos, $2 mixer rules, $3 logic conditions. Apply writes them to EEPROM and reboots the flight controller."
     },
     "servoWizardApplyLogic": {
-        "message": "Logic conditions used by the wizard (motor lock, camber and butterfly switch positions, failsafe: butterfly off, camber neutral): $1"
+        "message": "Logic conditions used by the wizard (motor lock, camber and butterfly switch positions, failsafe: butterfly off, camber neutral, spoilers in): $1"
     },
     "servoWizardApplyNote": {
         "message": "Fine tuning afterwards: throws (endpoints) in the Throws Wizard, weights on the Mixer tab."
@@ -8745,6 +8751,18 @@
     },
     "servoWizardApplyLogicNoFailsafe": {
         "message": "Logic conditions $1 (camber / butterfly) have an activator of your own and stay as they are: they are not switched off in failsafe."
+    },
+    "servoWizardApplySpoilerShared": {
+        "message": "The spoilers do not retract in failsafe: CH$1 is, or may be, used for something else too (another function, a mode, the other mixer profile), which would change with it. Give the spoilers a channel of their own."
+    },
+    "servoWizardApplySpoilerOverride": {
+        "message": "The spoilers do not retract in failsafe: your own logic conditions $2 override their channel CH$1 and stay as they are."
+    },
+    "servoWizardApplyOverrides": {
+        "message": "Logic conditions $1 override channels of this build and stay as they are: check that they are wanted, also in failsafe."
+    },
+    "servoWizardApplySpoilerReaders": {
+        "message": "Logic conditions $1 read the spoiler channel CH$2: in failsafe they see it at \"retracted\"."
     },
     "servoWizardSafetyProvisional": {
         "message": "The provisional mixer is saved on the flight controller: no surface follows the sticks, also after a power cycle; motors still follow the throttle. \"Abort and restore\" brings your previous mixer back. If the connection drops, reconnect: the wizard offers to continue or restore."

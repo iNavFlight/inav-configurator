@@ -22,7 +22,7 @@ function cut(start, end) {
     return tab.slice(from, tab.indexOf(end, from) + end.length);
 }
 const SOURCE = [
-    ...['function planFinal() {', 'async function writeLogicConditionSlots(', 'async function writeFinalToRam() {',
+    ...['function planLogic(', 'function planFinal() {', 'async function writeLogicConditionSlots(', 'async function writeFinalToRam() {',
         'async function writeRunServoConfigs() {', 'async function unskip(', 'async function nextPosition() {',
         'async function open(', 'function rememberThrows(', 'async function restoreDeflectionBackup(', 'const ACTIONS = {'].map((s) => cut(s, '\n}')),
     ...['const runGen = ', 'const runServoConfigs = ', 'const buildIndexes = '].map((s) => cut(s, ';\n')),

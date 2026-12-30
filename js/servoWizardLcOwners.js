@@ -3,7 +3,8 @@
 /*
  * Logic conditions that belong to the servo wizard (the Programming tab must not offer them):
  * the motor lock, the triggers with fixed roles the Modes tab sets (camber
- * speed / thermal / neutral, butterfly) and the wizard's helpers. They come from the
+ * speed / thermal / neutral, butterfly), the wizard's helpers and the two that retract the
+ * spoilers in failsafe. They come from the
  * configurator store of this FC (servoWizardBuilds[fc].result: lc, lcRoles, lcRules, written
  * on Apply, tabs/servoWizard.js) and count only while the FC still holds them: a role in a
  * role form (logicRoleMatches), every other one exactly as stored. A store older than the FC
@@ -14,7 +15,7 @@
  * (remapLogicLines).
  */
 
-import { logicRoleMatches, sameLogicCondition, lcLinks } from './servoWizardGenerator.js';
+import { logicRoleMatches, sameLogicCondition, isSpoilerCondition, lcLinks } from './servoWizardGenerator.js';
 import { readPerFc } from './fcIdentity.js';
 
 const STORE_BUILDS = 'servoWizardBuilds';
@@ -33,6 +34,7 @@ function storedOwner(c, lcAt, roles, roleAt, ruleAt) {
     if (c.operation === 12 && c.operandAType === 4 && roleAt[c.operandAValue] === 'butterfly') {
         return { kind: 'helper', role: 'notButterfly' };
     }
+    if (isSpoilerCondition(c)) return { kind: 'spoilerFailsafe' };
     return { kind: 'motorLock' };
 }
 
@@ -70,7 +72,7 @@ function addButterflyRange(owners, butterfly, lcAt) {
 /*
  * result: the stored wizard result; lcAt(index): that slot on the FC as { enabled, activatorId, operation,
  * operandAType, operandAValue, operandBType, operandBValue } or null.
- * Returns Map index -> { kind: 'role' | 'helper' | 'motorLock' | 'modes', role? } (role for
+ * Returns Map index -> { kind: 'role' | 'helper' | 'motorLock' | 'spoilerFailsafe' | 'modes', role? } (role for
  * 'role', for a helper the role whose rules it carries, for 'modes' butterflyLow / High /
  * failsafeGate).
  * The Modes tab's own helpers come from the FC, not the store (as agreed with the radio
@@ -186,7 +188,7 @@ function remapLogicLines(lines, reserved, total = LC_COUNT) {
 // labels and the line of free slots; used by the Programming tab and the Mixer tab's overlay
 // i18n key of an owner's label, after 'logicWizardOwner_'
 function ownerLabelKey(o) {
-    if (o.kind === 'motorLock') return 'motorLock';
+    if (o.kind === 'motorLock' || o.kind === 'spoilerFailsafe') return o.kind;
     if (o.kind === 'modes') return `modes_${o.role}`;
     return o.kind === 'helper' && o.role !== 'notButterfly' ? `${o.role}Helper` : o.role;
 }

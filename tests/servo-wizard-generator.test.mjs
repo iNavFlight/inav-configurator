@@ -521,7 +521,9 @@ describe('avatar data', () => {
 });
 
 // Motor lock alone: no condition for the camber middle (full span ailerons and snap flaps off)
-const LOCK = { ...VENTUS, fullSpanAilerons: false, camberFlaps: false, butterfly: false };
+// Without the spoilers, which add two conditions of their own (servo-wizard-spoiler-failsafe.test.mjs)
+const NO_SPOILERS = { ...VENTUS, spoilers: SPOILER.NONE };
+const LOCK = { ...NO_SPOILERS, fullSpanAilerons: false, camberFlaps: false, butterfly: false };
 
 describe('motor lock for mast and retractable EDF (logic conditions)', () => {
     const empty = () => Array.from({ length: 64 }, () => ({ enabled: 0, activatorId: -1, operation: 0,
@@ -660,8 +662,8 @@ describe('logic conditions with roles (camber, butterfly)', () => {
         assert.deepEqual(noBf.ruleConditions, { camberSpeed: 0, camberThermal: 1, camberMid: 2 });
         const plain = wizardLogicConditions({ ...VENTUS, motorLock: false, butterfly: false, fullSpanAilerons: false }, empty());
         assert.deepEqual(plain.ruleConditions, { camberSpeed: 0, camberThermal: 1 });
-        assert.deepEqual(wizardLogicConditions({ ...VENTUS, motorLock: false, butterfly: false, camberFlaps: false }, empty()).conditions, []);
-        const bfOnly = wizardLogicConditions({ ...VENTUS, motorLock: false, camberFlaps: false }, empty());
+        assert.deepEqual(wizardLogicConditions({ ...NO_SPOILERS, motorLock: false, butterfly: false, camberFlaps: false }, empty()).conditions, []);
+        const bfOnly = wizardLogicConditions({ ...NO_SPOILERS, motorLock: false, camberFlaps: false }, empty());
         assert.deepEqual([bfOnly.roles, bfOnly.ruleConditions, bfOnly.conditions.length], [{ butterfly: 0 }, { butterfly: 0 }, 2], 'role and failsafe gate');
     });
 
@@ -818,7 +820,7 @@ describe('previous run: role slots checked by form', () => {
     const writeTo = (fc, conds) => conds.forEach((c) => { fc[c.index] = { ...c }; });
     const lc = (op, aType, aValue, bType = 0, bValue = 0, activatorId = -1) => ({ enabled: 1, activatorId, operation: op,
         operandAType: aType, operandAValue: aValue, operandBType: bType, operandBValue: bValue, flags: 0 });
-    const CAMBER = { ...VENTUS, butterfly: false, motorLock: false };
+    const CAMBER = { ...NO_SPOILERS, butterfly: false, motorLock: false };
 
     test('stale store, roles only, the user\'s conditions in the slots: left alone, new slots', () => {
         const first = planLogicConditions(CAMBER, empty(), null);
@@ -872,7 +874,7 @@ describe('previous run: role slots checked by form', () => {
 
     test('slots of a dropped role are free again: an almost full FC still fits', () => {
         // first: roles 0-3, NOT(butterfly) 4, AND speed 5, AND thermal 6 (no neutral rules)
-        const FIRST = { ...VENTUS, motorLock: false, fullSpanAilerons: false };
+        const FIRST = { ...NO_SPOILERS, motorLock: false, fullSpanAilerons: false };
         const fc = empty();
         const first = planLogicConditions(FIRST, fc, null);
         assert.deepEqual([first.roles, first.all.length], [{ camberSpeed: 0, camberThermal: 1, camberMid: 2, butterfly: 3 }, 7]);
@@ -904,8 +906,8 @@ describe('RC failsafe: the role conditions on the failsafe gate', () => {
         && c.operandAValue === 24 && c.operandBType === 0 && c.operandBValue === 0 && c.flags === 0;
     const fields = (c) => [c.operation, c.operandAType, c.operandAValue, c.operandBType, c.operandBValue];
     const previous = (plan) => ({ lc: plan.all, roles: plan.roles });
-    const CAMBER = { ...VENTUS, butterfly: false, motorLock: false };
-    const BUTTERFLY = { ...VENTUS, camberFlaps: false, motorLock: false };
+    const CAMBER = { ...NO_SPOILERS, butterfly: false, motorLock: false };
+    const BUTTERFLY = { ...NO_SPOILERS, camberFlaps: false, motorLock: false };
     // the FC after a first run, then turned into what an older wizard left: no gate, roles on -1
     const olderSetup = () => {
         const fc = empty();

@@ -41,6 +41,7 @@ describe('which slots are the wizard\'s', () => {
             [0, 'motorLock', ''], [1, 'motorLock', ''], [2, 'motorLock', ''], [3, 'motorLock', ''],
             [4, 'role', 'camberSpeed'], [5, 'role', 'camberThermal'], [6, 'role', 'camberMid'], [7, 'role', 'butterfly'],
             [8, 'helper', 'notButterfly'], [9, 'helper', 'camberSpeed'], [10, 'helper', 'camberThermal'], [11, 'helper', 'camberMid'],
+            [13, 'spoilerFailsafe', ''], [14, 'spoilerFailsafe', ''],
             [12, 'modes', 'failsafeGate'],
         ]);
     });
@@ -51,7 +52,7 @@ describe('which slots are the wizard\'s', () => {
         fc[7] = { ...fc[7], enabled: 0 };
         const o = lcOwners(result, (i) => fc[i]);
         assert.equal(o.has(7), false);
-        assert.equal(o.size, 12, 'the gate still behind the camber roles');
+        assert.equal(o.size, 14, 'the gate still behind the camber roles');
         assert.equal(lcOwners(null, () => ({ enabled: 1 })).size, 0);
         assert.equal(lcOwners({ build: {} }, () => ({ enabled: 1 })).size, 0);
     });
@@ -78,7 +79,7 @@ describe('the Modes tab\'s helpers of a butterfly range in the middle (from the 
         fc[7] = { ...fc[7], operation: 7, operandAType: 4, operandAValue: 20, operandBType: 4, operandBValue: 21 };
         const o = lcOwners(result, (i) => fc[i]);
         assert.deepEqual([o.get(20), o.get(21)], [{ kind: 'modes', role: 'butterflyLow' }, { kind: 'modes', role: 'butterflyHigh' }]);
-        assert.equal(o.size, 14);
+        assert.equal(o.size, 16);
         // released again (the role back to one comparison): no longer protected
         fc[7] = { ...fc[7], operation: 2, operandAType: 1, operandAValue: 13, operandBType: 0, operandBValue: 1666 };
         assert.equal(lcOwners(result, (i) => fc[i]).has(20), false);

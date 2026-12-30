@@ -132,7 +132,7 @@ const W = {
     otherRules: [],      // servo rules of the other mixer profile
     sbus: false,
     servoProtocol: null,
-    modeRanges: [],
+    modeRanges: null,    // used mode ranges, null = not read (loadState)
     throttleIdle: undefined,
     provisionalSaved: false,
     provisionalBoot: null, // { uptime, at } right after saving the provisional mixer (bootedSince)
@@ -923,6 +923,7 @@ function resultRows(g, plan, errors) {
         outputRow(),
         ...errors.map((p) => errorP(problemText(p) + (p.suggestions || []).map(suggestionHtml).join(''))),
         ...warnings.map((p) => warningP(problemText(p))),
+        buildLogicWarnings(g),
         nonEmpty ? warningP(t('servoWizardReplacesMixer')) : '',
         `<div class="servo-wizard-buttons">${button('build-next', t('servoWizardNext'), 'modal__button--main', errors.length > 0)}</div>`,
     ].join('');
@@ -1110,6 +1111,33 @@ function contentIdentify() {
     ${cliBlock(drivenLine, 'servoWizardCliRam')}`;
 }
 
+// Logic conditions of a build on an FC that holds `existing`, with the last run's from the store.
+// spoilerServos: servo numbers of the spoilers, undefined before they are identified
+function planLogic(lcBuild, existing, spoilerServos) {
+    const result = savedEntry()?.result;
+    return planLogicConditions(lcBuild, existing, result ? { lc: result.lc, roles: result.lcRoles } : null, W.otherRules, spoilerServos);
+}
+
+// Spoilers that do not (or may not) retract in failsafe, and conditions of the user's that override or read their channel
+function spoilerWarnings(lc, channel) {
+    const onSpoilers = lc.spoilerOverrides || [];
+    const others = (lc.overrides || []).filter((i) => !onSpoilers.includes(i));
+    return [
+        lc.spoilerShared ? warningP(t('servoWizardApplySpoilerShared', [channel])) : '',
+        onSpoilers.length ? warningP(t('servoWizardApplySpoilerOverride', [channel, onSpoilers.join(', ')])) : '',
+        others.length ? warningP(t('servoWizardApplyOverrides', [others.join(', ')])) : '',
+        lc.readers?.length ? warningP(t('servoWizardApplySpoilerReaders', [lc.readers.join(', '), channel])) : '',
+    ].join('');
+}
+
+// The same on the build page, and too few free logic conditions: a warning there, skipping an
+// element may need fewer. Nothing while the conditions are not read.
+function buildLogicWarnings(g) {
+    if (!mspHelper.logicConditionsComplete()) return '';
+    const lc = planLogic(skipElements(g, []).lcBuild, readLogicConditionsPlain());
+    return lc.problems.map((p) => warningP(problemText(p))).join('') + spoilerWarnings(lc, g.build.channels.spoiler);
+}
+
 /*
  * Logic conditions and final mixer of the run as identified, without the skipped elements
  * (their rules, channels and logic conditions are left out): { lc, lcWrites, mixer }.
@@ -1122,8 +1150,8 @@ function planFinal() {
     const result = savedEntry()?.result;
     const rg = runGen();
     const lcBackup = W.backup.logicConditions;
-    const lc = planLogicConditions(rg.lcBuild, logicBeforeRun(readLogicConditionsPlain(), W.lcTouched, lcBackup),
-        result ? { lc: result.lc, roles: result.lcRoles } : null, W.otherRules);
+    const spoilerServos = endStopServos(rg.surfaces.filter((s) => s.role === 'spoiler'), W.assignment, FIRST_SERVO);
+    const lc = planLogic(rg.lcBuild, logicBeforeRun(readLogicConditionsPlain(), W.lcTouched, lcBackup), spoilerServos);
     const planned = [...lc.conditions, ...lc.clears];
     const mixer = buildMixer(rg, W.assignment.slice(0, W.gen.servoCount), { servoConfig: { ...W.backup.servoConfig },
         previous: result?.endpoints, throws: result?.throws, rules: W.backup.servoRules, conditions: lc.ruleConditions });
@@ -1228,6 +1256,7 @@ function contentApply() {
     ${lcCount ? noteP(t('servoWizardApplyLogic', [W.lc.conditions.map((c) => c.index).sort((a, b) => a - b).join(', ')])) : ''}
     ${cleared.length ? noteP(t('servoWizardApplyLogicCleared', [cleared.join(', ')])) : ''}
     ${W.lc?.ungated?.length ? warningP(t('servoWizardApplyLogicNoFailsafe', [W.lc.ungated.join(', ')])) : ''}
+    ${W.lc ? spoilerWarnings(W.lc, W.gen.build.channels.spoiler) : ''}
     ${W.motorSlots > 0 ? noteP(t('servoWizardApplyMotors', [motorPlanFor(W.build).rules.length])) : ''}
     ${twinWarning()}
     ${noteP(t('servoWizardApplyNote') + (runGen().lcBuild.butterfly ? ` ${t('servoWizardApplyNoteButterfly')}` : ''))}
@@ -1664,6 +1693,9 @@ async function guarded(fn) {
 }
 
 async function loadState() {
+    // unknown until read: a read that fails on the way leaves nothing of the load before
+    W.modeRanges = null;
+    W.otherRules = [];
     await mspCall(MSPCodes.MSP2_INAV_MIXER);
     // PWM_OUTPUT_ENABLE (preflight): unknown if the FC does not answer
     try {
@@ -1714,7 +1746,7 @@ async function loadState() {
                 name: FC.AUX_CONFIG[FC.AUX_CONFIG_IDS.indexOf(m.id)] || `#${m.id}`,
             }));
     } catch (e) {
-        W.modeRanges = [];
+        // stay unknown (null), not "none": the build page says so
     }
 }
 

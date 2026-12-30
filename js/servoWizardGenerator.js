@@ -520,7 +520,7 @@ function channelProblems(b, modeRanges) {
     // Option channels that also switch a mode. A gear switch on the ARM channel
     // would arm the motor: error. Any other mode: warning, it may be intended (e.g. FLAPERON).
     const modeSeen = {};
-    modeRanges.forEach((m) => {
+    (modeRanges || []).forEach((m) => {
         const list = used[m.channel];
         const key = `${m.channel}/${m.permanentId}`;
         if (!list || modeSeen[key]) return;
@@ -529,6 +529,9 @@ function channelProblems(b, modeRanges) {
         problems.push({ code: arms ? 'CHANNEL_ARMS' : 'CHANNEL_USED_BY_MODE', severity: arms ? 'error' : 'warning',
             channel: m.channel, mode: m.name, functions: list });
     });
+    // not read is not "none": which modes these channels switch is then unknown
+    const functions = Object.values(used).flat();
+    if (modeRanges === null && functions.length) problems.push({ code: 'MODE_RANGES_UNKNOWN', severity: 'error', functions });
     return problems;
 }
 
@@ -556,7 +559,7 @@ function outputBudget(servoCount, servoOutputs, sbus) {
  * opts.servoOutputs: PWM outputs available for servos (from MSP2_INAV_OUTPUT_MAPPING),
  *                    undefined = not known yet, no output check
  * opts.sbus:         SBUS servo output allowed (servo_protocol SBUS_PWM)
- * opts.modeRanges:   used mode ranges [{ channel (RC channel 5..), permanentId, name }]
+ * opts.modeRanges:   used mode ranges [{ channel (RC channel 5..), permanentId, name }], null = could not be read
  * opts.throttleIdle: setting throttle_idle in percent, undefined = not known
  * Returns { build, surfaces, servoCount, ruleCount, outputs, problems, ok }.
  * problems: [{ code, severity: 'error'|'warning', ...details }]
@@ -565,7 +568,7 @@ function generate(build, opts = {}) {
     const { build: b, surfaces } = buildSurfaces(build);
     const servoCount = surfaces.length;
     const ruleCount = surfaces.reduce((n, s) => n + s.rules.length, 0);
-    const problems = channelProblems(b, opts.modeRanges || []);
+    const problems = channelProblems(b, opts.modeRanges);
 
     if (servoCount > SW_LIMITS.MAX_SERVOS) {
         problems.push({ code: 'TOO_MANY_SERVOS', severity: 'error', count: servoCount, limit: SW_LIMITS.MAX_SERVOS });
@@ -1083,8 +1086,8 @@ function buildMixer(generated, assignment, opts = {}) {
  *   skipped:     the skipped ids that are surfaces of the build, in build order
  *   functions:   RC channel functions still needed (radioChannelPlan: keys of build.channels
  *                and free<n>); a channel only a skipped element read is left out
- *   lcBuild:     the build for planLogicConditions: camber, butterfly, camber middle and motor
- *                lock only while a remaining element needs them
+ *   lcBuild:     the build for planLogicConditions: camber, butterfly, camber middle, motor
+ *                lock and spoilers only while a remaining element needs them
  *   primaryMissing: skipped primary control surfaces (the model cannot be controlled without)
  */
 const PRIMARY_ROLES = ['aileron', 'elevator', 'rudder', 'elevon', 'vtail'];
@@ -1109,9 +1112,16 @@ function skipElements(generated, skipped) {
     };
     const functions = [...Object.keys(b.channels).filter((k) => needs[k] !== false),
         ...b.free.map((f, i) => `free${i + 1}`).filter(has)];
+    // Does the spoiler channel also switch a mode (or may it) or move something else that is left?
+    // Butterfly and camber do not count: in failsafe they are off and neutral, whatever the channel says.
+    const moves = (f) => functions.includes(f) && !['spoiler', 'butterfly', 'camber'].includes(f);
+    const spoilerShared = generated.problems.some((p) => p.functions?.includes('spoiler')
+        && (['CHANNEL_USED_BY_MODE', 'CHANNEL_ARMS', 'MODE_RANGES_UNKNOWN'].includes(p.code)
+            || (p.code === 'CHANNEL_SHARED' && p.functions.some(moves))));
     const lcBuild = { ...b, camberFlaps: b.camberFlaps && camber, flaperons: b.flaperons && camber,
         butterfly: b.butterfly && needs.butterfly, fullSpanAilerons: b.fullSpanAilerons && whens.has('camberMid'),
-        snapFlaps: b.snapFlaps && whens.has('camberMid'), motorLock: b.motorLock && needs.mast };
+        snapFlaps: b.snapFlaps && whens.has('camberMid'), motorLock: b.motorLock && needs.mast,
+        spoilers: needs.spoiler ? b.spoilers : SPOILER.NONE, spoilerShared };
     return { ...generated, surfaces, ruleCount: surfaces.reduce((n, s) => n + s.rules.length, 0), skipped: left.map((s) => s.id),
         functions, lcBuild, primaryMissing: left.filter((s) => PRIMARY_ROLES.includes(s.role)).map((s) => s.id) };
 }
@@ -1140,6 +1150,7 @@ function gimbalAxisChoices(surfaces, assignment, pos, skipped = []) {
 
 // Logic condition operations and operand types, src/main/programming/logic_condition.h:34-81, :100-108
 const LC = {
+    OP_EQUAL: 1,
     OP_GREATER_THAN: 2,
     OP_LOWER_THAN: 3,
     OP_LOW: 4,                  // operand A < 1333 (logic_condition.c:130-132)
@@ -1149,6 +1160,7 @@ const LC = {
     OP_NOR: 11,
     OP_NOT: 12,
     OP_OVERRIDE_THROTTLE: 29,
+    OP_OVERRIDE_RC_CHANNEL: 38, // channel A (1-based) reads as B us while it is on (logic_condition.c:438-443, rx.c:685-692)
     OP_DELAY: 48,
     OPERAND_VALUE: 0,
     OPERAND_RC_CHANNEL: 1,      // 1-based channel number, logic_condition.c:1117-1121
@@ -1163,8 +1175,11 @@ function isFreeLogicCondition(c) {
     return !c.enabled && !c.operation && !c.operandAValue && !c.operandBValue;
 }
 
+// Both operands of condition c as [type, value]
+const operandsOf = (c) => [[c.operandAType, c.operandAValue], [c.operandBType, c.operandBValue]];
+
 // The slots condition c refers to: its activator and its LC operands
-const lcLinks = (c) => [c.activatorId, ...[[c.operandAType, c.operandAValue], [c.operandBType, c.operandBValue]]
+const lcLinks = (c) => [c.activatorId, ...operandsOf(c)
     .filter(([type]) => type === LC.OPERAND_LC).map(([, value]) => value)].filter((i) => Number.isInteger(i) && i >= 0);
 
 // Slots something refers to: an enabled condition or a servo rule (its condition). Not free even
@@ -1212,14 +1227,24 @@ function linkedLogicConditions(conditions, rules = []) {
  * the roles). It is not stored: the roles' activator names it; it is
  * never cleared (what else reads it is not known).
  *
+ * Spoilers go in during RC failsafe, else pulled ones would stay out:
+ *   A: FLIGHT IS_FAILSAFE EQUAL 1
+ *   B: OVERRIDE RC CHANNEL(spoiler channel, 1000), active on A
+ * The channel then reads as with the lever at "retracted", so the servos go to that endpoint,
+ * whatever their direction, endpoints and rule weights; the spoiler rules stay as they are and no
+ * rule is needed. Only while the channel does nothing else (planSpoilerSlots): the override would
+ * move that too. The gate cannot switch B (it is 0 in failsafe). retract: write the two;
+ * spoilerSlots: [A, B] already on the FC; B then keeps its value, else both get slots after the
+ * gate, by the same rule.
+ *
  * fixed: role -> index of a role condition kept from the last run (planLogicConditions): not
  * taken anew; its content stays as on the FC (it may have been changed since), written only to
  * get the gate (activator -1). A kept role on another activator (the user's) stays as it is.
  * Returns { conditions: [{ index, ...fields, role? }], roles: { camberSpeed?, camberThermal?,
  * camberMid?, butterfly? }, ruleConditions: { camberSpeed?, camberThermal?, camberMid?,
  * butterfly? } (the condition of the rules of each role, helpers where butterfly comes first),
- * keep: [index] (fixed roles, not to write), ungated: [index] (kept roles on the user's
- * activator, not off in failsafe), problems }.
+ * keep: [index] (fixed roles and spoiler conditions already there, not to write), ungated: [index]
+ * (kept roles on the user's activator, not off in failsafe), problems }.
  */
 const CAMBER_SPEED_US = 1666;
 const CAMBER_THERMAL_US = 1333;
@@ -1262,7 +1287,28 @@ const ROLE_CONDITION = {
     butterfly: (b) => [LC.OP_GREATER_THAN, operand.channel(b.channels.butterfly), operand.value(BUTTERFLY_ON_US)],
 };
 
-function wizardLogicConditions(build, existing, fixed = {}, linked = linkedLogicConditions(existing), { prevGate, referred = linked } = {}) {
+const SPOILER_RETRACTED_US = 1000;
+
+// Condition A of the spoilers, 1 during the failsafe
+const SPOILER_FAILSAFE = Object.freeze({ enabled: 1, activatorId: -1, operation: LC.OP_EQUAL, operandAType: LC.OPERAND_FLIGHT,
+    operandAValue: LC.FLIGHT_IS_FAILSAFE, operandBType: LC.OPERAND_VALUE, operandBValue: 1, flags: 0 });
+const isSpoilerFailsafe = (c) => sameLogicCondition(c, SPOILER_FAILSAFE) && !c.flags;
+// c is A or B, as the wizard stores them
+const isSpoilerCondition = (c) => isSpoilerFailsafe(c) || c.operation === LC.OP_OVERRIDE_RC_CHANNEL;
+
+// Is c an override of that channel, switched on or not?
+const overridesChannel = (c, channel) => c.operation === LC.OP_OVERRIDE_RC_CHANNEL && c.operandAType === LC.OPERAND_VALUE && c.operandAValue === channel;
+
+// Does slot i retract the spoilers on that channel in failsafe? The value on the retracted side
+// is free (the pilot may have set another one).
+function retractsSpoilers(conditions, i, channel) {
+    const c = conditions[i];
+    return !!c && !!c.enabled && !c.flags && overridesChannel(c, channel)
+        && c.operandBType === LC.OPERAND_VALUE && c.operandBValue < 1500 && isSpoilerFailsafe(conditions[c.activatorId]);
+}
+
+function wizardLogicConditions(build, existing, fixed = {}, linked = linkedLogicConditions(existing),
+    { prevGate, referred = linked, retract = false, spoilerSlots } = {}) {
     const b = normalizeBuild(build);
     const camber = hasCamberSwitch(b);
     // full span / snap rules carry when 'camberMid' whenever there is a camber switch
@@ -1283,12 +1329,18 @@ function wizardLogicConditions(build, existing, fixed = {}, linked = linkedLogic
     const reserved = new Set([...Object.values(fixed), ...linked]);
     const free = [];
     existing.forEach((c, i) => { if (free.length < needed && !reserved.has(i) && isFreeLogicCondition(c)) free.push(i); });
-    // a new gate after those, never in a slot anything refers to (it is true outside failsafe)
-    const gate = newGate ? existing.findIndex((c, i) => !reserved.has(i) && !referred.has(i) && !free.includes(i) && isFreeLogicCondition(c)) : prevGate;
-    if (free.length < needed || gate === -1) {
-        const problem = { code: 'NO_FREE_LOGIC_CONDITIONS', severity: 'error', needed: needed + (newGate ? 1 : 0), free: free.length + (gate >= 0 ? 1 : 0) };
+    // a new gate and the spoilers' two after those, never in a slot anything refers to (the gate
+    // is true outside failsafe)
+    const extraNeeded = (newGate ? 1 : 0) + (retract && !spoilerSlots ? 2 : 0);
+    const extra = [];
+    existing.forEach((c, i) => {
+        if (extra.length < extraNeeded && !reserved.has(i) && !referred.has(i) && !free.includes(i) && isFreeLogicCondition(c)) extra.push(i);
+    });
+    if (free.length < needed || extra.length < extraNeeded) {
+        const problem = { code: 'NO_FREE_LOGIC_CONDITIONS', severity: 'error', needed: needed + extraNeeded, free: free.length + extra.length };
         return { conditions: [], roles: {}, ruleConditions: {}, keep: [], problems: [problem] };
     }
+    const gate = newGate ? extra.shift() : prevGate;
     const conditions = b.motorLock ? motorLockConditions(free.splice(0, MOTOR_LOCK.COUNT), b.channels.mast) : [];
     const roles = {};
     wantRoles.forEach((role) => { roles[role] = fixed[role] !== undefined ? fixed[role] : free.shift(); });
@@ -1309,6 +1361,14 @@ function wizardLogicConditions(build, existing, fixed = {}, linked = linkedLogic
     if (!mid) delete ruleConditions.camberMid;
     if (newGate) conditions.unshift({ index: gate, ...FAILSAFE_GATE });
     const keep = keepRoles.filter((r) => !toGate.includes(r)).map((r) => roles[r]);
+    if (retract) {
+        const [a, i] = spoilerSlots || extra;
+        const retracted = spoilerSlots ? existing[i].operandBValue : SPOILER_RETRACTED_US;
+        const pair = [{ index: a, ...SPOILER_FAILSAFE },
+            logicCondition(i, a, LC.OP_OVERRIDE_RC_CHANNEL, operand.value(b.channels.spoiler), operand.value(retracted))];
+        conditions.push(...pair);
+        keep.push(...pair.filter((c) => sameLogicCondition(existing[c.index], c)).map((c) => c.index));
+    }
     return { conditions, roles, ruleConditions, keep, ungated, problems: [] };
 }
 
@@ -1369,22 +1429,35 @@ function logicRoleMatches(role, c, roles) {
  * needed (roles the build dropped included) are free for the new conditions, and cleared when
  * none of them takes the slot. If one slot no longer matches, the whole set counts as
  * foreign: new slots, nothing cleared, so slots the user changed since are never touched.
+ * The spoilers' two are looked at apart from that set (planSpoilerSlots).
  * Returns { conditions (to write), all (every condition of the wizard now, for the store),
- * roles, ruleConditions, clears, problems }; clears are EMPTY conditions with an index.
+ * roles, ruleConditions, clears, ungated, spoilerShared (planSpoilerSlots), overrides, spoilerOverrides,
+ * readers, problems };
+ * clears are EMPTY conditions with an index. For the page to tell, never touched: overrides, those
+ * of a channel of the build that are not the wizard's (the user's, or left from a run the store
+ * does not know any more; switched off ones only on the spoiler channel, where they keep the
+ * wizard from writing its own); spoilerOverrides, those of them that keep the spoilers from
+ * retracting in failsafe (instead of the wizard's own override, or run after it); readers, the
+ * conditions that see the spoiler channel retracted in failsafe: the user's, and role conditions on his activator (not off or neutral then).
+ * build: with spoilerShared from skipElements().lcBuild.
  * otherRules: servo rules of the other mixer profile, which stay. Empty slots they or a condition
  * refer to are not taken, except the wizard's own previous slots: what refers to those finds its
- * condition there again.
+ * condition there again. spoilerServos: servo numbers of the spoilers, undefined = not known yet.
  */
-function planLogicConditions(build, existing, previous, otherRules = []) {
+function planLogicConditions(build, existing, previous, otherRules = [], spoilerServos = undefined) {
     const prev = Array.isArray(previous) ? { lc: previous, roles: {} } : (previous || { lc: [], roles: {} });
-    const prevLc = prev.lc || [];
     const prevRoles = prev.roles || {};
+    const roleSlots = new Set(Object.values(prevRoles));
+    const isSpoilers = (p) => !roleSlots.has(p.index) && isSpoilerCondition(p);
+    const prevLc = (prev.lc || []).filter((p) => !isSpoilers(p));
+    const b = normalizeBuild(build);
+    const spoilers = planSpoilerSlots(b, existing, (prev.lc || []).filter(isSpoilers), otherRules, spoilerServos);
     const roleAt = new Map(Object.entries(prevRoles).map(([role, i]) => [i, role]));
     const prevValid = prevLc.length > 0 && roleAt.size === Object.keys(prevRoles).length
         && Object.entries(prevRoles).every(([role, i]) => logicRoleMatches(role, existing[i], prevRoles))
         && prevLc.every((p) => roleAt.has(p.index) || sameLogicCondition(existing[p.index], p));
     // roles the build still wants keep their slot and content; every other previous slot is free
-    const want = new Set(wantedLogicRoles(normalizeBuild(build)));
+    const want = new Set(wantedLogicRoles(b));
     const fixed = {};
     Object.entries(prevRoles).forEach(([role, i]) => { if (want.has(role)) fixed[role] = i; });
     const keptSlots = new Set(Object.values(fixed));
@@ -1393,22 +1466,71 @@ function planLogicConditions(build, existing, previous, otherRules = []) {
         prevLc.forEach((p) => { if (!keptSlots.has(p.index)) ex[p.index] = { ...EMPTY_LOGIC_CONDITION }; });
         roleAt.forEach((role, i) => { if (!keptSlots.has(i)) ex[i] = { ...EMPTY_LOGIC_CONDITION }; });
     }
+    spoilers.freed.forEach((i) => { ex[i] = { ...EMPTY_LOGIC_CONDITION }; });
     const prevSlots = new Set([...prevLc.map((p) => p.index), ...roleAt.keys()]);
     const referred = linkedLogicConditions(ex, otherRules);
     const linked = new Set(referred);
     if (prevValid) prevSlots.forEach((i) => linked.delete(i));
     const prevGate = prevValid ? [...roleAt.keys()].map((i) => existing[i].activatorId).find((a) => isFailsafeGate(existing[a])) : undefined;
-    const r = wizardLogicConditions(build, ex, prevValid ? fixed : {}, linked, { prevGate, referred });
+    const r = wizardLogicConditions(build, ex, prevValid ? fixed : {}, linked, { prevGate, referred, retract: spoilers.retract, spoilerSlots: spoilers.slots });
     if (r.problems.length) return { conditions: [], all: [], roles: {}, ruleConditions: {}, clears: [], problems: r.problems };
     const used = new Set(r.conditions.map((c) => c.index));
     // a previous slot is cleared only when no condition of this run takes it
-    const clears = prevValid
-        ? [...prevSlots].filter((i) => !used.has(i)).sort((a, b) => a - b).map((i) => ({ index: i, ...EMPTY_LOGIC_CONDITION }))
-        : [];
+    const clears = [...(prevValid ? prevSlots : []), ...spoilers.freed].filter((i) => !used.has(i)).sort((a, b) => a - b)
+        .map((i) => ({ index: i, ...EMPTY_LOGIC_CONDITION }));
     // kept role conditions come as the FC has them (channel and thresholds may have been changed since)
     const keep = new Set(r.keep);
+    // what is left on the FC beside the wizard's; the two conditions of a butterfly range
+    // are off in failsafe with the role
+    const wizards = r.conditions.filter((c) => !r.ungated.includes(c.index));
+    const range = wizards.filter((c) => c.role === 'butterfly').flatMap(lcLinks);
+    const mine = new Set([...wizards.map((c) => c.index), ...range]);
+    const others = (test) => ex.flatMap((c, i) => (!mine.has(i) && test(c) ? [i] : []));
+    const { spoiler } = b.channels;
+    const channels = [...Object.values(b.channels), ...b.free.map((f) => f.channel)];
+    const overrides = others((c) => (c.enabled && channels.some((ch) => overridesChannel(c, ch))) || overridesChannel(c, spoiler));
+    // conditions run in index order and the last override wins (logic_condition.c:438-443, :1187-1189)
+    const wizardsOverride = r.conditions.find((c) => overridesChannel(c, spoiler))?.index;
+    const spoilerOverrides = b.spoilers === SPOILER.NONE || spoilers.shared ? [] : overrides.filter((i) => overridesChannel(ex[i], spoiler)
+        && (wizardsOverride === undefined || (ex[i].enabled && i > wizardsOverride)));
+    const readers = others((c) => spoilers.retract && c.enabled && operandsOf(c).some(([type, v]) => type === LC.OPERAND_RC_CHANNEL && v === spoiler));
+    // stored: every condition but the gate
     return { conditions: r.conditions.filter((c) => !keep.has(c.index)), all: r.conditions.filter((c) => !isFailsafeGate(c)),
-        roles: r.roles, ruleConditions: r.ruleConditions, clears, ungated: r.ungated, problems: [] };
+        roles: r.roles, ruleConditions: r.ruleConditions, clears, ungated: r.ungated, spoilerShared: spoilers.shared, overrides, spoilerOverrides, readers, problems: [] };
+}
+
+// Does the other mixer profile (its rules) use the channel for anything but the spoilers? A copy of
+// this profile moves the same servos with it, retracted at the same end (positive rate).
+const usedInOtherProfile = (channel, rules, spoilerServos) => rules.some((r) => r.rate && inputRcChannel(r.input) === channel
+    && !(spoilerServos.includes(r.target) && r.rate > 0));
+
+/*
+ * The spoilers' two conditions for this run. stored: those of the last run.
+ * Returns { retract: the wizard has the two on the FC, slots: [A, B] to use again (undefined: new
+ * ones), freed: the last run's slots no longer needed, shared: the channel does something else
+ * too, so the spoilers do not retract }.
+ * Used again: the last run's while still in their form (the retracted value may differ), also
+ * when the channel moved; else a pair on the FC that retracts this channel already, so there is
+ * never a second one. Any other override of this channel (the last run's B changed by the user,
+ * switched off or not) is the user's: left alone, and no pair is written beside it.
+ * A is freed only while nothing but B refers to it, switched off conditions included.
+ */
+function planSpoilerSlots(b, existing, stored, otherRules, spoilerServos) {
+    const channel = b.channels.spoiler;
+    const wanted = b.spoilers !== SPOILER.NONE;
+    const shared = wanted && (!!b.spoilerShared || (!!spoilerServos && usedInOtherProfile(channel, otherRules, spoilerServos)));
+    const a = stored.find(isSpoilerFailsafe);
+    const o = stored.find((p) => p.operation === LC.OP_OVERRIDE_RC_CHANNEL);
+    const ours = !!a && !!o && retractsSpoilers(existing, o.index, o.operandAValue) && existing[o.index].activatorId === a.index;
+    const loose = !!a && isSpoilerFailsafe(existing[a.index]) && !otherRules.some((r) => r.rate && r.condition === a.index)
+        && !existing.some((c, i) => !(ours && i === o.index) && lcLinks(c).includes(a.index));
+    const freed = [...(loose ? [a.index] : []), ...(ours ? [o.index] : [])];
+    const found = ours ? o.index : existing.findIndex((c, i) => retractsSpoilers(existing, i, channel));
+    const there = found >= 0 && existing[found].operandAValue === channel;
+    if (!wanted || shared || (!there && existing.some((c) => overridesChannel(c, channel)))) return { retract: false, freed, shared };
+    if (found < 0) return { retract: true, freed, shared };
+    const slots = [existing[found].activatorId, found];
+    return { retract: true, slots, freed: freed.filter((i) => !slots.includes(i)), shared };
 }
 
 /*
@@ -1455,7 +1577,7 @@ function rcChannelsInRules(rules, logicConditions) {
         const c = logicConditions && index >= 0 ? logicConditions[index] : null;
         if (!c || !c.enabled || seen.has(index)) return;
         seen.add(index);
-        for (const [type, value] of [[c.operandAType, c.operandAValue], [c.operandBType, c.operandBValue]]) {
+        for (const [type, value] of operandsOf(c)) {
             if (type === LC.OPERAND_RC_CHANNEL && value >= 5) channels.add(value);
             if (type === LC.OPERAND_LC) fromCondition(value);
         }
@@ -1566,6 +1688,7 @@ export {
     AUTO_CHANNEL_START,
     wizardLogicConditions,
     planLogicConditions,
+    isSpoilerCondition,
     lcLinks,
     logicRoleMatches,
     sameLogicCondition,
