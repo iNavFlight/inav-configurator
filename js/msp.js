@@ -166,15 +166,16 @@ var MSP = {
         return WRITE_CODES.has(code) ? this.parseFailures.values().next().value : false;
     },
 
-    // Reports and refuses a write built from an unreadable response.
-    refuseBlockedWrite(code) {
-        const blockedBy = this.blockedWriteSource(code);
+    // Reports and refuses a write built from an unreadable response, and a save of mixer rules
+    // that are written in part (blockedBy null).
+    refuseBlockedWrite(code, ownSave) {
+        const blockedBy = mspQueue.refusesSave({ code, ownSave }) ? null : this.blockedWriteSource(code);
         if (blockedBy === false) {
             return false;
         }
 
-        console.error('Refusing MSP write ' + this.getCodeName(code) + ': its source ' +
-            this.getCodeName(blockedBy) + ' could not be parsed this session');
+        console.error('Refusing MSP write ' + this.getCodeName(code) + ': ' + (blockedBy === null ? 'mixer rules written in part' :
+            'its source ' + this.getCodeName(blockedBy) + ' could not be parsed this session'));
 
         // A silent refusal would be worse - the user would believe it was saved.
         if (this.onConfigWriteBlocked) {
@@ -401,10 +402,11 @@ var MSP = {
         }
     },
 
-    send_message(code, data, callback_sent, callback_msp, protocolVersion) {
+    // ownSave: this save belongs to the write that holds back all others (js/serial_queue.js)
+    send_message(code, data, callback_sent, callback_msp, protocolVersion, ownSave) {
         // No callback on a refusal: save chains ignore its argument, so calling it
         // would run the EEPROM write and reboot as if the settings had been stored.
-        if (this.refuseBlockedWrite(code)) {
+        if (this.refuseBlockedWrite(code, ownSave)) {
             return false;
         }
 
@@ -471,6 +473,7 @@ var MSP = {
         message.messageBody = buffer;
         message.onFinish = callback_msp;
         message.onSend = callback_sent;
+        message.ownSave = ownSave;
 
         /*
          * In case of MSP_REBOOT special procedure is required
@@ -523,7 +526,7 @@ var MSP = {
         }
         return crc;
     },
-    promise(code, data, protocolVersion) {
+    promise(code, data, protocolVersion, ownSave) {
         var self = this;
         return new Promise(function(resolve, reject) {
             // A refused write fires no callback; reject so the caller cannot
@@ -531,8 +534,8 @@ var MSP = {
             // run the save chain as if the settings had been stored).
             if (!self.send_message(code, data, false, function(data) {
                 resolve(data);
-            }, protocolVersion)) {
-                reject(new Error('Refusing MSP write ' + self.getCodeName(code) + ': blocked by an unreadable response'));
+            }, protocolVersion, ownSave)) {
+                reject(new Error('Refusing MSP write ' + self.getCodeName(code)));
             }
         });
     },

@@ -91,7 +91,7 @@ var mspHelper = (function () {
                 return;
             }
             lastWriteBlockedNotice = now;
-            GUI.log(i18n.getMessage('mspWriteBlockedAfterParseFailure', [MSP.getCodeName(sourceCode)]));
+            GUI.log(sourceCode === null ? i18n.getMessage('mspSaveHeld') : i18n.getMessage('mspWriteBlockedAfterParseFailure', [MSP.getCodeName(sourceCode)]));
         };
     }
 

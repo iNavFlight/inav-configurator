@@ -6640,6 +6640,9 @@
     "mspWriteBlockedAfterParseFailure": {
         "message": "<span style=\"color: red\">Not saved.</span> These settings come from the flight controller's $1 response, which could not be read this session, so writing them back is refused. Reconnect to try again."
     },
+    "mspSaveHeld": {
+        "message": "<span style=\"color: red\">Not possible now, nothing saved.</span> The flight controller has only a part of the new settings, and nothing can save until all of them are written. If this message comes again, take USB and battery off the flight controller, plug it in again and click Connect."
+    },
     "motor_direction_inverted": {
         "message": "Normal motor direction / Props-in configuration"
     },
@@ -8237,7 +8240,7 @@
         "message": "Throws not saved: the previous neutral points, endpoints and positions were written back (RAM)."
     },
     "servoDeflectionsRestoreFailed": {
-        "message": "Writing back the previous neutral points, endpoints and positions failed ($1): the flight controller may hold partly written values in RAM. Do not save; reconnect or power-cycle it."
+        "message": "Writing back the previous neutral points, endpoints and positions failed ($1): the flight controller may have only a part of them. Save nothing in any tab, take USB and battery off the flight controller, then connect again."
     },
     "servoWizardHeldNoSave": {
         "message": "Not saved: a servo is still held or MANUAL is still set on the flight controller. Release it (or reconnect) and save again."
@@ -9155,7 +9158,7 @@
         "message": "Servo wizard left: mixer, servo settings and logic conditions are back as before the run (RAM)."
     },
     "servoWizardCloseRestoreFailed": {
-        "message": "Servo wizard left, but the restore failed. Save nothing in any tab, and do not fly. Open the wizard again and use \"Abort and restore\", or power cycle the flight controller. Reason: $1"
+        "message": "Servo wizard left, but the restore failed. Save nothing in any tab, and do not fly. Disarm the flight controller, open the wizard again and use \"Abort and restore\". Taking the power off is only enough if it was not armed meanwhile: when you disarm, it can save by itself. Reason: $1"
     },
     "servoWizardLogicRestored": {
         "message": "Servo wizard: logic conditions $1 of the interrupted run restored (RAM)."

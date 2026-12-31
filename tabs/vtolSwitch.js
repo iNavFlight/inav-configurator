@@ -14,6 +14,7 @@ import MSPCodes from './../js/msp/MSPCodes';
 import FC from './../js/fc';
 import GUI from './../js/gui';
 import i18n from './../js/localization';
+import { mustWaitForSaves } from './../js/heldSaves';
 import { mixer } from './../js/model';
 import { SW_LIMITS } from './../js/servoWizardGenerator.js';
 import { VTOL_BOX, VTOL_SWITCH_DEFAULTS, vtolModeRanges, isUsedRange, changesProfile, sameRange, sameSwitch, readVtolSwitch, applyVtolSwitch, differs } from './../js/vtolSwitch.js';
@@ -89,6 +90,7 @@ const vtolSwitchIo = {
     writeConditions: (list) => writeLogicConditionSlots(list),
     readRanges,
     writeRanges: async (ranges) => {
+        if (!FC.MODE_RANGES.length) await readRanges(); // right after connecting (vtolReorderRecovery) no tab has read them
         if (ranges.length > FC.MODE_RANGES.length) throw new Error(i18n.getMessage('auxiliaryVtolTooManyRanges', [FC.MODE_RANGES.length]));
         const all = padded(ranges, FC.MODE_RANGES.length);
         FC.MODE_RANGES = all;
@@ -196,6 +198,7 @@ async function write(wanted, others) {
 async function save(others, ...given) {
     const wanted = given.length ? given[0] : wantedSwitch();
     if (wanted && !(wanted.channel >= SW_LIMITS.RC_CHANNEL_MIN)) return i18n.getMessage('auxiliaryVtolProblem_NO_CHANNEL');
+    if (mustWaitForSaves()) return i18n.getMessage('auxiliaryVtolNotSaved');
     saving = true;
     GUI.connect_lock = true; // no tab change, no disconnect
     try {

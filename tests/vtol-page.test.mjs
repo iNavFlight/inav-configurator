@@ -1,15 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { cut, cutLoose, read } from './helpers/cut.mjs';
 import { ServoHolder } from '../js/servoDeflections.js';
 import { leavePlan } from '../js/servoWizardUi.js';
 import interval from '../js/intervals.js';
+import MSPCodes from '../js/msp/MSPCodes.js';
 import { stepStates, directionsFor, profileLines } from '../js/servoWizardUi.js';
 import { EMPTY_LOGIC_CONDITION, isTailsitter, startBuild } from '../js/servoWizardGenerator.js';
 import { ControlPose, isProvisionalMixer, resumePlan, sameConfig, usedRules } from '../js/servoWizardSession.js';
 import { helperChannel, planVtolSwitch, readVtolSwitch, transitionTimer, shortestTimer, VTOL_SWITCH_DEFAULTS } from '../js/vtolSwitch.js';
 import { fixedWingKind } from '../js/fixedWingTuning.js';
-import { latestSwitch, hadAutotransition, hasTransitionMotor, fitTransition, FULL_POWER, TRANSITION_RAMP, TRANSITION_TIMER_SETTING } from '../js/vtolWrite.js';
+import { latestSwitch, hadAutotransition, hasTransitionMotor, fitTransition, mixerIo, FULL_POWER, TRANSITION_RAMP, TRANSITION_TIMER_SETTING } from '../js/vtolWrite.js';
 import { LAYOUTS, TILT } from '../js/vtolMixer.js';
 import { isTiltOrdered, tiltConfig, tiltStart } from '../js/vtolBuild.js';
 
@@ -481,14 +483,46 @@ test('armed: Next writes nothing and leaves the running session alone', async ()
 
 test('a save of both profiles the FC would refuse while armed is an error, not done', async () => {
     const fc = { armed: true, saves: 0 };
-    const vtolSwitchIo = { isArmed: async () => fc.armed, readProfiles: async () => {}, save: async () => { fc.saves++; } };
-    const vtolTask = cutLoose(page, 'function vtolTask(fn) {', { t, vtolSwitchIo, fcIo: {}, manualMode: { without: (fn) => fn() },
-        withPollPaused: (fn) => fn(), mixerIo: () => ({}), writeMotorRule: null });
+    const vtolSwitchIo = { isArmed: async () => fc.armed, readProfiles: async () => {}, setSetting: async (name) => { sent.push(name); } };
+    let released = 0;
+    const sent = [];
+    const vtolTask = cutLoose(page, 'function vtolTask(fn) {', { t, vtolSwitchIo, fcIo: {}, manualMode: { without: (fn) => fn() }, MSPCodes, holdSaves: () => { sent.push('hold'); }, releaseSaves: () => { released++; },
+        mspCall: async (code, data, ownSave) => { sent.push([code, ownSave]); fc.saves += code === MSPCodes.MSP_EEPROM_WRITE; return {}; }, withPollPaused: (fn) => fn(), mixerIo, writeMotorRule: null });
     await assert.rejects(vtolTask((io) => io.save()), /servoWizardArmed/);
     assert.equal(fc.saves, 0);
     fc.armed = false;
+    assert.equal(released, 0);
     await vtolTask((io) => io.save());
-    assert.equal(fc.saves, 1);
+    assert.deepEqual([fc.saves, released], [1, 1]);
+    // its own profile changes save too: they pass while all other saves are held back (js/serial_queue.js)
+    sent.length = 0;
+    await vtolTask(async (io) => { await io.selectProfile(1); await io.selectControlProfile(1); });
+    assert.deepEqual(sent, [[MSPCodes.MSP2_INAV_SELECT_MIXER_PROFILE, true], [MSPCodes.MSP_SELECT_SETTING, true]]);
+    // the new platform type with the old motor rules must not be saved either
+    sent.length = 0;
+    await vtolTask((io) => io.setSetting('platform_type', 1));
+    assert.deepEqual(sent, ['hold', 'platform_type']);
+    // given back to the others only once everything is written or as before
+    released = 0;
+    for (const [e, times] of [[{ restoreFailed: true }, 0], [{}, 0], [{ restored: true }, 1]]) {
+        await assert.rejects(vtolTask(async () => { throw Object.assign(new Error('x'), e); }));
+        assert.equal(released, times, JSON.stringify(e));
+    }
+});
+
+// The test above hands releaseSaves() in, so it does not see a missing import
+test('whoever uses js/heldSaves.js imports what it uses', () => {
+    const files = ['js', 'tabs'].flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url)).filter((name) => name.endsWith('.js') && name !== 'heldSaves.js').map((name) => `${dir}/${name}`));
+    let uses = 0;
+    for (const file of files) {
+        const source = read(file).replace(/\/\/.*$/gm, '');
+        const imported = /^import \{([^}]*)\} from '[^']*\/heldSaves';$/m.exec(source)?.[1] ?? '';
+        for (const [name] of source.matchAll(/\b(holdSaves|releaseSaves|mustWaitForSaves|checkHeldSaves)(?=\()/g)) {
+            uses++;
+            assert.match(imported, new RegExp(`\\b${name}\\b`), `${file} imports ${name}`);
+        }
+    }
+    assert.ok(uses > 5);
 });
 
 test('"Identify again" while armed: refused before a servo is written, the page and its pose stay', async () => {
@@ -512,8 +546,8 @@ test('a task that switches profiles: no status poll from its start to its last r
     const withPollPaused = cut(wizard, 'async function withPollPaused(fn) {', { W, interval, pollRun: { fired: -1, at: 0 } });
     // the status read as the page does it (fcIo.isArmed)
     const status = (what) => () => withPollPaused(see(what));
-    const vtolTask = cutLoose(page, 'function vtolTask(fn) {', { t, withPollPaused, fcIo: {}, manualMode: { without: (fn) => fn() }, mixerIo: () => ({}), writeMotorRule: null,
-        vtolSwitchIo: { isArmed: status('armed'), readProfiles: status('profiles'), save: see('save'), selectProfile: see('select') } });
+    const vtolTask = cutLoose(page, 'function vtolTask(fn) {', { t, withPollPaused, fcIo: {}, manualMode: { without: (fn) => fn() }, mixerIo: () => ({}), writeMotorRule: null, MSPCodes, releaseSaves: () => {},
+        mspCall: (code) => see(code === MSPCodes.MSP_EEPROM_WRITE ? 'save' : 'select')(), vtolSwitchIo: { isArmed: status('armed'), readProfiles: status('profiles') } });
     const task = async (io) => {
         await io.isArmed();
         await io.selectProfile(1);

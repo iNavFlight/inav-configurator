@@ -439,7 +439,7 @@ describe('another mixer profile than that of the run: nothing is written to it',
         // and both profiles read back right before every save: the switch may flip during the writes, and back
         for (const step of ["    'write-provisional': async () => {", '    apply: async () => {']) assert.match(last(part(step, '\n    },'), 'await saveToEeprom();'), /^await requirePlanned\(\{/);
         const apply = part('    apply: async () => {', '\n    },');
-        assert.ok(apply.indexOf('requireRunProfile') < apply.indexOf('releasePose'), 'and before anything else of "Apply"');
+        assert.ok(apply.indexOf('requireRunProfile') < apply.indexOf('freeServosDisarmed'), 'and before anything else of "Apply"');
         const control = part("    'to-control': async () => {", '\n    },');
         assert.ok(control.includes('requireRunProfile') && control.indexOf('requireRunProfile') < control.indexOf('endSession'));
         assert.match(part('function saveRun(', '\n}'), /mixerProfile: W\.mixerProfile/);

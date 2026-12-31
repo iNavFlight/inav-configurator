@@ -46,8 +46,7 @@ const [MSP, MSPCodes, mspHelper, mspQueue, mspDeduplicationQueue, CONFIGURATOR] 
 MSP.init();
 mspHelper.init();
 
-const MISC2 = 0x203A;
-const NAMES = Object.fromEntries([...Object.entries(MSPCodes).map(([k, v]) => [v, k]), [MISC2, 'MSP2_INAV_MISC2']]);
+const NAMES = Object.fromEntries(Object.entries(MSPCodes).map(([k, v]) => [v, k]));
 const WRITE = 'MSP2_COMMON_SET_MOTOR_MIXER';
 const copy = (x) => JSON.parse(JSON.stringify(x));
 
@@ -64,7 +63,7 @@ class SimulatedFc {
     constructor(rules = OLD, preset = 3, platform = 0) {
         this.ram = copy([rules, EMPTY]); // motor rules of both mixer profiles
         this.eeprom = copy(this.ram);
-        Object.assign(this, { preset, platform, active: 0, armed: false, saves: 0, writes: 0, fault: () => {} });
+        Object.assign(this, { preset, platform, active: 0, armed: false, saves: 0, writes: 0, uptime: 100, fault: () => {} });
     }
     // payload of the answer, null: refused, undefined: none
     answer(name, d) {
@@ -78,7 +77,7 @@ class SimulatedFc {
             case 'MSPV2_INAV_STATUS':
                 [0, 0, 0, 0].forEach(u16);
                 return [...out, 0, this.armed ? 1 << 2 : 0, 0, 0, 0, ...new Array(8).fill(0), this.active];
-            case 'MSP2_INAV_MISC2': return [100, 0, 0, 0];
+            case 'MSP2_INAV_MISC2': return [this.uptime & 0xff, this.uptime >> 8, 0, 0];
             case 'MSP2_INAV_MIXER': return [0, 0, 0, this.platform, 0, this.preset, 0, OLD.length, 0, SERVO_RULES];
             case 'MSP2_INAV_SERVO_MIXER': return new Array(2 * SERVO_RULES).fill([0, 0, 0, 0, 0, 0xff]).flat();
             case 'MSP2_COMMON_MOTOR_MIXER':
@@ -99,6 +98,7 @@ class SimulatedFc {
 
 const crc = (sum, byte) => { let c = sum ^ byte; for (let i = 0; i < 8; i++) c = c & 0x80 ? ((c << 1) & 0xff) ^ 0xd5 : (c << 1) & 0xff; return c; };
 function connect(fc) {
+    mspQueue.savesHeld = false; // as when a link opens, also in an app started anew
     Object.assign(FC, { CONFIG: { profile: 0, battery_profile: 0, mixer_profile: 0, armingFlags: 0 }, MIXER_CONFIG: { platformType: fc.platform, appliedMixerPreset: fc.preset }, SERVO_RULES: new ServoMixerRuleCollection(), MOTOR_RULES: new MotorMixerRuleCollection() });
     CONFIGURATOR.connection = {
         getTimeout: () => 1000,
@@ -136,7 +136,10 @@ partOf('const fcIo = {', '\n};'), ...['const plainMotorRule = ', 'const pollRun 
 const names = ['fcIo', 'motorPlanWrites', 'mspCall', 'readBesidePage', 'readMotorRulesPlain', 'writeMotorRules', 'writing'];
 const alerts = [];
 const W = { pollHolds: 0, pollPaused: false, mixerProfile: null };
-const wizardFunctions = new Function('env', `with (env) { ${WIZARD}; return { ${names} }; }`)({ ...G, ...S, W, FC, MSP, MSPCodes, GUI, BitHelper, interval, MSP2_INAV_MISC2: MISC2, throwsBefore: null, ServoMixerRuleCollection, MotorMixerRuleCollection,
+const stored = {};
+const store = { get: (key, none) => copy(stored[key] ?? none), set: (key, value) => { stored[key] = copy(value); } };
+const heldSaves = new Function('FC', 'MSP', 'MSPCodes', 'mspQueue', 'store', 'GUI', 'i18n', `${read('js/heldSaves.js').replace(/^import .*$/gm, '').replaceAll('export ', '')}; return { holdSaves, releaseSaves, checkHeldSaves, mustWaitForSaves };`)(FC, MSP, MSPCodes, mspQueue, store, GUI, i18n);
+const wizardFunctions = new Function('env', `with (env) { ${WIZARD}; return { ${names} }; }`)({ ...G, ...S, W, FC, MSP, MSPCodes, ...heldSaves, GUI, BitHelper, interval, throwsBefore: null, ServoMixerRuleCollection, MotorMixerRuleCollection,
     dialog: { alert: async (text) => { alerts.push(text); } }, t: (k) => k });
 
 const source = read('js/motorReorderOutputs.js').replace(/^import [\s\S]*?;$/gm, '').replace(/^export default /m, 'return ');
@@ -146,12 +149,12 @@ function dialogOn(fc, vtolSave = null) {
     let open = true;
     let click;
     const el = new Proxy({}, { get: (_, k) => (k === 'on' ? (event, fn) => { click = fn; } : k === 'hasClass' ? () => false : k === 'attr' ? () => '' : () => el) });
-    const outputs = new Function('env', `with (env) { ${source.replace("'use strict';", '')} }`)({ ...R, ...S, ...wizardFunctions, MSP, MSPCodes, mspHelper, GUI, FC, i18n, mixer, PLATFORM, getMotorPositions, $: () => el,
+    const outputs = new Function('env', `with (env) { ${source.replace("'use strict';", '')} }`)({ ...R, ...S, ...wizardFunctions, ...heldSaves, MSP, MSPCodes, mspHelper, GUI, FC, i18n, mixer, PLATFORM, getMotorPositions, $: () => el,
         motorReorderDialog: { firmwareSupport: () => true, open: (what) => { opened = what; return true; }, cleanup: () => { open = false; } }, vtolReorderAvailability: () => (vtolSave ? { available: true } : assert.fail('no VTOL')), vtolReorderSource: () => ({ save: vtolSave }) });
     outputs.init({ isArmed: () => false, motorDirectionInverted: () => 0 });
     click.call({}, { preventDefault() {} });
     assert.ok(opened, 'the dialog opens');
-    return { outputs, close: () => { open = false; }, start: (clicks) => opened.save(clicks, () => open), save: (clicks) => settled(opened.save(clicks, () => open)) };
+    return { outputs, reopen: () => { opened = null; click.call({}, { preventDefault() {} }); return !!opened; }, close: () => { open = false; }, start: (clicks) => opened.save(clicks, () => open), save: (clicks) => settled(opened.save(clicks, () => open)) };
 }
 
 async function opened(...args) {
@@ -184,6 +187,7 @@ beforeEach(() => {
     GUI.logged.length = 0;
     Object.assign(GUI, { PROFILES_CHANGED: { CONTROL: 1, BATTERY: 2, MIXER: 4 }, updateStatusBar() {}, profile_change_held: false, updateProfileChange(refresh) { if (refresh && !GUI.profile_change_held) alerts.push('tab reloads'); } });
     mspQueue.unlock();
+    delete stored.savesHeld;
     dropRequests();
 });
 
@@ -347,6 +351,92 @@ describe('saving the motor order of a multirotor', () => {
         assert.equal(outputs.isSaving(), false);
     });
 
+    // What the app can send that makes the FC save, by hand from fc_msp.c; the calibrations save when they are done
+    const SAVES = ['MSP_EEPROM_WRITE', 'MSP_WP_MISSION_SAVE', 'MSP_SELECT_SETTING', 'MSP2_INAV_SELECT_BATTERY_PROFILE', 'MSP2_INAV_SELECT_MIXER_PROFILE',
+        'MSP_ACC_CALIBRATION', 'MSP_MAG_CALIBRATION', 'MSP2_INAV_OPFLOW_CALIBRATION'];
+    const refused = (name) => MSP.send_message(MSPCodes[name], [0], false, () => {}) === false;
+
+    test('while the FC has a part of the new order: no other save goes out, and the log says so', async () => {
+        const { fc, save, reopen } = await opened();
+        let tried = null;
+        atWrite(fc, 2, () => { tried = SAVES.map(refused); assert.equal(reopen(), false, 'no second reorder beside the first'); });
+        assert.equal(await save(CLICKS), 'saved');
+        assert.deepEqual(tried, SAVES.map(() => true));
+        assert.deepEqual([fc.saves, fc.eeprom], [1, [NEW, EMPTY]], 'its own save only');
+        assert.deepEqual(GUI.logged, ['mspSaveHeld', 'configurationEepromSaved']);
+        assert.equal(mspQueue.savesHeld, false);
+        assert.equal(reopen(), true);
+        heldSaves.holdSaves();
+        assert.equal(reopen(), false, 'a reorder would let go of rules another write left');
+        await settled(wizardFunctions.mspCall(MSPCodes.MSP_EEPROM_WRITE, false, true));
+        assert.equal(fc.saves, 2, 'the save of the write itself (VTOL)');
+    });
+
+    test('the repeat of an older save does not go out either', async () => {
+        const { fc, save } = await opened();
+        // the older save is through, its answer lost: repeated after 5 s, while the second rule gets no answer
+        fc.fault = (name) => {
+            if (name === 'MSP_EEPROM_WRITE') return 'answer lost';
+            return name === WRITE && fc.writes >= 2 && fc.writes <= 7 ? 'silent' : undefined;
+        };
+        MSP.send_message(MSPCodes.MSP_EEPROM_WRITE, false, false, () => {});
+        await settled(new Promise((done) => { setTimeout(done, 100); }));
+        assert.equal(fc.saves, 1);
+        fc.saves = 0;
+        assert.equal(await save(CLICKS), RESTORED);
+        takenBack(fc);
+    });
+
+    // The next connection, 20 s later, also of an app started anew: which saves are refused then
+    const reconnect = async (to, uptime, uid) => {
+        mock.timers.tick(20_000);
+        dropRequests();
+        connect(to);
+        Object.assign(FC.CONFIG, { uid });
+        to.uptime = uptime;
+        assert.equal(await settled(heldSaves.checkHeldSaves()), 'saved');
+        return SAVES.map((name) => mspQueue.refusesSave({ code: MSPCodes[name] }));
+    };
+
+    test('rules nobody could take back: no save, also after a reconnect, until this FC has booted', async () => {
+        const { fc, save } = await opened();
+        fc.fault = (name) => (name === WRITE && fc.writes >= 2 ? 'ignored' : undefined);
+        assert.equal(await save(CLICKS), POWER_OFF);
+        assert.ok((await reconnect(fc, 200)).every(Boolean), 'the same FC, on all the time');
+        assert.equal(mspQueue.refusesSave({ code: MSPCodes.MSP_SET_REBOOT }), false, 'the way out');
+        assert.ok((await reconnect(new SimulatedFc(), 5, 'FC-2')).every((r) => !r), 'another FC');
+        heldSaves.holdSaves();
+        heldSaves.releaseSaves(); // its mixer is written meanwhile
+        assert.ok((await reconnect(fc, 300)).every(Boolean), 'the first one again');
+        fc.fault = (name) => (name === 'MSP2_INAV_MISC2' ? 'refused' : undefined);
+        assert.ok((await reconnect(fc, 5)).every(Boolean), 'not known whether it has booted');
+        fc.fault = () => {};
+        assert.ok((await reconnect(fc, 5)).every((r) => !r), 'power cycled');
+    });
+
+    // What the message asks for is enough, whatever happened: nobody is locked out
+    for (const [name, meanwhile, to, uptime, uid] of [
+        ['USB and battery off', () => {}, (fc) => fc, 5],
+        ['the FC was flashed: it starts anew with the same unique ID', () => {}, (fc) => fc, 15],
+        ['another FC on the same port, on for longer', () => {}, () => new SimulatedFc(), 5000, 'FC-2'],
+        ['the app crashed between the last rule and its check', () => { stored.savesHeld = { undefined: Date.now() }; }, (fc) => fc, 5],
+        ['the clock of the computer was set back by an hour', async (fc) => {
+            stored.savesHeld = { undefined: Date.now() + 3_600_000 };
+            assert.ok((await reconnect(fc, 200)).every(Boolean), 'not known whether it has booted');
+        }, (fc) => fc, 5],
+    ]) {
+        test(`saves go out again: ${name}`, async () => {
+            const { fc, save } = await opened();
+            fc.fault = (n) => (n === WRITE && fc.writes >= 2 ? 'ignored' : undefined);
+            assert.equal(await save(CLICKS), POWER_OFF);
+            assert.ok(refused('MSP_EEPROM_WRITE'));
+            assert.equal(GUI.logged.at(-1), 'mspSaveHeld', 'and it is said why');
+            fc.fault = () => {};
+            await meanwhile(fc);
+            assert.ok((await reconnect(to(fc), uptime, uid)).every((r) => !r));
+        });
+    }
+
     test('the mixer was set otherwise since the dialog opened: nothing is written', async () => {
         const { fc, save } = await opened();
         fc.answer = ((answer) => function (name, d) {
@@ -376,13 +466,14 @@ describe('saving the motor order of a multirotor', () => {
 
     test('Outputs tab: the next tab opens only once the save is through', async () => {
         const tab = read('tabs/outputs.js');
-        const leave = async (saving) => {
+        const leave = async (saving, srxl2Calibrating = false) => {
             const log = [];
             const GUI = { connect_lock: false };
-            const outputsTab = {};
+            const outputsTab = { srxl2Calibrating };
             const start = 'outputsTab.cleanup = function (callback) {';
             const from = tab.indexOf(start);
-            new Function('outputsTab', 'motorReorderOutputs', 'GUI', tab.slice(from, tab.indexOf('\n};', from) + 3))(outputsTab, { cleanup: () => saving }, GUI);
+            new Function('outputsTab', 'motorReorderOutputs', 'GUI', 'MSP', 'MSPCodes', 'SRXL2_CAL_OFF', tab.slice(from, tab.indexOf('\n};', from) + 3))(outputsTab, { cleanup: () => saving }, GUI,
+                { send_message: (code, data, sent, done) => done() }, MSPCodes, 0);
             outputsTab.cleanup(() => log.push(GUI.connect_lock ? 'left locked' : 'left'));
             const atOnce = log.length;
             assert.equal(GUI.connect_lock, atOnce === 0, 'no second disconnect while it waits');
@@ -390,9 +481,11 @@ describe('saving the motor order of a multirotor', () => {
             assert.ok(!log.includes('left locked'));
             return [atOnce, log.length];
         };
-        assert.deepEqual(await leave(null), [1, 1]);
-        assert.deepEqual(await leave(new Promise(() => {})), [0, 0]);
-        assert.deepEqual(await leave(Promise.resolve()), [0, 1]);
+        for (const calibrating of [false, true]) {
+            assert.deepEqual(await leave(null, calibrating), [1, 1]);
+            assert.deepEqual(await leave(new Promise(() => {}), calibrating), [0, 0]);
+            assert.deepEqual(await leave(Promise.resolve(), calibrating), [0, 1]);
+        }
         // read by the profile selects and the disconnect (js/configurator_main.js, js/serial_backend.js)
         assert.match(tab, /^outputsTab\.holdsConnection = motorReorderOutputs\.isSaving;$/m);
     });

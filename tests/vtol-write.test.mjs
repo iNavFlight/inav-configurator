@@ -719,6 +719,13 @@ async function builtFc(build, hoverActive = false) {
     fc.calls = 0;
     return fc;
 }
+// Every state the FC saved from now on (a profile change saves too)
+function savedStates(fc) {
+    const states = [];
+    let rom = fc.rom;
+    Object.defineProperty(fc, 'rom', { get: () => rom, set: (value) => { rom = value; states.push(clone(value)); } });
+    return states;
+}
 // What the dialog saw: the used rules of airplane and hover
 const seen = (fc) => fc.rom.mixers.map((m) => m.motors.filter((r) => r.throttle !== 0));
 const reorderOf = (fc, assignment, expected = seen(fc), kept = {}) => reorderVtolMotors({ assignment, expected, keep: (b) => { kept.backup = clone(b); } }, fc.io);
@@ -737,19 +744,22 @@ for (const [name, id, assignment] of [['tilt rotor, 3 motors', 38, [2, 0, 1]], [
         });
     }
 
-    test(`reorder ${name}: an error at any call brings everything back`, async () => {
+    test(`reorder ${name}: an error at any call brings everything back, and no profile is saved half written meanwhile`, async () => {
         const counter = await builtFc(startBuild(null, id));
         await reorderOf(counter, assignment);
         const count = counter.calls;
         const before = (await builtFc(startBuild(null, id))).rom;
+        const complete = (motors, i) => [before, counter.rom].some((rom) => JSON.stringify(rom.mixers[i].motors) === JSON.stringify(motors));
         for (const when of ['before', 'after']) {
             for (let n = 1; n <= count; n++) {
                 const fc = await builtFc(startBuild(null, id));
+                const saved = savedStates(fc);
                 fc.fail = (i) => i === n && when;
                 const e = await reorderOf(fc, assignment).then(() => null, (x) => x);
                 assert.ok(e, `${when} call ${n} fails`);
                 assert.ok(!e.restoreFailed, `${e.message}: ${e.restoreFailed?.message}`);
                 assert.deepEqual(fc.rom, before, `${when} call ${n}: ${e.message}`);
+                saved.forEach((rom) => rom.mixers.forEach((m, i) => assert.ok(complete(m.motors, i), `${when} call ${n}: profile ${i} saved half written`)));
             }
         }
     });

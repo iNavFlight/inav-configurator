@@ -123,7 +123,8 @@ const fitToFc = async (settings, io, index) => fitTransition(settings, { support
 // write into the active profile (index) instead
 async function writeProfiles(wanted, active, io, fit = (settings) => settings) {
     const profiles = [];
-    for (const index of [AIRPLANE, HOVER]) {
+    const { mixer } = await io.readProfiles();
+    for (const index of [mixer, 1 - mixer]) { // the active one first: a profile change saves it (fc config.c)
         await selectProfile(index, io);
         profiles[index] = { ...wanted[index], settings: await fit(wanted[index].settings, io, index) };
         const { settings, motorRules, servoRules } = profiles[index];

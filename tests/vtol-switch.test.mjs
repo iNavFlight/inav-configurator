@@ -430,8 +430,8 @@ test('mode ranges: read back after writing, in the Modes tab too', async () => {
     const source = read('tabs/vtolSwitch.js');
     const wanted = { id: 46, auxChannelIndex: 3, range: { start: 1300, end: 2100 } };
     const slot = () => ({ id: 0, auxChannelIndex: 0, range: { start: 900, end: 900 } });
-    const write = async (range, deaf) => {
-        const FC = { MODE_RANGES: [slot(), slot()] };
+    const write = async (range, deaf, known = [slot(), slot()]) => {
+        const FC = { MODE_RANGES: known };
         const fc = [slot(), slot()];
         const mspCall = async (code, bytes) => {
             const [index, id, auxChannelIndex, start, end] = Uint8Array.from(bytes);
@@ -441,12 +441,14 @@ test('mode ranges: read back after writing, in the Modes tab too', async () => {
         const padded = cut(source, 'function padded(', scope);
         const rangeBytes = cut(source, 'const rangeBytes = ', scope, ';\n');
         const io = cut(source, 'const vtolSwitchIo = {', { ...scope, FC, mspCall, MSPCodes: {}, padded, rangeBytes, differs,
-            readRanges: async () => fc, quietStatus: null, readConditions: null }, '\n};');
+            readRanges: async () => (FC.MODE_RANGES = fc), quietStatus: null, readConditions: null }, '\n};');
         await io.writeRanges([range]);
         return fc;
     };
     assert.deepEqual(await write(wanted), [wanted, slot()]);
     await assert.rejects(write(wanted, true), (e) => e.part === 'modes');
+    // right after connecting no tab has read them: how many the FC holds is asked first
+    assert.deepEqual(await write(wanted, false, []), [wanted, slot()]);
     // what the slider gives for 1975, and a range still on AUTO
     const [saved] = await write({ id: 1, auxChannelIndex: -1, range: { start: 1700, end: 1975.0000000000002 } });
     assert.deepEqual(saved, { id: 1, auxChannelIndex: 255, range: { start: 1700, end: 1975 } });
@@ -472,13 +474,14 @@ test('Modes tab: a save that does not change the switch reads nothing more than 
     assert.deepEqual(await save(null, deaf), ['no answer']);
 });
 
-test('Modes tab: a wizard saves its switch, the tab the one in its boxes', async () => {
+test('Modes tab: a wizard saves its switch, the tab the one in its boxes, nothing while saves are held back', async () => {
     const boxes = { channel: 8, low: 1300, high: 1700 };
+    let held = false;
     const save = async (...given) => {
         const calls = [];
         let paused = false;
         const result = await cut(read('tabs/vtolSwitch.js'), 'async function save(', {
-            wantedSwitch: () => boxes, SW_LIMITS: { RC_CHANNEL_MIN: 5 }, GUI: {}, i18n: { getMessage: (key) => key }, reasonText: () => '', saving: false,
+            wantedSwitch: () => boxes, SW_LIMITS: { RC_CHANNEL_MIN: 5 }, GUI: {}, i18n: { getMessage: (key) => key }, reasonText: () => '', saving: false, mustWaitForSaves: () => held,
             withPollPaused: async (fn) => {
                 paused = true;
                 await fn();
@@ -495,6 +498,8 @@ test('Modes tab: a wizard saves its switch, the tab the one in its boxes', async
     assert.deepEqual(await save(wizard), { result: null, calls: [['write', wizard, []]] });
     assert.deepEqual((await save(null)).calls.at(-1), ['write', null, []]);   // removes the switch
     assert.deepEqual(await save({ channel: NaN }), { result: 'auxiliaryVtolProblem_NO_CHANNEL', calls: [] });
+    held = true;   // not "restore failed": the flight controller is unchanged, the log says why
+    assert.deepEqual(await save(), { result: 'auxiliaryVtolNotSaved', calls: [] });
 });
 
 // save() and write() of the Modes tab on the module state they share, with the real applyVtolSwitch against
@@ -509,7 +514,7 @@ function modesTab({ now, io }, conditions, boxes) {
         SERVO_RULES: { get: () => [], getInactive: () => [] } };
     const env = { FC, padded, io, boxes, sameSwitch, readVtolSwitch, applyVtolSwitch, SW_LIMITS: { RC_CHANNEL_MIN: 5 }, GUI: {},
         i18n: { getMessage: (key) => key }, reasonText: (e) => (e.problems ? e.problems.map((p) => p.code).join(' ') : e.message), mspCall: async () => {},
-        MSPCodes: {}, withPollPaused: (fn) => fn(), console: { error: () => {} } };
+        MSPCodes: {}, withPollPaused: (fn) => fn(), mustWaitForSaves: () => false, console: { error: () => {} } };
     return new Function(...Object.keys(env), 'first', `let conditions = first, current = readVtolSwitch(first, FC.MODE_RANGES), saving;
         const vtolSwitchIo = io, wantedSwitch = boxes;
         const readConditions = () => io.readConditions();

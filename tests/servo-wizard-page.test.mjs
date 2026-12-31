@@ -365,7 +365,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
 
     test('apply: pose released, final configs, mixer saved and the run applied first; then tuning with all profiles, a failure only logged', () => {
         const apply = block(tab, '    apply: async () => {');
-        const order = ['await releasePose()', 'await writeRunServoConfigs()', 'await saveMixerConfig()', 'await saveToEeprom()',
+        const order = ['await freeServosDisarmed()', 'await writeRunServoConfigs()', 'await saveMixerConfig()', 'await saveToEeprom()',
             'runApplied()', 'await applyTuning(kind)', "GUI.log(t('fixedWingTuningFailed'", 'rebootFc()'];
         let at = -1;
         for (const part of order) {
@@ -389,7 +389,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
     });
 
     test('recovery on connecting (before any tab opens) and on every mixer tab load; wizards wait for it', () => {
-        assert.match(backend, /defaultsDialog\.init\(\)\.then\(\(\) => servoHoldRecovery\(\)\)\.then\(/);
+        assert.match(backend, /checkHeldSaves\(\)\.then\(\(\) => defaultsDialog\.init\(\)\)\.then\(\(\) => servoHoldRecovery\(\)\)\.then\(/);
         assert.match(tab, /manualMode\.reset\(\);\s*W\.recovery = servoHoldRecovery\(\);/);
         assert.match(tab, /if \(!\(await W\.recovery\)\) throw new Error\(plain\('servoWizardRecoveryFailed'/);
         assert.match(throws, /await servoWizard\.fc\.recovered\(\);[\s\S]*?D\.src = servoWizard\.deflectionSource\(\);/);

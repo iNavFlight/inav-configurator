@@ -6,6 +6,13 @@ import SimpleSmoothFilter from './simple_smooth_filter';
 import eventFrequencyAnalyzer from './eventFrequencyAnalyzer';
 import mspDeduplicationQueue from './msp/mspDeduplicationQueue';
 
+// Requests after which the FC writes its whole RAM to the EEPROM, at once or when a calibration is done
+const SAVING_CODES = new Set([
+    MSPCodes.MSP_EEPROM_WRITE, MSPCodes.MSP_WP_MISSION_SAVE, MSPCodes.MSP_SELECT_SETTING,
+    MSPCodes.MSP2_INAV_SELECT_BATTERY_PROFILE, MSPCodes.MSP2_INAV_SELECT_MIXER_PROFILE,
+    MSPCodes.MSP_ACC_CALIBRATION, MSPCodes.MSP_MAG_CALIBRATION, MSPCodes.MSP2_INAV_OPFLOW_CALIBRATION,
+]);
+
 var mspQueue = function () {
 
     var publicScope = {},
@@ -197,6 +204,14 @@ var mspQueue = function () {
         return privateScope.queue.shift();
     };
 
+    // True while the FC has only a part of the mixer rules being written (js/heldSaves.js):
+    // nothing may save them then, not even the repeat of an older save. ownSave: of the write itself
+    publicScope.savesHeld = false;
+
+    publicScope.refusesSave = function ({ code, ownSave }) {
+        return publicScope.savesHeld && !ownSave && SAVING_CODES.has(code);
+    };
+
     publicScope.flush = function () {
         privateScope.queue = [];
     };
@@ -215,7 +230,7 @@ var mspQueue = function () {
             return false;
         }
 
-        if (privateScope.queueLocked === true) {
+        if (privateScope.queueLocked === true || publicScope.refusesSave(mspRequest)) {
             return false;
         }
 

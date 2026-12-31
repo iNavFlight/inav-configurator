@@ -538,6 +538,29 @@ test('an unrelated page keeps saving after another page failed to load', () => {
     clearParseFailures();
 });
 
+test('while mixer rules are written in part (js/heldSaves.js), nothing that saves goes out, other writes do', () => {
+    resetQueue();
+    clearParseFailures();
+    const told = [];
+    const notice = MSP.onConfigWriteBlocked;
+    MSP.onConfigWriteBlocked = (code, source) => told.push([MSP.getCodeName(code), source]);
+    mspQueue.savesHeld = true;
+    try {
+        for (const code of [MSPCodes.MSP_EEPROM_WRITE, MSPCodes.MSP2_INAV_SELECT_MIXER_PROFILE]) {
+            assert.equal(MSP.send_message(code, false, false, () => {}), false, MSP.getCodeName(code));
+        }
+        assert.equal(mspQueue.getLength(), 0, 'nothing may be queued for the FC');
+        assert.deepEqual(told, [['MSP_EEPROM_WRITE', null], ['MSP2_INAV_SELECT_MIXER_PROFILE', null]], 'and the user is told why');
+        assert.equal(MSP.send_message(MSPCodes.MSP2_SET_PID, [1, 2, 3, 4], false, () => {}), true);
+    } finally {
+        mspQueue.savesHeld = false;
+        MSP.onConfigWriteBlocked = notice;
+    }
+    resetQueue();
+    assert.equal(MSP.send_message(MSPCodes.MSP_EEPROM_WRITE, false, false, () => {}), true, 'released, the save goes out again');
+    resetQueue();
+});
+
 test('reconnecting clears the block', () => {
     resetQueue();
     clearParseFailures();
