@@ -10,6 +10,7 @@ import timeout from './../js/timeouts';
 import interval from './../js/intervals';
 import i18n from './../js/localization';
 import jBox from 'jbox';
+import magGuided from './calibration_mag_guided';
 
 const calibrationTab = {};
 
@@ -140,6 +141,19 @@ calibrationTab.initialize = function (callback) {
         });
         $('[name=OpflowScale]').val(FC.CALIBRATION_DATA.opflow.Scale);
         updateCalibrationSteps();
+    }
+
+    // The off-diagonal terms of the gain matrix exist only with the guided calibration, and travel as settings
+    function updateMagCrossTerms() {
+        Promise.all(['maggain_xy', 'maggain_xz', 'maggain_yz'].map(function (name) {
+            return mspHelper.getSetting(name);
+        })).then(function (settings) {
+            ['XY', 'XZ', 'YZ'].forEach(function (axes, i) {
+                $('[name=MagGain' + axes + ']').val(settings[i] ? settings[i].value : 0);
+            });
+        }).catch(function (err) {
+            console.error('Failed to read the compass cross terms:', err);
+        });
     }
 
     // Reads the settings the firmware's compass-orientation auto-detect (run as
@@ -306,10 +320,27 @@ calibrationTab.initialize = function (callback) {
             $('#opflow_btn, #opflow-calibrated-data').css('pointer-events', 'none').css('opacity', '0.4');
         }
 
+        if (FC.hasGuidedMagCalibration()) {
+            $('[data-i18n="MagCalText"]').attr('data-i18n', 'MagCalGuidedText');
+            $('.mag-guided-only').removeClass('is-hidden');
+            updateMagCrossTerms();
+        }
+
         $('#mag_btn').on('click', function () {
             // Snapshot before the spin so we can tell whether the firmware's
             // auto-detect actually changed anything (see reportMagCalibrationOrientation).
             var magAlignBefore = FC.hasCalibrationOrientationDetection() ? getMagAlignmentSettings() : null;
+
+            if (FC.hasGuidedMagCalibration()) {
+                magGuided.open(function () {
+                    MSP.send_message(MSPCodes.MSP_CALIBRATION_DATA, false, false, updateSensorData);
+                    updateMagCrossTerms();
+                    if (magAlignBefore !== null) {
+                        reportMagCalibrationOrientation(magAlignBefore);
+                    }
+                });
+                return;
+            }
 
             MSP.send_message(MSPCodes.MSP_MAG_CALIBRATION, false, false, function () {
                 GUI.log(i18n.getMessage('initialSetupMagCalibStarted'));
@@ -422,6 +453,7 @@ calibrationTab.cleanup = function (callback) {
     if (modalMagAlign) {
         modalMagAlign.close();
     }
+    magGuided.cleanup();
 
     if (callback) callback();
 };

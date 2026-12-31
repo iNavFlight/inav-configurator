@@ -189,3 +189,111 @@
 .tab-calibration .acc tr td:nth-child(1){
     width: 34%;
     }
+/* Guided compass calibration: the dialog is a jBox outside the tab, so its rules are not under .tab-calibration */
+.mag-guided {
+    padding-bottom: 3.5em;
+}
+
+.mag-guided__text {
+    min-height: 6em;      /* four lines, so the dialog keeps its height from one step to the next */
+    margin-bottom: 1em;
+}
+
+.mag-guided__sides {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.8em;
+}
+
+.mag-guided__side {
+    position: relative;
+    padding: 0.5em;
+    border: 1px solid silver;
+    border-radius: 7px;
+    background-color: #ddd;
+    box-shadow: inset 0 0 10px #ccc;
+}
+
+.mag-guided__sides.is-choosing .mag-guided__side {
+    cursor: pointer;
+}
+
+.mag-guided__side.is-excluded {
+    opacity: 0.35;
+}
+
+.mag-guided__side.is-current {
+    border-color: #37a8db;
+    background-color: #fff;
+    box-shadow: 0 0 0 2px #37a8db, 0 0 10px #ccc;
+}
+
+.mag-guided__side.is-done {
+    background-color: #fff;
+}
+
+.mag-guided__side.is-done::after {
+    content: '';
+    position: absolute;
+    top: 0.5em;
+    right: 0.5em;
+    width: 1.8em;
+    height: 1.8em;
+    background: url(./../../../images/icons/check.svg) center / contain no-repeat;
+}
+
+.mag-guided__image {
+    height: 7em;
+    background-position: center;
+    background-size: contain;
+    background-repeat: no-repeat;
+}
+
+.mag-guided__image.pos1, .mag-guided__image.pos2 {
+    background-size: auto 130%;     /* side views, drawn smaller in the same frame */
+}
+
+.mag-guided__image.pos1 { background-image: url(./../../../images/icons/pos1_grey.svg); }
+.mag-guided__image.pos2 { background-image: url(./../../../images/icons/pos2_grey.svg); }
+.mag-guided__image.pos3 { background-image: url(./../../../images/icons/pos3_grey.svg); }
+.mag-guided__image.pos4 { background-image: url(./../../../images/icons/pos4_grey.svg); }
+.mag-guided__image.pos5 { background-image: url(./../../../images/icons/pos5_grey.svg); }
+.mag-guided__image.pos6 { background-image: url(./../../../images/icons/pos6_grey.svg); }
+
+.mag-guided__sides.is-choosing .mag-guided__image.pos1, .is-current .mag-guided__image.pos1, .is-done .mag-guided__image.pos1 { background-image: url(./../../../images/icons/pos1.svg); }
+.mag-guided__sides.is-choosing .mag-guided__image.pos2, .is-current .mag-guided__image.pos2, .is-done .mag-guided__image.pos2 { background-image: url(./../../../images/icons/pos2.svg); }
+.mag-guided__sides.is-choosing .mag-guided__image.pos3, .is-current .mag-guided__image.pos3, .is-done .mag-guided__image.pos3 { background-image: url(./../../../images/icons/pos3.svg); }
+.mag-guided__sides.is-choosing .mag-guided__image.pos4, .is-current .mag-guided__image.pos4, .is-done .mag-guided__image.pos4 { background-image: url(./../../../images/icons/pos4.svg); }
+.mag-guided__sides.is-choosing .mag-guided__image.pos5, .is-current .mag-guided__image.pos5, .is-done .mag-guided__image.pos5 { background-image: url(./../../../images/icons/pos5.svg); }
+.mag-guided__sides.is-choosing .mag-guided__image.pos6, .is-current .mag-guided__image.pos6, .is-done .mag-guided__image.pos6 { background-image: url(./../../../images/icons/pos6.svg); }
+
+.mag-guided__bar {
+    height: 0.4em;
+    margin-top: 0.4em;
+    border-radius: 0.2em;
+    background-color: #bbb;
+    overflow: hidden;
+}
+
+.mag-guided__sides.is-choosing .mag-guided__bar {
+    visibility: hidden;
+}
+
+.mag-guided__fill {
+    width: 0;
+    height: 100%;
+    background-color: #37a8db;
+}
+
+.mag-guided__side.is-done .mag-guided__fill {
+    background-color: grey;
+}
+
+.mag-guided__buttons {
+    display: flex;
+    gap: 0.5em;
+}
+
+.mag-guided__buttons .is-hidden {
+    display: none;
+}

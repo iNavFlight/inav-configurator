@@ -269,6 +269,10 @@ var MSPCodes = {
     MSP2_INAV_ESC_SRXL2_STATUS:         0x2233,
     MSP2_INAV_ESC_SRXL2_CALIBRATE:      0x2234,
 
+    // Guided compass calibration on six sides (boards with MSP_BOARD_INFO capability bit 3)
+    MSP2_INAV_MAG_CALIBRATION_STATUS:   0x223A,
+    MSP2_INAV_MAG_CALIBRATION_CANCEL:   0x223B,
+
     // MassZero Thermal Camera.
     // These sit in INAV's own 0x2000-0x2FFF range. The 0x3000 block belongs to
     // the Betaflight compatibility commands. MSP2_BETAFLIGHT_BIND is 0x3000.
