@@ -30,7 +30,7 @@ import { assignmentModel, presetModel } from '../js/radioWizardKnobs.js';
 const sha = (data) => createHash('sha256').update(data).digest('hex');
 const CHILD = fileURLToPath(new URL('../js/main/ethosSimChild.js', import.meta.url));
 const URL_T1 = 'https://example.invalid/releases/T1-FCC-WebSimulator.zip';
-const FILES = { glue: 'T1_FCC.js', wasm: 'T1_FCC.wasm' };
+const FILES = { folder: 'T1', glue: 'T1_FCC.js', wasm: 'T1_FCC.wasm' };
 
 let base;
 beforeEach(() => { base = mkdtempSync(path.join(tmpdir(), 'ethos-main-')); });

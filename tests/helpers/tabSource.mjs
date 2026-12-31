@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { compileFunction } from 'node:vm';
 
 export const tab = readFileSync(new URL('../../tabs/auxiliary.js', import.meta.url), 'utf8');
 
@@ -22,5 +23,5 @@ export function tabBlock(pattern) {
 
 // Runs the source texts parts with the names of scope as their globals; returns the expression result over them
 export function evaluate(parts, scope, result) {
-    return new Function(...Object.keys(scope), `${parts.join('\n')}\nreturn ${result};`)(...Object.values(scope));
+    return compileFunction(`${parts.join('\n')}\nreturn ${result};`, Object.keys(scope))(...Object.values(scope));
 }

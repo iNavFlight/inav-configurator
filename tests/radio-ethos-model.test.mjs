@@ -53,7 +53,7 @@ describe('Ethos targets (ethosBoards.js)', () => {
             assert.match(b.glueSha256, /^[0-9a-f]{64}$/, name);
         });
         assert.equal(ethosAssetUrl('X20S'), 'https://github.com/FrSkyRC/ETHOS-Feedback-Community/releases/download/26.2.1/X20S-FCC-WebSimulator.zip');
-        assert.deepEqual(ethosSimulatorFiles('X20S'), { glue: 'X20S_FCC.js', wasm: 'X20S_FCC.wasm' });
+        assert.deepEqual(ethosSimulatorFiles('X20S'), { folder: 'X20S', glue: 'X20S_FCC.js', wasm: 'X20S_FCC.wasm' });
         assert.equal(ethosAssetUrl('TWXLITEP'), 'https://github.com/FrSkyRC/ETHOS-Feedback-Community/releases/download/26.2.1/TWXLITEP-EU-WebSimulator.zip');
         // no lookup outside the table, no path tricks through the name
         ['x20s', '../X20S', 'X20S/..', 'constructor', '__proto__', ''].forEach((name) => {

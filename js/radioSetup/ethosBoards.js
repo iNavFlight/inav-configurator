@@ -155,12 +155,13 @@ export function ethosAssetUrl(name) {
     return board ? `${ETHOS_ASSET_BASE}/${ETHOS_RELEASE}/${name}-${board.region}-WebSimulator.zip` : null;
 }
 
-// The two files of the asset: <TARGET>_<REGION>.js and .wasm
+// The two files of the asset, <TARGET>_<REGION>.js and .wasm, and their folder. They become paths: the name is the
+// table's own key, never the one a request sent
 export function ethosSimulatorFiles(name) {
-    const board = ethosBoard(name);
-    if (!board) return null;
-    const stem = `${name}_${board.region}`;
-    return { glue: `${stem}.js`, wasm: `${stem}.wasm` };
+    const folder = Object.keys(ETHOS_BOARDS).find((key) => key === name);
+    if (!folder) return null;
+    const stem = `${folder}_${ETHOS_BOARDS[folder].region}`;
+    return { folder, glue: `${stem}.js`, wasm: `${stem}.wasm` };
 }
 
 // Targets of a row: usable (a measured source table) in table order, and the rest. A model file is made for one target

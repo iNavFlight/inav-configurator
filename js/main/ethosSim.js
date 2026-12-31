@@ -55,14 +55,14 @@ export function createEthosSim(deps) {
     let verified = null;
     const exclusive = createExclusive();
 
-    const folderOf = (target) => path.join(deps.cacheRoot(), ETHOS_RELEASE, target);
+    const folderOf = (files) => path.join(deps.cacheRoot(), ETHOS_RELEASE, files.folder);
 
     // The cached simulator of a target, hashed again: { ok, dir, glue } or { ok: false, code }
     async function verifyCache(target) {
         const board = table.board(target);
         const files = table.files(target);
         if (!board || !board.sources) return fail('UNKNOWN_TARGET');
-        const dir = folderOf(target);
+        const dir = folderOf(files);
         try {
             const glue = await fs.readFile(path.join(dir, files.glue));
             if (sha256(glue) !== board.glueSha256) return fail('CACHE_DAMAGED');
@@ -129,7 +129,7 @@ export function createEthosSim(deps) {
                 return fail('BAD_ARCHIVE');
             }
             if (sha256(glue) !== board.glueSha256 || sha256(wasm) !== board.wasmSha256) return fail('BAD_ARCHIVE');
-            const final = folderOf(target);
+            const final = folderOf(files);
             const temp = path.join(path.dirname(final), `.download-${nonce()}`);
             try {
                 await fs.mkdir(temp, { recursive: true });
