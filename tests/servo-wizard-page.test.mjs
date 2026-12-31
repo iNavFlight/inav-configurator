@@ -11,9 +11,9 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import i18next from 'i18next';
-import { cut, read } from './helpers/cut.mjs';
+import { cut, emptyLcs, read } from './helpers/cut.mjs';
+import { escapeXml } from '../js/servoWizardAvatar.js';
 import * as U from '../js/servoWizardUi.js';
 import * as G from '../js/servoWizardGenerator.js';
 
@@ -109,8 +109,7 @@ describe('CLI lines', () => {
             gear: true, gimbal: { axes: 2, source: 'rc' } };
         const g = G.generate(build);
         const assignment = g.surfaces.map((s, i) => ({ surface: s.id, measured: i % 2 ? -1 : 1 }));
-        const empty = Array.from({ length: 64 }, () => ({ ...G.EMPTY_LOGIC_CONDITION }));
-        const lc = G.planLogicConditions(build, empty, null);
+        const lc = G.planLogicConditions(build, emptyLcs(), null);
         const m = G.buildMixer(g, assignment, { conditions: lc.ruleConditions });
         assert.equal(m.problems.length, 0);
         const lines = [...U.smixLines(m.rules), ...U.servoLines(m.servos), ...U.logicLines(lc.conditions)];
@@ -126,9 +125,8 @@ describe('CLI lines', () => {
     });
 
     test('motor lock as CLI: the four conditions of the generator comment', () => {
-        const empty = Array.from({ length: 64 }, () => ({ ...G.EMPTY_LOGIC_CONDITION }));
         const build = { ailerons: 1, drive: 'mast', motorLock: true, channels: { mast: 9 } };
-        const lines = U.logicLines(G.wizardLogicConditions(build, empty).conditions);
+        const lines = U.logicLines(G.wizardLogicConditions(build, emptyLcs()).conditions);
         // A: RC9 > 1700; B: DELAY(A, 2000); C: NOT(B); D: OVERRIDE_THROTTLE(0) active on C
         // operations GREATER_THAN 2, DELAY 48, NOT 12, OVERRIDE_THROTTLE 29; operand RC 1, LC 4 (logic_condition.h)
         assert.deepEqual(lines, [
@@ -269,8 +267,8 @@ describe('leaving the page', () => {
 });
 
 describe('wiring of the disconnect and the mixer tab', () => {
-    const backend = readFileSync(new URL('../js/serial_backend.js', import.meta.url), 'utf8');
-    const mixer = readFileSync(new URL('../tabs/mixer.js', import.meta.url), 'utf8');
+    const backend = read('js/serial_backend.js');
+    const mixer = read('tabs/mixer.js');
 
     test('disconnect waits for the cleanup while the active tab holds the connection', () => {
         assert.match(backend, /GUI\.active_tab\.holdsConnection\(\)/);
@@ -279,7 +277,7 @@ describe('wiring of the disconnect and the mixer tab', () => {
 
     test('a write the FC answered as error does not count as done: profile switch of the tuning, craft name of the defaults dialog', () => {
         assert.match(mixer, /MSP\.promise\(MSPCodes\.MSP_SELECT_SETTING, \[i\]\)\.then\(\(r\) => r !== false && !r\.error\)/);
-        const dialog = readFileSync(new URL('../js/defaults_dialog.js', import.meta.url), 'utf8');
+        const dialog = read('js/defaults_dialog.js');
         assert.match(dialog, /MSP\.promise\(MSPCodes\.MSP_SET_NAME, craftNamePayload\(name\)\)\.then\(\(r\) => r !== false && !r\.error, \(\) => false\)/);
     });
 
@@ -289,14 +287,14 @@ describe('wiring of the disconnect and the mixer tab', () => {
     });
 
     test('the motor wizard image stays in the mixer tab', () => {
-        const html = readFileSync(new URL('../tabs/mixer.html', import.meta.url), 'utf8');
+        const html = read('tabs/mixer.html');
         assert.match(html, /id="motor-mixer-preview-img"/);
         assert.doesNotMatch(html, /servoWizardContent/);
     });
 });
 
 describe('reboot and hidden view (SITL findings)', () => {
-    const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
+    const tab = read('tabs/servoWizard.js');
     const fn = (name) => tab.match(new RegExp(`(?:async )?function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`))[0];
 
     test('a reboot asked for inside an action waits until the action is over', () => {
@@ -316,10 +314,10 @@ describe('reboot and hidden view (SITL findings)', () => {
 });
 
 describe('SonarCloud findings on PR 2862', () => {
-    const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-    const mixer = readFileSync(new URL('../tabs/mixer.js', import.meta.url), 'utf8');
-    const backend = readFileSync(new URL('../js/serial_backend.js', import.meta.url), 'utf8');
-    const html = readFileSync(new URL('../tabs/mixer.html', import.meta.url), 'utf8');
+    const tab = read('tabs/servoWizard.js');
+    const mixer = read('tabs/mixer.js');
+    const backend = read('js/serial_backend.js');
+    const html = read('tabs/mixer.html');
 
     test('async calls that are not awaited end with .catch (S9383)', () => {
         // guarded, open, resume and leaveSequence as plain statements without await or .catch
@@ -343,10 +341,10 @@ describe('SonarCloud findings on PR 2862', () => {
 
 // Review findings on the Throws Wizard and the servo hold (UI flow, checked on the source)
 describe('nothing held or half written reaches the EEPROM', () => {
-    const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-    const throws = readFileSync(new URL('../tabs/servoDeflections.js', import.meta.url), 'utf8');
-    const main = readFileSync(new URL('../js/configurator_main.js', import.meta.url), 'utf8');
-    const backend = readFileSync(new URL('../js/serial_backend.js', import.meta.url), 'utf8');
+    const tab = read('tabs/servoWizard.js');
+    const throws = read('tabs/servoDeflections.js');
+    const main = read('js/configurator_main.js');
+    const backend = read('js/serial_backend.js');
     const block = (src, start) => {
         const i = src.indexOf(start);
         assert.ok(i >= 0, start);
@@ -440,7 +438,7 @@ describe('nothing held or half written reaches the EEPROM', () => {
     });
 
     test('Throws Wizard source: the run\'s rules by servo and input, the weights may differ (set on the Mixer tab)', () => {
-        // one check for the mixer tab preview, the radio plan and the Throws Wizard (wizardPreview)
+        // one check for the mixer tab preview and the Throws Wizard (wizardPreview)
         const src = block(tab, '    deflectionSource() {');
         assert.match(src, /Object\.keys\(entry\?\.result\?\.servos \?\? \{\}\)\.length \? this\.previewBuild\(\) : null;/);
         assert.doesNotMatch(src, /result\.deflectionRef|ref:/);
@@ -483,10 +481,10 @@ test('error on the page: the inserted text is escaped once, in both wizards', as
     await i18next.init({ lng: 'en', defaultNS: 'messages', resources: { en: { messages: {
         servoWizardErrorGeneric: 'Error: {{1}}', servoWizardProblem_CHANNEL_ARMS: 'Arms: {{3}}', servoDeflectionsReleaseFailed: 'Not released ({{1}})' } } } });
     const t = cut(localization.replace('i18n.getMessage = ', 'const getMessage = '), 'const getMessage = ', { i18next }, '\n};');
-    const env = { t, W: {}, D: {}, logError() {}, setBusy() {}, render() {} };
+    const env = { t, esc: escapeXml, W: {}, D: {}, logError() {}, setBusy() {}, render() {} };
     const e = new Error('Try "Abort and restore" <b>');
     const html = 'Try &quot;Abort and restore&quot; &lt;b&gt;';
-    for (const name of ['esc', 'errorText']) env[name] = cut(throws, `const ${name} = `, env, ';\n');
+    env.errorText = cut(throws, 'const errorText = ', env, ';\n');
 
     env.errorP = cut(tab, 'const errorP = ', env, ';\n');
     await cut(tab, 'async function guarded(', env)(() => { throw e; });

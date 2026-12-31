@@ -8,25 +8,24 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { emptyLcs, read, slice } from './helpers/cut.mjs';
 import { planLogicConditions, EMPTY_LOGIC_CONDITION, LC } from '../js/servoWizardGenerator.js';
 
 const E = EMPTY_LOGIC_CONDITION;
 const EDF = { ailerons: 1, tail: 'conventional', drive: 'edf' };   // motor lock: 4 conditions
 const CAMBER = { ailerons: 1, flaps: 1, camberFlaps: true, tail: 'conventional', drive: 'nose' };
-const empty = (n = 64) => Array.from({ length: n }, () => ({ ...E }));
 const slots = (p) => p.conditions.map((c) => c.index);
 
 describe('slots something refers to', () => {
     test('motor lock: never an empty slot an enabled condition uses as activator or operand', () => {
-        const lc = empty();
+        const lc = emptyLcs();
         lc[10] = { ...E, enabled: 1, activatorId: 0, operation: 1, operandAType: LC.OPERAND_LC, operandAValue: 2 };
         lc[11] = { ...E, activatorId: 1 }; // disabled: refers to nothing
         assert.deepEqual(slots(planLogicConditions(EDF, lc, null)), [1, 3, 4, 5]);
     });
 
     test('camber conditions: the same', () => {
-        const lc = empty();
+        const lc = emptyLcs();
         lc[20] = { ...E, enabled: 1, operation: 1, operandBType: LC.OPERAND_LC, operandBValue: 0 };
         const p = planLogicConditions(CAMBER, lc, null);
         assert.ok(p.conditions.length > 0);
@@ -35,11 +34,11 @@ describe('slots something refers to', () => {
 
     test('nor a slot a servo rule of the other mixer profile switches with', () => {
         const other = [{ target: 3, input: 0, rate: 100, speed: 0, condition: 1 }, { target: 4, input: 0, rate: 0, speed: 0, condition: 2 }];
-        assert.deepEqual(slots(planLogicConditions(EDF, empty(), null, other)), [0, 2, 3, 4]);
+        assert.deepEqual(slots(planLogicConditions(EDF, emptyLcs(), null, other)), [0, 2, 3, 4]);
     });
 
     test('too few slots left by that: the existing message', () => {
-        const lc = empty(5);
+        const lc = emptyLcs(5);
         lc[4] = { ...E, enabled: 1, activatorId: 0, operation: 1 };
         const p = planLogicConditions(EDF, lc, null);
         assert.equal(p.problems[0]?.code, 'NO_FREE_LOGIC_CONDITIONS');
@@ -47,8 +46,8 @@ describe('slots something refers to', () => {
     });
 
     test('the wizard\'s own previous conditions do not block their slots for the next run', () => {
-        const first = planLogicConditions(EDF, empty(), null);
-        const fc = empty();
+        const first = planLogicConditions(EDF, emptyLcs(), null);
+        const fc = emptyLcs();
         first.conditions.forEach(({ index, role, ...c }) => { fc[index] = c; });
         const again = planLogicConditions(EDF, fc, { lc: first.all, roles: first.roles });
         assert.deepEqual(slots(again), [0, 1, 2, 3]);
@@ -56,8 +55,8 @@ describe('slots something refers to', () => {
 
     // the same build run again: what refers to the wizard's own slots finds its condition there again
     const again = (build, refer) => {
-        const first = planLogicConditions(build, empty(), null);
-        const fc = empty();
+        const first = planLogicConditions(build, emptyLcs(), null);
+        const fc = emptyLcs();
         first.conditions.forEach(({ index, role, ...c }) => { fc[index] = c; });
         const { lc = fc, otherRules = [] } = refer(first, fc);
         return { first, next: planLogicConditions(build, lc, { lc: first.all, roles: first.roles }, otherRules) };
@@ -84,8 +83,6 @@ describe('slots something refers to', () => {
     });
 
     test('the tab gives the planner the other profile\'s servo rules', () => {
-        const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-        const from = tab.indexOf('function planLogic(');
-        assert.match(tab.slice(from, tab.indexOf('\n}', from)), /planLogicConditions\([^;]*W\.otherRules, spoilerServos\)/s);
+        assert.match(slice(read('tabs/servoWizard.js'), 'function planLogic('), /planLogicConditions\([^;]*W\.otherRules, spoilerServos\)/s);
     });
 });

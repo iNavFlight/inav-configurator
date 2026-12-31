@@ -10,18 +10,13 @@
 
 import { test, describe, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { read, slice } from './helpers/cut.mjs';
 import interval from '../js/intervals.js';
 import BitHelper from '../js/bitHelper.js';
 import * as S from '../js/servoWizardSession.js';
 
-const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-
-function cut(start, end = '\n}') {
-    const from = tab.indexOf(start);
-    assert.ok(from >= 0, start);
-    return tab.slice(from, tab.indexOf(end, from) + end.length);
-}
+const tab = read('tabs/servoWizard.js');
+const cut = (start, end) => slice(tab, start, end);
 const SOURCE = [
     ...['async function guarded(fn) {', 'async function beginSession() {', 'async function endSession() {', 'function takeFinal() {', 'async function ensureSession() {', 'async function freeServosDisarmed() {', 'async function abortAndRestore() {',
         'async function undoRun() {', 'async function watchdogState(target) {', 'async function watchdogTick() {', 'function startWatchdog() {',

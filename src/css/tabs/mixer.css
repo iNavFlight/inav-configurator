@@ -299,8 +299,6 @@
 }
 
 .servo-wizard-view a[data-action],
-.servo-wizard-view a[data-dir],
-.servo-wizard-view a[data-check],
 .servo-wizard-view a[data-view],
 .servo-wizard-view [data-goto] {
     cursor: pointer;
@@ -342,7 +340,8 @@
     inset: 0;
 }
 
-.servo-wizard-canvas {
+.servo-wizard-canvas,
+.mixer-preview-3d-canvas {
     display: block;
     width: 100%;
     height: 100%;
@@ -407,10 +406,6 @@
 
 .servo-wizard-box.is-locked {
     opacity: 0.55;
-}
-
-.servo-wizard-box-mark {
-    color: #59aa29;
 }
 
 /* status lines: the configurator's .note (src/css/main.css), set in the markup */
@@ -525,14 +520,6 @@
     width: 40px;
 }
 
-.servo-wizard-box.config-section input.is-ok {
-    color: #59aa29;
-}
-
-.servo-wizard-box.config-section input.is-bad {
-    color: #d40000;
-}
-
 .servo-wizard-avatar {
     display: block;
     width: 100%;
@@ -582,18 +569,15 @@
     pointer-events: none;
 }
 
-.servo-wizard-ok {
+.servo-wizard-ok,
+.servo-wizard-box-mark,
+.servo-wizard-box.config-section input.is-ok {
     color: #59aa29;
 }
 
-.servo-wizard-error {
+.servo-wizard-error,
+.servo-wizard-box.config-section input.is-bad {
     color: #d40000;
-}
-
-/* warnings: the configurator's .note box with black text (set in the markup; no colour of
-   our own) */
-.servo-wizard-warning {
-    color: inherit;
 }
 
 .servo-wizard-note {
@@ -690,12 +674,6 @@
     border-radius: 4px;
 }
 
-.mixer-preview-3d-canvas {
-    display: block;
-    width: 100%;
-    height: 100%;
-}
-
 /* Throws Wizard (tabs/servoDeflections.js): one box per control surface, a row per
    function with slider, value in % and its own lock (only one slider unlocked) */
 .servo-deflections-box .spacer_box_title {
@@ -726,10 +704,4 @@
 
 .servo-deflections-fn.is-selected {
     background: rgba(55, 168, 219, 0.15);   /* as #tabs .nav-toggle-all a:hover */
-}
-
-/* greyed until the servo wizard has run (style .default_btn a.disabled, no hover) */
-#servo-deflections-button.disabled {
-    pointer-events: none;
-    cursor: default;
 }

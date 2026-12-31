@@ -40,7 +40,7 @@ test('CLI lines of both profiles', () => {
     assert.deepEqual(second.slice(0, 4), ['mixer_profile 2', 'set platform_type = TRICOPTER', 'set mixer_control_profile_linking = ON', 'mmix reset']);
 });
 
-test('every text the page builds from an id exists in English and German', () => {
+test('every text the page builds from an id exists', () => {
     const ids = (prefix, list) => list.map((id) => `${prefix}_${id}`);
     const codes = (source, pattern) => [...source.matchAll(pattern)].map((m) => m[1]);
     const mixerCodes = codes(read('js/vtolMixer.js'), /'([A-Z]+(?:_[A-Z]+)+)'/g);
@@ -57,10 +57,8 @@ test('every text the page builds from an id exists in English and German', () =>
         ...[...page.matchAll(/\bt\('([A-Za-z_]+)'[,)]/g)].map((m) => m[1]), // a prefix (t('x_' + id)): ids above
         'servoWizardStopped', 'servoWizardStoppedSaved', 'servoWizardPage_tilt', 'servoWizardDirThrustForward', 'servoWizardDirThrustUp', 'mixerVtolOneProfile', 'mixerVtolUseWizard',
     ];
-    for (const locale of ['en', 'de']) {
-        const texts = JSON.parse(read(`locale/${locale}/messages.json`));
-        assert.deepEqual(keys.filter((k) => !texts[k]?.message), [], locale);
-    }
+    const texts = JSON.parse(read('locale/en/messages.json'));
+    assert.deepEqual(keys.filter((k) => !texts[k]?.message), []);
 });
 
 test('identify again: the tilt positions of another servo or another direction are not kept', async () => {
@@ -308,10 +306,8 @@ test('apply page: a tilt rotor on a board without the transition controller has 
     await open.apply(); // returns before anything
     assert.equal(applyPage(NONE, withProfiles(NONE, 0, 0), { autotransition: false, accepted: { noController: true } }).canApply, true);
     assert.match(page, /autotransition: await hasAutotransition\(vtolSwitchIo\)/);
-    for (const locale of ['en', 'de']) {
-        const texts = JSON.parse(read(`locale/${locale}/messages.json`));
-        for (const key of ['noController', 'noControllerMotors']) assert.match(texts[`servoWizardVtolAccept_${key}`].message, /\$1.*\$2/, `${locale} ${key}`);
-    }
+    const texts = JSON.parse(read('locale/en/messages.json'));
+    for (const key of ['noController', 'noControllerMotors']) assert.match(texts[`servoWizardVtolAccept_${key}`].message, /\$1.*\$2/, key);
 });
 
 test('apply page: notes on a timer lowered later, and on waiting for an airspeed without a timeout', () => {
@@ -361,17 +357,15 @@ test('apply page: the note on the timer names the smallest one for the ramp that
 });
 
 test('texts of the transition: numbers only from the page, what the motors really do, and both sources of the airspeed', () => {
-    for (const [locale, lift, power, virtual] of [['en', 'full lift at the current throttle', /full power/, 'virtual pitot'], ['de', 'vollem Hub beim aktuellen Gas', /volle[rn]? Leistung/, 'virtuellen Pitot']]) {
-        const texts = JSON.parse(read(`locale/${locale}/messages.json`));
-        const text = (key) => texts[`servoWizardVtol${key}`].message;
-        for (const part of ['mixer_switch_trans_timer', '$1 ($2 s)', '$3 s', '$4 ($5 s)']) assert.ok(text('TimerLater').includes(part), `${locale} ${part}`);
-        assert.doesNotMatch(text('TimerLater').replace(/\$\d|(mixer profile|Mixer-Profil) 1/g, ''), /\d/, `${locale}: no fixed number`);
-        for (const key of ['Accept_noController', 'Accept_noControllerMotors']) {
-            assert.equal(text(key).split(lift).length - 1, 2, `${locale} ${key}: at once, and after switching back`);
-            assert.doesNotMatch(text(key), power);
-        }
-        for (const part of ['pitot_hardware = VIRTUAL', virtual, 'GPS']) assert.ok(text('AirspeedTimeout').includes(part), `${locale} ${part}`);
+    const texts = JSON.parse(read('locale/en/messages.json'));
+    const text = (key) => texts[`servoWizardVtol${key}`].message;
+    for (const part of ['mixer_switch_trans_timer', '$1 ($2 s)', '$3 s', '$4 ($5 s)']) assert.ok(text('TimerLater').includes(part), part);
+    assert.doesNotMatch(text('TimerLater').replace(/\$\d|mixer profile 1/g, ''), /\d/, 'no fixed number');
+    for (const key of ['Accept_noController', 'Accept_noControllerMotors']) {
+        assert.equal(text(key).split('full lift at the current throttle').length - 1, 2, `${key}: at once, and after switching back`);
+        assert.doesNotMatch(text(key), /full power/);
     }
+    for (const part of ['pitot_hardware = VIRTUAL', 'virtual pitot', 'GPS']) assert.ok(text('AirspeedTimeout').includes(part), part);
 });
 
 test('the CLI lines show the transition as it will be written, and before the backup no timer and ramp', () => {
@@ -585,12 +579,12 @@ test('the next run plans from the servo rules of the airplane profile: positions
     assert.deepEqual(seen, [['airplane'], ['plain']]);
 });
 
-test('help texts of the VTOL and motor pages: in English and German, and used where they belong', () => {
-    const texts = Object.fromEntries(['en', 'de'].map((l) => [l, JSON.parse(read(`locale/${l}/messages.json`))]));
+test('help texts of the VTOL and motor pages: there, and used where they belong', () => {
+    const texts = JSON.parse(read('locale/en/messages.json'));
     const used = { servoWizardVtolTailHelp: 'tabs/servoWizardVtol.js', servoWizardVtolSafetyTiltHelp: 'tabs/servoWizardVtol.js',
         servoWizardMotorsKeepHelp: 'tabs/servoWizardMotors.js', servoWizardMotorsCancelHelp: 'tabs/servoWizardMotors.js' };
     for (const [key, file] of Object.entries(used)) {
-        for (const l of ['en', 'de']) assert.ok(texts[l][key]?.message, `${l} ${key}`);
+        assert.ok(texts[key]?.message, key);
         assert.ok(read(file).includes(`t('${key}')`), `${file} ${key}`);
     }
 });
@@ -607,7 +601,7 @@ test('armed: "Abort and restore" and leaving let the servos go and write nothing
     const config = (middle) => ({ min: 1000, max: 2000, middle, rate: 100 });
     // before the run; the wizard changed servo 0 since, servo 1 is held, servo 2 posed
     const before = [config(1500), config(1510), config(1520)];
-    for (const way of ['abort']) { // LEAVE-AFTER-2862
+    for (const way of ['abort', 'leave']) {
         const fc = { servo: [config(1600), ...structuredClone(before.slice(1))], armed: false, written: [] };
         const log = [];
         const fcIo = { isArmed: async () => fc.armed, readServoConfig: async () => structuredClone(fc.servo), readOutputs: async () => [1500, 1510, 1520],

@@ -244,7 +244,7 @@ function resultProblems() {
 const seenText = ({ seen, view }) => t(`servoWizardMotorsSeen_${view}`, [t(SPINS.find(([v]) => v === seen)[1])]);
 
 function foundTable() {
-    return `<table class="servo-wizard-table"><tr><th>${t('servoWizardOutput')}</th><th>${t('controlAxisMotor')}</th><th>${t('servoWizardMotorsSpin')}</th></tr>
+    return `<table class="servo-wizard-table"><tr><th>${t('servoOutput')}</th><th>${t('controlAxisMotor')}</th><th>${t('servoWizardMotorsSpin')}</th></tr>
       ${S.found.map((f, i) => `<tr><td>${i + 1}</td><td>${nameOf(f.id)}</td><td>${seenText(f)}</td></tr>`).join('')}</table>`;
 }
 

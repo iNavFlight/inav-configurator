@@ -12,6 +12,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { emptyLcs } from './helpers/cut.mjs';
 import { radioChannelPlan, rcChannelsInRules, normalizeBuild, AUTO_CHANNEL_START, generate, buildMixer, wizardLogicConditions } from '../js/servoWizardGenerator.js';
 
 test('option channels start after the radio wizard core', () => {
@@ -60,7 +61,7 @@ test('rcChannelsInRules: RC inputs of the FC rules, rate 0 ends nothing but coun
 test('the plan matches the rules and conditions the wizard writes (camber: MAX rules on HIGH / LOW of its channel)', () => {
     const build = { flaps: 1, camberFlaps: true, spoilers: 'wing', gear: true, drive: 'mast', tail: 'conventional', free: [{ name: 'X' }] };
     const g = generate(build);
-    const empty = Array.from({ length: 64 }, () => ({ enabled: 0, operation: 0, operandAValue: 0, operandBValue: 0 }));
+    const empty = emptyLcs();
     const lc = wizardLogicConditions(build, empty);
     const m = buildMixer(g, g.surfaces.map((s) => ({ surface: s.id, measured: 1 })), { conditions: lc.ruleConditions });
     const fcLcs = empty.map((c, i) => lc.conditions.find((x) => x.index === i) || c);

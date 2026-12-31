@@ -29,14 +29,14 @@
 
 import FC from './../js/fc';
 import GUI from './../js/gui';
-import i18n from './../js/localization';
 import { PLATFORM } from './../js/model';
 import { generateBuild, isTilt } from './../js/vtolBuild.js';
 import { isPositionRule } from './../js/servoWizardGenerator';
 import { servoBoxes, limitValue, sliderRange, changedServos, beyondAutotrim, surfaceDeflection, ServoHolder,
     isPosition, positionRules, loadedPositions, positionAt, setPosition, changedRules, positionMemory } from './../js/servoDeflections';
 import { createServoWizardViewer } from './../js/servoWizardViewer';
-import servoWizard from './servoWizard';
+import { escapeXml as esc } from './../js/servoWizardAvatar';
+import servoWizard, { t } from './servoWizard';
 
 const WATCHDOG_MS = 1000;
 
@@ -63,8 +63,6 @@ const D = {
     ctx: null,
 };
 
-const t = (key, params) => i18n.getMessage(key, params);
-const esc = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const $view = () => $('#servo-deflections-view');
 const errorText = (e) => (e && e.message ? e.message : String(e));
 // Calls that are not awaited handle their own errors; anything that still escapes is logged
@@ -113,7 +111,7 @@ function surfaceBox(b) {
 
 // The wizards' warning note; cls names it for the toggles that show or hide it in place
 const warningP = (cls, html, shown = true) =>
-    `<p class="servo-wizard-warning note note_spacer ${cls}" ${shown ? '' : 'style="display: none"'}>${html}</p>`;
+    `<p class="note note_spacer ${cls}" ${shown ? '' : 'style="display: none"'}>${html}</p>`;
 
 function box(title, body) {
     return `<div class="servo-wizard-box config-section gui_box grey is-active">
@@ -144,7 +142,7 @@ function render() {
     html += `<p>${t('servoDeflectionsIntro')}</p>`;
     html += warningP('servo-deflections-manual', t('servoWizardManualOff'), servoWizard.fc.manualOff());
     html += D.boxes.map(surfaceBox).join('');
-    html += box(t('servoDeflectionsSaveTitle'), `
+    html += box(t('save'), `
         ${warningP('servo-deflections-unsaved', t('servoDeflectionsUnsaved'))}
         <div class="servo-wizard-buttons">
           <a class="modal__button modal__button--main" data-action="save">${t('servoDeflectionsSave')}</a>

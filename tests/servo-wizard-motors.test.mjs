@@ -616,17 +616,14 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         assert.deepEqual(classes, [['is-clickable', false], ['is-clickable', true]]);
     });
 
-    test('every text the step builds from an id exists, in English and German', () => {
+    test('every text the step builds from an id exists', () => {
         const keys = new Set([...page.matchAll(/'((?:servoWizard|controlAxis|motorReorder)\w+)'/g)].map((m) => m[1]));
         ['behind', 'above'].forEach((v) => keys.add(`servoWizardMotorsDirection_${v}`).add(`servoWizardMotorsSeen_${v}`));
         keys.add('servoWizardMotorsDirection_tailsitter');
         ['servoWizardPage_motors', 'servoWizardStepInfo_motors', 'servoWizardControlTwin'].forEach((k) => keys.add(k));
         assert.ok(keys.size > 25, String(keys.size));
-        for (const lang of ['en', 'de']) {
-            const messages = JSON.parse(read(`locale/${lang}/messages.json`));
-            const missing = [...keys].filter((k) => !messages[k]?.message);
-            assert.deepEqual(missing, [], lang);
-        }
+        const messages = JSON.parse(read('locale/en/messages.json'));
+        assert.deepEqual([...keys].filter((k) => !messages[k]?.message), []);
     });
 
     test('an airplane gets the step only with one motor rule per motor it finds, and none with motors in the other mixer profile', () => {

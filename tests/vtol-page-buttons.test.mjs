@@ -185,7 +185,7 @@ test('identify: the answer keeps the room of the tallest one, the others are nei
 test('tilt page: an error text of the FC is escaped, W.error goes to the page as HTML', async () => {
     const source = read('tabs/servoWizardVtol.js');
     const W = { vtol: {} };
-    const env = { W, render() {}, reasonText: (e) => e.message, hold: async () => { throw new Error('No answer <"x">'); }, esc: cut(read('tabs/servoWizard.js'), 'function esc(', {}) };
+    const env = { W, render() {}, reasonText: (e) => e.message, hold: async () => { throw new Error('No answer <"x">'); }, esc: cut(read('js/servoWizardAvatar.js'), 'function escapeXml(', {}) };
     env.tiltError = cut(source, 'function tiltError(', env);
     cut(source, 'function holding(', env)([]);
     await new Promise(setImmediate);

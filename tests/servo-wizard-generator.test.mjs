@@ -19,6 +19,7 @@ import {
     checkAssignment, buildMixer, controlChecks, expectedDeflection,
     wizardLogicConditions, LC, MOTOR_LOCK, planLogicConditions,
 } from '../js/servoWizardGenerator.js';
+import { emptyLcs } from './helpers/cut.mjs';
 import { poseTargets } from '../js/servoWizardSession.js';
 import { lcOwners } from '../js/servoWizardLcOwners.js';
 
@@ -362,7 +363,7 @@ describe('wizard identification with arbitrary wiring', () => {
         for (const build of builds) {
             const g = generate(build);
             // the logic conditions as written to the FC, motor lock aside
-            const lc = wizardLogicConditions(build, Array.from({ length: 64 }, () => ({ enabled: 0, operation: 0, operandAValue: 0, operandBValue: 0 })));
+            const lc = wizardLogicConditions(build, emptyLcs());
             const lcs = lc.conditions;
             for (let run = 0; run < 200; run++) {
                 const truth = randomWiring(g.surfaces, rand);
@@ -532,8 +533,6 @@ const NO_SPOILERS = { ...VENTUS, spoilers: SPOILER.NONE };
 const LOCK = { ...NO_SPOILERS, fullSpanAilerons: false, camberFlaps: false, butterfly: false };
 
 describe('motor lock for mast and retractable EDF (logic conditions)', () => {
-    const empty = () => Array.from({ length: 64 }, () => ({ enabled: 0, activatorId: -1, operation: 0,
-        operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 }));
 
     // Minimal model of the firmware LC evaluation for these four operations
     function simulate(conds, rcUs, msSteps) {
@@ -561,7 +560,7 @@ describe('motor lock for mast and retractable EDF (logic conditions)', () => {
     }
 
     test('four conditions in free slots, mast channel and 2 s delay', () => {
-        const existing = empty();
+        const existing = emptyLcs();
         existing[0] = { ...existing[0], enabled: 1, operation: 1 }; // slot 0 in use
         const { conditions, problems } = wizardLogicConditions({ ...LOCK }, existing);
         assert.deepEqual(problems, []);
@@ -575,20 +574,20 @@ describe('motor lock for mast and retractable EDF (logic conditions)', () => {
     });
 
     test('throttle held while the mast is in and for 2 s after it is out, released afterwards', () => {
-        const { conditions } = wizardLogicConditions(LOCK, empty());
+        const { conditions } = wizardLogicConditions(LOCK, emptyLcs());
         assert.equal(simulate(conditions, 1000, [20, 20, 20]), true);           // mast in
         assert.equal(simulate(conditions, 2000, [20, 500, 1000]), true);        // out for 1.5 s
         assert.equal(simulate(conditions, 2000, [20, 1000, 1000, 100]), false); // out for 2.1 s
     });
 
     test('no motor lock without mast, or when switched off', () => {
-        assert.deepEqual(wizardLogicConditions({ ...LOCK, drive: DRIVE.NOSE }, empty()).conditions, []);
-        assert.deepEqual(wizardLogicConditions({ ...LOCK, motorLock: false }, empty()).conditions, []);
+        assert.deepEqual(wizardLogicConditions({ ...LOCK, drive: DRIVE.NOSE }, emptyLcs()).conditions, []);
+        assert.deepEqual(wizardLogicConditions({ ...LOCK, motorLock: false }, emptyLcs()).conditions, []);
     });
 
     test('not enough free slots is an error, nothing written', () => {
-        const full = empty().map((c) => ({ ...c, enabled: 1, operation: 1 }));
-        full[10] = empty()[0];
+        const full = emptyLcs().map((c) => ({ ...c, enabled: 1, operation: 1 }));
+        full[10] = emptyLcs()[0];
         const r = wizardLogicConditions(LOCK, full);
         assert.deepEqual(r.conditions, []);
         assert.equal(r.problems[0].code, 'NO_FREE_LOGIC_CONDITIONS');
@@ -599,12 +598,10 @@ describe('motor lock for mast and retractable EDF (logic conditions)', () => {
 // Aileron endpoints on a second wizard run: see "B3" in servo-wizard-review.test.mjs
 
 describe('motor lock across wizard runs', () => {
-    const empty = () => Array.from({ length: 64 }, () => ({ enabled: 0, activatorId: -1, operation: 0,
-        operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 }));
     const writeTo = (fc, conds) => conds.forEach((c) => { fc[c.index] = { ...c }; });
 
     test('second run with the lock on reuses the same slots', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(LOCK, fc, null);
         writeTo(fc, first.conditions);
         const second = planLogicConditions(LOCK, fc, first.conditions);
@@ -613,7 +610,7 @@ describe('motor lock across wizard runs', () => {
     });
 
     test('second run with the lock off clears the slots of the first run', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(LOCK, fc, null);
         writeTo(fc, first.conditions);
         const second = planLogicConditions({ ...LOCK, motorLock: false }, fc, first.conditions);
@@ -623,7 +620,7 @@ describe('motor lock across wizard runs', () => {
     });
 
     test('slots the user changed since are left alone', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(LOCK, fc, null);
         writeTo(fc, first.conditions);
         fc[1] = { ...fc[1], operandBValue: 3000 }; // user changed the delay
@@ -640,14 +637,12 @@ describe('motor lock across wizard runs', () => {
 // NOT(butterfly), AND(role, NOT butterfly). Operations GREATER_THAN 2, LOWER_THAN 3, AND 7,
 // NOR 11, NOT 12; operands value 0, RC channel 1, LC 4 (logic_condition.h).
 describe('logic conditions with roles (camber, butterfly)', () => {
-    const empty = () => Array.from({ length: 64 }, () => ({ enabled: 0, activatorId: -1, operation: 0,
-        operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 }));
     const writeTo = (fc, conds) => conds.forEach((c) => { fc[c.index] = { ...c }; });
     const fields = (c) => [c.operation, c.operandAType, c.operandAValue, c.operandBType, c.operandBValue];
     const ch = normalizeBuild(VENTUS).channels;
 
     test('after the motor lock: the four roles, then the helpers', () => {
-        const r = wizardLogicConditions(VENTUS, empty());
+        const r = wizardLogicConditions(VENTUS, emptyLcs());
         assert.deepEqual(r.problems, []);
         assert.deepEqual(r.roles, { camberSpeed: 4, camberThermal: 5, camberMid: 6, butterfly: 7 });
         const at = Object.fromEntries(r.conditions.map((c) => [c.index, c]));
@@ -663,20 +658,20 @@ describe('logic conditions with roles (camber, butterfly)', () => {
     });
 
     test('without butterfly no helpers, the rules on the roles; without full span / snap no neutral rule', () => {
-        const noBf = wizardLogicConditions({ ...VENTUS, motorLock: false, butterfly: false }, empty());
+        const noBf = wizardLogicConditions({ ...VENTUS, motorLock: false, butterfly: false }, emptyLcs());
         assert.deepEqual(noBf.roles, { camberSpeed: 0, camberThermal: 1, camberMid: 2 });
         assert.deepEqual(noBf.ruleConditions, { camberSpeed: 0, camberThermal: 1, camberMid: 2 });
-        const plain = wizardLogicConditions({ ...VENTUS, motorLock: false, butterfly: false, fullSpanAilerons: false }, empty());
+        const plain = wizardLogicConditions({ ...VENTUS, motorLock: false, butterfly: false, fullSpanAilerons: false }, emptyLcs());
         assert.deepEqual(plain.ruleConditions, { camberSpeed: 0, camberThermal: 1 });
-        assert.deepEqual(wizardLogicConditions({ ...NO_SPOILERS, motorLock: false, butterfly: false, camberFlaps: false }, empty()).conditions, []);
-        const bfOnly = wizardLogicConditions({ ...NO_SPOILERS, motorLock: false, camberFlaps: false }, empty());
+        assert.deepEqual(wizardLogicConditions({ ...NO_SPOILERS, motorLock: false, butterfly: false, camberFlaps: false }, emptyLcs()).conditions, []);
+        const bfOnly = wizardLogicConditions({ ...NO_SPOILERS, motorLock: false, camberFlaps: false }, emptyLcs());
         assert.deepEqual([bfOnly.roles, bfOnly.ruleConditions, bfOnly.conditions.length], [{ butterfly: 0 }, { butterfly: 0 }, 2], 'role and failsafe gate');
     });
 
     test('buildMixer: each flap rule on the condition of its role', () => {
         const build = { ...VENTUS, snapFlaps: true, motorLock: false };
         const g = generate(build);
-        const { ruleConditions: rc } = wizardLogicConditions(build, empty());
+        const { ruleConditions: rc } = wizardLogicConditions(build, emptyLcs());
         const m = buildMixer(g, g.surfaces.map((s) => ({ surface: s.id, measured: 1 })), { conditions: rc });
         const flapTargets = g.surfaces.map((s, i) => (s.role === 'flap' ? i + 1 : null)).filter(Boolean);
         const onFlap = m.rules.filter((r) => r.target === flapTargets[0]).map((r) => [r.input, r.condition]);
@@ -685,7 +680,7 @@ describe('logic conditions with roles (camber, butterfly)', () => {
     });
 
     test('second run: role conditions the Modes tab changed are kept as they are, the rest is reused', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(VENTUS, fc, null);
         writeTo(fc, first.conditions);
         const prev = { lc: first.all, roles: first.roles };
@@ -705,7 +700,7 @@ describe('logic conditions with roles (camber, butterfly)', () => {
     });
 
     test('second run without butterfly clears its role and the helpers; camber keeps its slots', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(VENTUS, fc, null);
         writeTo(fc, first.conditions);
         const second = planLogicConditions({ ...VENTUS, butterfly: false }, fc, { lc: first.all, roles: first.roles });
@@ -714,7 +709,7 @@ describe('logic conditions with roles (camber, butterfly)', () => {
     });
 
     test('a role slot emptied since (not in use) makes the whole set foreign: new slots, nothing cleared', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(VENTUS, fc, null);
         writeTo(fc, first.conditions);
         fc[7] = { ...fc[7], enabled: 0 };
@@ -752,7 +747,7 @@ describe('flaperons', () => {
     });
 
     test('logic conditions: the camber roles without flaps too', () => {
-        const r = wizardLogicConditions(PLANE, Array.from({ length: 64 }, () => ({ enabled: 0, operation: 0, operandAValue: 0, operandBValue: 0 })));
+        const r = wizardLogicConditions(PLANE, emptyLcs());
         assert.deepEqual(r.roles, { camberSpeed: 0, camberThermal: 1, camberMid: 2 });
         assert.deepEqual(r.ruleConditions, { camberSpeed: 0, camberThermal: 1 });
     });
@@ -775,18 +770,16 @@ describe('flaperons', () => {
 // whenSign / unlessInput; on the FC a rule acts only while its logic condition is true
 // (servos.c:821-823). Both must give the same servo for every switch position.
 describe('camber neutral condition: rules, FC and check page agree', () => {
-    const empty = () => Array.from({ length: 64 }, () => ({ enabled: 0, activatorId: -1, operation: 0,
-        operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 }));
     const FLAPERON_FLAPS = { ailerons: 2, aileronFactors: [80, 100], differential: DIFFERENTIAL.RULES, differentialRatio: 0.6,
         flaps: 1, tail: TAIL.CONVENTIONAL, drive: DRIVE.NOSE, flaperons: true, camberFlaps: false,
         fullSpanAilerons: true, snapFlaps: true, butterfly: false };
 
     test('flaperons, flaps with full span / snap, no camber flaps: the neutral condition exists', () => {
-        const r = wizardLogicConditions(FLAPERON_FLAPS, empty());
+        const r = wizardLogicConditions(FLAPERON_FLAPS, emptyLcs());
         assert.deepEqual(r.roles, { camberSpeed: 0, camberThermal: 1, camberMid: 2 });
         assert.deepEqual(r.ruleConditions, { camberSpeed: 0, camberThermal: 1, camberMid: 2 });
         // with butterfly: roles 0-3, NOT(butterfly) 4, AND helpers 5-7; neutral rules on AND(LC 2, LC 4)
-        const bf = wizardLogicConditions({ ...FLAPERON_FLAPS, butterfly: true }, empty());
+        const bf = wizardLogicConditions({ ...FLAPERON_FLAPS, butterfly: true }, emptyLcs());
         assert.deepEqual(bf.ruleConditions, { camberSpeed: 5, camberThermal: 6, camberMid: 7, butterfly: 3 });
         const c7 = bf.conditions.find((c) => c.index === 7);
         assert.deepEqual([c7.operation, c7.operandAType, c7.operandAValue, c7.operandBType, c7.operandBValue], [7, 4, 2, 4, 4]);
@@ -797,7 +790,7 @@ describe('camber neutral condition: rules, FC and check page agree', () => {
             { ...FLAPERON_FLAPS, camberFlaps: true, butterfly: true }];
         for (const build of builds) {
             const g = generate(build);
-            const lc = wizardLogicConditions(build, empty());
+            const lc = wizardLogicConditions(build, emptyLcs());
             const byIndex = Object.fromEntries(lc.conditions.map((c) => [c.index, c]));
             const mixer = buildMixer(g, g.surfaces.map((s) => ({ surface: s.id, measured: 1 })), { conditions: lc.ruleConditions });
             assert.deepEqual(mixer.rules.filter((r) => r.whenInput !== undefined && r.condition < 0), [], 'no switch rule always on');
@@ -821,17 +814,15 @@ describe('camber neutral condition: rules, FC and check page agree', () => {
 // form (the wizard's or the Modes tab's), so a store older than the FC never takes the user's
 // conditions for roles. Expected slots by hand from the free-slot order (lowest first).
 describe('previous run: role slots checked by form', () => {
-    const empty = () => Array.from({ length: 64 }, () => ({ enabled: 0, activatorId: -1, operation: 0,
-        operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 }));
     const writeTo = (fc, conds) => conds.forEach((c) => { fc[c.index] = { ...c }; });
     const lc = (op, aType, aValue, bType = 0, bValue = 0, activatorId = -1) => ({ enabled: 1, activatorId, operation: op,
         operandAType: aType, operandAValue: aValue, operandBType: bType, operandBValue: bValue, flags: 0 });
     const CAMBER = { ...NO_SPOILERS, butterfly: false, motorLock: false };
 
     test('stale store, roles only, the user\'s conditions in the slots: left alone, new slots', () => {
-        const first = planLogicConditions(CAMBER, empty(), null);
+        const first = planLogicConditions(CAMBER, emptyLcs(), null);
         assert.deepEqual(first.roles, { camberSpeed: 0, camberThermal: 1, camberMid: 2 });
-        const fc = empty();                           // FC reset, then the user's own
+        const fc = emptyLcs();                           // FC reset, then the user's own
         fc[0] = lc(2, 2, 1, 0, 100);                  // FLIGHT home distance > 100
         fc[1] = lc(29, 0, 1200, 0, 0, 0);             // OVERRIDE_THROTTLE while LC 0
         fc[2] = lc(12, 4, 0);                         // NOT(LC 0)
@@ -842,7 +833,7 @@ describe('previous run: role slots checked by form', () => {
     });
 
     test('a dropped role whose slot now holds the user\'s condition is not cleared', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(VENTUS, fc, null);
         writeTo(fc, first.conditions);
         fc[7] = lc(29, 0, 1200);                      // butterfly slot reused by the user
@@ -852,7 +843,7 @@ describe('previous run: role slots checked by form', () => {
     });
 
     test('camberMid must be the NOR of the two camber roles (either order); other content makes the set foreign', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(CAMBER, fc, null);
         writeTo(fc, first.conditions);
         const prev = { lc: first.all, roles: first.roles };
@@ -865,7 +856,7 @@ describe('previous run: role slots checked by form', () => {
     });
 
     test('the Modes tab\'s forms stay roles: gated comparisons, butterfly below a threshold', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(VENTUS, fc, null);
         writeTo(fc, first.conditions);
         fc[30] = lc(12, 2, 24);                       // NOT(FLIGHT IS_FAILSAFE)
@@ -881,7 +872,7 @@ describe('previous run: role slots checked by form', () => {
     test('slots of a dropped role are free again: an almost full FC still fits', () => {
         // first: roles 0-3, NOT(butterfly) 4, AND speed 5, AND thermal 6 (no neutral rules)
         const FIRST = { ...NO_SPOILERS, motorLock: false, fullSpanAilerons: false };
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(FIRST, fc, null);
         assert.deepEqual([first.roles, first.all.length], [{ camberSpeed: 0, camberThermal: 1, camberMid: 2, butterfly: 3 }, 7]);
         writeTo(fc, first.conditions);
@@ -902,8 +893,6 @@ describe('previous run: role slots checked by form', () => {
 // would stay out through the failsafe RTH. camberSpeed, camberThermal and butterfly hang on one
 // gate NOT(FLIGHT IS_FAILSAFE) as activator, right from Apply: in failsafe butterfly is off and the NOR camberMid is true (neutral).
 describe('RC failsafe: the role conditions on the failsafe gate', () => {
-    const EMPTY = { enabled: 0, activatorId: -1, operation: 0, operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 };
-    const empty = () => Array.from({ length: 64 }, () => ({ ...EMPTY }));
     const writeTo = (fc, conds) => conds.forEach(({ index, role, ...c }) => { fc[index] = { ...c }; });
     const apply = (fc, plan) => writeTo(fc, [...plan.conditions, ...plan.clears]);
     const lc = (op, aType, aValue, bType = 0, bValue = 0, activatorId = -1) => ({ enabled: 1, activatorId, operation: op,
@@ -916,16 +905,16 @@ describe('RC failsafe: the role conditions on the failsafe gate', () => {
     const BUTTERFLY = { ...NO_SPOILERS, camberFlaps: false, motorLock: false };
     // the FC after a first run, then turned into what an older wizard left: no gate, roles on -1
     const olderSetup = () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(VENTUS, fc, null);
         apply(fc, first);
-        fc[12] = { ...EMPTY };
+        fc[12] = emptyLcs()[0];
         [4, 5, 7].forEach((i) => { fc[i] = { ...fc[i], activatorId: -1 }; });
         return { fc, first };
     };
 
     test('first run: one gate after the helpers, written before the roles; camberMid and helpers stay ungated', () => {
-        const r = planLogicConditions(VENTUS, empty(), null);
+        const r = planLogicConditions(VENTUS, emptyLcs(), null);
         assert.deepEqual(r.problems, []);
         // motor lock 0-3, roles 4-7, helpers 8-11, the gate in the next free slot
         assert.equal(r.conditions[0].index, 12, 'written first');
@@ -936,18 +925,18 @@ describe('RC failsafe: the role conditions on the failsafe gate', () => {
         assert.equal(Object.values(r.roles).includes(12), false, 'the gate is no role');
         assert.equal(r.all.some((c) => c.index === 12), false, 'known by the roles\' activator, not stored');
         for (const build of [CAMBER, BUTTERFLY]) {
-            const p = planLogicConditions(build, empty(), null);
+            const p = planLogicConditions(build, emptyLcs(), null);
             const gate = p.conditions[0];
             assert.ok(isGate(gate), 'camber or butterfly alone: gate too');
             assert.ok(p.conditions.filter((c) => c.role && c.role !== 'camberMid').every((c) => c.activatorId === gate.index));
         }
-        const none = planLogicConditions({ ...VENTUS, butterfly: false, camberFlaps: false }, empty(), null);
+        const none = planLogicConditions({ ...VENTUS, butterfly: false, camberFlaps: false }, emptyLcs(), null);
         assert.equal(none.conditions.some(isGate), false, 'no role, no gate');
     });
 
     test('failsafe with the switches held: butterfly off, flaps neutral; link back: the switches count again', () => {
         for (const build of [VENTUS, CAMBER, BUTTERFLY]) {
-            const r = planLogicConditions(build, empty(), null);
+            const r = planLogicConditions(build, emptyLcs(), null);
             const byIndex = Object.fromEntries(r.conditions.map((c) => [c.index, c]));
             const ch = normalizeBuild(build).channels;
             const state = (camber, butterfly, failsafe) => Object.fromEntries(Object.entries(r.ruleConditions).map(([role, i]) =>
@@ -967,7 +956,7 @@ describe('RC failsafe: the role conditions on the failsafe gate', () => {
     });
 
     test('second run: the gate stays, no second one, the gated roles are not written again', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(VENTUS, fc, null);
         apply(fc, first);
         const second = planLogicConditions(VENTUS, fc, previous(first));
@@ -1020,10 +1009,10 @@ describe('RC failsafe: the role conditions on the failsafe gate', () => {
         apply(fc, second);
         assert.deepEqual([fc[4].activatorId, fc[5].activatorId, fc[7].activatorId], [12, 12, 40]);
         [4, 5].forEach((i) => { fc[i] = { ...fc[i], activatorId: 40 }; });
-        fc[12] = { ...EMPTY };
+        fc[12] = emptyLcs()[0];
         const third = planLogicConditions(VENTUS, fc, previous(second));
         assert.equal(third.conditions.some(isGate), false, 'no role left to gate: no gate');
-        assert.deepEqual([third.ungated, planLogicConditions(VENTUS, empty(), null).ungated], [[4, 5, 7], []]);
+        assert.deepEqual([third.ungated, planLogicConditions(VENTUS, emptyLcs(), null).ungated], [[4, 5, 7], []]);
     });
 
     test('a new gate never takes a former wizard slot something still refers to (it is true outside failsafe)', () => {
@@ -1037,24 +1026,24 @@ describe('RC failsafe: the role conditions on the failsafe gate', () => {
     });
 
     test('one slot more: the gate counts towards the free slots, and never takes a slot something refers to', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         for (let i = 3; i < 64; i++) fc[i] = lc(2, 1, 9, 0, 1000 + i);   // the user's; free 0-2
         const p = planLogicConditions(CAMBER, fc, null);
         assert.deepEqual(p.problems.map((x) => [x.code, x.needed, x.free]), [['NO_FREE_LOGIC_CONDITIONS', 4, 3]]);
-        const fc2 = empty();
+        const fc2 = emptyLcs();
         fc2[40] = lc(29, 0, 1200, 0, 0, 3);          // the user's override, activator: empty slot 3
         const q = planLogicConditions(CAMBER, fc2, null);
         assert.equal(q.conditions.find(isGate).index, 4);
     });
 
     test('the gate is never cleared; the previous roles\' gate serves other roles too', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(VENTUS, fc, null);
         apply(fc, first);
         const off = planLogicConditions({ ...VENTUS, butterfly: false, camberFlaps: false }, fc, previous(first));
         assert.equal(off.clears.some((c) => c.index === 12), false, 'other readers (OSD, PIDs) are not known');
         // butterfly only (role 0, gate 1), then camber only: the gate is taken again, an almost full FC fits
-        const bf = empty();
+        const bf = emptyLcs();
         const one = planLogicConditions(BUTTERFLY, bf, null);
         apply(bf, one);
         assert.deepEqual([one.roles, bf.findIndex(isGate)], [{ butterfly: 0 }, 1]);
@@ -1066,7 +1055,7 @@ describe('RC failsafe: the role conditions on the failsafe gate', () => {
     });
 
     test('the Programming tab locks the wizard\'s gate as the failsafe gate', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(VENTUS, fc, null);
         apply(fc, first);
         const owners = lcOwners({ lc: first.all, lcRoles: first.roles, lcRules: first.ruleConditions }, (i) => fc[i]);

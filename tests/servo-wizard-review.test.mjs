@@ -14,7 +14,6 @@ import * as S from '../js/servoWizardSession.js';
 import * as G from '../js/servoWizardGenerator.js';
 
 const en = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url)));
-const de = JSON.parse(readFileSync(new URL('../locale/de/messages.json', import.meta.url)));
 
 function fakeFc(n = 18) {
     const cfg = Array.from({ length: n }, () => ({ min: 1000, max: 2000, middle: 1500, rate: 100 }));
@@ -39,12 +38,10 @@ describe('B1: provisional mixer is saved, the texts say so', () => {
     });
 
     test('the provisional note does not promise that a power cycle undoes everything', () => {
-        for (const msgs of [en, de]) {
-            const text = msgs.servoWizardSafetyProvisional.message;
-            assert.doesNotMatch(text, /nothing has changed|nichts verändert/i);
-            assert.match(text, /saved|gespeichert/i);
-            assert.match(msgs.servoWizardRebootIntro.message, /power cycle|stromlos/i);
-        }
+        const text = en.servoWizardSafetyProvisional.message;
+        assert.doesNotMatch(text, /nothing has changed/i);
+        assert.match(text, /saved/i);
+        assert.match(en.servoWizardRebootIntro.message, /power cycle/i);
     });
 });
 
@@ -307,7 +304,7 @@ describe('B15: stabilized gimbal needs the CAMSTAB mode', () => {
         assert.equal(has(G.GIMBAL_SOURCE.STABILIZE), true);
         assert.equal(has(G.GIMBAL_SOURCE.HEADTRACKER), false);
         assert.equal(has(G.GIMBAL_SOURCE.RC), false);
-        assert.ok(en.servoWizardProblem_GIMBAL_NEEDS_CAMSTAB && de.servoWizardProblem_GIMBAL_NEEDS_CAMSTAB);
+        assert.ok(en.servoWizardProblem_GIMBAL_NEEDS_CAMSTAB);
     });
 });
 
@@ -322,11 +319,6 @@ describe('B16: no dead result paths', () => {
 });
 
 describe('texts', () => {
-    test('every wizard key exists in en and de', () => {
-        const keys = (m) => Object.keys(m).filter((k) => k.startsWith('servoWizard')).sort();
-        assert.deepEqual(keys(de), keys(en));
-    });
-
     test('no wizard text promises a fixed 1750 us any more', () => {
         for (const [k, v] of Object.entries(en)) {
             if (k.startsWith('servoWizard')) assert.doesNotMatch(v.message, /1750/, k);

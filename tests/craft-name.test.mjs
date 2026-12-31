@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CRAFT_NAME_MAX, cleanCraftName, isValidCraftName, craftNameForDisplay, craftNamePayload } from '../js/craftName.js';
+import { CRAFT_NAME_MAX, cleanCraftName, craftNameForDisplay, craftNamePayload } from '../js/craftName.js';
 
 test('upper case, allowed characters only', () => {
     assert.equal(cleanCraftName('Asw 28'), 'ASW 28');
@@ -24,15 +24,7 @@ test('empty and odd input', () => {
     assert.equal(cleanCraftName(undefined), '');
     assert.equal(cleanCraftName(null), '');
     assert.equal(cleanCraftName(42), '42');
-});
-
-test('valid: something besides spaces, nothing to clean', () => {
-    assert.equal(isValidCraftName('ASW 28'), true);
-    assert.equal(isValidCraftName(''), false);
-    assert.equal(isValidCraftName('   '), false);
-    assert.equal(isValidCraftName('asw'), false, 'lower case is cleaned first');
-    assert.equal(isValidCraftName('A'.repeat(16)), false);
-    assert.equal(isValidCraftName(null), false);
+    assert.equal(cleanCraftName('   '), '');
 });
 
 test('display: no trailing spaces', () => {

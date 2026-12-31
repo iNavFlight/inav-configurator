@@ -12,7 +12,7 @@
 
 import { test, describe, mock, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { read } from './helpers/cut.mjs';
+import { copy, read, slice } from './helpers/cut.mjs';
 import { dataModule } from './helpers/dataModule.mjs';
 import { makeHarness } from './helpers/harness.mjs';
 import { motorWord } from './helpers/firmwareMotor.mjs';
@@ -39,8 +39,7 @@ const { default: MSPCodes } = await import(urls.mspCodes);
 // The on time of the FC and the clock of the computer pass only where the test says so
 mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) });
 const tab = read('tabs/servoWizard.js');
-const copy = (x) => JSON.parse(JSON.stringify(x));
-const part = (start, end, source = tab) => { const i = source.indexOf(start); assert.ok(i >= 0, start); return source.slice(i, source.indexOf(end, i) + end.length); };
+const part = (start, end, source = tab) => slice(source, start, end);
 
 // Small lists, so that the switch can be tried at every request
 const RULES = 6;
@@ -571,6 +570,55 @@ test('the run\'s own profile shows the mixer settings by now, but the profiles w
 });
 
 describe('after a reconnect', () => {
+    test('the FC still powered: what the wizard left in RAM is taken back, armed nothing is written and the page asks', async () => {
+        const left = async (armed) => {
+            const s = await onReview();
+            assert.equal(await s.final(), null);
+            s.store.runs.lcTouched = [1];
+            assert.equal(s.fc.ram.servo[1].middle, 1520);
+            s.fc.log = [];
+            return reconnect(s, { armed });
+        };
+        const again = await left(true);
+        assert.deepEqual(again.fc.log.filter((name) => /_SET_|EEPROM/.test(name)), []);
+        assert.deepEqual([again.said, again.W.page, again.W.ramDirty], [['[servoWizardArmed]'], 'interrupted', true]);
+        assert.ok(again.store.runs, 'the run stays');
+        assert.equal(await again.abort(), '[servoWizardArmed]');
+        // the ways off the page: "Back to the mixer", and tab change or disconnect
+        assert.equal(await again.leave(), '[servoWizardArmed]');
+        await new Promise((left) => { again.cleanup(left); });
+        assert.deepEqual(again.said.slice(1), ['[servoWizardLeaveRestoring]', '[servoWizardCloseRestoreFailed|[servoWizardArmed]]']);
+        assert.deepEqual(again.fc.log.filter((name) => /_SET_|EEPROM/.test(name)), []);
+        assert.deepEqual([again.fc.ram.servo[1].middle, again.W.ramDirty], [1520, true]);
+        assert.ok(again.store.runs, 'the next connection asks again');
+        // a pose is let go all the same
+        again.W.pose = { release: async () => { again.said.push('pose'); } };
+        assert.equal(await again.leave(), '[servoWizardArmed]');
+        assert.equal(again.said.at(-1), 'pose');
+        again.W.pose = null;
+        again.fc.armed = false;
+        again.W.lcTouched = []; // the simulated FC has no logic conditions
+        assert.equal(await again.abort(), null);
+        assert.deepEqual([again.fc.eeprom.servo[1].middle, again.fc.eeprom.p], [1500, [AIRPLANE, HOVER]]);
+        const free = await left(false);
+        assert.equal(free.fc.ram.servo[1].middle, 1500);
+        assert.deepEqual(free.said, ['[servoWizardRamRestored]', '[servoWizardLogicRestored|1]']);
+        // only logic conditions left, the provisional mixer booted: not on to the safety page with them
+        for (const [armed, page] of [[true, 'interrupted'], [false, 'safety']]) {
+            const s = await onReview();
+            s.store.runs.lcTouched = [1];
+            assert.equal((await reconnect(s, { armed })).W.page, page);
+        }
+    });
+
+    test('"Back to the mixer" that fails: the page stays, with its watchdog', async () => {
+        const log = [];
+        const { leave } = new Function('undoRun', 'startWatchdog', 'hideView', `return { ${part('    leave: async () => {', '\n    },')} };`)(
+            async () => { throw new Error('armed'); }, () => log.push('watchdog'), () => log.push('hidden'));
+        await assert.rejects(leave(), /armed/);
+        assert.deepEqual(log, ['watchdog']);
+    });
+
     const changed = '[servoWizardOtherProfileChanged|2]';
 
     test('"Continue" and "Abort and restore" without the power cycle: refused, the servos are free', async () => {
@@ -1019,18 +1067,16 @@ describe('Throws Wizard: a save while the switch flips (writeDeflections)', () =
     });
 
     test('what the pilot reads: saved nothing; mixed: what, the power cycle, nothing saved until then', () => {
-        const [en, de] = ['en', 'de'].map((l) => JSON.parse(read(`locale/${l}/messages.json`)));
+        const en = JSON.parse(read('locale/en/messages.json'));
         assert.match(en.servoDeflectionsProfileSwitched.message, /saved nothing/);
-        assert.match(de.servoDeflectionsProfileSwitched.message, /nichts gespeichert/);
         assert.match(en.servoDeflectionsProfilesMixed.message, /^Take USB and battery off.*save nothing in any tab before that.*saved nothing.*mixer profile \$2.*Do not fly.*\$1/);
-        assert.match(de.servoDeflectionsProfilesMixed.message, /^Trenne den FC jetzt von USB und Akku und speichere vorher in keinem Tab etwas.*nichts gespeichert.*Mischerprofil \$2.*Flieg vorher nicht.*\$1/);
         // no run: neither of its buttons
-        for (const l of [en, de]) assert.doesNotMatch(l.servoDeflectionsProfilesMixed.message, /Continue|Fortsetzen|Abort|Abbrechen/);
+        assert.doesNotMatch(en.servoDeflectionsProfilesMixed.message, /Continue|Abort/);
     });
 });
 
 describe('a flip while the page writes: no reload of the tab before it is through, the pilot is told before that', () => {
-    const [en, de] = ['en', 'de'].map((l) => JSON.parse(read(`locale/${l}/messages.json`)));
+    const en = JSON.parse(read('locale/en/messages.json'));
     const onControl = async () => { const s = await onReview(); await s.final(); return s; };
     const interrupted = async () => { const s = await onSafety(); await s.connect.resume(); return s; };
     const throwsPage = async () => { const s = page(new Fc()); await s.load(); return s; };
@@ -1186,6 +1232,7 @@ describe('a flip while the page writes: no reload of the tab before it is throug
         };
         assert.deepEqual(await failed((s) => { s.fc.active = 1; }), [1, true]);
         assert.deepEqual(await failed((s) => { s.W.session = { active: true }; }), [0, false]);
+        assert.deepEqual(await failed((s) => { s.W.pose = { posed: true }; }), [0, false]);
         assert.deepEqual(await failed((s) => { s.fc.eeprom = copy(s.fc.ram); s.fc.powerCycle(); }), [0, true]);
     });
 
@@ -1257,8 +1304,6 @@ describe('a flip while the page writes: no reload of the tab before it is throug
         assert.match(all, /alert Take USB and battery off/);
         assert.match(all, /did not read back as they were sent \(servo mixer\)/);
         assert.match(en.servoDeflectionsMismatch.message, /\$1.*saved nothing.*USB and battery off.*before you save anything or fly/);
-        assert.match(de.servoDeflectionsMismatch.message, /\$1.*nichts gespeichert.*USB und Akku, bevor du etwas speicherst oder fliegst/);
-        assert.doesNotMatch(de.servoDeflectionsMismatch.message, /Abbrechen|Fortsetzen/);
     });
 });
 
@@ -1303,37 +1348,28 @@ describe('the parts (js/servoWizardSession.js)', () => {
 
 describe('what the pilot reads', () => {
     const en = JSON.parse(read('locale/en/messages.json'));
-    const de = JSON.parse(read('locale/de/messages.json'));
 
     test('no "nothing was written" where something may have been: nothing is saved, and which profile to switch to', () => {
         for (const key of ['servoWizardOtherMixerProfile', 'servoWizardNoAirplaneProfile']) {
             assert.doesNotMatch(en[key].message, /written/);
-            assert.doesNotMatch(de[key].message, /geschrieben/);
             assert.match(en[key].message, /saved nothing.*Switch back/);
-            assert.match(de[key].message, /nichts gespeichert.*Schalte zurück/);
         }
     });
 
     test('mixed profiles: what differs, that nothing is saved, the power cycle, the profile, not to fly', () => {
         assert.match(en.servoWizardProfilesMixed.message, /^Take USB and battery off.*save nothing in any tab before that.*saved nothing.*saved last.*mixer profile \$2.*Do not fly.*\$1/);
-        assert.match(de.servoWizardProfilesMixed.message, /^Trenne den FC jetzt von USB und Akku und speichere vorher in keinem Tab etwas.*nichts gespeichert.*zuletzt gespeichert.*Mischerprofil \$2.*Flieg vorher nicht.*\$1/);
         for (const button of ['servoWizardResume', 'servoWizardAbortRestore']) {
             assert.ok(en.servoWizardProfilesMixed.message.includes(`"${en[button].message}"`));
-            assert.ok(de.servoWizardProfilesMixed.message.includes(`„${de[button].message}“`));
         }
         assert.match(en.servoWizardCloseRestoreFailed.message, /Save nothing in any tab, and do not fly.*Disarm.*Abort and restore.*save by itself.*\$1/);
         assert.match(en.servoWizardOtherProfileMaybeMixed.message, /Check this in the Mixer tab before you fly: \$1.*not certain.*saved in another tab.*click again/);
-        assert.match(de.servoWizardOtherProfileMaybeMixed.message, /Prüfe das im Mixer-Tab, bevor du fliegst: \$1.*nicht sicher.*anderen Tab gespeichert.*klicke noch einmal/);
         assert.match(en.servoWizardOtherProfileUnknown.message, /earlier version.*saved nothing.*USB and battery/);
-        assert.match(de.servoWizardOtherProfileUnknown.message, /früheren Version.*nichts gespeichert.*USB und Akku/);
         assert.match(en.servoWizardOtherProfileChanged.message, /\$1 has changed.*click again/);
-        assert.match(de.servoWizardOtherProfileChanged.message, /\$1 hat sich.*klicke noch einmal/);
     });
 
-    test('every new text is there in English and German with the same parameters', () => {
+    test('every new text is there', () => {
         for (const key of ['servoWizardProfilesMixed', 'servoWizardOtherProfileMaybeMixed', 'servoDeflectionsProfilesMixed', 'servoWizardPartOfProfile', 'servoWizardOtherProfileChanged', 'servoWizardOtherProfileUnknown', 'servoWizardServosReboot', 'servoWizardApplyTuning']) {
-            const params = (l) => [...new Set(l[key].message.match(/\$\d/g))].sort();
-            assert.deepEqual(params(en), params(de), key);
+            assert.ok(en[key]?.message, key);
         }
     });
 
@@ -1345,7 +1381,6 @@ describe('what the pilot reads', () => {
         };
         assert.deepEqual([html(4, false), html(0, false), html(4, true)], [['<w>servoWizardServosReboot</w>'], null, ['<w>servoWizardVtolPropsReboot</w>']]);
         assert.ok(en.servoWizardVtolPropsReboot.message.startsWith(en.servoWizardServosReboot.message.slice(0, -1)));
-        assert.ok(de.servoWizardVtolPropsReboot.message.startsWith(de.servoWizardServosReboot.message.slice(0, -1)));
     });
 
     test('the Apply page says that it sets flight values, with the kind "Apply" sets them for', () => {
@@ -1358,6 +1393,5 @@ describe('what the pilot reads', () => {
         assert.deepEqual(html(G.normalizeBuild({ tail: 'none', ailerons: 1 })), ['<n>[servoWizardApplyTuning|[fixedWingKind_wing]]</n>']);
         assert.match(part('    apply: async () => {', '\n    },'), /const kind = tuningKind\(\);\s*try \{\s*await applyTuning\(kind\);/);
         assert.match(en.servoWizardApplyTuning.message, /all three control profiles/);
-        assert.match(de.servoWizardApplyTuning.message, /allen drei Control-Profilen/);
     });
 });

@@ -9,7 +9,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { read } from './helpers/cut.mjs';
+import { copy, read, slice } from './helpers/cut.mjs';
 import { answeredMotorRule } from './helpers/firmwareMotor.mjs';
 import * as G from '../js/servoWizardGenerator.js';
 import * as S from '../js/servoWizardSession.js';
@@ -102,8 +102,7 @@ describe('motor rules with roll or pitch on an airplane', () => {
 });
 
 const tab = read('tabs/servoWizard.js');
-const part = (start, end) => { const i = tab.indexOf(start); assert.ok(i >= 0, start); return tab.slice(i, tab.indexOf(end, i) + end.length); };
-const copy = (x) => JSON.parse(JSON.stringify(x));
+const part = (start, end) => slice(tab, start, end);
 const HOLD = rule(-1, 0, 0, 0); // placeholder
 const AIRPLANE = 1; // js/model.js PLATFORM
 const MULTIROTOR = 0;

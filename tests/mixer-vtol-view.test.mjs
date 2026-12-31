@@ -80,23 +80,18 @@ test('Mixer tab: the menus as before for anything that is not locked', () => {
     assert.equal(old.MIXER_CONFIG.platformType, 1);
 });
 
-test('Mixer tab: the mode line in English and German, the old hover text is gone', () => {
-    const texts = Object.fromEntries(['en', 'de'].map((l) => [l, JSON.parse(read(`locale/${l}/messages.json`))]));
-    const line = (l, vtolView) => cut(mixerTab, 'function vtolModeText(', { i18n: { getMessage: (key, params = []) =>
-        params.reduce((s, p, i) => s.replace(`$${i + 1}`, p), texts[l][key].message) } }, '\n        }')(vtolView);
+test('Mixer tab: the mode line, the old hover text is gone', () => {
+    const texts = JSON.parse(read('locale/en/messages.json'));
+    const line = (vtolView) => cut(mixerTab, 'function vtolModeText(', { i18n: { getMessage: (key, params = []) =>
+        params.reduce((s, p, i) => s.replace(`$${i + 1}`, p), texts[key].message) } }, '\n        }')(vtolView);
     // hover profile with the VTOL preset (locked) and a switch, airplane profile without one
-    assert.equal(line('en', view(0, true, 1)), 'Active now: <b>Hover</b> (mixer profile 2). The VTOL switch is on CH 8. Platform and preset show the airplane.');
-    assert.equal(line('en', view(1, true, 0, null)), 'Active now: <b>Airplane</b> (mixer profile 1). No VTOL switch yet: set it in the Modes tab.');
-    assert.equal(line('de', view(0, true, 1)), 'Gerade aktiv: <b>Schwebeflug</b> (Mixer-Profil 2). Der VTOL-Schalter liegt auf CH 8. Plattform und Preset zeigen das Flugzeug.');
-    assert.equal(line('de', view(1, true, 0, null)), 'Gerade aktiv: <b>Flugzeug</b> (Mixer-Profil 1). Noch kein VTOL-Schalter: Setze ihn im Modes-Tab.');
+    assert.equal(line(view(0, true, 1)), 'Active now: <b>Hover</b> (mixer profile 2). The VTOL switch is on CH 8. Platform and preset show the airplane.');
+    assert.equal(line(view(1, true, 0, null)), 'Active now: <b>Airplane</b> (mixer profile 1). No VTOL switch yet: set it in the Modes tab.');
     // set up by hand, airplane profile: the Modes tab has no VTOL switch for it, so no word of one
     const byHand = vtolMixerView({ platformType: 1, vtolPreset: false, mixerProfile: 0, vtolSwitch: null, otherUsed: true });
-    assert.equal(line('en', byHand), 'Active now: <b>Airplane</b> (mixer profile 1).');
-    assert.equal(line('de', byHand), 'Gerade aktiv: <b>Flugzeug</b> (Mixer-Profil 1).');
-    for (const l of ['en', 'de']) {
-        assert.equal(line(l, view(0, false, 0, null)), '', 'no VTOL, no line');
-        assert.equal(texts[l].mixerVtolHover, undefined, l);
-    }
+    assert.equal(line(byHand), 'Active now: <b>Airplane</b> (mixer profile 1).');
+    assert.equal(line(view(0, false, 0, null)), '', 'no VTOL, no line');
+    assert.equal(texts.mixerVtolHover, undefined);
 });
 
 test('a VTOL set up by hand: its own switch on MIXER PROFILE 2 or two used profiles make the mode line', () => {

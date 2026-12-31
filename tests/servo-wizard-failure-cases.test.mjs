@@ -17,6 +17,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { emptyLcs } from './helpers/cut.mjs';
 import { ServoWizardSession, resumePlan, isLeftover, needsProvisionalMixer } from '../js/servoWizardSession.js';
 import {
     generate, checkAssignment, buildMixer, provisionalMixer, wizardLogicConditions, planLogicConditions,
@@ -201,18 +202,16 @@ describe('S6: retractable prop or EDF', () => {
     // formed (firmware mixer.c:752, maintenance-10.x 5bd2d3deb). It clamps to idle,
     // it cannot stop the motor; in failsafe and autonomous modes a low stick does not
     // stop it either (getMotorStatus), hence the throttle_idle warning.
-    const empty = () => Array.from({ length: 64 }, () => ({ enabled: 0, activatorId: -1, operation: 0,
-        operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 }));
 
     test('lock on by default for mast and EDF, not for a nose motor', () => {
         for (const drive of [DRIVE.MAST, DRIVE.EDF]) {
-            assert.equal(wizardLogicConditions({ ailerons: 1, drive }, empty()).conditions.length, 4, drive);
+            assert.equal(wizardLogicConditions({ ailerons: 1, drive }, emptyLcs()).conditions.length, 4, drive);
         }
-        assert.equal(wizardLogicConditions({ ailerons: 1, drive: DRIVE.NOSE }, empty()).conditions.length, 0);
+        assert.equal(wizardLogicConditions({ ailerons: 1, drive: DRIVE.NOSE }, emptyLcs()).conditions.length, 0);
     });
 
     test('the lock is on unless the mast channel is clearly high (centred or missing = locked)', () => {
-        const { conditions } = wizardLogicConditions({ ailerons: 1, drive: DRIVE.MAST }, empty());
+        const { conditions } = wizardLogicConditions({ ailerons: 1, drive: DRIVE.MAST }, emptyLcs());
         const [gt, delay, not, override] = conditions;
         assert.equal(not.operandAValue, delay.index);
         assert.equal(override.activatorId, not.index);
@@ -235,7 +234,7 @@ describe('S6: retractable prop or EDF', () => {
     });
 
     test('lock problems stop the wizard before anything is written (not enough slots)', () => {
-        const full = empty().map((c) => ({ ...c, enabled: 1, operation: 1 }));
+        const full = emptyLcs().map((c) => ({ ...c, enabled: 1, operation: 1 }));
         const plan = planLogicConditions({ ailerons: 1, drive: DRIVE.MAST }, full, null);
         assert.equal(plan.problems[0].code, 'NO_FREE_LOGIC_CONDITIONS');
         assert.deepEqual(plan.conditions, []);

@@ -90,11 +90,11 @@ function mmixLines(rules) {
 const DIRECTIONS = {
     flap: [[1, 'servoWizardDirUp'], [-1, 'servoWizardDirDown']],
     flapPair: [[1, 'servoWizardDirRightUp'], [-1, 'servoWizardDirRightDown']],
-    side: [[1, 'servoWizardDirRight'], [-1, 'servoWizardDirLeft']],
+    side: [[1, 'servoWizardRight'], [-1, 'servoWizardLeft']],
     ext: [[1, 'servoWizardDirOut'], [-1, 'servoWizardDirIn']],
     tilt: [[1, 'servoWizardDirUp'], [-1, 'servoWizardDirDown']],
-    pan: [[1, 'servoWizardDirRight'], [-1, 'servoWizardDirLeft']],
-    roll: [[1, 'servoWizardDirRight'], [-1, 'servoWizardDirLeft']],
+    pan: [[1, 'servoWizardRight'], [-1, 'servoWizardLeft']],
+    roll: [[1, 'servoWizardRight'], [-1, 'servoWizardLeft']],
     motorTilt: [[1, 'servoWizardDirThrustForward'], [-1, 'servoWizardDirThrustUp']],
     free: [[1, 'servoWizardDirFollows'], [-1, 'servoWizardDirReversed']],
 };
@@ -199,8 +199,8 @@ const plainRule = (r) => (typeof r.getTarget === 'function'
     : { target: r.target, input: r.input, rate: r.rate });
 
 /*
- * The servo wizard build while it is still what the FC has (mixer tab preview, Throws Wizard,
- * radio plan): a saved result, the FC's mixer preset is the one the wizard records for the
+ * The servo wizard build while it is still what the FC has (mixer tab preview, Throws Wizard):
+ * a saved result, the FC's mixer preset is the one the wizard records for the
  * build, and the FC's used servo rules are the rules the wizard wrote, by servo and input.
  * Their weights do not count: they are set on the Mixer tab.
  *   entry:        stored { build, result: { build?, rules: [[target, input, rate]], servos?, labels? } }

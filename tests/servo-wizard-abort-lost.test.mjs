@@ -10,21 +10,15 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { copy, read, slice } from './helpers/cut.mjs';
 import * as G from '../js/servoWizardGenerator.js';
 import * as S from '../js/servoWizardSession.js';
 
-const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-
-function cut(start, end) {
-    const from = tab.indexOf(start);
-    assert.ok(from >= 0, start);
-    return tab.slice(from, tab.indexOf(end, from) + end.length);
-}
+const tab = read('tabs/servoWizard.js');
+const cut = (start, end) => slice(tab, start, end);
 const SOURCE = ['async function restoreBackupToFc() {', 'async function freeServosDisarmed() {', 'async function abortAndRestore() {', 'function saveRun(phase) {', 'function clearRun() {', 'function endRun() {']
     .map((s) => cut(s, '\n}')).join('\n');
 
-const copy = (x) => JSON.parse(JSON.stringify(x));
 const SERVO = { min: 1000, max: 2000, middle: 1500, rate: 100 };
 const MIXER = { platformType: 1, appliedMixerPreset: 3, hasFlaps: false };
 const BACKUP = {

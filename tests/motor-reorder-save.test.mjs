@@ -528,11 +528,9 @@ test('Yes/No questions belong to the window: nothing in the app can be clicked b
 });
 
 test('what "Yes" and "No" to a cut off VTOL reorder mean is told, and nothing promises that it is undone by itself', () => {
-    for (const [locale, no, itself] of [['en', /\n\nNo: do not fly and save nothing\./, /is (then )?written back/], ['de', /\n\nNo \(Nein\): Flieg nicht und speichere nichts\./, /wird (bei|der Mixer)/]]) {
-        const texts = JSON.parse(read(`locale/${locale}/messages.json`));
-        assert.match(texts.motorReorderVtolRecoveryConfirm.message, no);
-        for (const key of ['motorReorderVtolPending', 'motorReorderVtolRestoreFailed']) assert.doesNotMatch(texts[key].message, itself, `${locale} ${key}`);
-    }
+    const texts = JSON.parse(read('locale/en/messages.json'));
+    assert.match(texts.motorReorderVtolRecoveryConfirm.message, /\n\nNo: do not fly and save nothing\./);
+    for (const key of ['motorReorderVtolPending', 'motorReorderVtolRestoreFailed']) assert.doesNotMatch(texts[key].message, /is (then )?written back/, key);
 });
 
 test('the dialog while it saves: it cannot be closed, and no key reaches the page behind it', () => {

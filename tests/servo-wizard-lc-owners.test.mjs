@@ -9,6 +9,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { emptyLcs } from './helpers/cut.mjs';
 import { lcOwners, remapLogicLines, wizardLcOwners, wizardLinkedSlots, placeAroundOwners } from '../js/servoWizardLcOwners.js';
 import { planLogicConditions } from '../js/servoWizardGenerator.js';
 import { Decompiler } from '../js/transpiler/transpiler/decompiler.js';
@@ -16,19 +17,17 @@ import { Transpiler } from '../js/transpiler/transpiler/index.js';
 
 const VENTUS = { ailerons: 3, flaps: 1, butterfly: true, camberFlaps: true, fullSpanAilerons: true,
     spoilers: 'wing', tail: 'conventional', drive: 'edf', gear: true };
-const empty = () => Array.from({ length: 64 }, () => ({ enabled: 0, activatorId: -1, operation: 0,
-    operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 }));
 
 // The FC after Apply of storedResult(): what the wizard writes, the failsafe gate included,
 // which the store leaves out (the roles' activator names it)
 function onFc() {
-    const fc = empty();
-    planLogicConditions(VENTUS, empty(), null).conditions.forEach((c) => { fc[c.index] = { ...c }; });
+    const fc = emptyLcs();
+    planLogicConditions(VENTUS, emptyLcs(), null).conditions.forEach((c) => { fc[c.index] = { ...c }; });
     return fc;
 }
 
 function storedResult() {
-    const p = planLogicConditions(VENTUS, empty(), null);
+    const p = planLogicConditions(VENTUS, emptyLcs(), null);
     return { lc: p.all, lcRoles: p.roles, lcRules: p.ruleConditions };
 }
 
@@ -72,7 +71,7 @@ describe('which slots are the wizard\'s', () => {
 describe('the Modes tab\'s helpers of a butterfly range in the middle (from the FC, not the store)', () => {
     test('butterfly role turned into AND(LC 20, LC 21): those two are the Modes tab\'s, low = GREATER_THAN', () => {
         const result = storedResult();
-        const fc = empty();
+        const fc = emptyLcs();
         result.lc.forEach((c) => { fc[c.index] = { ...c }; });
         fc[20] = { ...fc[20], enabled: 1, operation: 2, operandAType: 1, operandAValue: 13, operandBValue: 1400 };
         fc[21] = { ...fc[21], enabled: 1, operation: 3, operandAType: 1, operandAValue: 13, operandBValue: 1600 };
@@ -89,7 +88,7 @@ describe('the Modes tab\'s helpers of a butterfly range in the middle (from the 
 describe('RC failsafe: butterfly off, camber neutral (gate of the Modes tab)', () => {
     test('the role\'s activator NOT(FLIGHT IS_FAILSAFE) is protected; another activator is not', () => {
         const result = storedResult();
-        const fc = empty();
+        const fc = emptyLcs();
         result.lc.forEach((c) => { fc[c.index] = { ...c }; });
         // gate: NOT(12), operand A FLIGHT (2) = 24 IS_FAILSAFE (logic_condition.h:136)
         fc[30] = { ...fc[30], enabled: 1, operation: 12, operandAType: 2, operandAValue: 24 };
@@ -101,9 +100,9 @@ describe('RC failsafe: butterfly off, camber neutral (gate of the Modes tab)', (
     });
 
     test('camber only (no butterfly role): the gate on camberSpeed / camberThermal is protected', () => {
-        const p = planLogicConditions({ ...VENTUS, butterfly: false, motorLock: false }, empty(), null);
+        const p = planLogicConditions({ ...VENTUS, butterfly: false, motorLock: false }, emptyLcs(), null);
         const result = { lc: p.all, lcRoles: p.roles, lcRules: p.ruleConditions };
-        const fc = empty();
+        const fc = emptyLcs();
         result.lc.forEach((c) => { fc[c.index] = { ...c }; });
         fc[30] = { ...fc[30], enabled: 1, operation: 12, operandAType: 2, operandAValue: 24 };
         fc[p.roles.camberSpeed] = { ...fc[p.roles.camberSpeed], activatorId: 30 };
@@ -114,7 +113,7 @@ describe('RC failsafe: butterfly off, camber neutral (gate of the Modes tab)', (
     });
 
     test('a second wizard run keeps the role\'s activator (the role is not written again)', () => {
-        const fc = empty();
+        const fc = emptyLcs();
         const first = planLogicConditions(VENTUS, fc, null);
         first.conditions.forEach((c) => { fc[c.index] = { ...c }; });
         fc[30] = { ...fc[30], enabled: 1, operation: 12, operandAType: 2, operandAValue: 24 };
@@ -164,10 +163,10 @@ describe('stale store: the user\'s conditions are never claimed', () => {
         operandAType: aType, operandAValue: aValue, operandBType: bType, operandBValue: bValue, flags: 0 });
 
     test('roles only (camber, no motor lock): the user\'s conditions in the role slots are not the wizard\'s', () => {
-        const p = planLogicConditions({ ...VENTUS, butterfly: false, drive: 'nose' }, empty(), null);
+        const p = planLogicConditions({ ...VENTUS, butterfly: false, drive: 'nose' }, emptyLcs(), null);
         assert.deepEqual(p.roles, { camberSpeed: 0, camberThermal: 1, camberMid: 2 }, 'layout as assumed below');
         const result = { lc: p.all, lcRoles: p.roles, lcRules: p.ruleConditions };
-        const fc = empty();
+        const fc = emptyLcs();
         fc[0] = lc(2, 2, 1, 0, 100);        // FLIGHT home distance > 100: no RC comparison
         fc[1] = lc(12, 4, 0);               // NOT(LC 0)
         fc[2] = lc(7, 4, 0, 4, 1);          // AND(LC 0, LC 1): not the NOR of the roles

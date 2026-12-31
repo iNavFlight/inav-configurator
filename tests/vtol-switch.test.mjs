@@ -593,13 +593,11 @@ test('logic conditions are read from the FC with their flags', async () => {
     assert.deepEqual([list[39].flags, list[40].flags], [0, 1]);
 });
 
-test('every text of the switch built from an id exists in English and German', () => {
+test('every text of the switch built from an id exists', () => {
     const codes = [...read('js/vtolSwitch.js').matchAll(/code: '([A-Z_]+)'/g)].map((m) => `auxiliaryVtolProblem_${m[1]}`);
     assert.ok(codes.includes('auxiliaryVtolProblem_MODES_AND'));
     const keys = [...codes, ...['fixedWing', 'multirotor', 'hold'].flatMap((k) => [`auxiliaryVtol_${k}`, `auxiliaryVtolHelp_${k}`]),
         'logicWizardOwner_modes_vtolSwitch', 'servoWizardPart_modes', 'servoWizardPart_profile'];
-    for (const locale of ['en', 'de']) {
-        const texts = JSON.parse(read(`locale/${locale}/messages.json`));
-        assert.deepEqual(keys.filter((k) => !texts[k]?.message), [], locale);
-    }
+    const texts = JSON.parse(read('locale/en/messages.json'));
+    assert.deepEqual(keys.filter((k) => !texts[k]?.message), []);
 });

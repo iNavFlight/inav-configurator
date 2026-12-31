@@ -9,8 +9,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import * as generator from '../js/servoWizardGenerator.js';
+import { read, slice } from './helpers/cut.mjs';
 import { normalizeBuild, planMotorRules, diffThrustFor, motorRulesFor } from '../js/servoWizardGenerator.js';
 
 const m = (yaw, throttle = 1) => ({ throttle, roll: 0, pitch: 0, yaw });
@@ -172,7 +171,6 @@ describe('motor rules', () => {
 describe('two wing motors with an order', () => {
     // left +, right -; motor_direction_inverted turns both round
     const sided = (order, sign, weight) => order.map((side) => (side === 'L' ? sign * weight : -sign * weight) || 0);
-    const { planMotorRules } = generator;
     for (const order of [['L', 'R'], ['R', 'L']]) {
         for (const sign of [1, -1]) {
             const build = { ...TWIN, motorOrder: order };
@@ -200,8 +198,8 @@ describe('two wing motors with an order', () => {
 });
 
 // Functions of the tab, cut out of its source (the module needs the browser)
-const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-const cut = (start) => { const from = tab.indexOf(start); assert.ok(from >= 0, start); return tab.slice(from, tab.indexOf('\n}', from) + 2); };
+const tab = read('tabs/servoWizard.js');
+const cut = (start) => slice(tab, start);
 
 describe('the tab', () => {
     test('motor_direction_inverted from the mixer config the tab reads anyway (MSP2_INAV_MIXER)', () => {

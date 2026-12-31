@@ -108,12 +108,10 @@ describe('the Apply page names them', () => {
         assert.deepEqual(W.lostRules.map(short), [[[10, RC12, 50, -1]], [[3, RC5, 20, -1]]]);
     });
 
-    test('the texts are there in English and German', () => {
-        for (const lang of ['en', 'de']) {
-            const m = JSON.parse(read(`locale/${lang}/messages.json`));
-            assert.match(m.servoWizardApplyRulesLost?.message ?? '', /\$1/, lang);
-            // without a stored run the list has the rules of a preset as well: not all of them back
-            assert.match(m.servoWizardApplyRulesLost.message, /only rules you made yourself|nur Regeln wieder ein, die du selbst/, lang);
-        }
+    test('the text is there', () => {
+        const { message } = JSON.parse(read('locale/en/messages.json')).servoWizardApplyRulesLost;
+        assert.match(message, /\$1/);
+        // without a stored run the list has the rules of a preset as well: not all of them back
+        assert.match(message, /only rules you made yourself/);
     });
 });

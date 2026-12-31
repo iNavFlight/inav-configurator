@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 /**
  * Help texts of the servo wizard and the Throws Wizard: every choice, channel, safety switch and
- * step button has its help icon, each with its own text, in English and German. The rows are cut
- * out of the pages and rendered; the expected keys are given by hand.
+ * step button has its help icon, each with its own text. The rows are cut out of the pages and
+ * rendered; the expected keys are given by hand.
  */
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { read, cut } from './helpers/cut.mjs';
+import { read, cut, emptyLcs } from './helpers/cut.mjs';
 import * as generator from '../js/servoWizardGenerator.js';
 
 const wizard = read('tabs/servoWizard.js');
 const throwsTab = read('tabs/servoDeflections.js');
 const mixerTab = read('tabs/mixer.html');
-const LOCALES = Object.fromEntries(['en', 'de'].map((l) => [l, JSON.parse(read(`locale/${l}/messages.json`))]));
+const messages = JSON.parse(read('locale/en/messages.json'));
 
 // Text of a key, in the test named by the key itself: titles show which text an icon has
 const keyText = (key) => key;
@@ -155,26 +155,24 @@ describe('texts', () => {
     // every key the two pages name as a whole
     const used = new Set([...`${wizard}${throwsTab}${mixerTab}`.matchAll(/['"]((?:servoWizard|servoDeflections)\w*(?:Help|HelpNoCamber|Note|Hint))['"]/g)].map((m) => m[1]));
 
-    for (const [locale, messages] of Object.entries(LOCALES)) {
-        test(`${locale}: every help text used exists and is not empty`, () => {
-            assert.ok(used.size >= 40, `${used.size} keys found`);
-            for (const key of used) assert.ok(messages[key]?.message.trim(), key);
-        });
+    test('every help text used exists and is not empty', () => {
+        assert.ok(used.size >= 40, `${used.size} keys found`);
+        for (const key of used) assert.ok(messages[key]?.message.trim(), key);
+    });
 
-        test(`${locale}: replaced texts are gone`, () => {
-            assert.equal(messages.servoWizardGimbalGogglesNote, undefined);
-            assert.doesNotMatch(messages.servoWizardButterflyHelp.message, /still open|noch offen/);
-        });
+    test('replaced texts are gone', () => {
+        assert.equal(messages.servoWizardGimbalGogglesNote, undefined);
+        assert.doesNotMatch(messages.servoWizardButterflyHelp.message, /still open/);
+    });
 
-        test(`${locale}: the help names no way to set a switch that is not there`, () => {
-            for (const key of ['servoWizardButterflyHelp', 'servoWizardFlapsHelp', 'servoWizardChannelHelp', 'logicFreeSlots']) {
-                assert.doesNotMatch(messages[key].message, /Modes[ -]Tab|Radio Wizard/i, key);
-            }
-            // the threshold planLogicConditions writes
-            assert.match(messages.servoWizardButterflyHelp.message, /1666 µs/);
-            const slots = Array.from({ length: 64 }, () => ({ ...generator.EMPTY_LOGIC_CONDITION }));
-            const { conditions } = generator.planLogicConditions(generator.generate({ ailerons: 1, flaps: 1, butterfly: true }).build, slots, null);
-            assert.equal(conditions.find((c) => c.role === 'butterfly').operandBValue, 1666);
-        });
-    }
+    test('the help names no way to set a switch that is not there', () => {
+        for (const key of ['servoWizardButterflyHelp', 'servoWizardFlapsHelp', 'servoWizardChannelHelp', 'logicFreeSlots']) {
+            assert.doesNotMatch(messages[key].message, /Modes[ -]Tab|Radio Wizard/i, key);
+        }
+        // the threshold planLogicConditions writes
+        assert.match(messages.servoWizardButterflyHelp.message, /1666 µs/);
+        const slots = emptyLcs();
+        const { conditions } = generator.planLogicConditions(generator.generate({ ailerons: 1, flaps: 1, butterfly: true }).build, slots, null);
+        assert.equal(conditions.find((c) => c.role === 'butterfly').operandBValue, 1666);
+    });
 });

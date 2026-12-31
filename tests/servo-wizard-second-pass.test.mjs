@@ -9,18 +9,13 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { copy, read, slice } from './helpers/cut.mjs';
 import * as G from '../js/servoWizardGenerator.js';
 import * as S from '../js/servoWizardSession.js';
 import { positionRules, loadedPositions, changedRules, positionMemory } from '../js/servoDeflections.js';
 
-const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-
-function cut(start, end) {
-    const from = tab.indexOf(start);
-    assert.ok(from >= 0, start);
-    return tab.slice(from, tab.indexOf(end, from) + end.length);
-}
+const tab = read('tabs/servoWizard.js');
+const cut = (start, end) => slice(tab, start, end);
 const SOURCE = [
     ...['function lastLogic() {', 'function planLogic(', 'function planFinal() {', 'function requireLogicConditions() {', 'function takeFinal() {', 'function skipServoPages() {', 'function refusePlanErrors() {', 'async function identifyAgain() {', 'function startBuildRun() {', 'async function endSession() {', 'function runApplied(', 'async function writeLogicConditionSlots(', 'async function writeFinalToRam() {',
         'async function writeRunServoConfigs() {', 'async function unskip(', 'async function nextPosition() {',
@@ -38,9 +33,8 @@ function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key =
     const fc = {
         servo: Array.from({ length: 18 }, (_, i) => servoOf(servos[i])),
         lc: Array.from({ length: 64 }, (_, i) => lcOf(lcs[i])),
-        rules: JSON.parse(JSON.stringify(rules)), calls: [], log: [],
+        rules: copy(rules), calls: [], log: [],
     };
-    const copy = (x) => JSON.parse(JSON.stringify(x));
     const gen = G.generate(build);
     let lcAsLoaded = copy(fc.lc);
     const W = { build: gen.build, gen, skipped: [], assignment: [], checks: {}, pos: 0, page: 'review', lcTouched: [], lcWrites: [], motorSlots: 0,
@@ -439,7 +433,6 @@ describe('camber and butterfly positions set in the Throws Wizard survive the ne
         const lcRules = w.db.entry.result.lcRules;
         return w.fc.rules.find((r) => r.target === servo && r.input === G.SW_INPUT.MAX && r.condition === lcRules[role])?.rate;
     };
-    const copy = (x) => JSON.parse(JSON.stringify(x));
 
     // the Throws Wizard's save: flap1L speed to 1575 us, aileron1L butterfly to 1700 us
     async function afterPositions(set = { 1: { camberSpeed: 1575 }, 2: { butterfly: 1700 } }) {
@@ -612,7 +605,7 @@ describe('armed flight controller', () => {
     test('the pages ask for MANUAL again: before the identification and when a value is unlocked', () => {
         const start = cut('    start: async () => {', '\n    },');
         assert.ok(start.indexOf('manualMode.sync()') >= 0 && start.indexOf('manualMode.sync()') < start.indexOf('beginSession()'));
-        const throws = readFileSync(new URL('../tabs/servoDeflections.js', import.meta.url), 'utf8');
+        const throws = read('tabs/servoDeflections.js');
         assert.match(throws, /function setUnlocked\(next\) \{[^}]*servoWizard\.fc\.manual\(true\)/);
     });
 

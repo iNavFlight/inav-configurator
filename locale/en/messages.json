@@ -8098,9 +8098,6 @@
     "servoWizardPage_apply": {
         "message": "Apply"
     },
-    "servoWizardWing": {
-        "message": "Wing"
-    },
     "servoWizardAilerons": {
         "message": "Aileron segments per wing"
     },
@@ -8166,9 +8163,6 @@
     },
     "servoDeflectionsIntro": {
         "message": "Click a value: the servo goes there slowly and its slider is free. Another click locks it again, and the servo goes back slowly. Beyond 1000..2000 us, enter the value as a number (500..2500 us)."
-    },
-    "servoDeflectionsSaveTitle": {
-        "message": "Save"
     },
     "servoDeflectionsSave": {
         "message": "Save to flight controller"
@@ -8422,17 +8416,11 @@
     "servoWizardAirframe": {
         "message": "Airframe and wing"
     },
-    "servoWizardDriveLegend": {
-        "message": "Drive"
-    },
     "servoWizardElevons": {
         "message": "Elevons per wing"
     },
     "servoWizardAileronSingle": {
         "message": "1 servo for both ailerons"
-    },
-    "servoWizardDiffNone": {
-        "message": "none"
     },
     "servoWizardWingNote": {
         "message": "The elevons mix roll and pitch. A flying wing has no flaps, butterfly or camber in the wizard."
@@ -8596,14 +8584,8 @@
     "servoWizardChannel_gimbalRoll": {
         "message": "Gimbal roll"
     },
-    "servoWizardBudgetServos": {
-        "message": "Servos"
-    },
     "servoWizardBudgetRules": {
         "message": "Mixer rules"
-    },
-    "servoWizardBudgetOutputs": {
-        "message": "Outputs"
     },
     "servoWizardMissing": {
         "message": "$1 missing"
@@ -8803,12 +8785,6 @@
     "servoWizardDirDown": {
         "message": "trailing edge down"
     },
-    "servoWizardDirRight": {
-        "message": "right"
-    },
-    "servoWizardDirLeft": {
-        "message": "left"
-    },
     "servoWizardDirOut": {
         "message": "extended"
     },
@@ -8878,17 +8854,11 @@
     "servoWizardRole_free": {
         "message": "Free channel"
     },
-    "servoWizardOutput": {
-        "message": "Output"
-    },
     "servoWizardSurface": {
         "message": "Surface"
     },
     "servoWizardMoved": {
         "message": "Movement"
-    },
-    "servoWizardServoRate": {
-        "message": "Servo"
     },
     "servoWizardNormal": {
         "message": "normal"

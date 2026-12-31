@@ -38,7 +38,7 @@ const craftName = await import(pathToFileURL(join(repoRoot, 'js/craftName.js')).
 
 // ---- recording stubs -------------------------------------------------------------------
 const events = [];           // ordered log of everything observable
-const state = { refuse: false, profile: '1', battery: '2', clickHandler: null, appliedDefaults: 0 };
+const state = { refuse: false, profile: '1', battery: '2', clickHandler: null, appliedDefaults: 0, craftName: 'PLANE' };
 const presetData = [{
     id: 1,
     title: 'Test plane',
@@ -54,7 +54,7 @@ const presetData = [{
 function chainable(extra = {}) {
     const el = { ...extra };
     for (const m of ['html', 'addClass', 'toggleClass', 'appendTo', 'text', 'off', 'trigger']) el[m] = () => el;
-    el.val = () => 'PLANE';   // the craft name field
+    el.val = () => state.craftName;   // the craft name field
     el.find = () => chainable();
     el.data = (k, v) => (v === undefined ? el._data?.[k] : ((el._data ??= {})[k] = v, el));
     el.on = (ev, fn) => { if (ev === 'click') state.clickHandler = fn; return el; };
@@ -84,7 +84,7 @@ const stubs = {
         SERVO_RULES: { cleanup() {}, inflate() {} },
         MOTOR_RULES: { cleanup() {}, inflate() {} },
     },
-    './msp': { send_message: send, promise: async () => ({ error: false }) },
+    './msp': { send_message: send, promise: async (code, data) => { events.push(`msp:${code}:${JSON.stringify(data)}`); return { error: false }; } },
     './craftName': craftName,
     './dialog': {},
     './../js/msp/MSPCodes': MSPCodes,
@@ -191,6 +191,30 @@ test('refused servo mixer: restores whatever profiles were selected before', asy
         assert.equal(tail[1], selectBattery(1));
     } finally {
         state.profile = '1'; state.battery = '2';
+    }
+});
+
+test('craft name: written before the preset; left empty or unchanged, the FC keeps its name and the preset is applied all the same', async () => {
+    const { CONFIG } = stubs['./fc'];
+    const names = () => events.filter((e) => e.startsWith(`msp:${MSPCodes.MSP_SET_NAME}:`));
+    try {
+        CONFIG.name = 'OLD';
+        await applyPreset({ refuse: false });
+        assert.deepEqual(names(), [`msp:${MSPCodes.MSP_SET_NAME}:[80,76,65,78,69]`], 'PLANE');
+        assert.ok(events.indexOf(names()[0]) < events.indexOf('sendServoMixer'));
+        assert.equal(CONFIG.name, 'PLANE');
+        // [name on the FC, field]: empty, then as the dialog fills it in
+        for (const [name, field] of [['OLD', ''], ['OLD', '   '], ['OLD', 'OLD'], ['Asw 28', 'ASW 28'],
+            ['ABCDEFGHIJKLMNOP', 'ABCDEFGHIJKLMNO']]) {
+            CONFIG.name = name;
+            state.craftName = field;
+            await applyPreset({ refuse: false });
+            assert.deepEqual(names(), [], `${name}, field "${field}"`);
+            assert.equal(CONFIG.name, name);
+            assert.ok(events.includes('saveToEeprom'));
+        }
+    } finally {
+        state.craftName = 'PLANE';
     }
 });
 
