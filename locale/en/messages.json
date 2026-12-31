@@ -697,6 +697,9 @@
     "tabSwitchUpgradeRequired": {
         "message": "You need to <strong>upgrade</strong> your firmware before you can use the $1 tab."
     },
+    "tabLoadFailed": {
+        "message": "<span style=\"color: red\">This tab could not be loaded.</span> The other tabs still work. Restart the Configurator; if that does not help, install it again."
+    },
     "firmwareVersion": {
         "message": "Firmware Version: <strong>$1</strong>"
     },
