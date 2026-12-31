@@ -97,17 +97,22 @@ async function readSlots() {
         [0, 2, 4, 6].map(at => data.getUint16(slot * 8 + at, true)));
 }
 
-// Writes the first `count` slots; rejects unless both profiles read back as `slots`.
+// Rejects unless both profiles read back as `slots`.
+async function checkSlots(profile, slots) {
+    await requireProfile(profile);
+    if (!same(await readSlots(), slots)) {
+        throw new Error('Motor rules read back differently');
+    }
+}
+
+// Writes the first `count` slots and checks them.
 async function writeSlots(profile, slots, count) {
     await requireProfile(profile);
     for (let i = 0; i < count; i++) {
         holdSaves();
         await request(MSPCodes.MSP2_COMMON_SET_MOTOR_MIXER, slots[i].reduce((buffer, value) => buffer.push16(value), [i]));
     }
-    await requireProfile(profile);
-    if (!same(await readSlots(), slots)) {
-        throw new Error('Motor rules read back differently');
-    }
+    await checkSlots(profile, slots);
     releaseSaves();
 }
 
@@ -145,9 +150,10 @@ async function saveReordered(snapshot, positionToCurrent, assignment, stillSavin
         return;
     }
 
+    const slots = reordered.concat(before.slice(count));
     GUI.connect_lock = true;    // no tab change and no disconnect with half of the rules written
     try {
-        await writeSlots(profile, reordered.concat(before.slice(count)), count);
+        await writeSlots(profile, slots, count);
         requireDisarmed();
     } catch (error) {
         await writeSlots(profile, before, count).catch(() => { throw powerOff(); });
@@ -155,8 +161,8 @@ async function saveReordered(snapshot, positionToCurrent, assignment, stillSavin
         console.error(error);
         throw 'motorReorderRestored';
     }
-    // Without a reply it may be saved or not
-    await request(MSPCodes.MSP_EEPROM_WRITE).catch(() => { throw powerOff(); });
+    // No reply: saved or not. A reply may come from an FC that reset meanwhile and saved the old order.
+    await request(MSPCodes.MSP_EEPROM_WRITE).then(() => checkSlots(profile, slots)).catch(() => { throw powerOff(); });
     GUI.connect_lock = false;
     GUI.log(i18n.getMessage('configurationEepromSaved'));
 }

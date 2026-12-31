@@ -344,7 +344,27 @@ describe('saving the motor order', () => {
         assertOldRules(fc);
     });
 
-    test('the reply to the save is lost: USB and battery off, and what it may have saved is complete', async () => {
+    test('one reply to the save is lost: the repeat makes up for it', async () => {
+        const { fc, save } = await opened();
+        fc.fault = (name) => (name === 'MSP_EEPROM_WRITE' && fc.saves === 0 ? 'reply lost' : undefined);
+        assert.equal(await save(), 'saved');
+        assert.deepEqual([fc.saves, fc.eeprom, env.alerts], [2, [NEW, EMPTY], []]);
+    });
+
+    test('the FC resets while it saves and answers the repeat: the old order is not told as saved', async () => {
+        const { fc, save } = await opened();
+        fc.fault = (name) => {
+            if (name !== 'MSP_EEPROM_WRITE' || fc.reset) return undefined;
+            fc.reset = true;
+            fc.ram = copy(fc.eeprom);
+            return 'silent';
+        };
+        assert.equal(await save(), null);
+        assert.deepEqual([fc.saves, fc.eeprom, env.alerts], [1, [OLD, EMPTY], ['motorReorderPowerOff']]);
+        assert.ok(!env.logged.includes('configurationEepromSaved'));
+    });
+
+    test('no reply to the save, nor to its repeat: USB and battery off, and what it may have saved is complete', async () => {
         const { fc, save } = await opened();
         fc.fault = (name) => (name === 'MSP_EEPROM_WRITE' ? 'reply lost' : undefined);
         assert.equal(await save(), null);
