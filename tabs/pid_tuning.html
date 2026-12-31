@@ -293,6 +293,8 @@
             </div>
             <div class="clear-both"></div>
 
+            <div id="nav-pid-bank-mismatch" class="warning-box" style="display: none;"></div>
+
             <div class="cf_column pid-section" id="the-other-pids">
                 <div class="gui_box grey">
                     <table class="pid_titlebar">
@@ -458,14 +460,14 @@
                 <div class="pid-slider-row">
                     <span data-i18n="pidTuning_Rates_Roll"></span>
                     <div class="number no-border">
-                        <input id="rate_roll_rate" class="controlProfileHighlightActive" type="number"/>
+                        <input id="rate_roll_rate" class="controlProfileHighlightActive" type="number" step="10" data-step="10"/>
                     </div>
                     <div class="clear-both"></div>
                 </div>
                 <div class="pid-slider-row">
                     <span data-i18n="pidTuning_Rates_Pitch"></span>
                     <div class="number no-border">
-                        <input id="rate_pitch_rate" class="controlProfileHighlightActive" type="number"/>
+                        <input id="rate_pitch_rate" class="controlProfileHighlightActive" type="number" step="10" data-step="10"/>
                     </div>
                     <div class="clear-both"></div>
                 </div>
@@ -473,7 +475,7 @@
                 <div class="pid-slider-row">
                     <span data-i18n="pidTuning_Rates_Yaw"></span>
                     <div class="number no-border">
-                        <input id="rate_yaw_rate" class="controlProfileHighlightActive" type="number"/>
+                        <input id="rate_yaw_rate" class="controlProfileHighlightActive" type="number" step="10" data-step="10"/>
                     </div>
                     <div class="clear-both"></div>
                 </div>
