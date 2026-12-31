@@ -158,6 +158,9 @@ var FC = {
         this.AUX_CONFIG_IDS = [];
         this.AUX_CONFIG_IDS_RAW = [];
 
+        // stays null on firmware without MSP2_INAV_I2C_BUSES
+        this.I2C_BUSES = null;
+
         this.SENSOR_STATUS = {
             isHardwareHealthy: 0,
             gyroHwStatus: 0,
