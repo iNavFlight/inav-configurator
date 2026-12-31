@@ -30,6 +30,8 @@
 import MSP from './../js/msp';
 import MSPCodes from './../js/msp/MSPCodes';
 import mspHelper from './../js/msp/MSPHelper';
+import { holdSaves, releaseSaves } from './../js/heldSaves';
+import mspQueue from './../js/serial_queue';
 import FC from './../js/fc';
 import GUI from './../js/gui';
 import dialog from './../js/dialog';
@@ -95,9 +97,6 @@ const SIM_DEFLECTION = 1;
 const MARK_PROBLEM = 0xff2a2a;       // review: surfaces with a problem
 const CHECK_VIEW = [0.45, 0.42, 1.35]; // camera direction of the control page (model frame, +Z aft)
 const FIRST_SERVO = 1;               // as ServoWizardSession and buildMixer default
-// On time of the FC in seconds as first value (inav msp_protocol_v2_inav.h:92, fc_msp.c:1004-1006);
-// not in js/msp/MSPCodes.js, MSPHelper only logs it as unknown and hands the data on
-const MSP2_INAV_MISC2 = 0x203A;
 
 const W = {
     ctx: null,
@@ -266,7 +265,7 @@ function requireLogicConditions() {
 async function saveMixerConfig() {
     const target = mixerFields(FC.MIXER_CONFIG);
     const uptime = await readUptime();
-    if (uptime === null) throw new Error(`No answer to ${MSP.getCodeName(MSP2_INAV_MISC2)}`);
+    if (uptime === null) throw new Error(`No answer to ${MSP.getCodeName(MSPCodes.MSP2_INAV_MISC2)}`);
     W.lastWrite = { uptime, at: Date.now(), mixerOpen: W.lastWrite?.mixerOpen || null };
     updateRun();
     const found = await readOwnMixer();
@@ -275,6 +274,7 @@ async function saveMixerConfig() {
         Object.assign(FC.MIXER_CONFIG, target);
         W.lastWrite.mixerOpen = target;
         updateRun();
+        holdSaves();
         await mspCall(MSPCodes.MSP2_INAV_SET_MIXER, mspHelper.crunch(MSPCodes.MSP2_INAV_SET_MIXER));
         const written = await readOwnMixer();
         if (!written || !sameMixerFields(written, target)) throw runMixed([{ part: 'mixer', other: false }]);
@@ -497,6 +497,7 @@ export function servoHoldRecovery() {
 
 // One servo rule slot, r: { target, input, rate, speed, condition }; must be answered
 function writeServoRule(slot, r) {
+    holdSaves();
     return mspCall(MSPCodes.MSP2_INAV_SET_SERVO_MIXER, [slot, r.target, r.input,
         BitHelper.lowByte(r.rate), BitHelper.highByte(r.rate), r.speed, r.condition]);
 }
@@ -523,6 +524,7 @@ function takeMotorMixer(answer) {
 
 // One motor rule slot (MSP2_COMMON_SET_MOTOR_MIXER, motorRulePayload); must be answered
 function writeMotorRule(r) {
+    holdSaves();
     return mspCall(MSPCodes.MSP2_COMMON_SET_MOTOR_MIXER, motorRulePayload(r));
 }
 
@@ -670,10 +672,10 @@ function readRun() {
     return run && run.fc === fcKey() ? run : null;
 }
 
-// FC on time in seconds, null if the FC did not answer
+// FC on time in seconds (first value of MSP2_INAV_MISC2, fc_msp.c:1004-1006), null if the FC did not answer
 async function readUptime() {
     try {
-        const r = await mspCall(MSP2_INAV_MISC2);
+        const r = await mspCall(MSPCodes.MSP2_INAV_MISC2);
         return r && r.data && r.data.byteLength >= 4 ? r.data.getUint32(0, true) : null;
     } catch (e) {
         return null;
@@ -972,6 +974,7 @@ async function requirePlanned(planned) {
     if (!found) throw runMixed([{ part: 'profile', other: false }]);
     const parts = profileMismatches(found, planned, W.backup.other);
     if (parts.length) throw runMixed(parts);
+    releaseSaves();
 }
 
 // Before a run goes on: one of an earlier version may have started with rules that are refused now
@@ -2462,7 +2465,7 @@ const ACTIONS = {
         // the final servo config, never a pose, goes to the EEPROM: release (throws while a
         // servo could not be released), then the final configs once more over whatever is in RAM
         await requireRunProfile();
-        await releasePose();
+        await freeServosDisarmed();
         stopWatchdog();
         await writeRunServoConfigs();
         await requireRunProfile();
@@ -2649,7 +2652,7 @@ async function restoreBackupToFc() {
 }
 
 /*
- * Before "Abort and restore", "Continue" and leaving write anything: a session or pose lets go of the servos,
+ * Before "Apply", "Abort and restore", "Continue" and leaving write anything: a session or pose lets go of the servos,
  * always and first, so the surfaces follow the mixer again. Armed, nothing else is written: the FC
  * takes a mixer in flight too, and refuses only the save.
  */
@@ -3015,13 +3018,12 @@ async function mixedByThrows() {
 
 const throwsLeft = async (clock) => (throwsBefore?.fc === fcKey() && !bootedAfter(throwsBefore, clock) ? mixedByThrows() : null);
 
-// Nothing mixed is left from a save before (also asked by a new run, readBeforeRun). If only the active
-// profile differs (a restore that did not get through), no switch did it: told once to open the page again
+// Nothing mixed or written in part is left from a save before (also asked by a new run, readBeforeRun)
 async function refuseMixedThrows(clock) {
     const mixed = await throwsLeft(clock);
     if (mixed && !mixed.ownOnly) throw mixed;
     throwsBefore = null;
-    if (mixed) throw switchedInThrows();
+    if (mixed || mspQueue.savesHeld) throw new Error(t('mspSaveHeld').replace(/<.*?>/g, ''));
 }
 
 // Before the first write: nothing mixed is left, and the rules are the page's
@@ -3040,6 +3042,7 @@ async function readBeforeThrows(rules) {
 // Throws Wizard save failed: the servo configs and rules as the page loaded them, back to RAM.
 // Returns the error to show if that does not bring both mixer profiles back, else null
 async function restoreDeflectionBackup(backup, indexes, rules, profile) {
+    holdSaves(); // released before a save that failed
     try {
         for (const i of indexes) {
             await fcIo.writeServoConfig(i, backup[i]);
@@ -3051,7 +3054,10 @@ async function restoreDeflectionBackup(backup, indexes, rules, profile) {
         await fcIo.readServoConfig();
         if (rules.length) await fcIo.readServoRules();
         const mixed = await mixedByThrows();
-        if (!mixed) GUI.log(t('servoDeflectionsRestored'));
+        if (!mixed) {
+            releaseSaves();
+            GUI.log(t('servoDeflectionsRestored'));
+        }
         return mixed;
     } catch (e) {
         console.error('throws wizard', e);
@@ -3229,6 +3235,7 @@ const servoWizard = {
         const planned = structuredClone(before);
         for (const r of rules) planned.own.servoRules[r.slot].rate = r.rate;
         let back;
+        holdSaves();
         try {
             for (const { index, min, max, middle, rate } of servos) {
                 await fcIo.writeServoConfig(index, { min, max, middle, rate });
@@ -3242,6 +3249,7 @@ const servoWizard = {
             if (!rulesOk) throw new Error(t('servoDeflectionsMismatch', [t('servoWizardPart_servoRules')]));
             const found = await readBesidePage(before.profile);
             if (!found || profileChanges(found, planned).length) throw switchedInThrows();
+            releaseSaves();
             beforeSave();
             await saveToEeprom();
         } catch (e) {

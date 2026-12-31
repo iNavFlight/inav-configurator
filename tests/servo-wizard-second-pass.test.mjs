@@ -52,7 +52,7 @@ function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key =
         fcIo: { writeServoConfig: async (i, c) => { fc.servo[i] = { ...c }; }, readServoConfig: async () => copy(fc.servo),
             readServoRules: async () => copy(fc.rules), isArmed: async () => !!fc.armed, mixerProfile: async () => 0 },
         // both mixer profiles around the Throws Wizard's save: servo-wizard-profile-switch.test.mjs
-        throwsBefore: null, readBeforeThrows: async () => ({ profile: 0, own: { servoRules: copy(fc.rules) } }), readBesidePage: async () => ({}), profileChanges: () => [], mixedByThrows: async () => null,
+        holdSaves: noop, releaseSaves: noop, throwsBefore: null, readBeforeThrows: async () => ({ profile: 0, own: { servoRules: copy(fc.rules) } }), readBesidePage: async () => ({}), profileChanges: () => [], mixedByThrows: async () => null,
         // skewRule: the next n rule writes land with another rate (read back must catch it)
         writeServoRule: async (slot, { target, input, rate, speed, condition }) => {
             fc.rules[slot] = { target, input, rate: fc.skewRule-- > 0 ? rate + 1 : rate, speed, condition };
@@ -71,7 +71,7 @@ function wizard(build, { servos = {}, lcs = {}, rules = [], result = null, key =
         render: () => {}, manualMode: { offTicks: 0 },
     };
     for (const name of ['setMixerConfigForBuild', 'saveMixerConfig', 'writeMotorRules', 'sendServoRules', 'stopWatchdog', 'startWatchdog', 'saveRun', 'showCheck',
-        'releasePose', 'clearRun', 'applyTuning', 'rebootFc', 'requireLogicConditions']) env[name] = noop;
+        'releasePose', 'freeServosDisarmed', 'clearRun', 'applyTuning', 'rebootFc', 'requireLogicConditions']) env[name] = noop;
     const page = new Function(...Object.keys(env), `${SOURCE}\nreturn { ACTIONS, unskip, nextPosition, open, writeDeflections };`)(...Object.values(env));
     const pass = async (assignment, skipped = []) => {
         W.assignment = assignment;

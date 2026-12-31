@@ -45,8 +45,7 @@ const part = (start, end, source = tab) => slice(source, start, end);
 const RULES = 6;
 const MOTORS = 2;
 const SERVOS = 5;
-const MISC2 = 0x203A;
-const NAMES = Object.fromEntries([...Object.entries(MSPCodes).map(([k, v]) => [v, k]), [MISC2, 'MSP2_INAV_MISC2']]);
+const NAMES = Object.fromEntries(Object.entries(MSPCodes).map(([k, v]) => [v, k]));
 const rule = (target, input, rate, condition = -1) => ({ target, input, rate, speed: 0, condition });
 const motor = (throttle, yaw = 0) => ({ throttle, roll: 0, pitch: 0, yaw });
 const pad = (list, n, empty) => Array.from({ length: n }, (_, i) => ({ ...(list[i] ?? empty) }));
@@ -75,6 +74,7 @@ class Fc {
         this.ram = copy(this.eeprom);
         this.bootAt = Date.now();
         mock.timers.tick(10_000);
+        this.booted?.();
     }
     // Returns the answer's bytes; flips of the switch come in `before`
     answer(code, d) {
@@ -179,6 +179,8 @@ function page(fc, { store = {}, motors = [motor(1)], armed = false, problems = (
     const W = { page: 'build', build: { ailerons: 1 }, gen: { servoCount: 4, surfaces: [], build: {} }, backup: null, safety: {}, session: null, pose: null, otherRules: [], ownMotorRules: null, otherMotorRules: null, recovery: Promise.resolve(true),
         busy: false, working: false, leaving: false, queued: false, pollHolds: 0, pollPaused: false };
     const said = [];
+    const queue = { savesHeld: false };
+    fc.booted = () => { queue.savesHeld = false; }; // js/heldSaves.js on the next connection
     // what the tab does on its own, off until live(): the status poll sees the switch as soon as it can,
     // before every request of the page; a reload drops that request, as GUI.tab_switch_cleanup does
     const ui = { on: false, events: [], requests: 0, flipAt: 0, dropped: false, alert: () => {}, text: (k, a) => `[${[k, ...a].join('|')}]` };
@@ -205,10 +207,14 @@ function page(fc, { store = {}, motors = [motor(1)], armed = false, problems = (
         return { write, rules: motors, slots: write ? MOTORS : 0, outputs: motors.length };
     };
     const env = {
-        ...G, ...S, W, FC, BitHelper, ServoMixRule, ServoMixerRuleCollection, MotorMixerRuleCollection, MSPCodes, mspHelper, MSP: { getCodeName: (c) => NAMES[c] }, MSP2_INAV_MISC2: MISC2, WIZARD_HAS_FLAPS: false, FIRST_SERVO: 1, STORE_RUN: 'runs', STORE_RUN_SINGLE: 'run', PLATFORM: { AIRPLANE: 1 }, GUI, interval,
+        ...G, ...S, W, FC, BitHelper, ServoMixRule, ServoMixerRuleCollection, MotorMixerRuleCollection, MSPCodes, mspHelper, MSP: { getCodeName: (c) => NAMES[c] }, WIZARD_HAS_FLAPS: false, FIRST_SERVO: 1, STORE_RUN: 'runs', STORE_RUN_SINGLE: 'run', PLATFORM: { AIRPLANE: 1 }, GUI, interval,
+        mspQueue: queue, holdSaves: () => { queue.savesHeld = true; }, releaseSaves: () => { queue.savesHeld = false; },
         mspCall: async (code, data) => {
             request();
+            // js/serial_queue.js refuses it
+            if (NAMES[code] === 'MSP_EEPROM_WRITE') assert.equal(queue.savesHeld, false, 'all of it is read back before the save');
             const view = fc.answer(code, data);
+            if (/SET_(SERVO_|MOTOR_)?MIXER$/.test(NAMES[code])) assert.equal(queue.savesHeld, true, 'nothing else saves from here on');
             if (NAMES[code] !== 'MSP2_INAV_MISC2') mspHelper.processData({ code, message_buffer: view.buffer, message_length_expected: view.byteLength, unsupported: 0, callbacks: [] });
             return { data: view };
         },
@@ -233,7 +239,7 @@ function page(fc, { store = {}, motors = [motor(1)], armed = false, problems = (
         for (const name of ['MSP2_INAV_MIXER', 'MSP2_INAV_SERVO_MIXER', 'MSP2_INAV_SERVO_CONFIG']) await env.mspCall(MSPCodes[name]);
         own.takeMotorMixer(await env.mspCall(MSPCodes.MSP2_COMMON_MOTOR_MIXER));
     };
-    const s = { W, fc, store, said, plan, load, ui, D, GUI, status, ...own,
+    const s = { W, fc, store, said, plan, load, ui, D, GUI, status, queue, ...own,
         live: () => { ui.on = true; interval.add(POLL, status, 1e6); },
         clickThrough: async (name) => { own.click(name); while (W.working) await new Promise(setImmediate); },
         // a new run from the build page, up to the reboot page
@@ -302,6 +308,7 @@ describe('the switch flips while the wizard writes: nothing is saved but the pla
         assert.deepEqual(s.fc.eeprom.p, [PROVISIONAL, HOVER]);
         assert.deepEqual([await s.final(), await s.apply()], [null, null]);
         assert.deepEqual(s.fc.eeprom.p, [FINAL, HOVER]);
+        assert.equal(s.queue.savesHeld, false);
         assert.equal(s.fc.eeprom.servo[1].middle, 1520);
         const back = await onReview();
         assert.equal(await back.abort(), null);
@@ -317,6 +324,7 @@ describe('the switch flips while the wizard writes: nothing is saved but the pla
         assert.match(await s.abort(), MIXED);
         assert.equal(s.W.stopped, false, 'the page does not say that it waits for "Propeller removed"');
         assert.deepEqual([s.fc.eeprom.p, s.fc.saves.length], [[AIRPLANE, HOVER], 0]);
+        assert.equal(s.queue.savesHeld, true, 'nor can another tab');
         s.fc.powerCycle();
         const again = await reconnect(s);
         assert.equal(again.W.page, 'interrupted');
@@ -849,6 +857,20 @@ describe('armed: refused before the first write, the servos let go first', () =>
             assert.equal(await s[step](), null);
         });
     }
+
+    test('"Apply"', async () => {
+        const s = await onReview();
+        assert.equal(await s.final(), null);
+        const order = [];
+        s.fc.armed = true;
+        s.fc.before = (code) => order.push(code);
+        s.W.pose = { release: async () => { order.push('pose'); } };
+        assert.equal(await s.apply(), '[servoWizardArmed]');
+        assert.deepEqual(order.filter((code) => /SET_|WRITE|pose/.test(code)), ['pose']);
+        s.fc.armed = false;
+        assert.equal(await s.apply(), null);
+        assert.deepEqual(s.fc.eeprom.p, [FINAL, HOVER]);
+    });
 });
 
 describe('Throws Wizard: a save while the switch flips (writeDeflections)', () => {
@@ -876,6 +898,14 @@ describe('Throws Wizard: a save while the switch flips (writeDeflections)', () =
         assert.deepEqual([s.fc.eeprom.p, s.fc.eeprom.servo[1].middle, s.said], [[AIRPLANE, HOVER], 1520, ['stored']]);
         assert.equal(await save(s), null);
         assert.deepEqual([s.fc.eeprom.p, s.fc.saves.length], [[THROWS, HOVER], 2]);
+    });
+
+    test('a part of other rules is on the FC: neither the Throws Wizard nor a new run starts on it', async () => {
+        const s = await opened();
+        s.queue.savesHeld = true;
+        assert.equal(await save(s), '[mspSaveHeld]');
+        assert.equal(await s.start().catch((e) => e.message), '[mspSaveHeld]');
+        assert.deepEqual([s.fc.log.filter((c) => c.includes('_SET_')), s.queue.savesHeld], [[], true]);
     });
 
     test('there and back within the rules: told, nothing saved, no further save before a power cycle, after it all is as before', async () => {
@@ -921,7 +951,7 @@ describe('Throws Wizard: a save while the switch flips (writeDeflections)', () =
         assert.deepEqual([s.fc.ram.p, s.fc.log.filter((c) => c.includes('_SET_'))], [[AIRPLANE, HOVER], []]);
     });
 
-    test('a rule written, its answer and the restore lost: only the page\'s own rates differ, so no power cycle', async () => {
+    test('a rule written, its answer and the restore lost: only the page\'s own rates differ, refused until a power cycle all the same', async () => {
         for (const single of [true, false]) {
             const s = page(new Fc(AIRPLANE, HOVER, { single }));
             await s.load();
@@ -930,11 +960,13 @@ describe('Throws Wizard: a save while the switch flips (writeDeflections)', () =
             Object.assign(s.fc, { before: () => {}, after: () => {} });
             assert.deepEqual(s.fc.ram.p[0].servo[1].rate, 80);
             // also if the pilot takes that rate back: the page does not send it then
-            assert.equal(await save(s, { rules: [] }), SWITCHED);
-            assert.equal(s.fc.saves.length, 0);
+            assert.equal(await save(s, { rules: [] }), '[mspSaveHeld]');
             const reopened = copy(WRITES);
             reopened[0].loaded = 80;
-            assert.equal(await save(s, { rules: reopened }), null);
+            assert.equal(await save(s, { rules: reopened }), '[mspSaveHeld]');
+            assert.equal(s.fc.saves.length, 0);
+            s.fc.powerCycle();
+            assert.equal(await save(s), null);
             assert.deepEqual(s.fc.eeprom.p, [THROWS, HOVER]);
         }
     });
@@ -1000,7 +1032,10 @@ describe('Throws Wizard: a save while the switch flips (writeDeflections)', () =
                         s.fc.before = () => {};
                         s.fc.active = 0;
                         const mix = JSON.stringify(s.fc.ram.p) !== JSON.stringify([AIRPLANE, other]);
-                        assert.equal(await save(s, { rules }) !== null, mix, `${at}, again`);
+                        // refused exactly if the pilot was told to take the power off
+                        const told = error.startsWith('[servoDeflectionsProfilesMixed|');
+                        assert.ok(told || !mix, at);
+                        assert.equal(await save(s, { rules }) !== null, told, `${at}, again`);
                         for (const p of s.fc.saves) assert.deepEqual(p, plan, `${at}, again`);
                     }
                 }
@@ -1308,7 +1343,7 @@ describe('what the pilot reads', () => {
         for (const button of ['servoWizardResume', 'servoWizardAbortRestore']) {
             assert.ok(en.servoWizardProfilesMixed.message.includes(`"${en[button].message}"`));
         }
-        assert.match(en.servoWizardCloseRestoreFailed.message, /Save nothing in any tab, and do not fly.*power cycle.*\$1/);
+        assert.match(en.servoWizardCloseRestoreFailed.message, /Save nothing in any tab, and do not fly.*Disarm.*Abort and restore.*save by itself.*\$1/);
         assert.match(en.servoWizardOtherProfileMaybeMixed.message, /Check this in the Mixer tab before you fly: \$1.*not certain.*saved in another tab.*click again/);
         assert.match(en.servoWizardOtherProfileUnknown.message, /earlier version.*saved nothing.*USB and battery/);
         assert.match(en.servoWizardOtherProfileChanged.message, /\$1 has changed.*click again/);

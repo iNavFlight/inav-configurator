@@ -17,6 +17,7 @@ import i18n from './../js/localization';
 import interval from './intervals';
 import periodicStatusUpdater from './periodicStatusUpdater';
 import mspQueue from './serial_queue';
+import { checkHeldSaves } from './heldSaves';
 import timeout from './timeouts';
 import defaultsDialog from './defaults_dialog';
 import { SITLProcess } from './sitl';
@@ -360,7 +361,7 @@ var SerialBackend = (function () {
     privateScope.openFirstTab = function () {
         // A MANUAL slot or held servo the servo wizards left in RAM when the connection
         // was lost is undone before any tab can save it (servoHoldRecovery never rejects)
-        defaultsDialog.init().then(() => servoHoldRecovery()).then( () => {
+        checkHeldSaves().then(() => defaultsDialog.init()).then(() => servoHoldRecovery()).then( () => {
 
             if (servoWizardRunPending()) {
                 // An interrupted servo wizard run may have left the servos without
@@ -437,6 +438,7 @@ var SerialBackend = (function () {
             // Reset state BEFORE adding receive listeners to ensure any
             // garbage bytes or boot messages don't corrupt the MSP decoder
             FC.resetState();
+            mspQueue.savesHeld = false; // checkHeldSaves() asks for this FC
             MSP.disconnect_cleanup();
             privateScope.ltmProtocolGate.reset();
 
