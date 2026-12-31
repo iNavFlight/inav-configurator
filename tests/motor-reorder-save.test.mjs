@@ -57,6 +57,11 @@ Object.assign(urlOf, {
     bitHelper: realModuleUrl('js/bitHelper.js'),
     motorReorder: realModuleUrl('js/motorReorder.js'), motorPositions: realModuleUrl('js/motorPositions.js'),
 });
+env.stored = {};
+urlOf.store = dataModule(`const { stored } = globalThis.__motorReorderSave; const copy = (x) => JSON.parse(JSON.stringify(x));
+export default { get: (key, none) => copy(stored[key] ?? none), set: (key, value) => { stored[key] = copy(value); } };`);
+urlOf.serial_queue = urls.mspQueue;
+await load('heldSaves');
 urlOf['msp/MSPHelper'] = loadMspHelper({ GUI: urlOf.gui, FC: urlOf.fc, i18n: urlOf.localization, BitHelper: urlOf.bitHelper, MotorMixRule: urlOf.motorMixRule });
 
 const [MSP, MSPCodes, mspHelper, mspQueue, dedup, CONFIGURATOR] = (await Promise.all(
@@ -84,6 +89,7 @@ globalThis.$ = (selector) => new Proxy({}, {
 const fire = (selector, event = 'click', target = selector) => page.handlers[`${selector} ${event}`].call(target, { preventDefault() { env.prevented = true; }, key: 'Escape' });
 
 const { default: outputs } = await load('motorReorderDialog').then(() => load('motorReorderOutputs'));
+const { checkHeldSaves } = await import(urlOf.heldSaves);
 
 const NAMES = Object.fromEntries(Object.entries(MSPCodes).map(([name, code]) => [code, name]));
 const WRITE = 'MSP2_COMMON_SET_MOTOR_MIXER';
@@ -121,6 +127,7 @@ class SimulatedFc {
         switch (name) {
             case 'MSP2_INAV_MOTOR_WIZARD_START': case 'MSP2_INAV_MOTOR_WIZARD_STOP': return [];
             case 'MSPV2_INAV_STATUS': return [...new Array(9).fill(0), this.armed ? 1 << 2 : 0, 0, 0, 0, ...new Array(8).fill(0), this.active];
+            case 'MSP2_INAV_MISC2': return [this.uptime & 0xFF, this.uptime >> 8, 0, 0];
             case 'MSP2_INAV_MIXER': return [0, 0, 0, this.platform, 0, this.preset, 0, this.ram[0].length, 0];
             case READ: return [this.ram[this.active], this.ram[1 - this.active]].flat(2).map(answered).flatMap(word => [word & 0xFF, word >> 8]);
             case WRITE:
@@ -183,17 +190,22 @@ async function until(done, limit = 120_000) {
     }
 }
 
-// The Outputs tab with the dialog open and every output clicked. save() returns how it ended:
-// 'saved', the message in the dialog or, with the dialog gone, null; 'hangs' after two minutes
-async function opened(clicks = CLICKS, ...fcArgs) {
-    const fc = new SimulatedFc(...fcArgs);
-    connect(fc);
+// The Outputs tab loads, then a click on "Reorder motors": does the dialog open?
+async function opens() {
     let loaded = false;
     outputs.probeFirmware(() => mspHelper.loadMixerConfig(() => mspHelper.loadMotorMixRules(() => { loaded = true; })));
     await until(() => loaded);
     outputs.init({ isArmed: () => false, motorDirectionInverted: () => null, onOpen() {}, onClose() { env.closed++; } });
     fire('#motor-reorder-open');
-    assert.ok(outputs.isOpen(), 'the dialog opens');
+    return outputs.isOpen();
+}
+
+// The Outputs tab with the dialog open and every output clicked. save() returns how it ended:
+// 'saved', the message in the dialog or, with the dialog gone, null; 'hangs' after two minutes
+async function opened(clicks = CLICKS, ...fcArgs) {
+    const fc = new SimulatedFc(...fcArgs);
+    connect(fc);
+    assert.ok(await opens(), 'the dialog opens');
     fire('#motor-reorder-start');
     for (const position of clicks) fire('#motor-reorder-frame', 'click', { position });
     await until(() => false, 200);
@@ -233,13 +245,16 @@ beforeEach(() => {
     outputs.cleanup();
     dropRequests();
     mspQueue.unlock();
+    mspQueue.savesHeld = false;
+    delete env.stored.savesHeld;
+    env.logged = [];
     Object.assign(env, { alerts: [], closed: 0, rebooted: false });
     Object.assign(env.GUI, {
-        PROFILES_CHANGED: { CONTROL: 1, BATTERY: 2, MIXER: 4 }, log() {}, switchery() {}, updateStatusBar() {}, updateProfileChange: (changed) => { if (changed) leaveTab(); }, handleReconnect() {},
+        PROFILES_CHANGED: { CONTROL: 1, BATTERY: 2, MIXER: 4 }, log: (key) => env.logged.push(key), switchery() {}, updateStatusBar() {}, updateProfileChange: (changed) => { if (changed) leaveTab(); }, handleReconnect() {},
         tab_switch_cleanup: () => { env.rebooted = true; },
     });
     Object.assign(env.FC, {
-        CONFIG: { profile: 0, battery_profile: 0, mixer_profile: 0, armingFlags: 0 }, MIXER_CONFIG: {},
+        CONFIG: { uid: [1, 2, 3], profile: 0, battery_profile: 0, mixer_profile: 0, armingFlags: 0 }, MIXER_CONFIG: {},
         MOTOR_RULES: new MotorMixerRuleCollection(), SERVO_RULES: { setServoCount() {} },
     });
 });
@@ -335,6 +350,69 @@ describe('saving the motor order', () => {
         assert.equal(await save(), null);
         assert.deepEqual([fc.ram, fc.eeprom, env.alerts], [[NEW, EMPTY], [NEW, EMPTY], ['motorReorderPowerOff']]);
     });
+
+    // What the app can send that makes the FC save, by hand from fc_msp.c; the calibrations save when they are done
+    const SAVES = ['MSP_EEPROM_WRITE', 'MSP_WP_MISSION_SAVE', 'MSP_SELECT_SETTING', 'MSP2_INAV_SELECT_BATTERY_PROFILE', 'MSP2_INAV_SELECT_MIXER_PROFILE',
+        'MSP_ACC_CALIBRATION', 'MSP_MAG_CALIBRATION', 'MSP2_INAV_OPFLOW_CALIBRATION'];
+    const refused = () => SAVES.filter((name) => MSP.send_message(MSPCodes[name], [0], false, () => {}) === false);
+
+    test('nothing else saves while the FC has a part of the new order, not even the repeat of an older save', async () => {
+        const { fc, save } = await opened();
+        // the reply to the older save is lost: the queue repeats it while the second rule gets no answer
+        fc.fault = (name) => {
+            if (name === 'MSP_EEPROM_WRITE') return 'reply lost';
+            return name === WRITE && fc.writes >= 2 && fc.writes <= 4 ? 'silent' : undefined;
+        };
+        MSP.send_message(MSPCodes.MSP_EEPROM_WRITE, false, false, () => {});
+        await until(() => false, 100);
+        assert.equal(fc.saves, 1);
+        fc.saves = 0;
+        let tried;
+        setTimeout(() => { tried = refused(); }, 1000);
+        assert.equal(await save(), RESTORED);
+        assert.deepEqual(tried, SAVES);
+        assert.ok(env.logged.includes('mspSaveHeld'));
+        assertOldRules(fc);
+        assert.equal(mspQueue.savesHeld, false);
+    });
+
+    // The next connection, 20 s later, also of an app started anew: is a save refused then?
+    const held = async (fc, uptime, uid = [1, 2, 3]) => {
+        mock.timers.tick(20_000);
+        dropRequests();
+        mspQueue.savesHeld = false;
+        connect(fc);
+        env.FC.CONFIG.uid = uid;
+        fc.uptime = uptime;
+        let done = false;
+        checkHeldSaves().then(() => { done = true; });
+        await until(() => done);
+        return mspQueue.savesHeld;
+    };
+    const LATER = Date.UTC(2027, 0, 1);
+    for (const [name, change, uptime, uid] of [
+        ['USB and battery off', () => {}, 5],
+        ['another FC on the same port, on for longer', () => {}, 5000, [4, 5, 6]],
+        ['the clock of the computer was set back', () => { env.stored.savesHeld = { '1,2,3': LATER }; }, 5],
+    ]) {
+        test(`rules nobody could take back: no save after a reconnect, but again after: ${name}`, async () => {
+            const { fc, save } = await opened();
+            // The profile is switched for two writes: the old rules are back, but the other profile has a part of the new ones
+            fc.fault = (n) => { if (n === WRITE) fc.active = fc.writes === 2 || fc.writes === 3 ? 1 : 0; };
+            assert.equal(await save(), null);
+            assert.deepEqual(fc.ram, [OLD, [NONE, NEW[1], NEW[2], NONE, NONE]]);
+            change();
+            assert.equal(await held(fc, 300), true, 'on all the time');
+            assert.deepEqual(refused(), SAVES);
+            assert.equal(await opens(), false, 'a reorder would save them too');
+            fc.fault = (n) => (n === 'MSP2_INAV_MISC2' ? 'refused' : undefined);
+            assert.equal(await held(fc, 5), true, 'not known whether it has booted');
+            fc.fault = () => {};
+            fc.ram = copy(fc.eeprom);
+            assert.equal(await held(uid ? new SimulatedFc() : fc, uptime, uid), false);
+            assert.equal(await opens(), true);
+        });
+    }
 
     test('armed before the first rule: nothing is written', async () => {
         const { fc, save } = await opened();

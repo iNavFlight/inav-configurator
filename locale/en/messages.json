@@ -6547,6 +6547,9 @@
     "mspWriteBlockedAfterParseFailure": {
         "message": "<span style=\"color: red\">Not saved.</span> These settings come from the flight controller's $1 response, which could not be read this session, so writing them back is refused. Reconnect to try again."
     },
+    "mspSaveHeld": {
+        "message": "<span style=\"color: red\">Not possible now, nothing saved.</span> The flight controller has only a part of the new settings, and nothing can save until all of them are written. If this message comes again, take USB and battery off the flight controller, plug it in again and click Connect."
+    },
     "motor_direction_inverted": {
         "message": "Normal motor direction / Props-in configuration"
     },

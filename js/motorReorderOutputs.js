@@ -19,6 +19,7 @@ import {
     getReorderAvailability, reorderMotorRules, motorRuleWireValues, motorSpinDirection, REORDER_REASON,
 } from './motorReorder';
 import motorReorderDialog from './motorReorderDialog';
+import { holdSaves, mustWaitForSaves, releaseSaves } from './heldSaves';
 
 // The MSP queue calls nobody back after its last retry. This leaves every request
 // time for a second try (js/serial_queue.js: 3 to 6 s each).
@@ -100,16 +101,18 @@ async function readSlots() {
 async function writeSlots(profile, slots, count) {
     await requireProfile(profile);
     for (let i = 0; i < count; i++) {
+        holdSaves();
         await request(MSPCodes.MSP2_COMMON_SET_MOTOR_MIXER, slots[i].reduce((buffer, value) => buffer.push16(value), [i]));
     }
     await requireProfile(profile);
     if (!same(await readSlots(), slots)) {
         throw new Error('Motor rules read back differently');
     }
+    releaseSaves();
 }
 
-// Nobody knows which rules the FC holds. Disconnecting keeps the other tabs from
-// saving them; it closes the dialog too, so the message gets its own window.
+// Nobody knows which rules the FC holds, so the user has to connect again. That
+// closes the dialog too, so the message gets its own window.
 function powerOff() {
     dialog.alert(i18n.getMessage('motorReorderPowerOff'));
     GUI.connect_lock = false;
@@ -183,6 +186,9 @@ function openDialog() {
     const result = availability();
     if (!result.available) {
         refreshButton();
+        return;
+    }
+    if (mustWaitForSaves()) { // what another connection left written in part
         return;
     }
     const preset = currentPreset();

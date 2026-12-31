@@ -17,6 +17,7 @@ import i18n from './../js/localization';
 import interval from './intervals';
 import periodicStatusUpdater from './periodicStatusUpdater';
 import mspQueue from './serial_queue';
+import { checkHeldSaves } from './heldSaves';
 import timeout from './timeouts';
 import defaultsDialog from './defaults_dialog';
 import { SITLProcess } from './sitl';
@@ -346,7 +347,7 @@ var SerialBackend = (function () {
                 GUI.allowedTabs = GUI.defaultAllowedTabsWhenConnected.slice();
                 privateScope.onConnect();
 
-                defaultsDialog.init().then( () => {
+                checkHeldSaves().then(() => defaultsDialog.init()).then( () => {
 
                     if (privateScope.reopenTab) {
                         privateScope.reopenTab.trigger('click');
@@ -421,6 +422,7 @@ var SerialBackend = (function () {
             // Reset state BEFORE adding receive listeners to ensure any
             // garbage bytes or boot messages don't corrupt the MSP decoder
             FC.resetState();
+            mspQueue.savesHeld = false; // checkHeldSaves() asks for this FC
             MSP.disconnect_cleanup();
             privateScope.ltmProtocolGate.reset();
 
