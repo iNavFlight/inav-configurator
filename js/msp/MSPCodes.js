@@ -263,6 +263,12 @@ var MSPCodes = {
     // can't rely on a reading the current alignment settings already rotated.
     MSP2_INAV_MAG_UNALIGNED:            0x2232,
 
+    // 0x2232 went to MSP2_INAV_MAG_UNALIGNED upstream while this branch was open, so
+    // the firmware side moved both of these up by one. The numbers are what travels on
+    // the wire, so the two lists have to agree.
+    MSP2_INAV_ESC_SRXL2_STATUS:         0x2233,
+    MSP2_INAV_ESC_SRXL2_CALIBRATE:      0x2234,
+
     MSP2_INAV_I2C_BUSES:                0x2238,
 
     // MassZero Thermal Camera.

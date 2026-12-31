@@ -36,10 +36,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { makeRewriteAndWrite } from './helpers/rewriteAndWrite.mjs';
+import { buildCommonFcImportRules, mockBitHelperUrl } from './helpers/fcModuleLoader.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
@@ -47,81 +49,14 @@ const repoRoot = resolve(__dirname, '..');
 const tmpDir = mkdtempSync(join(tmpdir(), 'fc-generate-aux-config-'));
 process.on('exit', () => rmSync(tmpDir, { recursive: true, force: true }));
 
-function dataModule(code) {
-    // encodeURIComponent leaves ' ( ) ! * unescaped; the generated specifiers are
-    // embedded in single-quoted string literals, so escape those too.
-    const encoded = encodeURIComponent(code).replace(/['()!*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
-    return 'data:text/javascript,' + encoded;
-}
+const rewriteAndWrite = makeRewriteAndWrite(repoRoot, tmpDir, 'fc-generate-aux-config.test.mjs');
 
-// Trivial no-arg-constructible stand-ins for the collection/model classes
-// FC.resetState() instantiates. generateAuxConfig() never reads from these,
-// so their internal behavior is irrelevant - they only need to exist and be
-// `new`-able so resetState() (which is where generateAuxConfig itself is
-// defined, as `this.generateAuxConfig = function () {...}`) can run.
-const mockClassUrl = dataModule(`
-    class MockCollection {}
-    export default MockCollection;
-`);
+// BitHelper is stubbed here (rather than the real js/bitHelper.js) because
+// these tests never assert on CONFIG.mode bit arithmetic - only on
+// AUX_CONFIG/AUX_CONFIG_IDS array shape and alignment.
+const { realFlightModesUrl, commonImportRules } = buildCommonFcImportRules(repoRoot, { bitHelperUrl: mockBitHelperUrl });
 
-const mockModelUrl = dataModule(`
-    export const PLATFORM = { AIRPLANE: 0, MULTIROTOR: 1, TRICOPTER: 2 };
-`);
-
-const mockVtxUrl = dataModule(`
-    const VTX = { DEV_UNKNOWN: 0xFF };
-    export default VTX;
-`);
-
-const mockBitHelperUrl = dataModule(`
-    const BitHelper = { bit_check: () => false };
-    export default BitHelper;
-`);
-
-// The real, unmodified flightModes.js - this file has no imports of its own,
-// so it can be loaded directly off disk with no rewriting.
-const realFlightModesUrl = pathToFileURL(join(repoRoot, 'js/flightModes.js')).href;
-
-/**
- * Rewrite the listed import specifiers in a real source file and write the
- * result to a temp module. Throws loudly if a pattern stops matching, so a
- * future reshuffle of those imports fails the test instead of passing
- * vacuously.
- */
-function rewriteAndWrite(relSrcPath, rules, outNamePrefix) {
-    let source = readFileSync(join(repoRoot, relSrcPath), 'utf8');
-    for (const [regex, replacement, label] of rules) {
-        if (!regex.test(source)) {
-            throw new Error(
-                `fc-generate-aux-config.test.mjs: expected to find and replace "${label}" in ${relSrcPath} ` +
-                `but the pattern ${regex} did not match. Update the test's substitution rules.`
-            );
-        }
-        source = source.replace(regex, replacement);
-    }
-    const outPath = join(tmpDir, `${outNamePrefix}.mjs`);
-    writeFileSync(outPath, source, 'utf8');
-    return pathToFileURL(outPath).href;
-}
-
-const realFcUrl = rewriteAndWrite('js/fc.js', [
-    [/^import ServoMixerRuleCollection from '\.\/servoMixerRuleCollection';$/m, `import ServoMixerRuleCollection from '${mockClassUrl}';`, "import ServoMixerRuleCollection"],
-    [/^import MotorMixerRuleCollection from '\.\/motorMixerRuleCollection';$/m, `import MotorMixerRuleCollection from '${mockClassUrl}';`, "import MotorMixerRuleCollection"],
-    [/^import LogicConditionsCollection from '\.\/logicConditionsCollection';$/m, `import LogicConditionsCollection from '${mockClassUrl}';`, "import LogicConditionsCollection"],
-    [/^import LogicConditionsStatus from '\.\/logicConditionsStatus';$/m, `import LogicConditionsStatus from '${mockClassUrl}';`, "import LogicConditionsStatus"],
-    [/^import GlobalVariablesStatus from '\.\/globalVariablesStatus';$/m, `import GlobalVariablesStatus from '${mockClassUrl}';`, "import GlobalVariablesStatus"],
-    [/^import ProgrammingPidCollection from '\.\/programmingPidCollection';$/m, `import ProgrammingPidCollection from '${mockClassUrl}';`, "import ProgrammingPidCollection"],
-    [/^import ProgrammingPidStatus from '\.\/programmingPidStatus';$/m, `import ProgrammingPidStatus from '${mockClassUrl}';`, "import ProgrammingPidStatus"],
-    [/^import WaypointCollection from '\.\/waypointCollection';$/m, `import WaypointCollection from '${mockClassUrl}';`, "import WaypointCollection"],
-    [/^import OutputMappingCollection from '\.\/outputMapping';$/m, `import OutputMappingCollection from '${mockClassUrl}';`, "import OutputMappingCollection"],
-    [/^import SafehomeCollection from '\.\/safehomeCollection';$/m, `import SafehomeCollection from '${mockClassUrl}';`, "import SafehomeCollection"],
-    [/^import FwApproachCollection from '\.\/fwApproachCollection';$/m, `import FwApproachCollection from '${mockClassUrl}';`, "import FwApproachCollection"],
-    [/^import GeozoneCollection from '\.\/geozoneCollection';$/m, `import GeozoneCollection from '${mockClassUrl}';`, "import GeozoneCollection"],
-    [/^import \{ PLATFORM \} from '\.\/model';$/m, `import { PLATFORM } from '${mockModelUrl}';`, "import PLATFORM"],
-    [/^import VTX from '\.\/vtx';$/m, `import VTX from '${mockVtxUrl}';`, "import VTX"],
-    [/^import BitHelper from '\.\/bitHelper';$/m, `import BitHelper from '${mockBitHelperUrl}';`, "import BitHelper"],
-    [/^import \{ FLIGHT_MODES \} from '\.\/flightModes';$/m, `import { FLIGHT_MODES } from '${realFlightModesUrl}';`, "import FLIGHT_MODES"],
-], 'fc-generated');
+const realFcUrl = rewriteAndWrite('js/fc.js', commonImportRules, 'fc-generated');
 
 const { default: FC } = await import(realFcUrl);
 
@@ -180,6 +115,16 @@ test('generateAuxConfig() positive control: an all-recognized id list passes thr
     assert.deepEqual(FC.AUX_CONFIG, ['ARM', 'ANGLE', 'HORIZON']);
 });
 
+test('generateAuxConfig() keeps THERMAL CALIBRATE (permanentId 73): the firmware only advertises it when the camera UART is assigned, so a missing FLIGHT_MODES entry silently hides the mode', () => {
+    FC.resetState();
+    FC.AUX_CONFIG_IDS = [0, 73];
+
+    FC.generateAuxConfig();
+
+    assert.deepEqual(FC.AUX_CONFIG_IDS, [0, 73]);
+    assert.deepEqual(FC.AUX_CONFIG, ['ARM', 'THERMAL CALIBRATE']);
+});
+
 test('generateAuxConfig() negative control: an all-unrecognized id list empties both arrays', () => {
     FC.resetState();
     FC.AUX_CONFIG_IDS = [9990, 9991, 9992];
@@ -188,4 +133,31 @@ test('generateAuxConfig() negative control: an all-unrecognized id list empties 
 
     assert.equal(FC.AUX_CONFIG.length, 0);
     assert.equal(FC.AUX_CONFIG_IDS.length, 0);
+});
+
+// isMztcPortAssigned() is the capability gate for every MZTC control
+// (configuration card, adjustment functions 61/62). Firmware without the
+// driver can never set the MZTC_CAMERA port function bit, so "a port has the
+// function" doubles as "the firmware supports the camera".
+test('isMztcPortAssigned() is true only when a serial port carries MZTC_CAMERA', () => {
+    FC.resetState();
+    assert.equal(FC.isMztcPortAssigned(), false, 'fresh state has no ports');
+
+    FC.SERIAL_CONFIG.ports = [
+        { identifier: 0, functions: ['MSP'] },
+        { identifier: 1, functions: ['GPS'] },
+    ];
+    assert.equal(FC.isMztcPortAssigned(), false, 'no port carries the camera');
+
+    FC.SERIAL_CONFIG.ports.push({ identifier: 2, functions: ['MZTC_CAMERA'] });
+    assert.equal(FC.isMztcPortAssigned(), true, 'a port carries the camera');
+});
+
+test('isMztcPortAssigned() tolerates unloaded serial config', () => {
+    FC.resetState();
+    FC.SERIAL_CONFIG = null;
+    assert.equal(FC.isMztcPortAssigned(), false);
+
+    FC.SERIAL_CONFIG = { ports: [{ identifier: 0 }] };
+    assert.equal(FC.isMztcPortAssigned(), false, 'a port without a functions array must not throw');
 });
