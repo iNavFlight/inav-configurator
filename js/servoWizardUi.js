@@ -203,12 +203,12 @@ const plainRule = (r) => (typeof r.getTarget === 'function'
  * a saved result, the FC's mixer preset is the one the wizard records for the
  * build, and the FC's used servo rules are the rules the wizard wrote, by servo and input.
  * Their weights do not count: they are set on the Mixer tab.
- *   entry:        stored { build, result: { build?, rules: [[target, input, rate]], servos?, labels? } }
+ *   entry:        stored { build, result: { build?, rules: [[target, input, rate]], servos? } }
  *   appliedPreset: FC.MIXER_CONFIG.appliedMixerPreset (follows the preset dropdown)
  *   rules:        the FC's servo rules (FC.SERVO_RULES.get() or plain)
  *   presetFor:    build -> preset id the wizard records
  * Returns { build, labels: { surfaceId: text|null } for every surface } or null.
- * Labels: "S<servo>" from result.servos; results saved before that field hold pad labels.
+ * Labels: "S<servo>" from result.servos.
  * Free channels with their name (withFreeNames).
  */
 function wizardPreview({ entry, appliedPreset, rules, presetFor }) {
@@ -225,8 +225,8 @@ function wizardPreview({ entry, appliedPreset, rules, presetFor }) {
     if (JSON.stringify(onFc) !== JSON.stringify(written)) return null;
     const labels = {};
     surfaces.forEach((s) => {
-        const servo = entry.result.servos && entry.result.servos[s.id];
-        labels[s.id] = servo !== undefined ? `S${servo}` : ((entry.result.labels || {})[s.id] || null);
+        const servo = entry.result.servos?.[s.id];
+        labels[s.id] = servo !== undefined ? `S${servo}` : null;
     });
     // without a servo: left out of the run, no name either
     return { build, labels: withFreeNames(surfaces.filter((s) => labels[s.id]), labels) };

@@ -97,7 +97,7 @@ describe('wizard build still valid', () => {
     const surfaces = buildSurfaces(build).surfaces.map((x) => x.id);
     const rules = [[1, 0, 100], [2, 0, 100], [3, 1, 100], [4, 2, 100]];
     const servos = Object.fromEntries(surfaces.map((id, i) => [id, i + 1]));
-    const entry = { build, result: { rules, servos, labels: Object.fromEntries(surfaces.map((id, i) => [id, `S${i + 2}`])) } };
+    const entry = { build, result: { rules, servos } };
     const presetFor = () => 14;
     const fcRules = rules.map(([t, i, r]) => s(t, i, r)).concat([s(0, 0, 0), s(9, 9, 9)]);
 
@@ -144,11 +144,8 @@ describe('wizard build still valid', () => {
         assert.equal(wizardPreview({ entry, appliedPreset: 14, rules: [...rules.map(([t, i, r]) => s(t, i, r)), s(5, 0, 100)], presetFor }), null);
     });
 
-    test('no result, or a result saved before the servo numbers: none / the pad labels', () => {
+    test('no result, or one without rules: none', () => {
         assert.equal(wizardPreview({ entry: { build }, appliedPreset: 14, rules: fcRules, presetFor }), null);
         assert.equal(wizardPreview({ entry: { build, result: { servos } }, appliedPreset: 14, rules: fcRules, presetFor }), null);
-        const old = { build, result: { rules, labels: entry.result.labels } };
-        const p = wizardPreview({ entry: old, appliedPreset: 14, rules: fcRules, presetFor });
-        surfaces.forEach((id, i) => assert.equal(p.labels[id], `S${i + 2}`));
     });
 });

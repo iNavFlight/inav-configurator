@@ -197,8 +197,8 @@ describe('skip: choices and the note on primary surfaces', () => {
     test('store: the result records the skipped elements, the radio plan leaves their channels out', () => {
         assert.match(tab, /radio: \{ channels: radioChannelPlan\(W\.build, runGen\(\)\.functions\), checked \}/);
         assert.match(tab, /skipped: runGen\(\)\.skipped \}\);/);
-        // labels and servos of the result come from the assignment only: a skipped element has none
-        assert.match(tab, /W\.assignment\.forEach\(\(a, p\) => \{\n\s+if \(!a\) return;\n\s+labels\[a\.surface\]/);
+        // the servos of the result come from the assignment only: a skipped element has none
+        assert.match(tab, /W\.assignment\.forEach\(\(a, p\) => \{\n\s+if \(a\) servos\[a\.surface\]/);
     });
 
     test('a new run starts without skipped elements', () => {

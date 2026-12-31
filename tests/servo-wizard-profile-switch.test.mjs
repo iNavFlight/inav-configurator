@@ -209,7 +209,7 @@ function page(fc, { store = {}, motors = [motor(1)], armed = false, problems = (
         return { write, rules: motors, slots: write ? MOTORS : 0, outputs: motors.length };
     };
     const env = {
-        ...G, ...S, W, FC, BitHelper, ServoMixRule, ServoMixerRuleCollection, MotorMixerRuleCollection, MSPCodes, mspHelper, MSP: { getCodeName: (c) => NAMES[c] }, WIZARD_HAS_FLAPS: false, FIRST_SERVO: 1, STORE_RUN: 'runs', STORE_RUN_SINGLE: 'run', PLATFORM: { AIRPLANE: 1 }, GUI, interval,
+        ...G, ...S, W, FC, BitHelper, ServoMixRule, ServoMixerRuleCollection, MotorMixerRuleCollection, MSPCodes, mspHelper, MSP: { getCodeName: (c) => NAMES[c] }, WIZARD_HAS_FLAPS: false, FIRST_SERVO: 1, STORE_RUN: 'runs', PLATFORM: { AIRPLANE: 1 }, GUI, interval,
         mspQueue: queue, holdSaves: () => { queue.savesHeld = true; }, releaseSaves: () => { queue.savesHeld = false; },
         mspCall: async (code, data) => {
             request();
