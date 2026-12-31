@@ -291,6 +291,12 @@
     display: none;
 }
 
+/* no toolbar, so the page takes its place */
+.tab-mixer.servo-wizard-active > .content_wrapper {
+    box-sizing: border-box;
+    height: 100%;
+}
+
 .servo-wizard-header {
     display: flex;
     align-items: center;

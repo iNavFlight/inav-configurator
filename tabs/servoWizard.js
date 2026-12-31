@@ -106,6 +106,8 @@ const W = {
     leaving: false,      // cleanup() restores the FC before a tab change or disconnect
     rebootDue: false,    // an action asked for a reboot; it follows once the action is over
     page: 'build',
+    stepSeen: {},        // scrollToNew
+    errorSeen: {},
     build: null,
     buildPreset: undefined, // mixer preset the build was started for (open)
     gen: null,
@@ -1765,6 +1767,8 @@ function render() {
     GUI.switchery();
     W.tips = attachTips($boxes);
     updateModel();
+    scrollToNew(W.stepSeen, W.page, $boxes.find('.servo-wizard-box.is-active')[0]);
+    scrollToNew(W.errorSeen, W.error, W.error && $boxes.find('.servo-wizard-error')[0]);
     // A surface is clicked but the servo still swings (the click came while another action
     // ran): stop it now
     if (W.page === 'identify' && W.selected && W.session && W.session.oscillating && !W.busy && !W.working && !W.queued) {
@@ -1877,8 +1881,8 @@ function pickSurface(id) {
 function showView() {
     manualMode.want('servoWizard', true).catch(logError);
     $('.tab-mixer').addClass('servo-wizard-active');
-    $('#servo-wizard-view').removeClass('is-hidden');
-    $('#content').scrollTop(0);
+    $('#servo-wizard-view').removeClass('is-hidden').scrollTop(0);
+    W.stepSeen = {};
     W.shown = true;
     if (!W.viewer && !W.no3d) {
         const stage = $('#servo-wizard-view .servo-wizard-stage').empty()[0];
@@ -1898,6 +1902,15 @@ function disposeViewer() {
 // Tooltips of the help icons, as GUI.content_ready gives the static ones (js/gui.js)
 const attachTips = ($boxes) => new jBox('Tooltip', { attach: $boxes.find('.cf_tip'), delayOpen: 100, delayClose: 100,
     position: { x: 'right', y: 'center' }, outside: 'x' });
+
+// In a low window a new step or message can lie outside the view: scrolled to once, of a box
+// taller than the view its title. seen: what was scrolled to last; key: changes with what is new
+function scrollToNew(seen, key, element) {
+    if (seen.key === key) return;
+    seen.key = key;
+    element?.scrollIntoView({ block: 'nearest' });
+    element?.querySelector('.gui_box_titlebar')?.scrollIntoView({ block: 'nearest' });
+}
 
 function disposeTips() {
     if (W.tips) W.tips.destroy();
@@ -3193,6 +3206,7 @@ const servoWizard = {
     // Help icon and the tooltips of the icons in an element (the Throws Wizard's too)
     helpIcon,
     attachTips,
+    scrollToNew,
 
     /*
      * Write the servos changed in the Throws Wizard, [{ index, min, max, middle, rate }], and
