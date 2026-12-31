@@ -323,10 +323,6 @@ describe('throws set in the Throws Wizard survive the next run', () => {
         assert.deepEqual(ends(await nextRun(from)), KEPT);
     });
 
-    test('a result from before the differential was recorded: the build\'s', async () => {
-        assert.deepEqual(ends(await nextRun(await afterThrows((entry) => { delete entry.result.differential; }))), KEPT);
-    });
-
     test('a failed save records nothing and writes the configs as loaded back', async () => {
         const w = wizard({ ailerons: 1 });
         await w.pass(answers);
@@ -542,7 +538,7 @@ describe('a run that was started and aborted', () => {
     // the page's own store functions on one entry
     const stored = (entry) => {
         const env = { store: null, STORE_BUILDS: '', FC: {}, presetFor: G.presetFor, readPerFc: () => entry, writePerFc: (...a) => { entry = a[3]; } };
-        const source = ['function saveBuild(', 'function savedEntry(', 'function storedBuild('].map((f) => cut(f, '\n}')).join('\n');
+        const source = [cut('function saveBuild(', '\n}'), cut('const savedEntry = ', ';\n'), cut('function storedBuild(', '\n}')].join('\n');
         return new Function(...Object.keys(env), `${source}\nreturn { saveBuild, savedEntry, storedBuild };`)(...Object.values(env));
     };
 

@@ -68,10 +68,8 @@ import { applyFixedWingTuning, fixedWingKind, tuningLog } from './../js/fixedWin
 import { fcKey as fcIdentityKey, readPerFc, writePerFc } from './../js/fcIdentity.js';
 
 // Store entries by physical FC (js/fcIdentity.js, board and MCU unique ID): an interrupted
-// run with its backup, the builds, the recovery records. The run was one record for all
-// FCs before (STORE_RUN_SINGLE, with its FC in .fc); readRun moves it over.
+// run with its backup, the builds, the recovery records
 const STORE_RUN = 'servoWizardRuns';
-const STORE_RUN_SINGLE = 'servoWizardRun';
 // Butterfly and the camber positions (also of flaperons) have their own triggers (logic
 // conditions, wizardLogicConditions); the FLAPERON mode (has_flaps) is not needed and stays
 // off, so the Modes tab offers no FLAPERON box for them (butterfly is not flaperon)
@@ -192,12 +190,7 @@ function saveBuild(build, result) {
     writePerFc(store, STORE_BUILDS, FC, { build, result: result || kept });
 }
 
-function savedEntry() {
-    const e = readPerFc(store, STORE_BUILDS, FC);
-    if (!e) return null;
-    // older entries held only the build
-    return e.build ? e : { build: e, result: null };
-}
+const savedEntry = () => readPerFc(store, STORE_BUILDS, FC);
 
 /*
  * Recovery record of this FC (js/servoWizardSession.js holdRecoveryPlan): written before the
@@ -656,18 +649,8 @@ function updateRun() {
     if (!writePerFc(store, STORE_RUN, FC, { ...run, backup, mixerProfile, lastWrite })) logError(new Error('run record not updated'));
 }
 
-// The interrupted run of this FC, or null. A record of the former single form moves into
-// the entries by FC under its own FC (another FC's run is never shown here).
+// The interrupted run of this FC, or null (another FC's run is never shown here)
 function readRun() {
-    const single = store.get(STORE_RUN_SINGLE, null);
-    if (single) {
-        if (single.fc) {
-            const all = { ...(store.get(STORE_RUN, {}) || {}) };
-            if (!all[single.fc]) all[single.fc] = single;
-            store.set(STORE_RUN, all);
-        }
-        store.delete(STORE_RUN_SINGLE);
-    }
     const run = readPerFc(store, STORE_RUN, FC);
     return run && run.fc === fcKey() ? run : null;
 }
@@ -1609,7 +1592,6 @@ function contentReview() {
     ${planned ? cliBlock([...smixLines(planned.rules), ...servoLines(planned.servos)], 'servoWizardCliPlanned') : ''}`;
 }
 
-// Two motors on the wing: differential thrust is not part of the checks
 // Differential thrust to be checked on the bench. The left motors by the rules after the run: yaw right
 // speeds them up (motor 1 in new rules). Rules that steer one way only do not tell the sides, but the
 // rudder still changes the motors. Without yaw there is nothing to check
@@ -2476,14 +2458,9 @@ const ACTIONS = {
         await saveToEeprom();
         W.applied = true;
         W.ramDirty = false;
-        // Pad labels as on the identification page; the final mixer keeps the same outputs
-        const out = servoOutputs(W.gen.servoCount).positions;
-        const labels = {};
         const servos = {};   // servo number by surface, for the mixer tab's 3D preview
         W.assignment.forEach((a, p) => {
-            if (!a) return;
-            labels[a.surface] = out[p].label;
-            servos[a.surface] = FIRST_SERVO + p;
+            if (a) servos[a.surface] = FIRST_SERVO + p;
         });
         // radio: what the radio wizard needs to lay out the radio around the servo functions
         const checked = runChecks().filter((c) => W.checks[c.id]).map((c) => c.id);
@@ -2492,7 +2469,7 @@ const ACTIONS = {
         // butterfly comes before camber)
         // endpoints and throws: what the next run starts from; servos this run did not write keep theirs
         const before = savedEntry()?.result;
-        saveBuild(W.build, { labels, servos, rules: W.mixer.rules.map((r) => [r.target, r.input, r.rate]), lc: W.lc.all,
+        saveBuild(W.build, { servos, rules: W.mixer.rules.map((r) => [r.target, r.input, r.rate]), lc: W.lc.all,
             lcRoles: W.lc.roles, lcRules: W.lc.ruleConditions,
             endpoints: endpointMemory(W.mixer.servos, before?.endpoints), throws: W.mixer.throws,
             differential: differentialOf(W.build), radio: { channels: radioChannelPlan(W.build, runGen().functions), checked },
@@ -2969,13 +2946,13 @@ async function open(page) {
 
 // Endpoints as the Throws Wizard left them, kept with the result of the last run: the next run
 // leaves them as they are (buildMixer). Of every servo, also the ones not changed: a pair of
-// ailerons is only kept together. An older result has no differential: the build's.
+// ailerons is only kept together.
 // positions: the camber and butterfly positions by servo as saved (the result's rules keep
 // their rates: wizardPreview compares target and input only).
 function rememberThrows(servoConfig, positions = {}) {
     const { build, result } = savedEntry();
     const servos = Object.values(result.servos).map((index) => ({ index, ...servoConfig[index], positions: positions[index] }));
-    const throws = throwsMemory(servos, result.servos, result.differential || differentialOf(result.build ?? build));
+    const throws = throwsMemory(servos, result.servos, result.differential);
     saveBuild(build, { ...result, throws });
 }
 

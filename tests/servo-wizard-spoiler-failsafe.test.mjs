@@ -598,7 +598,7 @@ describe('who reads the conditions and the rules', () => {
         // servos 2 and 4 on CH8 (input 11), as written before this change
         assert.deepEqual(rules.filter(([, input]) => input === 11), [[2, 11, 100], [4, 11, 100]]);
         assert.equal(rules.length, g.ruleCount);
-        const entry = { build: g.build, result: { rules, servos: {}, labels: {} } };
+        const entry = { build: g.build, result: { rules, servos: {} } };
         assert.ok(wizardPreview({ entry, appliedPreset: presetFor(g.build), rules: mixer.rules, presetFor }));
         assert.deepEqual(rcChannelsInRules(mixer.rules, fc), [8]);
         assert.deepEqual(normalizeBuild(WING).channels, { spoiler: 8 });
