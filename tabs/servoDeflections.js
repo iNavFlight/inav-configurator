@@ -46,6 +46,7 @@ const D = {
     working: false,
     error: null,
     note: null,
+    seen: {},           // servoWizard.scrollToNew()
     src: null,          // servoWizard.deflectionSource()
     boxes: [],          // servoBoxes(): one per control surface
     loaded: null,       // { servo index: config } as on the FC
@@ -153,6 +154,7 @@ function render() {
     D.tips = servoWizard.attachTips($boxes);
     D.boxes.forEach((b) => updateBox(b));
     updateModel();
+    servoWizard.scrollToNew(D.seen, `${D.error}${D.note}`, $boxes.find('.servo-wizard-error, .servo-wizard-status')[0]);
 }
 
 /*
@@ -368,8 +370,7 @@ function setValue(input, dragged) {
 
 function show() {
     $('.tab-mixer').addClass('servo-wizard-active');
-    $view().removeClass('is-hidden');
-    $('#content').scrollTop(0);
+    $view().removeClass('is-hidden').scrollTop(0);
     D.shown = true;
     D.closing = false;
     holder().cancel();
@@ -410,6 +411,7 @@ async function leave() {
     D.closing = true;
     holder().cancel();
     D.unlocked = null;
+    D.error = null;
     render();
     try {
         await holder().release(true); // the values as loaded back, also the unsaved ones

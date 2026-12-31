@@ -4,9 +4,11 @@
  * tab for every preset in js/model.js and for a servo wizard build. It is centred on
  * its box, its farthest point lies at the requested radius, it has no number labels and
  * no free channels, and with the camera of the tab (distance 125, 15 degrees above,
- * fov 50) it stays inside the view for any attitude, in the 4:3 and 16:10 shape of the canvas.
+ * fov 50) it stays inside the view for any attitude, in the 4:3 and 16:10 shape of
+ * the canvas and in the low one of a 1366 x 768 screen.
  * Airplanes and flying wings instead (fitSpan): level, the span takes 90 % of the view
  * width, unless the height would pass 90 % of the view height; then the height takes 90 %.
+ * It stops earlier at the lower edge of the view, or at 95 % of the way to the camera.
  */
 
 import { test, describe } from 'node:test';
@@ -24,7 +26,7 @@ const { allPresets, repoRoot } = await loadMixerModel(import.meta.url, 'status-a
 const CAMERA_DISTANCE = 125;
 const AVATAR_RADIUS = 52;
 const ELEVATION = 15 * Math.PI / 180;
-const FORMATS = [[800, 600], [1280, 800]];
+const FORMATS = [[800, 600], [1280, 800], [1230, 643], [830, 293], [1700, 400]];
 
 function camera(w, h) {
     const c = new THREE.PerspectiveCamera(50, w / h, 1, 10000);
@@ -112,7 +114,12 @@ function checkSpan(avatar) {
         });
         const width = (x1 - x0) / 2, height = (y1 - y0) / 2;
         assert.ok(width < 0.91 && height < 0.91, `${w}x${h}: width ${width.toFixed(3)} height ${height.toFixed(3)}`);
-        assert.ok(width > 0.885 || height > 0.885, `${w}x${h}: width ${width.toFixed(3)} height ${height.toFixed(3)}, neither at 90 %`);
+        const fitted = avatar.object.scale.x;
+        fitSpan(avatar, cam, { width: 0.9 });
+        assert.ok(Math.abs(avatar.object.scale.x / fitted - 1) < 0.005, `${w}x${h}: settled`);
+        const reach = avatar.object.scale.x * avatar.radius / CAMERA_DISTANCE;
+        assert.ok(reach < 0.951, `${w}x${h}: ${reach.toFixed(3)} of the way to the camera`);
+        assert.ok(width > 0.885 || height > 0.885 || reach > 0.949 || y0 < -0.97, `${w}x${h}: width ${width.toFixed(3)} height ${height.toFixed(3)}, neither at 90 %`);
         assert.ok(x0 > -1 && x1 < 1 && y0 > -1 && y1 < 1, `${w}x${h}: level, inside the view`);
     }
     avatar.dispose();

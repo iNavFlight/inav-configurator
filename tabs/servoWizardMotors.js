@@ -255,11 +255,12 @@ function locatingHtml() {
     const pick = `<p class="servo-wizard-prompt">${t('motorReorderClickSpinning', [output])}</p>${buttons}`;
     const dir = S.picked ? `<p>${t(`servoWizardMotorsDirection_${questionOf(S.picked)}`, [nameOf(S.picked)])}</p>
       <div class="servo-wizard-dirs">${SPIN_NAMES.map(([v, key]) => `<a class="modal__button modal__button--main" data-motor-spin="${v}">${t(key)}</a>`).join('')}</div>` : '';
-    return `${pick}${dir}${S.found.length ? foundTable() : ''}
+    // the table grows below the buttons: STOP stays where it is
+    return `${pick}${dir}
       <div class="servo-wizard-buttons">
         ${cancelButton()}
         ${button('motors-stop', t('servoWizardEmergencyStop'), 'modal__button--warning')}
-      </div>`;
+      </div>${S.found.length ? foundTable() : ''}`;
 }
 
 const cancelButton = () => helpButton('motors-cancel', t('servoWizardMotorsCancel'), t('servoWizardMotorsCancelHelp'));
@@ -324,6 +325,9 @@ function motorModelState(labels) {
         pick: locating, pickable: locating ? [...motorOrderOf(W.build).map((id) => motorPartId(W.build, id)), ...tilts] : [] };
 }
 
+// For scrolling to a new phase. Not to a picked motor: STOP must stay under the mouse
+const motorPhase = () => S.phase;
+
 // Camera of the step: along the thrust of the picked motor, from where its direction is judged
 const motorDirection = () => (S.phase === 'locating' && S.picked ? motorViewDirection(W.build, viewOf(S.picked)) : null);
 
@@ -343,6 +347,6 @@ const MOTOR_ACTIONS = {
 };
 
 export {
-    hasMotorStep, toMotors, enterMotors, contentMotors, summaryMotors, motorLabels, motorModelState, motorDirection, pickMotor,
+    hasMotorStep, toMotors, enterMotors, contentMotors, summaryMotors, motorLabels, motorModelState, motorDirection, motorPhase, pickMotor,
     stopMotorStep, cleanupMotorStep, bindMotors, MOTOR_ACTIONS,
 };

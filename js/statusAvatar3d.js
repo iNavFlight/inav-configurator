@@ -51,6 +51,7 @@ function createStatusAvatar({ preset, servoRules, motorRules, wizard, reversed }
         kind: src.kind,
         fixedWing: description.type === 'airplane' || description.type === 'flyingWing',
         points: framePoints(object, model.object),
+        radius: sphere.radius,
         mount: mountPoint(object, model.object, description.mount),
         // New bounding sphere radius, before object is moved: mount scales along
         setRadius(radius) {
@@ -102,7 +103,8 @@ function framePoints(object, modelObject) {
     return new Float32Array(all.filter((_, n) => n % step === 0).flat());
 }
 
-// Width and height (NDC, 2 = the full view) of the points at scale s, level and heading 0
+// Width, height and lower edge (NDC: the view is 2 wide and high, its lower edge -1) of the
+// points at scale s, level and heading 0
 function viewExtent(points, s, camera) {
     const v = new THREE.Vector3();
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -110,12 +112,19 @@ function viewExtent(points, s, camera) {
         v.set(points[i] * s, points[i + 1] * s, points[i + 2] * s).project(camera);
         x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
     }
-    return { width: x1 - x0, height: y1 - y0 };
+    return { width: x1 - x0, height: y1 - y0, bottom: y0 };
 }
+
+// Largest radius of a fitted avatar, as a share of the camera distance. Without it a wide,
+// low view (a 1366 x 768 screen) asks for a wing that reaches past the camera, where the
+// projection flips and the scale collapses
+const MAX_RADIUS = 0.95;
 
 /*
  * Scale a fixed-wing avatar so its span takes `width` of the view width, as long as its
- * height (level, seen from the camera) stays within `height` of the view height.
+ * height (level, seen from the camera) stays within `height` of the view height and its
+ * lowest part just above the view's lower edge. However it turns, it stays clear of the camera
+ * (MAX_RADIUS).
  * The camera must look at the origin with its matrices updated. Returns the share reached,
  * or null and leaves the scale as it is when the view has no usable shape (a hidden canvas
  * gives an aspect of 0, NaN or Infinity, and with it a scale that never recovers).
@@ -127,13 +136,17 @@ function fitSpan(avatar, camera, { width = 0.9, height = 0.9 } = {}) {
     const usable = (x) => Number.isFinite(x) && x > 0;
     let s = avatar.object.scale.x;
     if (!usable(s)) return null;
-    // perspective is not linear in the scale; a few rounds settle it to well under 1 %
-    for (let i = 0; i < 6; i++) {
+    const max = MAX_RADIUS * camera.position.length() / avatar.radius;
+    // perspective is not linear in the scale: half the step (of the logarithm), for the full
+    // one swings around the lower edge; these rounds settle it to well under 1 %
+    for (let i = 0; i < 16; i++) {
         const e = viewExtent(avatar.points, s, camera);
-        const k = Math.min(2 * width / e.width, 2 * height / e.height);
+        const k = Math.min(2 * width / e.width, 2 * height / e.height, -0.98 / e.bottom);
         if (!usable(k) || !usable(s * k)) return null;
-        s *= k;
-        if (Math.abs(k - 1) < 0.001) break;
+        const next = Math.min(s * Math.sqrt(k), max);
+        const settled = Math.abs(next / s - 1) < 0.001;
+        s = next;
+        if (settled) break;
     }
     avatar.object.scale.setScalar(s);
     return viewExtent(avatar.points, s, camera).width / 2;
