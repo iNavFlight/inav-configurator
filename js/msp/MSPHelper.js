@@ -1,6 +1,7 @@
 'use strict';
 
 import semver from 'semver';
+import jBox from 'jbox';
 
 import './../injected_methods';
 import GUI from './../gui';
@@ -27,6 +28,7 @@ import { FwApproach } from './../fwApproach';
 import Waypoint from './../waypoint';
 import mspDeduplicationQueue from './mspDeduplicationQueue';
 import mspStatistics from './mspStatistics';
+import { resolveMspWrite, guardMspCallback } from './../mspWriteOutcome';
 import settingsCache from './../settingsCache';
 import {Geozone, GeozoneVertex, GeozoneShapes } from './../geozone';
 import { parseDronecanAsyncRequestResponse } from './../dronecanAsyncRequestParse';
@@ -50,6 +52,7 @@ var mspHelper = (function () {
         self.sensorStatusEx = cb;
     }
 
+    // Index = firmware baudRate_e (baudRates[] in src/main/io/serial.c); a missing rate is written back as 255.
     self.BAUD_RATES_post1_6_3 = [
         'AUTO',
         '1200',
@@ -63,7 +66,11 @@ var mspHelper = (function () {
         '230400',
         '250000',
         '460800',
-        '921600'
+        '921600',
+        '1000000',
+        '1500000',
+        '2000000',
+        '2470000'
     ];
 
     // Required for MSP_DEBUGMSG because console.log() doesn't allow omitting
@@ -1226,15 +1233,6 @@ var mspHelper = (function () {
                 FC.SDCARD.freeSizeKB = data.getUint32(3, true);
                 FC.SDCARD.totalSizeKB = data.getUint32(7, true);
                 break;
-            case MSPCodes.MSP_BLACKBOX_CONFIG:
-                FC.BLACKBOX.supported = (data.getUint8(0) & 1) != 0;
-                FC.BLACKBOX.blackboxDevice = data.getUint8(1);
-                FC.BLACKBOX.blackboxRateNum = data.getUint8(2);
-                FC.BLACKBOX.blackboxRateDenom = data.getUint8(3);
-                break;
-            case MSPCodes.MSP_SET_BLACKBOX_CONFIG:
-                console.log("Blackbox config saved");
-                break;
             case MSPCodes.MSP_VTX_CONFIG:
                 FC.VTX_CONFIG.device_type = data.getUint8(offset++);
                 if (FC.VTX_CONFIG.device_type != VTX.DEV_UNKNOWN) {
@@ -1603,8 +1601,8 @@ var mspHelper = (function () {
             case MSPCodes.MSP2_BLACKBOX_CONFIG:
                 FC.BLACKBOX.supported = (data.getUint8(0) & 1) != 0;
                 FC.BLACKBOX.blackboxDevice = data.getUint8(1);
-                FC.BLACKBOX.blackboxRateNum = data.getUint16(2);
-                FC.BLACKBOX.blackboxRateDenom = data.getUint16(4);
+                FC.BLACKBOX.blackboxRateNum = data.getUint16(2, true);
+                FC.BLACKBOX.blackboxRateDenom = data.getUint16(4, true);
                 FC.BLACKBOX.blackboxIncludeFlags = data.getUint32(6,true);
                 break;
             case MSPCodes.MSP2_SET_BLACKBOX_CONFIG:
@@ -1909,7 +1907,7 @@ var mspHelper = (function () {
                 break;    
 
             case MSPCodes.MSP2_MZTC_CONFIG:
-                // Fixed 12 byte payload, little endian, one field at a time.
+                // Fixed 11 byte payload, little endian, one field at a time.
                 // The firmware writes it with the sbufWrite helpers, so there
                 // is no compiler padding to account for here. The serial port
                 // and its baud rate are not in this payload. They live in the
@@ -1956,6 +1954,27 @@ var mspHelper = (function () {
                 console.log("MZTC config saved");
                 break;
 
+            case MSPCodes.MSP2_INAV_ESC_SRXL2_STATUS:
+                if (dataHandler.unsupported) {
+                    /* Built without the Smart ESC driver. Recorded rather than
+                     * only logged, so the tabs can stop offering a protocol and
+                     * a port function this board cannot perform. */
+                    FC.SRXL2_STATUS.supported = false;
+                    break;
+                }
+                FC.SRXL2_STATUS.supported = true;
+                FC.SRXL2_STATUS.phase = data.getUint8(0);
+                FC.SRXL2_STATUS.connected = data.getUint8(1) !== 0;
+                /* Older firmware stops here; the fields past the end read as
+                 * zero rather than as a refusal that never happened. */
+                FC.SRXL2_STATUS.lastResult = data.byteLength > 2 ? data.getUint8(2) : 0;
+                FC.SRXL2_STATUS.ports = data.byteLength > 3 ? data.getUint8(3) : 0;
+                FC.SRXL2_STATUS.motors = data.byteLength > 4 ? data.getUint8(4) : 0;
+                break;
+
+            case MSPCodes.MSP2_INAV_ESC_SRXL2_CALIBRATE:
+                break;
+
             default:
                 console.log('Unknown code detected: 0x' + dataHandler.code.toString(16));
         } else {
@@ -1995,7 +2014,7 @@ var mspHelper = (function () {
 
                     // fire callback
                     if (callback) {
-                        callback({ 'command': dataHandler.code, 'data': data, 'length': dataHandler.message_length_expected });
+                        callback({ 'command': dataHandler.code, 'data': data, 'length': dataHandler.message_length_expected, 'error': dataHandler.unsupported === 1 });
                     }
                     break;
                 }
@@ -2562,7 +2581,7 @@ var mspHelper = (function () {
 
 
             case MSPCodes.MSP2_SET_MZTC_CONFIG:
-                // Fixed 12 byte payload matching MSP2_MZTC_CONFIG. The firmware
+                // Fixed 11 byte payload matching MSP2_MZTC_CONFIG. The firmware
                 // validates the whole request before applying any of it, so an
                 // out of range value is rejected in full.
                 // One push in field order. The field order is the wire order,
@@ -2607,9 +2626,8 @@ var mspHelper = (function () {
 
     self.sendBlackboxConfiguration = function (onDataCallback) {
         var buffer = [];
-        var messageId = MSPCodes.MSP_SET_BLACKBOX_CONFIG;
+        var messageId = MSPCodes.MSP2_SET_BLACKBOX_CONFIG;
         buffer.push(FC.BLACKBOX.blackboxDevice & 0xFF);
-        messageId = MSPCodes.MSP2_SET_BLACKBOX_CONFIG;
         buffer.push(BitHelper.lowByte(FC.BLACKBOX.blackboxRateNum));
         buffer.push(BitHelper.highByte(FC.BLACKBOX.blackboxRateNum));
         buffer.push(BitHelper.lowByte(FC.BLACKBOX.blackboxRateDenom));
@@ -2662,14 +2680,34 @@ var mspHelper = (function () {
         }
     };
 
-    self.sendServoMixer = function (onCompleteCallback) {
-        var nextFunction = sendMixer,
-            servoIndex = 0;
+    /**
+     * Sends every servo rule. If the FC refuses any, says which and calls onRefused instead of
+     * onCompleteCallback, so a save chain stops before writing the EEPROM or rebooting.
+     */
+    self.sendServoMixer = function (onCompleteCallback, onRefused) {
+        var servoIndex = 0;
+        const refusedRules = [];
 
         if (FC.SERVO_RULES.length == 0) {
             onCompleteCallback();
         } else {
-            nextFunction();
+            sendMixer();
+        }
+
+        function onReply(reply) {
+            if (reply.error) {
+                refusedRules.push(servoIndex - 1);
+            }
+            if (servoIndex < FC.SERVO_RULES.getServoRulesCount()) {
+                sendMixer();
+            } else if (refusedRules.length > 0) {
+                reportRefusedServoRules(refusedRules);
+                if (onRefused) {
+                    onRefused();
+                }
+            } else {
+                onCompleteCallback();
+            }
         }
 
         function sendMixer() {
@@ -2689,14 +2727,28 @@ var mspHelper = (function () {
             buffer.push(servoRule.getSpeed());
             buffer.push(servoRule.getConditionId());
 
-            // prepare for next iteration
             servoIndex++;
-            if (servoIndex == FC.SERVO_RULES.getServoRulesCount()) { //This is the last rule. Not pretty, but we have to send all rules
-                nextFunction = onCompleteCallback;
-            }
-            MSP.send_message(MSPCodes.MSP2_INAV_SET_SERVO_MIXER, buffer, false, nextFunction);
+            MSP.send_message(MSPCodes.MSP2_INAV_SET_SERVO_MIXER, buffer, false, onReply);
         }
     };
+
+    function reportRefusedServoRules(ruleIndexes) {
+        const rules = FC.SERVO_RULES.get();
+        const lines = ruleIndexes.map(function (index) {
+            return i18n.getMessage('servoMixerRuleRefused', [index + 1, FC.getServoMixInputName(rules[index].getInput())]);
+        });
+        lines.forEach(function (line) {
+            GUI.log(line);
+        });
+        new jBox('Modal', {
+            title: i18n.getMessage('servoMixerNotSavedTitle'),
+            content: $('<div>').append(lines.map(function (line) {
+                return $('<p>').text(line);
+            })).append($('<p>').text(i18n.getMessage('servoMixerNotSaved'))),
+            closeButton: 'title',
+            animation: false
+        }).open();
+    }
 
     self.sendMotorMixer = function (onCompleteCallback) {
 
@@ -2795,12 +2847,23 @@ var mspHelper = (function () {
                             (mask.upper & (1 << (idx - 32))) !== 0;
 
                         if (isConfigured) {
-                            // Fetch from firmware - handler will put() it
-                            const onComplete = function() {
+                            // Fetch from firmware - handler will put() it. Guard
+                            // with a timeout so a dropped response (or a
+                            // disconnect, which discards queued callbacks
+                            // outright) can't stall this loop forever.
+                            let conditionResponseReceived = false;
+                            const advance = function() {
+                                if (conditionResponseReceived) return;
+                                conditionResponseReceived = true;
+                                clearTimeout(conditionTimeout);
                                 idx++;
                                 processNextCondition();
                             };
-                            MSP.send_message(MSPCodes.MSP2_INAV_LOGIC_CONDITIONS_SINGLE, [idx], false, onComplete);
+                            const conditionTimeout = setTimeout(function() {
+                                console.warn('MSP2_INAV_LOGIC_CONDITIONS_SINGLE: timed out waiting for condition ' + idx);
+                                advance();
+                            }, 1000);
+                            MSP.send_message(MSPCodes.MSP2_INAV_LOGIC_CONDITIONS_SINGLE, [idx], false, advance);
                             return; // Wait for async MSP response
                         } else {
                             // Not configured - put default directly and continue loop
@@ -3057,7 +3120,7 @@ var mspHelper = (function () {
                 buffer.push(color.s);
                 buffer.push(color.v);
             }
-            MSP.send_message(MSPCodes.MSP_SET_LED_COLORS, buffer, false, onCompleteCallback);
+            MSP.send_message(MSPCodes.MSP_SET_LED_COLORS, buffer, false, guardMspCallback(onCompleteCallback));
         }
     };
 
@@ -3152,7 +3215,7 @@ var mspHelper = (function () {
             position++;
             var nextFunction = (position === indicesToSend.length) ? onCompleteCallback : send_next_led_strip_config;
 
-            MSP.send_message(MSPCodes.MSP2_INAV_SET_LED_STRIP_CONFIG_EX, buffer, false, nextFunction);
+            MSP.send_message(MSPCodes.MSP2_INAV_SET_LED_STRIP_CONFIG_EX, buffer, false, guardMspCallback(nextFunction));
         }
     };
 
@@ -3182,7 +3245,7 @@ var mspHelper = (function () {
                 nextFunction = onCompleteCallback;
             }
 
-            MSP.send_message(MSPCodes.MSP_SET_LED_STRIP_MODECOLOR, buffer, false, nextFunction);
+            MSP.send_message(MSPCodes.MSP_SET_LED_STRIP_MODECOLOR, buffer, false, guardMspCallback(nextFunction));
         }
     };
 
@@ -3800,9 +3863,14 @@ var mspHelper = (function () {
     };
 
     self.setSetting = function (name, value, callback) {
-        this.encodeSetting(name, value).then(function (data) {
-            return MSP.promise(MSPCodes.MSPV2_SET_SETTING, data).then(callback);
-        }).catch(error =>  {
+        // resolveMspWrite() treats a refused write and a write the queue
+        // dropped after exhausting retries (MSP.promise() resolves false
+        // rather than rejecting for that case) the same way: stop the save
+        // chain without reaching callback. An exception thrown by callback
+        // itself still propagates instead of being silently swallowed.
+        return this.encodeSetting(name, value).then(function (data) {
+            return resolveMspWrite(MSP.promise(MSPCodes.MSPV2_SET_SETTING, data), callback);
+        }, function (error) {
             console.log("Invalid setting: " + name, error);
             return Promise.resolve().then(callback);
         });

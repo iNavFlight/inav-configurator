@@ -305,7 +305,7 @@ class VariableHandler {
   }
 
   /**
-   * Check if identifier is an assignment to 'let' variable (error)
+   * Check if identifier is an assignment to a 'let' or 'latch' variable (error)
    *
    * @param {string} target - Assignment target identifier
    * @param {Object} loc - Source location
@@ -313,15 +313,15 @@ class VariableHandler {
    */
   checkLetReassignment(target, loc) {
     const symbol = this.symbols.get(target);
-    if (symbol && symbol.kind === 'let') {
-      this.errors.push({
-        message: `Cannot reassign 'let' variable '${target}'. Use 'var' for mutable variables.`,
-        line: loc ? loc.start.line : 0,
-        code: 'let_reassignment'
-      });
-      return true;
-    }
-    return false;
+    if (!symbol || symbol.kind === 'var') return false;
+    this.errors.push({
+      message: symbol.kind === 'let'
+        ? `Cannot reassign 'let' variable '${target}'. Use 'var' for mutable variables.`
+        : `Cannot assign to '${target}': it names a logic condition's result and is read-only.`,
+      line: loc ? loc.start.line : 0,
+      code: 'let_reassignment'
+    });
+    return true;
   }
 
   /**
@@ -358,7 +358,8 @@ class VariableHandler {
       // Return the stored expression AST for inline substitution
       return {
         type: 'let_expression',
-        ast: symbol.expressionAST
+        ast: symbol.expressionAST,
+        loc: symbol.loc
       };
     } else if (symbol.kind === 'var') {
       // Return gvar reference string

@@ -250,17 +250,13 @@ var SerialBackend = (function () {
                         // Check for unsaved changes in JavaScript Programming tab
                         if (GUI.active_tab === javascriptProgrammingTab &&
                             javascriptProgrammingTab.isDirty) {
-                            console.log('[Disconnect] Checking for unsaved changes in JavaScript Programming tab');
-                            const confirmMsg = i18n.getMessage('unsavedChanges') ||
-                                'You have unsaved changes. Leave anyway?';
-
-                            if (!confirm(confirmMsg)) {
-                                console.log('[Disconnect] User cancelled disconnect due to unsaved changes');
-                                return; // Cancel disconnect
-                            }
-                            console.log('[Disconnect] User confirmed, proceeding with disconnect');
-                            // Clear isDirty flag so tab switch during disconnect doesn't show warning again
-                            javascriptProgrammingTab.isDirty = false;
+                            // confirmDiscard clears isDirty, so the landing-tab switch after disconnect does not prompt again
+                            javascriptProgrammingTab.confirmDiscard().then(leave => {
+                                if (leave && (GUI.connected_to !== false || GUI.connecting_to !== false)) {
+                                    privateScope.reConnect();
+                                }
+                            });
+                            return;
                         }
 
                         if (this.isDemoRunning) {
@@ -359,7 +355,7 @@ var SerialBackend = (function () {
                     }
 
                     update.firmwareVersion();
-                });
+                }).catch(console.error);
             });
         });
     });
@@ -640,27 +636,23 @@ var SerialBackend = (function () {
             hw_status.flowHwStatus;
     }
 
-    /**
-     * Legacy sensor handler used in INAV < 1.5 versions
-     * @param sensors_detected
-     * @deprecated
-     */
+    // Only caller left is the sensor row reset in finishDisconnect().
     privateScope.sensor_status = function (sensors_detected) {
 
-        if (typeof SENSOR_STATUS === 'undefined') {
+        if (!FC.SENSOR_STATUS) {
             return;
         }
 
-        SENSOR_STATUS.isHardwareHealthy = 1;
-        SENSOR_STATUS.gyroHwStatus      = publicScope.have_sensor(sensors_detected, 'gyro') ? 1 : 0;
-        SENSOR_STATUS.accHwStatus       = publicScope.have_sensor(sensors_detected, 'acc') ? 1 : 0;
-        SENSOR_STATUS.magHwStatus       = publicScope.have_sensor(sensors_detected, 'mag') ? 1 : 0;
-        SENSOR_STATUS.baroHwStatus      = publicScope.have_sensor(sensors_detected, 'baro') ? 1 : 0;
-        SENSOR_STATUS.gpsHwStatus       = publicScope.have_sensor(sensors_detected, 'gps') ? 1 : 0;
-        SENSOR_STATUS.rangeHwStatus     = publicScope.have_sensor(sensors_detected, 'sonar') ? 1 : 0;
-        SENSOR_STATUS.speedHwStatus     = publicScope.have_sensor(sensors_detected, 'airspeed') ? 1 : 0;
-        SENSOR_STATUS.flowHwStatus      = publicScope.have_sensor(sensors_detected, 'opflow') ? 1 : 0;
-        privateScope.sensor_status_ex(SENSOR_STATUS);
+        FC.SENSOR_STATUS.isHardwareHealthy = 1;
+        FC.SENSOR_STATUS.gyroHwStatus      = publicScope.have_sensor(sensors_detected, 'gyro') ? 1 : 0;
+        FC.SENSOR_STATUS.accHwStatus       = publicScope.have_sensor(sensors_detected, 'acc') ? 1 : 0;
+        FC.SENSOR_STATUS.magHwStatus       = publicScope.have_sensor(sensors_detected, 'mag') ? 1 : 0;
+        FC.SENSOR_STATUS.baroHwStatus      = publicScope.have_sensor(sensors_detected, 'baro') ? 1 : 0;
+        FC.SENSOR_STATUS.gpsHwStatus       = publicScope.have_sensor(sensors_detected, 'gps') ? 1 : 0;
+        FC.SENSOR_STATUS.rangeHwStatus     = publicScope.have_sensor(sensors_detected, 'sonar') ? 1 : 0;
+        FC.SENSOR_STATUS.speedHwStatus     = publicScope.have_sensor(sensors_detected, 'airspeed') ? 1 : 0;
+        FC.SENSOR_STATUS.flowHwStatus      = publicScope.have_sensor(sensors_detected, 'opflow') ? 1 : 0;
+        privateScope.sensor_status_ex(FC.SENSOR_STATUS);
     }
 
     publicScope.have_sensor = function (sensors_detected, sensor_code) {
