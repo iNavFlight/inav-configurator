@@ -1006,6 +1006,9 @@
     "initialSetupOpflowCalibEnded": {
         "message": "Optic flow calibration <span style=\"color: #37a8db\">finished</span>"
     },
+    "calibrationRefusedByFc": {
+        "message": "<span style=\"color: red\">Calibration not started.</span> The flight controller refused it. It does not calibrate while armed: disarm and try again."
+    },
     "initialSetupSettingsRestored": {
         "message": "Settings restored to <strong>default</strong>"
     },
@@ -6441,6 +6444,9 @@
     },
     "mspSaveHeld": {
         "message": "<span style=\"color: red\">Not possible now, nothing saved.</span> The flight controller has only a part of the new settings, and nothing can save until all of them are written. If this message comes again, take USB and battery off the flight controller, plug it in again and click Connect."
+    },
+    "mspWriteRejectedByFc": {
+        "message": "<span style=\"color: red\">Not saved.</span> The flight controller refused $1, so that change was not stored. For a setting, the value is usually outside the range the firmware accepts."
     },
     "motor_direction_inverted": {
         "message": "Normal motor direction / Props-in configuration"
