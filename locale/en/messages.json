@@ -9343,9 +9343,6 @@
     "servoWizardPart_modes": {
         "message": "modes"
     },
-    "servoWizardPart_profile": {
-        "message": "active profile"
-    },
     "servoWizardRole_motorTilt": {
         "message": "Tilt servo $1"
     },
