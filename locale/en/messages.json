@@ -9247,12 +9247,6 @@
     "mixerVtolModeSwitch": {
         "message": "Active now: <b>$1</b> (mixer profile $2). The VTOL switch is on CH $3."
     },
-    "mixerVtolModeAirplane": {
-        "message": "Airplane"
-    },
-    "mixerVtolModeHover": {
-        "message": "Hover"
-    },
     "mixerVtolModeLocked": {
         "message": "Platform and preset show the airplane."
     },

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cut, read } from './helpers/cut.mjs';
+import { cut, emptyLcs, read, slice } from './helpers/cut.mjs';
 import { EMPTY_LOGIC_CONDITION } from '../js/servoWizardGenerator.js';
 import { VTOL_BOX as BOX, readVtolSwitch, planVtolSwitch, helperChannel, applyVtolSwitch, freeChannels, sameSwitch, differs, changesProfile, isUsedRange } from '../js/vtolSwitch.js';
 
-const emptyFc = () => ({ conditions: Array.from({ length: 64 }, () => ({ ...EMPTY_LOGIC_CONDITION })), ranges: [], maxRanges: 40 });
+const emptyFc = () => ({ conditions: emptyLcs(), ranges: [], maxRanges: 40 });
 const write = (fc, plan) => {
     const conditions = fc.conditions.map((c) => ({ ...c }));
     plan.conditions.forEach(({ index, ...c }) => { conditions[index] = c; });
@@ -506,7 +506,7 @@ test('Modes tab: a wizard saves its switch, the tab the one in its boxes, nothin
 // fakeFc(): conditions and current as the tab read them, boxes() what its boxes say
 function modesTab({ now, io }, conditions, boxes) {
     const src = read('tabs/vtolSwitch.js');
-    const body = (start) => src.slice(src.indexOf(start), src.indexOf('\n}', src.indexOf(start)) + 2);
+    const body = (start) => slice(src, start);
     // the FC answers with all its slots
     const padded = () => [...now.ranges, ...Array.from({ length: 40 - now.ranges.length }, () => ({ id: 0, auxChannelIndex: 0, range: { start: 900, end: 900 } }))]
         .map((r) => structuredClone(r));

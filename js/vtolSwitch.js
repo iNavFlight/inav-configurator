@@ -110,12 +110,7 @@ function timedConditions([wanted, unwanted, time, airplane, settled, changing, p
         logicCondition(airplane, -1, LC.OP_DELAY, operand.lc(unwanted), operand.lc(time)),
         logicCondition(settled, -1, LC.OP_DELAY, operand.lc(wanted), operand.value(s.toHover)),
         logicCondition(changing, time, LC.OP_STICKY, operand.lc(unwanted), operand.lc(settled)),
-        inHoverProfile(profile, -1),
-        // the last active override wins
-        overrideChannel(rest, -1, s.helper, REST_US),
-        overrideChannel(hover, profile, s.helper, STATE.HOVER.value),
-        above(hold, profile, s, s.high),
-        overrideChannel(holdState, hold, s.helper, STATE.HOLD.value),
+        ...controllerConditions([profile, rest, hover, hold, holdState], s), // the last active override wins
         both(moving, profile, changing),
         overrideChannel(transition, moving, s.helper, STATE.TRANSITION.value),
         both(left, profile, airplane),

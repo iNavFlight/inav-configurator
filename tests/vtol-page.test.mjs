@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
-import { cut, cutLoose, read } from './helpers/cut.mjs';
+import { cut, cutLoose, emptyLcs, read } from './helpers/cut.mjs';
 import { ServoHolder } from '../js/servoDeflections.js';
 import { leavePlan } from '../js/servoWizardUi.js';
 import interval from '../js/intervals.js';
 import MSPCodes from '../js/msp/MSPCodes.js';
 import { stepStates, directionsFor, profileLines } from '../js/servoWizardUi.js';
-import { EMPTY_LOGIC_CONDITION, isTailsitter, startBuild } from '../js/servoWizardGenerator.js';
+import { isTailsitter, startBuild } from '../js/servoWizardGenerator.js';
 import { ControlPose, isProvisionalMixer, resumePlan, sameConfig, usedRules } from '../js/servoWizardSession.js';
 import { helperChannel, planVtolSwitch, readVtolSwitch, transitionTimer, shortestTimer, VTOL_SWITCH_DEFAULTS } from '../js/vtolSwitch.js';
 import { fixedWingKind } from '../js/fixedWingTuning.js';
@@ -111,7 +111,7 @@ test('without servos: no step for them, after the reboot straight to apply', () 
 });
 
 test('an airplane on an FC with a VTOL switch: a hint, without the switch nothing', () => {
-    const conditions = Array.from({ length: 64 }, () => ({ ...EMPTY_LOGIC_CONDITION }));
+    const conditions = emptyLcs();
     const empty = { id: 0, auxChannelIndex: 0, range: { start: 900, end: 900 } };
     const plan = planVtolSwitch({ channel: 8, helper: 16, controller: true }, { conditions, ranges: [], current: null, maxRanges: 40 });
     const hint = (lcs, ranges) => {
@@ -135,7 +135,7 @@ test('Mixer tab: no VTOL preset with one mixer profile, the other presets as bef
 /* ---------------- apply: the notes on the switch and what has to be confirmed ---------------- */
 
 const range = (id, aux, start, end) => ({ id, auxChannelIndex: aux, range: { start, end } });
-const noLogic = Array.from({ length: 64 }, () => ({ ...EMPTY_LOGIC_CONDITION }));
+const noLogic = emptyLcs();
 const NONE = { logicConditions: noLogic, ranges: [] };
 // MIXER PROFILE 2 on CH 7, MIXER TRANSITION on CH 9
 const OWN = { logicConditions: noLogic, ranges: [range(62, 2, 1700, 2100), range(63, 4, 1300, 1700), range(63, 2, 1300, 1700)] };

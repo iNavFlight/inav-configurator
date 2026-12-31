@@ -10,6 +10,7 @@ import { poseTargets } from '../js/servoWizardSession.js';
 import { loadMixerModel } from './helpers/mixerModel.mjs';
 import { firmwareServo } from './helpers/firmwareServo.mjs';
 import { answeredMotorRule } from './helpers/firmwareMotor.mjs';
+import { emptyLcs } from './helpers/cut.mjs';
 import { writeProvisionalVtol, writeFinalVtol, restoreVtol, reorderVtolMotors, latestSwitch, vtolSwitchProblems, mixerIo } from '../js/vtolWrite.js';
 
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
@@ -41,7 +42,7 @@ class Fc {
             shared: { mode_range_logic_operator: 0, gyro_main_lpf_hz: 25, dynamic_gyro_notch_min_hz: 30, nav_wp_radius: 800, ...(controller ? { vtol_autotransition_always: 0,
                 vtol_transition_lift_min_percent: 30, vtol_transition_mc_authority_min_percent: 20, vtol_transition_fw_authority_min_percent: 40 } : {}) },
             servoConfig: Array.from({ length: 18 }, () => ({ min: 1000, max: 2000, middle: 1500, rate: 100 })),
-            conditions: Array.from({ length: 64 }, () => ({ ...EMPTY_LOGIC_CONDITION })),
+            conditions: emptyLcs(),
             ranges: Array.from({ length: RANGES }, emptyRange),
         };
         change(this.ram);

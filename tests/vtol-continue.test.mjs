@@ -7,16 +7,12 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { read } from './helpers/cut.mjs';
+import { read, slice } from './helpers/cut.mjs';
 import { sameConfig } from '../js/servoWizardSession.js';
 
 const tab = read('tabs/servoWizard.js');
 const vtol = read('tabs/servoWizardVtol.js');
-const part = (start, end, src = tab) => {
-    const from = src.indexOf(start);
-    assert.ok(from >= 0, start);
-    return src.slice(from, src.indexOf(end, from) + end.length);
-};
+const part = (start, end, src = tab) => slice(src, start, end);
 const SERVO = { min: 1000, max: 2000, middle: 1500, rate: 100 };
 
 function interrupted({ armed = false, active = 1, known = true } = {}) {

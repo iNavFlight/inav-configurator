@@ -28,32 +28,23 @@ const TILT = { NONE: 'none', FORWARD: 'forward', BACKWARD: 'backward' };
 // Motors of each layout. Tilt rotor: x forward, y left, seen from above. Tail sitter: y left,
 // z up, seen from behind in airplane attitude. Only the proportions matter. Spin: neighbours
 // turn against each other, as Quad X (js/model.js), rear right clockwise.
+const PAIR = [{ id: 'left', y: 1, z: 0, spin: SPIN.CW }, { id: 'right', y: -1, z: 0, spin: SPIN.CCW }];
+const quad = (front) => [
+    { id: 'frontL', x: 1, y: 1, spin: SPIN.CW, tilt: front },
+    { id: 'frontR', x: 1, y: -1, spin: SPIN.CCW, tilt: front },
+    { id: 'rearL', x: -1, y: 1, spin: SPIN.CCW, tilt: TILT.NONE },
+    { id: 'rearR', x: -1, y: -1, spin: SPIN.CW, tilt: TILT.NONE },
+];
 const LAYOUTS = {
     tiltY3: { motors: [
         { id: 'frontL', x: 1, y: 1, spin: SPIN.CW, tilt: TILT.FORWARD },
         { id: 'frontR', x: 1, y: -1, spin: SPIN.CCW, tilt: TILT.FORWARD },
         { id: 'rear', x: -1, y: 0, spin: SPIN.CW, tilt: TILT.NONE },
     ] },
-    tiltQuad: { motors: [
-        { id: 'frontL', x: 1, y: 1, spin: SPIN.CW, tilt: TILT.FORWARD },
-        { id: 'frontR', x: 1, y: -1, spin: SPIN.CCW, tilt: TILT.FORWARD },
-        { id: 'rearL', x: -1, y: 1, spin: SPIN.CCW, tilt: TILT.NONE },
-        { id: 'rearR', x: -1, y: -1, spin: SPIN.CW, tilt: TILT.NONE },
-    ] },
-    tail2: { motors: [
-        { id: 'left', y: 1, z: 0, spin: SPIN.CW },
-        { id: 'right', y: -1, z: 0, spin: SPIN.CCW },
-    ] },
-    tail3Top: { motors: [
-        { id: 'left', y: 1, z: 0, spin: SPIN.CW },
-        { id: 'right', y: -1, z: 0, spin: SPIN.CCW },
-        { id: 'top', y: 0, z: 1, spin: SPIN.CW },
-    ] },
-    tail3Bottom: { motors: [
-        { id: 'left', y: 1, z: 0, spin: SPIN.CW },
-        { id: 'right', y: -1, z: 0, spin: SPIN.CCW },
-        { id: 'bottom', y: 0, z: -1, spin: SPIN.CW },
-    ] },
+    tiltQuad: { motors: quad(TILT.FORWARD) },
+    tail2: { motors: PAIR },
+    tail3Top: { motors: [...PAIR, { id: 'top', y: 0, z: 1, spin: SPIN.CW }] },
+    tail3Bottom: { motors: [...PAIR, { id: 'bottom', y: 0, z: -1, spin: SPIN.CW }] },
     tail4: { motors: [
         { id: 'topL', y: 1, z: 1, spin: SPIN.CW },
         { id: 'topR', y: -1, z: 1, spin: SPIN.CCW },
@@ -64,13 +55,7 @@ const LAYOUTS = {
 LAYOUTS.xwing = LAYOUTS.tail4;
 // Quadplane: four lift motors and one forward motor (forward: only for airplane flight and the
 // transition), as the 4+1 example of docs/VTOL.md
-LAYOUTS.quadPusher = { motors: [
-    { id: 'frontL', x: 1, y: 1, spin: SPIN.CW, tilt: TILT.NONE },
-    { id: 'frontR', x: 1, y: -1, spin: SPIN.CCW, tilt: TILT.NONE },
-    { id: 'rearL', x: -1, y: 1, spin: SPIN.CCW, tilt: TILT.NONE },
-    { id: 'rearR', x: -1, y: -1, spin: SPIN.CW, tilt: TILT.NONE },
-    { id: 'pusher', x: -1.2, y: 0, spin: SPIN.CW, tilt: TILT.NONE, prop: PROP.PUSHER, forward: true },
-] };
+LAYOUTS.quadPusher = { motors: [...quad(TILT.NONE), { id: 'pusher', x: -1.2, y: 0, spin: SPIN.CW, tilt: TILT.NONE, prop: PROP.PUSHER, forward: true }] };
 
 // Click targets of the motor reorder dialog (js/motorReorderDialog.js), px in its 200 x 200 frame,
 // index = motor rule: tilt rotor seen from above with the nose up, tail sitter seen from behind in

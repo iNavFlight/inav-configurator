@@ -13,7 +13,7 @@
 
 import { test, describe, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { cut, cutLoose, read } from './helpers/cut.mjs';
+import { copy, cut, cutLoose, read } from './helpers/cut.mjs';
 import { motorWord } from './helpers/firmwareMotor.mjs';
 import { makeHarness } from './helpers/harness.mjs';
 import { dataModule } from './helpers/dataModule.mjs';
@@ -48,7 +48,6 @@ mspHelper.init();
 
 const NAMES = Object.fromEntries(Object.entries(MSPCodes).map(([k, v]) => [v, k]));
 const WRITE = 'MSP2_COMMON_SET_MOTOR_MIXER';
-const copy = (x) => JSON.parse(JSON.stringify(x));
 
 // Quad X as in js/model.js, by hand: throttle, roll, pitch, yaw of outputs 1 to 4; a fifth slot is unused
 const [REAR_R, FRONT_R, REAR_L, FRONT_L, NONE] = [[1, -1, 1, -1], [1, -1, -1, 1], [1, 1, 1, 1], [1, 1, -1, -1], [0, 0, 0, 0]];

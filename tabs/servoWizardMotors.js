@@ -19,12 +19,11 @@
 
 import { createMotorTwitch, probeMotorWizard } from './../js/motorTwitch';
 import { motorTwitchIo, sendMotorStopDirect } from './../js/motorTwitchMsp';
-import { isVtol, hasTilt, holdAirplane, motorName } from './servoWizardVtol.js';
+import { isVtol, hasTilt, holdAirplane, motorName, SPIN_NAMES } from './servoWizardVtol.js';
 import {
     wizardMotors, motorOrderOf, motorPartId, motorOfPart, spinFromSeen, motorViewDirection, withMotorResult,
     spinProblems, spinReversals, twinSameSpin,
 } from './../js/servoWizardMotors.js';
-import { SPIN } from './../js/vtolMixer.js';
 import { isTailsitter } from './../js/servoWizardGenerator.js';
 import {
     W, t, fcIo, render, button, helpButton, redoButton, toggleRow, noteP, warningP, errorP, problemText, saveBuild, saveRun, generateForFc, motorPlanFor, otherMotors, endSession, startWatchdog,
@@ -44,7 +43,6 @@ const S = {
 
 const motors = () => S.list;
 const viewOf = (id) => motors().find((m) => m.id === id)?.view;
-const SPINS = [[SPIN.CW, 'servoWizardVtolCw'], [SPIN.CCW, 'servoWizardVtolCcw']];
 // The direction question: a tail sitter stands on its tail on the bench, from behind is from below there
 const questionOf = (id) => (viewOf(id) === 'behind' && isTailsitter(W.build) ? 'tailsitter' : viewOf(id));
 
@@ -241,7 +239,7 @@ function resultProblems() {
     ].join('');
 }
 
-const seenText = ({ seen, view }) => t(`servoWizardMotorsSeen_${view}`, [t(SPINS.find(([v]) => v === seen)[1])]);
+const seenText = ({ seen, view }) => t(`servoWizardMotorsSeen_${view}`, [t(SPIN_NAMES.find(([v]) => v === seen)[1])]);
 
 function foundTable() {
     return `<table class="servo-wizard-table"><tr><th>${t('servoOutput')}</th><th>${t('controlAxisMotor')}</th><th>${t('servoWizardMotorsSpin')}</th></tr>
@@ -256,7 +254,7 @@ function locatingHtml() {
         `<a class="modal__button ${S.picked === m.id ? 'modal__button--main' : ''}" data-motor-id="${m.id}">${nameOf(m.id)}</a>`).join('')}</div>`;
     const pick = `<p class="servo-wizard-prompt">${t('motorReorderClickSpinning', [output])}</p>${buttons}`;
     const dir = S.picked ? `<p>${t(`servoWizardMotorsDirection_${questionOf(S.picked)}`, [nameOf(S.picked)])}</p>
-      <div class="servo-wizard-dirs">${SPINS.map(([v, key]) => `<a class="modal__button modal__button--main" data-motor-spin="${v}">${t(key)}</a>`).join('')}</div>` : '';
+      <div class="servo-wizard-dirs">${SPIN_NAMES.map(([v, key]) => `<a class="modal__button modal__button--main" data-motor-spin="${v}">${t(key)}</a>`).join('')}</div>` : '';
     return `${pick}${dir}${S.found.length ? foundTable() : ''}
       <div class="servo-wizard-buttons">
         ${cancelButton()}

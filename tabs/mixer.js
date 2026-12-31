@@ -719,7 +719,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
         // locked: the menus show the airplane while the hover profile is active
         function vtolModeText({ mode, locked }) {
             if (!mode) return '';
-            const name = i18n.getMessage(mode.hover ? 'mixerVtolModeHover' : 'mixerVtolModeAirplane');
+            const name = i18n.getMessage(`servoWizardVtolProfile_${mode.hover ? 1 : 0}`);
             const key = mode.channel ? 'mixerVtolModeSwitch' : mode.offered ? 'mixerVtolMode' : 'mixerVtolModeProfile';
             const text = i18n.getMessage(key, [name, mode.profile, mode.channel]);
             return locked ? `${text} ${i18n.getMessage('mixerVtolModeLocked')}` : text;

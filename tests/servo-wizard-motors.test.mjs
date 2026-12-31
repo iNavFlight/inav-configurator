@@ -13,7 +13,7 @@
 import { test, describe, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { cut, cutLoose, read } from './helpers/cut.mjs';
+import { cut, cutLoose, read, slice } from './helpers/cut.mjs';
 import { turn, stubTexture } from './helpers/vehicle3d.mjs';
 import { startBuild, normalizeBuild, motorRulesFor, planMotorRules, usedMotorRules } from '../js/servoWizardGenerator.js';
 import { generateBuild, vtolProfiles } from '../js/vtolBuild.js';
@@ -998,7 +998,7 @@ describe('the run\'s motor rules next to the other mixer profile', () => {
         const env = { W, planMotorRules, motorRuleProblems, motorOutputCount, readMotorRulesPlain: () => fc, motorSign: () => 1, motorRulesBefore: () => fc, onAirplane: () => true,
             isVtol: () => false, motorSlotsKnown: () => true, FC: { MOTOR_RULES: { getMotorCount: () => 8 } }, LAYOUTS: {} };
         const consts = wizard.match(/const otherMotors = [^;]*;\nconst motorBuild = [^;]*;/)[0];
-        const fn = (start) => wizard.slice(wizard.indexOf(start), wizard.indexOf('\n}', wizard.indexOf(start)) + 2);
+        const fn = (start) => slice(wizard, start);
         const [motorPlanFor, motorProblems] = new Function(...Object.keys(env), `${consts}\n${fn('function motorPlanFor(')}${fn('function motorProblems(')}; return [motorPlanFor, motorProblems];`)(...Object.values(env));
         W.build = withMotorResult(airplane({ drive: 'twin' }), [{ id: 'R', spin: 'cw' }, { id: 'L', spin: 'cw' }]);
         assert.deepEqual(motorPlanFor(W.build).rules.map((r) => r.yaw), [-0.3, 0.3]);
