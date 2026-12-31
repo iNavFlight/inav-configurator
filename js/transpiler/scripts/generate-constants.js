@@ -222,7 +222,7 @@ ${generateJSConstants(waypointParams, 'WAYPOINT_PARAM', 'LOGIC_CONDITION_OPERAND
  */
 const RC_CHANNEL = {
   MIN_CHANNEL: 1,
-  MAX_CHANNEL: 18
+  MAX_CHANNEL: 34
 };
 
 /**

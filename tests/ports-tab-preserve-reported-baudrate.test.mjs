@@ -95,6 +95,7 @@ const realSerialPortHelperUrl = rewriteImports('js/serialPortHelper.js', [
 // which these tests never call.
 const realMspHelperUrl = rewriteImports('js/msp/MSPHelper.js', [
     ["import { resolveMspWrite, guardMspCallback } from './../mspWriteOutcome';", "import { resolveMspWrite, guardMspCallback } from '" + realModuleUrl('js/mspWriteOutcome.js') + "';"],
+    ["import jBox from 'jbox';", "import jBox from '" + inertDefaultUrl + "';"],
     ["import semver from 'semver';", "import semver from '" + inertDefaultUrl + "';"],
     ["import './../injected_methods';", "import '" + realInjectedMethodsUrl + "';"],
     ["import GUI from './../gui';", "import GUI from '" + guiStubUrl + "';"],
