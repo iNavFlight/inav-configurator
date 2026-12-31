@@ -406,7 +406,7 @@ var MSP = {
         }
     },
 
-    // ownSave: this save belongs to the write that holds back all others (js/serial_queue.js)
+    // ownSave: { waiting } of the write that holds back all other saves (js/serial_queue.js)
     send_message(code, data, callback_sent, callback_msp, protocolVersion, ownSave) {
         // No callback on a refusal: save chains ignore its argument, so calling it
         // would run the EEPROM write and reboot as if the settings had been stored.

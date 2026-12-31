@@ -413,6 +413,27 @@ describe('saving the motor order of a multirotor', () => {
         assert.ok((await reconnect(fc, 5)).every((r) => !r), 'power cycled');
     });
 
+    // Else it would save what the way back has written until then
+    test('a save of the write itself is not repeated once its caller has given up, also with the clock set back', async () => {
+        const { fc } = await opened();
+        let sent = 0;
+        fc.fault = () => { sent++; return 'silent'; };
+        for (const [name, repeated] of [['MSP_EEPROM_WRITE', false], ['MSP2_INAV_SELECT_MIXER_PROFILE', true], ['MSP_SELECT_SETTING', true]]) {
+            for (const back of [0, 4000]) {
+                sent = 0;
+                heldSaves.holdSaves();
+                assert.equal(await settled(wizardFunctions.mspCall(MSPCodes[name], [1], true)), `No answer to ${name}`);
+                const givenUp = sent;
+                const now = Date.now;
+                Date.now = () => now() - back; // the timers run on
+                for (let s = 0; s < 60; s++) { mock.timers.tick(1000); await new Promise(setImmediate); }
+                Date.now = now;
+                assert.equal(givenUp > 1, repeated, `${name}: a single lost answer is made up for in time`);
+                assert.equal(sent, givenUp, `${name}, clock ${back} ms back: sent again after its caller gave up`);
+            }
+        }
+    });
+
     // What the message asks for is enough, whatever happened: nobody is locked out
     for (const [name, meanwhile, to, uptime, uid] of [
         ['USB and battery off', () => {}, (fc) => fc, 5],
