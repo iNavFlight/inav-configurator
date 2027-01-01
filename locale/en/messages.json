@@ -2800,9 +2800,6 @@
     "motorReorderOpen": {
         "message": "Reorder motors"
     },
-    "motorReorderTitle": {
-        "message": "Reorder motors"
-    },
     "motorReorderRiskTitle": {
         "message": "Safety notice"
     },
@@ -2822,7 +2819,7 @@
         "message": "Saving reorders the motor mix rules of the active mixer profile, then the flight controller saves and reboots."
     },
     "motorReorderExplanation": {
-        "message": "This is an alternative to the Mixer Wizard in the Mixer tab."
+        "message": "It does what the Mixer Wizard in the Mixer tab does, and also tells you which way each motor has to turn."
     },
     "motorReorderPropsOff": {
         "message": "I understand the risks, the propellers are removed."
@@ -2870,7 +2867,7 @@
         "message": "Loading a preset or changing a timer's output mode later changes the order again. Then run this dialog once more."
     },
     "motorReorderRefused": {
-        "message": "The flight controller refused to run the motor: it is armed or the motor does not exist. Nothing was saved."
+        "message": "The flight controller refused to run the motor: it is armed, the motor does not exist, or a Smart ESC is not ready yet. Nothing was saved."
     },
     "motorReorderFcChanged": {
         "message": "The mixer on the flight controller changed while this dialog was open. Nothing was saved. Close the dialog and start again."
@@ -2884,9 +2881,6 @@
     "motorReorderPowerOff": {
         "message": "Saving failed, and it is not certain which motor rules the flight controller has now. Take USB and battery off the flight controller before you save anything or fly. Then connect again and run Reorder motors once more."
     },
-    "motorReorderReasonCheckingFirmware": {
-        "message": "Checking whether the firmware supports reordering..."
-    },
     "motorReorderReasonFirmware": {
         "message": "This firmware cannot reorder motors (it lacks the motor wizard commands)."
     },
@@ -2898,9 +2892,6 @@
     },
     "motorReorderReasonMotorCount": {
         "message": "The number of motor mix rules does not match the mixer preset."
-    },
-    "motorReorderReasonTooManyMotors": {
-        "message": "Only for up to 8 motors."
     },
     "motorReorderReasonRulesDiffer": {
         "message": "The motor mix rules differ from the mixer preset. Load the preset in the Mixer tab first."

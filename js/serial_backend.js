@@ -351,7 +351,7 @@ var SerialBackend = (function () {
                 GUI.allowedTabs = GUI.defaultAllowedTabsWhenConnected.slice();
                 privateScope.onConnect();
 
-                checkHeldSaves().then(() => defaultsDialog.init()).then( () => {
+                checkHeldSaves().then(defaultsDialog.init).then( () => {
 
                     if (privateScope.reopenTab) {
                         privateScope.reopenTab.trigger('click');

@@ -1,9 +1,7 @@
 'use strict';
 
-// The Outputs tab's use of the motor reorder dialog (js/motorReorderDialog.js):
-// the button with its refusal reason, the frame picture and click targets of the
-// applied multirotor preset, and saving like the Mixer Wizard's Apply (reorder the
-// FC's motor mix rules of the active mixer profile, save, reboot).
+// The Outputs tab's use of the motor reorder dialog (js/motorReorderDialog.js): the button with the reason why it
+// is not available, picture and click targets of the applied multirotor preset, and saving.
 
 import MSP from './msp';
 import MSPCodes from './msp/MSPCodes';
@@ -15,9 +13,7 @@ import dialog from './dialog';
 import i18n from './localization';
 import { mixer, PLATFORM } from './model';
 import { getMotorPositions } from './motorPositions';
-import {
-    getReorderAvailability, reorderMotorRules, motorRuleWireValues, motorSpinDirection, REORDER_REASON,
-} from './motorReorder';
+import { getReorderAvailability, reorderMotorRules, motorRuleWireValues, motorSpinDirection, REORDER_REASON } from './motorReorder';
 import motorReorderDialog from './motorReorderDialog';
 import { holdSaves, mustWaitForSaves, releaseSaves } from './heldSaves';
 
@@ -25,38 +21,26 @@ import { holdSaves, mustWaitForSaves, releaseSaves } from './heldSaves';
 // time for a second try (js/serial_queue.js: 3 to 6 s each).
 const REPLY_TIMEOUT_MS = 8000;
 
-let hooks = null;      // callbacks from the Outputs tab
+let hooks;      // from the Outputs tab, see init()
 
-function motorRules() {
-    return FC.MOTOR_RULES.get();
-}
-
-function currentPreset() {
-    return mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset);
-}
+const currentPreset = () => mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset);
 
 function availability() {
     const preset = currentPreset();
     return getReorderAvailability({
         firmwareSupport: motorReorderDialog.firmwareSupport(),
-        isMultirotor: FC.MIXER_CONFIG.platformType == PLATFORM.MULTIROTOR ||
-            FC.MIXER_CONFIG.platformType == PLATFORM.TRICOPTER,
+        isMultirotor: [PLATFORM.MULTIROTOR, PLATFORM.TRICOPTER].includes(FC.MIXER_CONFIG.platformType),
         preset,
-        positions: preset ? getMotorPositions(preset.image) : null,
-        motorRules: motorRules(),
-        armed: hooks ? hooks.isArmed() : true,
+        positions: getMotorPositions(preset.image),
+        motorRules: FC.MOTOR_RULES.get(),
+        armed: hooks.isArmed(),
     });
 }
 
-function refreshButton() {
-    const result = availability();
-    $('#motor-reorder-open').toggleClass('disabled', !result.available);
-    const $reason = $('#motor-reorder-reason');
-    if (result.available) {
-        $reason.text('').addClass('is-hidden');
-    } else {
-        $reason.text(i18n.getMessage(result.reason)).removeClass('is-hidden');
-    }
+function refresh() {
+    const { available, reason } = availability();
+    $('#motor-reorder-open').toggleClass('disabled', !available);
+    $('#motor-reorder-reason').text(available ? '' : i18n.getMessage(reason)).toggleClass('is-hidden', available);
 }
 
 function snapshotFc() {
@@ -64,11 +48,14 @@ function snapshotFc() {
         profile: FC.CONFIG.mixer_profile,
         presetId: FC.MIXER_CONFIG.appliedMixerPreset,
         platformType: FC.MIXER_CONFIG.platformType,
-        rules: motorRules().map(motorRuleWireValues),
+        rules: FC.MOTOR_RULES.get().map(motorRuleWireValues),
     };
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// An error the dialog shows as the message `key`
+const failure = (key, cause) => Object.assign(new Error(key, cause && { cause }), { key });
 
 // Resolves with the reply; rejects if the request is refused, given up or not answered.
 async function request(code, data) {
@@ -86,7 +73,7 @@ async function request(code, data) {
 async function requireProfile(profile) {
     await request(MSPCodes.MSPV2_INAV_STATUS);
     if (FC.CONFIG.mixer_profile !== profile) {
-        throw 'motorReorderFcChanged';
+        throw failure('motorReorderFcChanged');
     }
 }
 
@@ -118,11 +105,17 @@ async function writeSlots(profile, slots, count) {
 
 // Nobody knows which rules the FC holds, so the user has to connect again. That
 // closes the dialog too, so the message gets its own window.
-function powerOff() {
+function powerOff(error) {
     dialog.alert(i18n.getMessage('motorReorderPowerOff'));
     GUI.connect_lock = false;
     CONFIGURATOR.connection.abort();
-    return 'motorReorderPowerOff';
+    throw error;
+}
+
+function requireDisarmed() {
+    if (BitHelper.bit_check(FC.CONFIG.armingFlags, 2)) {
+        throw failure(REORDER_REASON.ARMED);
+    }
 }
 
 // Two outputs with the same rule can flip the craft at take-off, so only a complete
@@ -138,13 +131,8 @@ async function saveReordered(snapshot, positionToCurrent, assignment, stillSavin
     const reordered = same(snapshotFc(), snapshot) && same(used, snapshot.rules) ?
         reorderMotorRules(used, positionToCurrent, assignment) : null;
     if (reordered === null) {
-        throw 'motorReorderFcChanged';
+        throw failure('motorReorderFcChanged');
     }
-    const requireDisarmed = () => {
-        if (BitHelper.bit_check(FC.CONFIG.armingFlags, 2)) {
-            throw REORDER_REASON.ARMED;
-        }
-    };
     requireDisarmed();
     if (!stillSaving()) {
         return;
@@ -156,13 +144,12 @@ async function saveReordered(snapshot, positionToCurrent, assignment, stillSavin
         await writeSlots(profile, slots, count);
         requireDisarmed();
     } catch (error) {
-        await writeSlots(profile, before, count).catch(() => { throw powerOff(); });
+        await writeSlots(profile, before, count).catch(powerOff);
         GUI.connect_lock = false;
-        console.error(error);
-        throw 'motorReorderRestored';
+        throw failure('motorReorderRestored', error);
     }
     // No reply: saved or not. A reply may come from an FC that reset meanwhile and saved the old order.
-    await request(MSPCodes.MSP_EEPROM_WRITE).then(() => checkSlots(profile, slots)).catch(() => { throw powerOff(); });
+    await request(MSPCodes.MSP_EEPROM_WRITE).then(() => checkSlots(profile, slots)).catch(powerOff);
     GUI.connect_lock = false;
     GUI.log(i18n.getMessage('configurationEepromSaved'));
 }
@@ -176,55 +163,35 @@ function reboot() {
     });
 }
 
-// Direction each arm's motor has to turn, from the FC's own rule for that arm and
-// motor_direction_inverted (the Outputs tab reads it when it loads). Unknown
-// setting: no rotation check rather than a wrong one.
-function directionsFor(positionToCurrent) {
-    const inverted = hooks.motorDirectionInverted();
-    if (typeof inverted !== 'number' && typeof inverted !== 'boolean') {
-        return null;
-    }
-    const rules = motorRules();
-    return positionToCurrent.map(current => motorSpinDirection(rules[current].getYaw(), Boolean(inverted)));
-}
-
 function openDialog() {
-    const result = availability();
-    if (!result.available) {
-        refreshButton();
+    const { available, positionToCurrent } = availability();
+    if (!available) {
+        refresh();
         return;
     }
     if (mustWaitForSaves()) { // what another connection left written in part
         return;
     }
-    const preset = currentPreset();
     const snapshot = snapshotFc();
+    const rules = FC.MOTOR_RULES.get();
     motorReorderDialog.open({
-        positions: getMotorPositions(preset.image),
+        positions: getMotorPositions(currentPreset().image),
         image: $('#motor-mixer-preview-img').attr('src'),
         saveStepKey: 'motorReorderStep4',
         explanationKey: 'motorReorderExplanation',
         rerunNoteKey: 'motorReorderRerunNote',
-        // The picture is the one the tab shows, with the propeller arrows for
-        // motor_direction_inverted (props-out pictures end in _reverse).
-        directions: directionsFor(result.positionToCurrent),
-        save: (assignment, stillSaving) => saveReordered(snapshot, result.positionToCurrent, assignment, stillSaving),
+        directions: positionToCurrent.map(current => motorSpinDirection(rules[current].getYaw(), hooks.motorDirectionInverted())),
+        save: (assignment, stillSaving) => saveReordered(snapshot, positionToCurrent, assignment, stillSaving),
         afterSave: reboot,
         onOpen: hooks.onOpen,
         onClose: hooks.onClose,
     });
 }
 
-const motorReorderOutputs = {};
-
-// Runs in the Outputs tab's load chain, see motorReorderDialog.probeFirmware.
-motorReorderOutputs.probeFirmware = motorReorderDialog.probeFirmware;
-
-// hooks.isArmed()  - FC armed state as the tab knows it
-// hooks.motorDirectionInverted() - motor_direction_inverted as the tab read it
-// hooks.onOpen()   - stop and lock the motor test sliders
-// hooks.onClose()  - release them again
-motorReorderOutputs.init = function (tabHooks) {
+// tabHooks.isArmed()                 FC armed state as the tab knows it
+// tabHooks.motorDirectionInverted()  motor_direction_inverted as the tab read it
+// tabHooks.onOpen(), onClose()       lock and release the motor test sliders
+function init(tabHooks) {
     hooks = tabHooks;
     $('#motor-reorder-open').on('click', function (event) {
         event.preventDefault();
@@ -232,21 +199,9 @@ motorReorderOutputs.init = function (tabHooks) {
             openDialog();
         }
     });
-    refreshButton();
-};
+    refresh();
+}
 
-// Re-evaluates the button, e.g. after an arm state change.
-motorReorderOutputs.refresh = function () {
-    if (hooks) {
-        refreshButton();
-    }
-};
+const { probeFirmware, isOpen, cleanup } = motorReorderDialog;
 
-motorReorderOutputs.isOpen = motorReorderDialog.isOpen;
-
-motorReorderOutputs.cleanup = function () {
-    hooks = null;
-    motorReorderDialog.cleanup();
-};
-
-export default motorReorderOutputs;
+export default { probeFirmware, init, refresh, isOpen, cleanup };

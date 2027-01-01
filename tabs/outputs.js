@@ -49,8 +49,7 @@ outputsTab.initialize = function (callback) {
         mspHelper.loadMiscV2,
         mspHelper.loadFeatures,
         mspHelper.load3dConfig,
-        /* Ends a motor reorder sequence that may still be running before the
-         * motor values are read, and finds out whether the firmware can do it. */
+        /* Ends a twitch sequence still running, loadMotors would take it for a motor test */
         motorReorderOutputs.probeFirmware,
         mspHelper.loadMotors,
         mspHelper.loadMotorMixRules,
@@ -944,15 +943,9 @@ outputsTab.initialize = function (callback) {
         $motorsEnableTestMode.trigger('change');
 
         motorReorderOutputs.init({
-            isArmed: function () {
-                return self.armed;
-            },
-            motorDirectionInverted: function () {
-                return self.motorDirectionInverted;
-            },
-            // The dialog drives the motors through the firmware's motor wizard. A
-            // motor test value left standing would keep its motor running next to
-            // it, so the sliders go back to stop and stay locked while it is open.
+            isArmed: () => self.armed,
+            motorDirectionInverted: () => self.motorDirectionInverted,
+            // A motor test value left standing would keep its motor running next to the twitching one
             onOpen: function () {
                 if ($motorsEnableTestMode.is(':checked')) {
                     $motorsEnableTestMode.prop('checked', false).trigger('change');
@@ -1010,10 +1003,8 @@ outputsTab.initialize = function (callback) {
             if (self.armed) {
                 $motorsEnableTestMode.prop('disabled', true);
                 $motorsEnableTestMode.prop('checked', false);
-            } else {
-                if (self.allowTestMode && !motorReorderOutputs.isOpen()) {
-                    $motorsEnableTestMode.prop('disabled', false);
-                }
+            } else if (!motorReorderOutputs.isOpen()) {
+                $motorsEnableTestMode.prop('disabled', false);
             }
 
             if (previousArmState != self.armed) {
