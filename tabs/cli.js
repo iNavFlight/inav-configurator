@@ -324,13 +324,13 @@ cliTab.initialize = function (callback) {
 
         $('.tab-cli .diffall').on('click', function () {
             self.outputHistory = "";
-            $('.tab-cli .window .wrapper').empty();
+            clearOutput();
             self.sendCommand('diff all');
         });
 
         $('.tab-cli .clear').on('click', function () {
             self.outputHistory = "";
-            $('.tab-cli .window .wrapper').empty();
+            clearOutput();
         });
 
         if (clipboardCopySupport) {
@@ -432,7 +432,7 @@ cliTab.initialize = function (callback) {
 
                 if (out_string.trim().toLowerCase() == "cls" || out_string.trim().toLowerCase() == "clear") {
                     self.outputHistory = "";
-                    $('.tab-cli .window .wrapper').empty();
+                    clearOutput();
                 } else {
                     executeCommands(out_string);
                 }
@@ -513,9 +513,34 @@ const backspaceCode = 8;
 const lineFeedCode = 10;
 const carriageReturnCode = 13;
 
+// Output is collected and written to the DOM once per animation frame: appending
+// and scrolling per line forces a layout of the whole window each time, which made
+// long outputs such as "dump" slow (noticeably so with the colorizer's spans).
+let pendingOutput = '';
+let outputFlushRequested = false;
+
+function flushOutput() {
+    outputFlushRequested = false;
+    if (!pendingOutput) {
+        return;
+    }
+    const wrapper = $('.tab-cli .window .wrapper');
+    wrapper.append(pendingOutput);
+    pendingOutput = '';
+    $('.tab-cli .window').scrollTop(wrapper.height());
+}
+
 function writeToOutput(text) {
-    $('.tab-cli .window .wrapper').append(text);
-    $('.tab-cli .window').scrollTop($('.tab-cli .window .wrapper').height());
+    pendingOutput += text;
+    if (!outputFlushRequested) {
+        outputFlushRequested = true;
+        requestAnimationFrame(flushOutput);
+    }
+}
+
+function clearOutput() {
+    pendingOutput = '';
+    $('.tab-cli .window .wrapper').empty();
 }
 
 function writeLineToOutput(text) {
