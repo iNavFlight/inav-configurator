@@ -3427,10 +3427,10 @@ export function servoWizardRunPending() {
     return !!readRun();
 }
 
-// For tabs/servoWizardVtol.js, tabs/servoWizardMotors.js, tabs/vtolSwitch.js, tabs/vtolReorder.js and js/motorReorderOutputs.js
+// For tabs/servoWizardVtol.js, tabs/servoWizardMotors.js, tabs/vtolSwitch.js, and tabs/vtolReorder.js
 export {
     W, plain, esc, logError, fcIo, manualMode, mspCall, loadLogicConditions, readLogicConditionsPlain, writeLogicConditionSlots, putServoRules, sendServoRules,
-    plainMotorRule, readMotorRulesPlain, motorPlanWrites, writeMotorRule, writeMotorRules, readBesidePage, writeServoConfigs, savedEntry, saveBuild, generateForFc, motorPlanFor, otherMotors,
+    plainMotorRule, writeMotorRule, writeServoConfigs, savedEntry, saveBuild, generateForFc, motorPlanFor, otherMotors,
     render, box, button, helpButton, redoButton, abortButton, spoilerWarnings, compensationNotes, selectRow, toggleRow, options, noteP, warningP, errorP, errorHtml, cliBlock, rebootHtml, isPosed, problemText,
     checkTable, checkRows, surfaceName, surfaceById, dirsFor, pickSurface,
     runGen, runChecks, lastLogic, startBuildRun, motorsToApply, refusePlanErrors, saveRun, markBoot, endSession, startWatchdog, takeFinal, runServoConfigs, showCheck,

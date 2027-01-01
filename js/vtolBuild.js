@@ -8,7 +8,7 @@
  * Pure module: no DOM, no MSP, no i18n.
  */
 
-import { generate, buildSurfaces, normalizeBuild, buildMixer, controlChecks, presetFor, isTailsitter, inputValue, ruleActive, SW_INPUT } from './servoWizardGenerator.js';
+import { generate, buildSurfaces, normalizeBuild, buildMixer, controlChecks, presetFor, isTailsitter, inputValue, ruleActive, SW_INPUT, FIRST_SERVO } from './servoWizardGenerator.js';
 import { SERVO_US_MIN, SERVO_US_MAX } from './servoDeflections.js';
 import { planVtol, VTOL_WEIGHTS } from './vtolMixer.js';
 
@@ -89,7 +89,7 @@ function tiltStart({ index, rate }, middle, ...earlier) {
 function vtolMixers(generated, assignment, opts, tilt) {
     const airplane = buildMixer(generated, assignment, opts);
     const servos = airplane.servos.map((s) => {
-        const a = assignment[s.index - (opts.firstServo ?? 1)];
+        const a = assignment[s.index - FIRST_SERVO];
         return tilt[a.surface] ? { index: s.index, ...tiltConfig(tilt[a.surface], s.rate), tilt: true } : s;
     });
     // butterfly and its compensation belong to the airplane

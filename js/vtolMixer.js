@@ -184,7 +184,7 @@ function tiltSurface(m) {
     ];
     // yaw left: left motor back, right motor forward; a motor in the middle has no lever
     if (side) hover.push({ input: SW_INPUT.STABILIZED_YAW, weight: -side * WEIGHTS.TILT_YAW });
-    return { surface: { id: `tilt_${m.id}`, role: 'motorTilt', kind: 'motorTilt', side: null, segment: null, signVerified: true,
+    return { surface: { id: `tilt_${m.id}`, role: 'motorTilt', kind: 'motorTilt', side: null, segment: null,
         motor: m.id, avatar: { zone: 'motor', motor: m.id } }, airplane, hover };
 }
 
@@ -230,7 +230,7 @@ function xwingSurfaces() {
     return [['topL', 1, 1], ['topR', -1, 1], ['bottomL', 1, -1], ['bottomR', -1, -1]].map(([id, y, z]) => {
         const up = { y: -y * z, z: 1 };                  // across the panel, trailing edge up
         const effect = { roll: -y * up.z + z * up.y, pitch: -up.z, yaw: up.y };
-        return { id: `elevon_${id}`, role: 'elevon', kind: 'flap', side: y > 0 ? 'L' : 'R', segment: null, signVerified: true,
+        return { id: `elevon_${id}`, role: 'elevon', kind: 'flap', side: y > 0 ? 'L' : 'R', segment: null,
             factor: 100, effect, rules: [], avatar: { zone: 'xwing', panel: id } };
     });
 }
