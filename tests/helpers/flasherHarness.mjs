@@ -154,7 +154,7 @@ export async function openFlasher(source, html) {
         ...firmwareReleases,
         $, GUI, Worker,
         document: {},
-        window: { electronAPI: { readFile: async name => ({ data: name }) } },
+        window: { electronAPI: { readFile: async name => ({ data: name, error: answers.readError }) } },
         URL: class {},
         loadHtml: async () => ({ default: html }),
         i18n: { localize() {}, getMessage: (key, parameters) => [key, ...(parameters ?? [])].join('|') },

@@ -504,8 +504,7 @@ firmwareFlasherTab.initialize = function (callback) {
                 return window.electronAPI.readFile(filename).then(response => {
 
                     if (response.error) {
-                        console.log("Error loading local file", response.erroe);
-                        return;
+                        throw response.error;
                     }
 
                     console.log('File loaded');

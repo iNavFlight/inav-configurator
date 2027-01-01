@@ -288,6 +288,15 @@ describe('the flasher tab', () => {
         assert.equal(flasher.note(), null);
     });
 
+    test('a local file that cannot be read is logged and leaves nothing to flash', async t => {
+        const log = t.mock.method(console, 'error', () => {});
+        flasher.answers.readError = new Error('EACCES');
+        flasher.element('.load_file').trigger('click');
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(log.mock.calls[0]?.arguments[1], flasher.answers.readError);
+        assert.equal(flasher.canFlash(), false);
+    });
+
     describe('a change of the variant drops the file of the previous one', () => {
         beforeEach(() => {
             open([variantRelease]);
