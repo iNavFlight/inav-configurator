@@ -12,6 +12,8 @@ const CLI_ENTER_TIMEOUT_MS = 3000;
 const LINE_DELAY_MS = 50;
 const PROFILE_SWITCH_DELAY_MS = 100;
 const REBOOT_WAIT_MS = 1500;
+// The answer to 'diff all' of the servo tester only firmware, which cannot back up the settings
+const NO_DIFF_COMMAND = /ERROR: unknown command/i;
 
 let lastAutoBackup = null;
 
@@ -249,6 +251,10 @@ const BackupRestore = {
         if (onProgress) onProgress('backupRestoreStatusReadingConfig');
 
         const diffOutput = await this._sendCommand('diff all');
+        if (NO_DIFF_COMMAND.test(diffOutput)) {
+            await this._exitCli();
+            throw new Error('The firmware has no diff command');
+        }
         const cleanedOutput = this._cleanDiffOutput(diffOutput);
 
         if (onProgress) onProgress('backupRestoreStatusSavingFile');
@@ -425,8 +431,9 @@ const BackupRestore = {
      * @param {object} connection - The active serial connection
      * @param {function} onProgress - Optional progress callback: onProgress(messageKey)
      * @param {function} done - Called when capture is complete
+     * @param {function} onNoBackup - Called with done when the firmware has no 'diff' command
      */
-    captureCliDiffAll(connection, onProgress, done) {
+    captureCliDiffAll(connection, onProgress, done, onNoBackup) {
         const self = this;
         let outputBuffer = '';
         let lineBuffer = '';
@@ -458,6 +465,9 @@ const BackupRestore = {
                 if (versionMatch) {
                     FC.CONFIG.flightControllerVersion = versionMatch[1];
                     console.log('FC version detected from diff output: ' + versionMatch[1]);
+                } else if (NO_DIFF_COMMAND.test(outputBuffer)) {
+                    onNoBackup(done);
+                    return;
                 }
 
                 const cleanedOutput = self._cleanDiffOutput(outputBuffer);
@@ -537,10 +547,10 @@ const BackupRestore = {
         }
     },
 
-    createOnCliReadyHandler(onProgress) {
+    createOnCliReadyHandler(onProgress, onNoBackup) {
         const self = this;
         return function(connection, done) {
-            self.captureCliDiffAll(connection, onProgress, done);
+            self.captureCliDiffAll(connection, onProgress, done, onNoBackup);
         };
     },
 

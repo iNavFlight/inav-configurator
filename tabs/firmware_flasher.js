@@ -24,15 +24,28 @@ import dialog from '../js/dialog.js';
 import BackupRestore from './../js/backup_restore';
 import MigrationHandler from './../js/migration/migration_handler';
 import { FlashRestoreFlow, showMigrationPreview, prepareRestoreData, executeRestore } from './firmware_flasher_restore';
+import {
+    FIRMWARE_ONLY,
+    SERVO_TESTER_ONLY,
+    VARIANT_UNSTABLE_ONLY,
+    VARIANT_TARGET_UNSUPPORTED,
+    VARIANT_NOT_RELEASED,
+    normalizeTargetName,
+    splitVariant,
+    parseDevFilename,
+    parseFilename,
+    listedNightlies,
+    missingVariantReason,
+} from './../js/firmwareReleases';
+import { isServoTesterOnlyFirmware } from './../js/servoTester';
 
 const firmwareFlasherTab = {};
 
-// Normalize target names to underscores for consistent dictionary lookups.
-// Hyphens supported as workaround for 9.0.0 filename inconsistency.
-function normalizeTargetName(name) {
-    if (name == null) return '';
-    return String(name).replace(/-/g, '_');
-}
+const VARIANT_NOTES = {
+    [VARIANT_UNSTABLE_ONLY]: 'firmwareFlasherVariantUnstableOnly',
+    [VARIANT_TARGET_UNSUPPORTED]: 'firmwareFlasherVariantTargetUnsupported',
+    [VARIANT_NOT_RELEASED]: 'firmwareFlasherVariantNotReleased',
+};
 
 /**
  * Disconnect with a timeout fallback.
@@ -67,6 +80,17 @@ function disconnectSafely(callback) {
     }
 }
 
+// The firmware on the board cannot back up its settings: a full chip erase asks first
+async function flashWithoutBackup(flash, eraseChip) {
+    if (!eraseChip || await dialog.confirm(i18n.getMessage('firmwareFlasherEraseWithoutBackup'))) {
+        flash();
+        return;
+    }
+    $('span.progressLabel').text(i18n.getMessage('firmwareFlasherFlashCancelled'));
+    await BackupRestore._exitCli();
+    disconnectSafely(function() { GUI.connect_lock = false; });
+}
+
 firmwareFlasherTab.initialize = function (callback) {
 
     if (GUI.active_tab !== firmwareFlasherTab) {
@@ -76,6 +100,8 @@ firmwareFlasherTab.initialize = function (callback) {
     var intel_hex = false, // standard intel hex in string format
         parsed_hex = false, // parsed raw hex in array format
         localFirmwareLoaded = false, // true when firmware loaded from local file
+        loadedVariant = FIRMWARE_ONLY,
+        variantChanges = 0, // a file requested before the last change of the variant is dropped
         fileName = "inav.hex";
 
     import('./firmware_flasher.html?raw').then(({default: html}) => GUI.load(html, function () {
@@ -100,59 +126,61 @@ firmwareFlasherTab.initialize = function (callback) {
             
         }
 
-        function getReleaseMajor(releaseName) {
-            // "name":"inav-9.0.0-dev-20250124-28-d1ef85e82d8aa5bb8b85e518893c8e4f6ab61d6e"
-            var releaseNameExpression = /^inav-(\d+)([\d.]+)-(ci|dev)-(\d{4})(\d{2})(\d{2})-(\d+)-(\w+)$/;
-            var match = releaseNameExpression.exec(releaseName);
-
-            if(!match) {
-                console.log(releaseName + " not matched");
-                //alert(releaseName);
-                return 0;
-            }
-
-            return match[1];
+        function resetProgress() {
+            $('.progress').val(0).removeClass('valid invalid');
+            $('span.progressLabel').text(i18n.getMessage('firmwareFlasherLoadFirmwareFile'));
+            $('div.git_info').slideUp();
+            $('div.release_info').slideUp();
         }
 
-        function parseDevFilename(filename) {
-            //var targetFromFilenameExpression = /inav_([\d.]+)?_?([^.]+)\.(.*)/;
-            // inav_8.0.0_TUNERCF405_dev-20240617-88fb1d0.hex
-            // inav_8.0.0_TUNERCF405_ci-20240617-88fb1d0.hex
-            var targetFromFilenameExpression = /^inav_(\d+)([\d.]+)_([A-Za-z0-9_-]+)_(ci|dev)-(\d{4})(\d{2})(\d{2})-(\w+)\.(hex)$/;
-            var match = targetFromFilenameExpression.exec(filename);
+        // Says why the chosen board has no firmware of the chosen variant
+        function showVariantNote() {
+            const $variant = $('select[name="firmware_variant"] option:selected');
+            const $board = $('select[name="board"] option:selected');
+            let reason = null;
 
-            if (!match) {
-                console.log(filename + " not matched");
-                return null;
+            if ($variant.val() !== FIRMWARE_ONLY && $board.length && $board.val() !== '0') {
+                reason = missingVariantReason(
+                    $variant.val(),
+                    $board.val(),
+                    firmwareFlasherTab.releasesData ?? [],
+                    firmwareFlasherTab.devReleasesData ?? [],
+                    $('input.show_development_releases').is(':checked')
+                );
             }
-
-            var rawMatch = match[3];  // e.g., "TBS-LUCID-H7-WING" or "TBS_LUCID_H7_WING"
-            return {
-                target_id: normalizeTargetName(rawMatch),
-                target: rawMatch.replace(/_/g, " ").replace(/-/g, " "),  // Display: "TBS LUCID H7 WING"
-                format: match[9],
-                version: match[1]+match[2],
-                major: match[1]
-            };
+            if (reason) {
+                $('#firmware_variant_note p').text(i18n.getMessage(VARIANT_NOTES[reason], [$board.text(), $variant.text()]));
+            }
+            $('#firmware_variant_note').toggle(reason !== null);
         }
 
-        function parseFilename(filename) {
-            //var targetFromFilenameExpression = /inav_([\d.]+)?_?([^.]+)\.(.*)/;
-            var targetFromFilenameExpression = /inav_([\d.]+(?:-rc\d+)?)?_?([^.]+)\.(.*)/;
-            var match = targetFromFilenameExpression.exec(filename);
+        // Fills the version list for the chosen board and variant
+        function showFirmwareVersions() {
+            const $board = $('select[name="board"] option:selected');
+            const target = $board.val();
+            const variant = $('select[name="firmware_variant"]').val();
+            const descriptors = (firmwareFlasherTab.releases?.[target] ?? []).filter(descriptor => descriptor.variant === variant);
 
-            if (!match) {
-                return null;
+            var versions_e = $('select[name="firmware_version"]').empty();
+            if (!target || target == 0) {
+                versions_e.append($("<option value='0'>{0}</option>".format(i18n.getMessage('firmwareFlasherOptionLabelSelectFirmwareVersion'))));
+            } else {
+                versions_e.append($("<option value='0'>{0} {1}</option>".format(i18n.getMessage('firmwareFlasherOptionLabelSelectFirmwareVersionFor'), $board.text())));
             }
 
-            //GUI.log("non dev: match[2]: " + match[2] + " match[3]: " + match[3]);
+            descriptors.forEach(function(descriptor) {
+                var select_e =
+                        $("<option value='{0}'>{0} - {1} - {2} ({3})</option>".format(
+                                descriptor.version,
+                                descriptor.target,
+                                descriptor.date,
+                                descriptor.status
+                        )).data('summary', descriptor);
 
-            var rawMatch = match[2];  // e.g., "MATEKF405" or "MATEK-F405"
-            return {
-                target_id: normalizeTargetName(rawMatch),
-                target: rawMatch.replace(/_/g, " ").replace(/-/g, " "),  // Display: "MATEKF405"
-                format: match[3],
-            };
+                versions_e.append(select_e);
+            });
+
+            showVariantNote();
         }
 
         $('input.show_development_releases').on('click', function () {
@@ -165,6 +193,30 @@ firmwareFlasherTab.initialize = function (callback) {
             } else {
                 $('select[name="board"] option[value="' + selectedTarget + '"]').attr("selected", "selected");
                 $('select[name="board"]').trigger('change');
+            }
+        });
+
+        // Unlike a change of the board this also takes effect while a board is being flashed:
+        // neither a loaded file nor a listed version of the previous variant may stay behind.
+        $('select[name="firmware_variant"]').on('change', function () {
+            variantChanges++;
+            intel_hex = false;
+            parsed_hex = false;
+            localFirmwareLoaded = false;
+            $('a.flash_firmware').addClass('disabled');
+            $('a.load_remote_file').text(i18n.getMessage('firmwareFlasherButtonLoadOnline')).addClass('disabled');
+
+            if (!GUI.connect_lock) {
+                resetProgress();
+            }
+            // A single entry means that the releases are loading or offline
+            if ($('select[name="board"] option').length > 1) {
+                // Nightlies that arrived after a version was chosen are not in the lists yet
+                const board = $('select[name="board"]').val();
+                buildBoardOptions();
+                $('select[name="board"]').val(board);
+                $('.target_search').trigger('input');
+                showFirmwareVersions();
             }
         });
 
@@ -216,7 +268,6 @@ firmwareFlasherTab.initialize = function (callback) {
             });
 
             if (hasDevReleases) {
-                var majorCount = {};
                 firmwareFlasherTab.devReleasesData.forEach(function (release) {
                     release.assets.forEach(function (asset) {
                         var result = parseDevFilename(asset.name);
@@ -277,30 +328,18 @@ firmwareFlasherTab.initialize = function (callback) {
                         "target"    : result.target,
                         "date"      : formattedDate,
                         "notes"     : release.body,
-                        "status"    : release.prerelease ? "release-candidate" : "stable"
+                        "status"    : release.prerelease ? "release-candidate" : "stable",
+                        "variant"   : result.variant
                     };
                     // Skip duplicate entries (e.g. both hyphen and underscore variants of same target+version)
-                    if (!releases[result.target_id].some(d => d.version === descriptor.version && d.status === descriptor.status)) {
+                    if (!releases[result.target_id].some(d => d.version === descriptor.version && d.status === descriptor.status && d.variant === descriptor.variant)) {
                         releases[result.target_id].push(descriptor);
                     }
                 });
             });
 
             if (hasDevReleases) {
-                var majorCount = {};
-                firmwareFlasherTab.devReleasesData.forEach(function(release){
-                    var major = getReleaseMajor(release.name);
-
-                    if (!(major in majorCount)) {
-                        majorCount[major] = 0;
-                    }
-
-                    if(majorCount[major] >= 10) {
-                        return;
-                    }
-
-                    majorCount[major]++;
-
+                listedNightlies(firmwareFlasherTab.devReleasesData).forEach(function(release){
                     var versionFromTagExpression = /v?(.*)/;
                     var matchVersionFromTag = versionFromTagExpression.exec(release.tag_name);
                     var version = matchVersionFromTag[1];
@@ -337,10 +376,11 @@ firmwareFlasherTab.initialize = function (callback) {
                             "target"    : result.target,
                             "date"      : formattedDate,
                             "notes"     : release.body,
-                            "status"    : release.prerelease ? "nightly" : "stable"
+                            "status"    : release.prerelease ? "nightly" : "stable",
+                            "variant"   : result.variant
                         };
                         // Skip duplicate entries (e.g. both hyphen and underscore variants of same target+version)
-                        if (!releases[result.target_id].some(d => d.version === descriptor.version && d.status === descriptor.status)) {
+                        if (!releases[result.target_id].some(d => d.version === descriptor.version && d.status === descriptor.status && d.variant === descriptor.variant)) {
                             releases[result.target_id].push(descriptor);
                         }
                     });
@@ -353,7 +393,8 @@ firmwareFlasherTab.initialize = function (callback) {
                 .forEach(function(target, i) {
                     var descriptors = releases[target];
                     descriptors.forEach(function(descriptor){
-                        if($.inArray(target, selectTargets) == -1) {
+                        // Every board has the standard firmware; the list does not change with the variant
+                        if(descriptor.variant === FIRMWARE_ONLY && $.inArray(target, selectTargets) == -1) {
                             selectTargets.push(target);
                             var select_e =
                                     $("<option value='{0}'>{1}</option>".format(
@@ -365,6 +406,7 @@ firmwareFlasherTab.initialize = function (callback) {
                     });
                 });
             firmwareFlasherTab.releases = releases;
+            showVariantNote();
             const end = performance.now();
             console.log(`buildBoardOptions: ${end - start} ms`)
             return;
@@ -396,6 +438,10 @@ firmwareFlasherTab.initialize = function (callback) {
         $.get('https://api.github.com/repos/iNavFlight/inav-nightly/releases?per_page=50', function(releasesData) {
             firmwareFlasherTab.devReleasesData = releasesData;
             applyLateNightlyReleases();
+            // With unstable releases hidden the lists stay, but the nightlies can tell more about the board
+            if (!$('input.show_development_releases').is(':checked')) {
+                showVariantNote();
+            }
         }).fail(function (data){
             firmwareFlasherTab.devReleasesData = [];
             if (data["responseJSON"]){
@@ -404,6 +450,7 @@ firmwareFlasherTab.initialize = function (callback) {
             $('select[name="board"]').empty().append('<option value="0">Offline</option>');
             $('select[name="firmware_version"]').empty().append('<option value="0">Offline</option>');
             $('a.auto_select_target').addClass('disabled');
+            showVariantNote();
         });
 
 
@@ -415,36 +462,11 @@ firmwareFlasherTab.initialize = function (callback) {
             $('select[name="board"]').on('change', function () {
 
                 $("a.load_remote_file").addClass('disabled');
-                var target = $(this).children("option:selected").val();
-                var targetDisplay = $(this).children("option:selected").text();
 
                 if (!GUI.connect_lock) {
-                    $('.progress').val(0).removeClass('valid invalid');
-                    $('span.progressLabel').text(i18n.getMessage('firmwareFlasherLoadFirmwareFile'));
-                    $('div.git_info').slideUp();
-                    $('div.release_info').slideUp();
+                    resetProgress();
                     $('a.flash_firmware').addClass('disabled');
-
-                    var versions_e = $('select[name="firmware_version"]').empty();
-                    if(target == 0) {
-                        versions_e.append($("<option value='0'>{0}</option>".format(i18n.getMessage('firmwareFlasherOptionLabelSelectFirmwareVersion'))));
-                    } else {
-                        versions_e.append($("<option value='0'>{0} {1}</option>".format(i18n.getMessage('firmwareFlasherOptionLabelSelectFirmwareVersionFor'), targetDisplay)));
-                    }
-
-                    if (typeof firmwareFlasherTab.releases[target]?.forEach === 'function') {
-                        firmwareFlasherTab.releases[target].forEach(function(descriptor) {
-                            var select_e =
-                                    $("<option value='{0}'>{0} - {1} - {2} ({3})</option>".format(
-                                            descriptor.version,
-                                            descriptor.target,
-                                            descriptor.date,
-                                            descriptor.status
-                                    )).data('summary', descriptor);
-
-                            versions_e.append(select_e);
-                        });
-                    }
+                    showFirmwareVersions();
                 }
             });
 
@@ -476,22 +498,26 @@ firmwareFlasherTab.initialize = function (callback) {
                 
                 $('div.git_info').slideUp();
 
+                const requestedAt = variantChanges;
                 console.log('Loading file from: ' + filename);
 
-                window.electronAPI.readFile(filename).then(response => {
+                return window.electronAPI.readFile(filename).then(response => {
 
                     if (response.error) {
-                        console.log("Error loading local file", response.erroe);
-                        return;
+                        throw response.error;
                     }
 
                     console.log('File loaded');
 
                     parse_hex(response.data.toString(), function (data) {
+                        if (requestedAt !== variantChanges) {
+                            return;
+                        }
                         parsed_hex = data;
 
                         if (parsed_hex) {
                             localFirmwareLoaded = true;
+                            loadedVariant = splitVariant(filename.split(/[\\/]/).pop()).variant;
                             $('a.flash_firmware').removeClass('disabled');
 
                             $('span.progressLabel').text('Loaded Local Firmware: (' + parsed_hex.bytes_total + ' bytes)');
@@ -501,7 +527,7 @@ firmwareFlasherTab.initialize = function (callback) {
                     });
                 });
 
-            });
+            }).catch(err => console.error('Failed to load local firmware:', err));
 
         });
 
@@ -526,14 +552,20 @@ firmwareFlasherTab.initialize = function (callback) {
                 return;
             }
 
+            const requestedAt = variantChanges;
+
             function process_hex(data, summary) {
                 intel_hex = data;
                 localFirmwareLoaded = false;
 
                 parse_hex(intel_hex, function (data) {
+                    if (requestedAt !== variantChanges) {
+                        return;
+                    }
                     parsed_hex = data;
 
                     if (parsed_hex) {
+                        loadedVariant = summary.variant;
                         var url;
 
                         $('span.progressLabel').html('<a class="save_firmware" href="#" title="Save Firmware">Loaded Online Firmware: (' + parsed_hex.bytes_total + ' bytes)</a>');
@@ -591,6 +623,9 @@ firmwareFlasherTab.initialize = function (callback) {
             }
 
             function failed_to_load() {
+                if (requestedAt !== variantChanges) {
+                    return;
+                }
                 $('span.progressLabel').text(i18n.getMessage('firmwareFlasherFailedToLoadOnlineFirmware'));
                 $('a.flash_firmware').addClass('disabled');
                 enable_load_online_button();
@@ -601,6 +636,9 @@ firmwareFlasherTab.initialize = function (callback) {
                 fileName = summary.file;
                 $(".load_remote_file").text(i18n.getMessage('firmwareFlasherButtonLoading')).addClass('disabled');
                 $.get(summary.url, function (data) {
+                    if (requestedAt !== variantChanges) {
+                        return;
+                    }
                     enable_load_online_button();
                     process_hex(data, summary);
                 }).fail(failed_to_load);
@@ -617,7 +655,11 @@ firmwareFlasherTab.initialize = function (callback) {
                         var skipAutoRestore = false;
 
                         if ($('input.erase_chip').is(':checked')) {
-                            options.erase_chip = true;
+                            if (loadedVariant === SERVO_TESTER_ONLY) {
+                                GUI.log(i18n.getMessage('firmwareFlasherServoTesterKeepsSettings'));
+                            } else {
+                                options.erase_chip = true;
+                            }
                         }
 
                         var originalPort = String($('div#port-picker #port').val());
@@ -635,7 +677,7 @@ firmwareFlasherTab.initialize = function (callback) {
                             }
                         }
 
-                        if (isMinorOrMajorUpdate && !options.erase_chip) {
+                        if (isMinorOrMajorUpdate && !options.erase_chip && loadedVariant !== SERVO_TESTER_ONLY) {
                             showVersionWarning(currentVersion, targetVersion, function onContinue() {
                                 skipAutoRestore = true;
                                 proceedWithFlash();
@@ -718,7 +760,7 @@ firmwareFlasherTab.initialize = function (callback) {
                                 if (!options.no_reboot) {
                                     options.onCliReady = BackupRestore.createOnCliReadyHandler(function(msgKey) {
                                         $('span.progressLabel').text(i18n.getMessage(msgKey));
-                                    });
+                                    }, flash => flashWithoutBackup(flash, options.erase_chip));
                                 }
 
                                 STM32.connect(port, baud, parsed_hex, options, () => restoreFlow.onFlashComplete());
@@ -860,13 +902,30 @@ firmwareFlasherTab.initialize = function (callback) {
                 }, 3000);
 
                 MSP.send_message(MSPCodes.MSP_FC_VERSION, false, false, function() {
-                    if (!versionQueryDone) {
-                        versionQueryDone = true;
-                        clearTimeout(versionQueryTimeout);
-                        CONFIGURATOR.connection.removeOnReceiveCallback(mspListener);
+                    MSP.send_message(MSPCodes.MSP_BOARD_INFO, false, false, finishVersionQuery);
+                });
+
+                function finishVersionQuery() {
+                    if (versionQueryDone) {
+                        return;
+                    }
+                    versionQueryDone = true;
+                    clearTimeout(versionQueryTimeout);
+                    CONFIGURATOR.connection.removeOnReceiveCallback(mspListener);
+                    if (isServoTesterOnlyFirmware(FC.CONFIG.capabilities)) {
+                        refuseRestore();
+                    } else {
                         proceedAfterVersionQuery();
                     }
-                });
+                }
+
+                // It stores no settings
+                function refuseRestore() {
+                    $overlay.addClass('is-hidden');
+                    $('span.progressLabel').text(i18n.getMessage('backupRestoreRestoreFailed'));
+                    disconnectSafely(function() { GUI.connect_lock = false; });
+                    dialog.alert(i18n.getMessage('servoTesterOnlyFirmware'));
+                }
 
                 function proceedAfterVersionQuery() {
                     var currentFcVersion = FC.CONFIG.flightControllerVersion;
@@ -1038,7 +1097,7 @@ firmwareFlasherTab.initialize = function (callback) {
         });
 
         GUI.content_ready(callback);
-    }));
+    })).catch(err => console.error('Failed to load the firmware flasher tab:', err));
 };
 
 firmwareFlasherTab.FLASH_MESSAGE_TYPES = {NEUTRAL : 'NEUTRAL',
@@ -1095,7 +1154,7 @@ firmwareFlasherTab.getTarget = function() {
     GUI.log(i18n.getMessage('automaticTargetSelect'));
     
     var selected_baud = parseInt($('#baud').val());
-    var selected_port = $('#port').find('option:selected').data().isManual ? $('#port-override').val() : String($('#port').val());
+    var selected_port = PortHandler.selected_port_name($('#port'), $('#port-override'));
     
     if (selected_port !== 'DFU') {
         if (!selected_port || selected_port == '0') {

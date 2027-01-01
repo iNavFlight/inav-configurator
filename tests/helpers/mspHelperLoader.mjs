@@ -52,6 +52,7 @@ export function makeMspLoader(repoRoot, rewriteAndWrite) {
     const inertDefault = dataModule('export default {};');
     const inertFwApproach = dataModule('export const FwApproach = class {};');
     const inertDronecanParse = dataModule('export const parseDronecanAsyncRequestResponse = () => null;');
+    const inertServoTester = dataModule('export const parseServoTesterReply = () => null;');
     const inertGeozone = dataModule(`
         export const Geozone = class {};
         export const GeozoneVertex = class {};
@@ -85,11 +86,13 @@ export function makeMspLoader(repoRoot, rewriteAndWrite) {
         ['Geozone', /^import \{Geozone, GeozoneVertex, GeozoneShapes \} from '\.\/\.\.\/geozone';$/m, (u) => `import { Geozone, GeozoneVertex, GeozoneShapes } from '${u}';`],
         ['mspWriteOutcome', /^import \{ resolveMspWrite, guardMspCallback \} from '\.\/\.\.\/mspWriteOutcome';$/m, (u) => `import { resolveMspWrite, guardMspCallback } from '${u}';`],
         ['dronecanAsyncRequestParse', /^import \{ parseDronecanAsyncRequestResponse \} from '\.\/\.\.\/dronecanAsyncRequestParse';$/m, (u) => `import { parseDronecanAsyncRequestResponse } from '${u}';`],
+        ['servoTester', /^import \{ parseServoTesterReply \} from '\.\/\.\.\/servoTester';$/m, (u) => `import { parseServoTesterReply } from '${u}';`],
     ];
 
     const defaults = {
         mspWriteOutcome: urls.mspWriteOutcome,
         dronecanAsyncRequestParse: inertDronecanParse,
+        servoTester: inertServoTester,
         injectedMethods: urls.injectedMethods,
         MSP: urls.msp,
         MSPCodes: urls.mspCodes,
