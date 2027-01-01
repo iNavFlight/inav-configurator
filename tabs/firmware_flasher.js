@@ -80,6 +80,17 @@ function disconnectSafely(callback) {
     }
 }
 
+// The firmware on the board cannot back up its settings: a full chip erase asks first
+async function flashWithoutBackup(flash, eraseChip) {
+    if (!eraseChip || await dialog.confirm(i18n.getMessage('firmwareFlasherEraseWithoutBackup'))) {
+        flash();
+        return;
+    }
+    $('span.progressLabel').text(i18n.getMessage('firmwareFlasherFlashCancelled'));
+    await BackupRestore._exitCli();
+    disconnectSafely(function() { GUI.connect_lock = false; });
+}
+
 firmwareFlasherTab.initialize = function (callback) {
 
     if (GUI.active_tab !== firmwareFlasherTab) {
@@ -380,10 +391,10 @@ firmwareFlasherTab.initialize = function (callback) {
             Object.keys(releases)
                 .sort()
                 .forEach(function(target, i) {
-                    // Every board has the standard firmware; the list does not change with the variant
-                    var descriptors = releases[target].filter(d => d.variant === FIRMWARE_ONLY);
+                    var descriptors = releases[target];
                     descriptors.forEach(function(descriptor){
-                        if($.inArray(target, selectTargets) == -1) {
+                        // Every board has the standard firmware; the list does not change with the variant
+                        if(descriptor.variant === FIRMWARE_ONLY && $.inArray(target, selectTargets) == -1) {
                             selectTargets.push(target);
                             var select_e =
                                     $("<option value='{0}'>{1}</option>".format(
@@ -490,7 +501,7 @@ firmwareFlasherTab.initialize = function (callback) {
                 const requestedAt = variantChanges;
                 console.log('Loading file from: ' + filename);
 
-                window.electronAPI.readFile(filename).then(response => {
+                return window.electronAPI.readFile(filename).then(response => {
 
                     if (response.error) {
                         console.log("Error loading local file", response.erroe);
@@ -750,15 +761,7 @@ firmwareFlasherTab.initialize = function (callback) {
                                 if (!options.no_reboot) {
                                     options.onCliReady = BackupRestore.createOnCliReadyHandler(function(msgKey) {
                                         $('span.progressLabel').text(i18n.getMessage(msgKey));
-                                    }, async function(flash) {
-                                        if (!options.erase_chip || await dialog.confirm(i18n.getMessage('firmwareFlasherEraseWithoutBackup'))) {
-                                            flash();
-                                            return;
-                                        }
-                                        $('span.progressLabel').text(i18n.getMessage('firmwareFlasherFlashCancelled'));
-                                        await BackupRestore._exitCli();
-                                        disconnectSafely(function() { GUI.connect_lock = false; });
-                                    });
+                                    }, flash => flashWithoutBackup(flash, options.erase_chip));
                                 }
 
                                 STM32.connect(port, baud, parsed_hex, options, () => restoreFlow.onFlashComplete());
@@ -900,19 +903,22 @@ firmwareFlasherTab.initialize = function (callback) {
                 }, 3000);
 
                 MSP.send_message(MSPCodes.MSP_FC_VERSION, false, false, function() {
-                    MSP.send_message(MSPCodes.MSP_BOARD_INFO, false, false, function() {
-                        if (!versionQueryDone) {
-                            versionQueryDone = true;
-                            clearTimeout(versionQueryTimeout);
-                            CONFIGURATOR.connection.removeOnReceiveCallback(mspListener);
-                            if (isServoTesterOnlyFirmware(FC.CONFIG.capabilities)) {
-                                refuseRestore();
-                            } else {
-                                proceedAfterVersionQuery();
-                            }
-                        }
-                    });
+                    MSP.send_message(MSPCodes.MSP_BOARD_INFO, false, false, finishVersionQuery);
                 });
+
+                function finishVersionQuery() {
+                    if (versionQueryDone) {
+                        return;
+                    }
+                    versionQueryDone = true;
+                    clearTimeout(versionQueryTimeout);
+                    CONFIGURATOR.connection.removeOnReceiveCallback(mspListener);
+                    if (isServoTesterOnlyFirmware(FC.CONFIG.capabilities)) {
+                        refuseRestore();
+                    } else {
+                        proceedAfterVersionQuery();
+                    }
+                }
 
                 // It stores no settings
                 function refuseRestore() {

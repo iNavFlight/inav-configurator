@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as firmwareReleases from '../../js/firmwareReleases.js';
 import { isServoTesterOnlyFirmware } from '../../js/servoTester.js';
+import '../../js/injected_methods.js';
 import { dataModule } from './dataModule.mjs';
 
 /**
@@ -12,20 +13,15 @@ import { dataModule } from './dataModule.mjs';
 
 const OPTION = /<option value=["']([^"']*)["'][^>]*>([^<]*)<\/option>/g;
 
-// "{0} - {1}".format(a, b), which js/injected_methods.js adds to every string
-String.prototype.format ??= function (...args) {
-    return this.replace(/\{(\d+)\}/g, (match, index) => args[index] ?? match);
-};
-
 class FakeElement {
+    selectedIndex = 0;
+    classes = new Set();
+    handlers = {};
+    content = '';
+    visible = false;
+    checked = false;
     constructor(options = []) {
         this.options = options;
-        this.selectedIndex = 0;
-        this.classes = new Set();
-        this.handlers = {};
-        this.content = '';
-        this.visible = false;
-        this.checked = false;
     }
     select(value) {
         this.selectedIndex = this.options.findIndex(option => option.value === value);
@@ -45,7 +41,11 @@ class FakeElement {
 function wrap(element) {
     const self = {
         length: 1,
-        on(type, handler) { (element.handlers[type] ??= []).push(handler); return self; },
+        on(type, handler) {
+            element.handlers[type] ??= [];
+            element.handlers[type].push(handler);
+            return self;
+        },
         trigger(type) { element.trigger(type); return self; },
         val(value) {
             if (value === undefined) return element.value;

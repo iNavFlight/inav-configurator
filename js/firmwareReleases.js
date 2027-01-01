@@ -38,7 +38,6 @@ export function splitVariant(filename) {
 }
 
 export function parseDevFilename(filename) {
-    //var targetFromFilenameExpression = /inav_([\d.]+)?_?([^.]+)\.(.*)/;
     // inav_8.0.0_TUNERCF405_dev-20240617-88fb1d0.hex
     // inav_8.0.0_TUNERCF405_ci-20240617-88fb1d0.hex
     const targetFromFilenameExpression = /^inav_(\d+)(\.[\d.]+)_([A-Za-z0-9_-]+)_(ci|dev)-(\d{4})(\d{2})(\d{2})-(\w+)\.(hex)$/;
@@ -62,7 +61,6 @@ export function parseDevFilename(filename) {
 }
 
 export function parseFilename(filename) {
-    //var targetFromFilenameExpression = /inav_([\d.]+)?_?([^.]+)\.(.*)/;
     const targetFromFilenameExpression = /^inav_([\d.]+(?:-rc\d+)?)?_?([^\d.][^.]*)\.(.*)/;
     const { variant, standardName } = splitVariant(filename);
     const match = targetFromFilenameExpression.exec(standardName);
@@ -87,7 +85,7 @@ function getReleaseMajor(releaseName) {
 
     if (!match) {
         console.log(releaseName + " not matched");
-        return 0;
+        return null;
     }
 
     return match[1];
