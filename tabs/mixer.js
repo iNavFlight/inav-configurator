@@ -802,12 +802,10 @@ mixerTab.initialize = function (callback, scrollPosition) {
         function buildPositionButtons(positions) {
             const $preview = $('.wizard-motor-preview');
             $preview.find('.wizard-position-btn').remove();
-            // Button is 42×42px (36px plus the 3px border); offset by half to center it on the SVG coordinate
-            const HALF = 21;
             positions.forEach((pos, i) => {
                 $preview.append(
                     `<div class="wizard-position-btn" id="wizardPos${i}" data-position="${i}"
-                          style="left:${pos.x - HALF}px;top:${pos.y - HALF}px">
+                          style="left:${pos.x}px;top:${pos.y}px">
                          <span class="position-label"></span>
                      </div>`
                 );

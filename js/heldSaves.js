@@ -1,11 +1,6 @@
 'use strict';
 
-/*
- * Mixer rules go to the FC one by one. While it has only a part of them, nothing may save: two outputs
- * with the same motor rule can flip a multicopter at take-off. Whoever writes them calls holdSaves()
- * before every write and releaseSaves() once all of them are read back; js/serial_queue.js refuses every
- * save meanwhile. A lost connection does not release, only a boot of that FC or the complete rules do.
- */
+// Nothing may save while the FC has only a part of the mixer rules, see docs/development/patterns/held-saves.md
 
 import FC from './fc';
 import GUI from './gui';

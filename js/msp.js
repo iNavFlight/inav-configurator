@@ -170,8 +170,8 @@ var MSP = {
         return WRITE_CODES.has(code) ? this.parseFailures.values().next().value : false;
     },
 
-    // Reports and refuses a write built from an unreadable response, and a save of mixer rules
-    // that are written in part (blockedBy null).
+    // Reports and refuses a write built from an unreadable response, or a save while the FC has
+    // only a part of the mixer rules (blockedBy null).
     refuseBlockedWrite(code, ownSave) {
         const blockedBy = mspQueue.refusesSave({ code, ownSave }) ? null : this.blockedWriteSource(code);
         if (blockedBy === false) {

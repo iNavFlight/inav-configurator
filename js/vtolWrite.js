@@ -30,7 +30,7 @@ import { FIXED_WING_TUNING, tuningChanges } from './fixedWingTuning.js';
 import { PLATFORM, SW_INPUT, sameMotorRule } from './servoWizardGenerator.js';
 import { MOTOR_ROUNDING, motorMixerSlots, sameConfig, sameLogicCondition, sameRule, servoMixerSlots, usedRules } from './servoWizardSession.js';
 import { isTiltOrdered } from './vtolBuild.js';
-import { reorderMotorRulesByIndex } from './motorReorder.js';
+import { reorderMotorRules } from './motorReorder.js';
 import { VTOL_BOX, applyVtolSwitch, changesProfile, differs, isHoverPlatform, isUsedRange, planVtolSwitch, readVtolSwitch, refuse, sameSwitch, selectProfile,
     writeConditions, transitionTimer, RAMP_PER_TIMER, hasAutotransition } from './vtolSwitch.js';
 
@@ -376,7 +376,7 @@ async function reorderVtolMotors({ assignment, expected, keep }, io) {
         Object.assign(b, await readProfiles(io));
         keep(b);
         const profiles = b.profiles.map(({ motorRules, servoRules }, i) => {
-            const rules = reorderMotorRulesByIndex(motorRules.slice(0, n), assignment);
+            const rules = reorderMotorRules(motorRules.slice(0, n), [...new Array(n).keys()], assignment);
             if (!rules || !holds(motorRules, expected[i])) throw differs('expected');
             return { settings: {}, motorRules: [...rules, ...motorRules.slice(n)], servoRules };
         });

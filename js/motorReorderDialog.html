@@ -1,10 +1,7 @@
-<!-- Content of the motor reorder dialog (js/motorReorderDialog.js). The dialog
-     inserts it itself, so any tab can open it. -->
-<div id="motorReorderContent" class="is-hidden">
+<div class="is-hidden">
     <div class="modal__content">
         <h1 class="modal__title modal__title--warning" data-i18n="motorReorderRiskTitle"></h1>
         <div class="modal__text">
-            <!-- Safety screen: nothing moves before the box is ticked and Start clicked -->
             <div id="motor-reorder-warning" class="wizard-section">
                 <p data-i18n="motorReorderRiskNotice"></p>
                 <ul class="wizard-checklist">
@@ -21,7 +18,6 @@
                 </div>
             </div>
 
-            <!-- Locating, done, saving, error -->
             <div id="motor-reorder-main" class="wizard-section is-hidden">
                 <p id="motor-reorder-hint" class="wizard-prompt"></p>
                 <p id="motor-reorder-error" class="wizard-prompt is-hidden"><strong></strong></p>
@@ -32,7 +28,6 @@
                     </div>
                 </div>
                 <p id="motor-reorder-rerun-note" class="is-hidden"></p>
-                <!-- Rotation check: what to do if a motor turns the wrong way -->
                 <div id="motor-reorder-rotation-note" class="note is-hidden">
                     <div class="note_spacer">
                         <p data-i18n="motorReorderRotationNote"></p>

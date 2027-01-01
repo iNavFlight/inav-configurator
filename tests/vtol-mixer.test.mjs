@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { generate, startBuild, isTiltLayout } from '../js/servoWizardGenerator.js';
 import { generateBuild } from '../js/vtolBuild.js';
 import { LAYOUTS, planVtol, vtolMotorPositions, wiredMotors } from '../js/vtolMixer.js';
-import { isValidMotorPositions } from '../js/motorReorder.js';
 
 const wing = generate({ tail: 'none' }).surfaces;
 const plane = generate({ tail: 'conventional', differential: 'none' }).surfaces;
@@ -193,7 +192,7 @@ test('reorder dialog: every motor of every layout where it sits on the picture, 
     assert.deepEqual(vtolMotorPositions('xwing'), [{ x: 40, y: 40 }, { x: 160, y: 40 }, { x: 40, y: 160 }, { x: 160, y: 160 }]);
     for (const id of Object.keys(LAYOUTS)) {
         const positions = vtolMotorPositions(id);
-        assert.ok(isValidMotorPositions(positions), id);
+        assert.ok(positions.every(({ x, y }) => x >= 0 && x <= 200 && y >= 0 && y <= 200), id);
         assert.equal(positions.length, LAYOUTS[id].motors.length, id);
         positions.forEach((a, i) => positions.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 45, id)));
     }

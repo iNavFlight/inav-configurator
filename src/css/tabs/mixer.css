@@ -238,6 +238,7 @@
     background-color: #bdc3c7;
     color: white;
     border: 3px solid #95a5a6;
+    margin: -21px 0 0 -21px; /* centred on its position, border included */
     cursor: default;
     display: flex;
     align-items: center;

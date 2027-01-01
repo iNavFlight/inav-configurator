@@ -1,29 +1,12 @@
 'use strict';
 
-// Motor positions on the frame pictures in resources/motor_order/*.svg, shared by
-// the Mixer Wizard (tabs/mixer.js) and the motor reorder dialog (Outputs tab).
-// Coordinates are px in the pictures' 200x200 viewBox; index i is the arm of
-// preset motorMixer[i]: it lies in the direction the rule's roll and pitch weights
-// point to (tests/motor-reorder.test.mjs checks this for every frame).
-
-// The motor numbers drawn in the pictures agree, except octo_flat_p.svg, which
-// draws the frame 45 degrees turned against the preset rules (motor 1 at the
-// left instead of front left); the targets follow the rules.
+// Motor positions on the frame pictures in resources/motor_order/*.svg, shared by the Mixer Wizard
+// (tabs/mixer.js) and the motor reorder dialog (js/motorReorderOutputs.js): px in the pictures' 200 x 200
+// viewBox. Index i is the arm of preset motorMixer[i], the one its roll and pitch weights point to.
+// octo_flat_p.svg numbers the motors 45 degrees turned against its preset; the targets follow the preset.
 //
-// Coaxial frames: the pictures draw each lower propeller as its own circle
-// (radius 28), offset from the upper one away from the frame centre - Betaflight's
-// reorder canvas does the same, with the lower motors on the larger radius
-// (MotorOutputReorderingConfig.ts: frameRadius2 for Octo X8, 1.1 vs 0.7 for
-// Y4/Y6). Upper and lower circles overlap, so each target sits on the part of
-// its own circle that the partner circle does not cover: the upper target is
-// moved towards the centre, the lower one away from it.
-//
-// Circle centres in the SVGs (upper / lower):
-//   octo_x8: motors 1-4 at (150,150) (150,50) (50,150) (50,50),
-//            motors 5-8 at (170,170) (170,30) (30,170) (30,30)
-//   y6:      motors 1-3 at (100,140) (145,55) (55,55),
-//            motors 4-6 at (100,170) (170,30) (30,30)
-//   y4:      motor 1 at (100,140) above motor 3 at (100,170); 2 and 4 single
+// The pictures of the coaxial frames draw upper and lower propellers as overlapping circles. Each target sits
+// on the part of its own circle that the other one does not cover: upper motors inwards, lower ones outwards.
 const MOTOR_POSITIONS = {
     'quad_x':      [{x:160,y:160},{x:160,y:40},{x:40,y:160},{x:40,y:40}],
     'quad_p':      [{x:100,y:160},{x:160,y:100},{x:40,y:100},{x:100,y:40}],
@@ -43,5 +26,5 @@ const MOTOR_POSITIONS = {
 
 // Click targets for a preset image, or null if the frame has none.
 export function getMotorPositions(image) {
-    return Object.prototype.hasOwnProperty.call(MOTOR_POSITIONS, image) ? MOTOR_POSITIONS[image] : null;
+    return MOTOR_POSITIONS[image] ?? null;
 }

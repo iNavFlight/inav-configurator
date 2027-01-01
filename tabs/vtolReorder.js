@@ -56,7 +56,6 @@ function picture(id) {
  */
 function vtolReorderAvailability({ firmwareSupport, armed }) {
     const refuse = (reason) => ({ available: false, reason });
-    if (firmwareSupport === null || firmwareSupport === undefined) return refuse(REORDER_REASON.CHECKING_FIRMWARE);
     if (firmwareSupport !== true) return refuse(REORDER_REASON.FIRMWARE);
     // its backup is the state before; a new one would replace it with what the cut left
     if (readPerFc(store, STORE_BACKUPS, FC)) return refuse('motorReorderVtolPending');
@@ -90,7 +89,8 @@ function vtolReorderSource() {
         explanationKey: isTiltLayout(id) ? 'motorReorderVtolTiltView' : 'motorReorderVtolTailView',
         save: (assignment) => vtolTask((io) => reorderVtolMotors({ assignment, expected, keep }, io)).then(forget, (e) => {
             if (!e.restoreFailed) forget();
-            throw failure(e);
+            const key = failure(e);
+            throw Object.assign(new Error(key), { key });
         }),
     };
 }
