@@ -370,8 +370,8 @@ function createModal() {
     bindDialog();
 
     state.modal = new jBox('Modal', {
-        width: 500,     // same size as the Mixer Wizard
-        height: 560,
+        width: 500,
+        height: 580,    // the rotation check is higher than the Mixer Wizard
         closeButton: 'title',
         closeOnEsc: true,
         closeOnClick: 'overlay',
