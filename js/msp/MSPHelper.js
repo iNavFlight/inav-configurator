@@ -113,7 +113,32 @@ var mspHelper = (function () {
             }
         }
 
+        reportRejectedWrite(dataHandler);
         completeRequest(dataHandler, new DataView(dataHandler.message_buffer, 0));
+    };
+
+    var lastRejectedWriteNotice = new Map();
+
+    /**
+     * The FC answers a write it refuses with '!' (MSP_RESULT_ERROR): nothing was
+     * stored. Tell the user and the console - once per command per burst, as an
+     * FC that lacks a handler refuses every repeat of a periodic write (the motor
+     * wizard sends MSP_SET_MOTOR every 10 ms).
+     * @param {MSP} dataHandler
+     */
+    var reportRejectedWrite = function (dataHandler) {
+        if (!dataHandler.unsupported || !MSP.isWriteCode(dataHandler.code)) {
+            return;
+        }
+        const now = Date.now();
+        if (now - (lastRejectedWriteNotice.get(dataHandler.code) || 0) < 3000) {
+            return;
+        }
+        lastRejectedWriteNotice.set(dataHandler.code, now);
+
+        const name = MSP.getCodeName(dataHandler.code);
+        console.error('Flight controller refused MSP write ' + name);
+        GUI.log(i18n.getMessage('mspWriteRejectedByFc', [name]));
     };
 
     /**
@@ -166,6 +191,10 @@ var mspHelper = (function () {
                 let mixer_profile = profile_byte & 0x0F;
                 if (mixer_profile !== FC.CONFIG.mixer_profile && FC.CONFIG.mixer_profile !== -1) {
                     profile_changed |= GUI.PROFILES_CHANGED.MIXER;
+                }
+                if (FC.CONFIG.mixer_profile === -1) {
+                    // The Setup tab reads the mixer config before the first status
+                    FC.MIXER_CONFIG.mixerProfile = mixer_profile;
                 }
                 FC.CONFIG.mixer_profile = mixer_profile;
                 GUI.updateStatusBar();
@@ -1504,6 +1533,7 @@ var mspHelper = (function () {
                 FC.MIXER_CONFIG.yawJumpPreventionLimit = data.getUint8(1, true);
                 FC.MIXER_CONFIG.motorStopOnLow = data.getUint8(2, true);
                 FC.MIXER_CONFIG.platformType = data.getInt8(3);
+                FC.MIXER_CONFIG.mixerProfile = FC.CONFIG.mixer_profile;
                 FC.MIXER_CONFIG.hasFlaps = data.getInt8(4);
                 FC.MIXER_CONFIG.appliedMixerPreset = data.getInt16(5, true);
                 FC.MIXER_CONFIG.numberOfMotors = data.getInt8(7);
@@ -2012,9 +2042,9 @@ var mspHelper = (function () {
                     // remove object from array
                     dataHandler.callbacks.splice(i, 1);
 
-                    // fire callback
+                    // fire callback; unsupported marks an '!' reply (MSP_RESULT_ERROR)
                     if (callback) {
-                        callback({ 'command': dataHandler.code, 'data': data, 'length': dataHandler.message_length_expected, 'error': dataHandler.unsupported === 1 });
+                        callback({ 'command': dataHandler.code, 'data': data, 'length': dataHandler.message_length_expected, 'unsupported': Boolean(dataHandler.unsupported), 'error': dataHandler.unsupported === 1 });
                     }
                     break;
                 }
@@ -3001,13 +3031,15 @@ var mspHelper = (function () {
         }
     }
 
+    // onCompleteCallback gets true when the FC accepted every range
     self.sendModeRanges = function (onCompleteCallback) {
         var nextFunction = send_next_mode_range;
 
         var modeRangeIndex = 0;
+        var accepted = true;
 
         if (FC.MODE_RANGES.length == 0) {
-            onCompleteCallback();
+            onCompleteCallback(accepted);
         } else {
             send_next_mode_range();
         }
@@ -3029,7 +3061,10 @@ var mspHelper = (function () {
                 nextFunction = onCompleteCallback;
 
             }
-            MSP.send_message(MSPCodes.MSP_SET_MODE_RANGE, buffer, false, nextFunction);
+            MSP.send_message(MSPCodes.MSP_SET_MODE_RANGE, buffer, false, function (response) {
+                accepted = accepted && Boolean(response) && !response.unsupported;
+                nextFunction(accepted);
+            });
         }
     };
 

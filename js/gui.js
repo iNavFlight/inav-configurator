@@ -135,6 +135,29 @@ GUI_control.prototype.switchery = function() {
     });
 };
 
+// Tooltip of a help icon (.cf_tip) with the text of its title, on its right
+function helpTooltip($icon) {
+    return $icon.jBox('Tooltip', {
+        delayOpen: 100,
+        delayClose: 100,
+        position: {
+            x: 'right',
+            y: 'center'
+        },
+        outside: 'x'
+    });
+}
+
+// A help icon for the elements a tab makes itself, like the static ones of the tab's HTML. Its tooltip goes with it
+// when the tab draws the elements anew (jQuery UI triggers "remove"), also while it is open or about to open.
+GUI_control.prototype.helpIcon = function (messageID) {
+    const $icon = $('<div class="helpicon cf_tip"></div>').attr('title', i18n.getMessage(messageID));
+    const tooltip = helpTooltip($icon);
+    return $icon.data('helpIcon', true).on('remove', function () {
+        tooltip.close({ ignoreDelay: true });
+        tooltip.destroy();
+    });
+};
 
 GUI_control.prototype.content_ready = function (callback) {
     const content = $('#content').removeClass('loading');
@@ -156,15 +179,9 @@ GUI_control.prototype.content_ready = function (callback) {
     });
 
     $('.cf_tip').each(function() {
-        $(this).jBox('Tooltip', {
-            delayOpen: 100,
-            delayClose: 100,
-            position: {
-                x: 'right',
-                y: 'center'
-            },
-            outside: 'x'
-            });
+        if (!$(this).data('helpIcon')) {   // helpIcon() gave it its tooltip
+            helpTooltip($(this));
+        }
         });
     });
 

@@ -33,6 +33,11 @@ var ServoMixerRuleCollection = function () {
         return data;
     };
 
+    // Rules of the other mixer profile (read only)
+    self.getInactive = function () {
+        return inactiveData;
+    };
+
     self.drop = function (index) {
         data[index].setRate(0);
         self.cleanup();

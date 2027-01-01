@@ -17,7 +17,7 @@ import i18n from './../js/localization';
 import store from './../js/store';
 import dialog from './../js/dialog';
 import { resolveMspWrite } from './../js/mspWriteOutcome';
-import { positionsToCopy } from './../js/osdLayouts';
+import { positionsToCopy, packPosition, encodeLayoutItem, OSD_VISIBLE_FLAG } from './../js/osdLayouts';
 import { changedItemIds, visibleItemIds, saveLayoutItems } from './../js/osdBulkSave';
 
 var SYM = SYM || {};
@@ -663,7 +663,6 @@ OSD.DjiElements =  {
 };
 
 OSD.constants = {
-    VISIBLE: 0x2000,
     VIDEO_TYPES: [
         'AUTO',
         'PAL',
@@ -2640,7 +2639,7 @@ OSD.msp = {
                 display_item.x = bits & 0x3F;
 				display_item.y = (bits >> 6) & 0x3F;
                 display_item.position = (display_item.y) * FONT.constants.SIZES.LINE + (display_item.x);
-                display_item.isVisible = (bits & OSD.constants.VISIBLE) != 0;
+                display_item.isVisible = (bits & OSD_VISIBLE_FLAG) != 0;
                 return display_item;
             }
         },
@@ -2653,8 +2652,7 @@ OSD.msp = {
         },
         pack: {
             position: function (display_item) {
-                return (display_item.isVisible ? OSD.constants.VISIBLE : 0)
-                	| ((display_item.y & 0x3F) << 6) | (display_item.x & 0x3F);
+                return packPosition(display_item);
             }
         }
     },
@@ -2735,13 +2733,7 @@ OSD.msp = {
     },
 
     encodeLayoutItem: function(layout, item, pos) {
-        var result = [];
-
-        result.push8(layout);
-        result.push8(item.id);
-        result.push16(this.helpers.pack.position(pos));
-
-        return result;
+        return encodeLayoutItem(layout, item.id, this.helpers.pack.position(pos));
     },
 
     decodeLayoutCounts: function(resp) {

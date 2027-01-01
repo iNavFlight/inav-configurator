@@ -107,6 +107,7 @@ export default {
     osxNotarize,
     extraResource: [
       'resources/public/sitl',
+      'resources/radio_voices',
       'assets/linux/45-inav.rules'
     ],
     afterCopyExtraResources: [pruneSitlBinaries],
@@ -124,6 +125,11 @@ export default {
         build: [
           {
             entry: 'js/main/main.js',
+            config: 'vite.main.config.js',
+          },
+          {
+            // Child process of the Ethos simulator (js/main/ethosSim.js), started by the main process per run
+            entry: 'js/main/ethosSimChild.js',
             config: 'vite.main.config.js',
           },
           {
