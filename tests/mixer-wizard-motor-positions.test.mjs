@@ -28,7 +28,6 @@ const { mixer } = await import(modelUrl);
 // The table lives inside the tab's initialize(), so take its literal from the source.
 const mixerSource = readFileSync(join(repoRoot, 'tabs/mixer.js'), 'utf8');
 const literal = mixerSource.match(/const WIZARD_MOTOR_POSITIONS = (\{[\s\S]*?\});/);
-assert.ok(literal, 'WIZARD_MOTOR_POSITIONS not found in tabs/mixer.js');
 const WIZARD_MOTOR_POSITIONS = new Function(`return ${literal[1]};`)();
 
 for (const [image, positions] of Object.entries(WIZARD_MOTOR_POSITIONS)) {
