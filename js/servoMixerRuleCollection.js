@@ -1,6 +1,6 @@
 'use strict';
 
-import ServoMixRule from './servoMixRule.js';
+import ServoMixRule from './servoMixRule';
 
 var ServoMixerRuleCollection = function () {
 
@@ -18,7 +18,6 @@ var ServoMixerRuleCollection = function () {
         return maxServoCount;
     }
 
-    // null when the firmware does not report it
     self.setServoRulesCount = function (value) {
         maxServoRuleCount = value;
     };

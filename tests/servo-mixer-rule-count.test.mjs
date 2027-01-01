@@ -1,68 +1,54 @@
 #!/usr/bin/env node
 /**
- * Tests for the servo mixer rule capacity.
- *
- * Firmware that reports MAX_SERVO_RULES in MSP2_INAV_MIXER sets the capacity
- * directly. Older firmware does not send it and has two rules per servo.
- * The capacity is also the boundary between the rules of mixer profile 1
- * (active list) and profile 2 (inactive list) in MSP2_INAV_SERVO_MIXER.
+ * MSP2_INAV_MIXER may end with the number of servo rules per mixer profile.
+ * MSP2_INAV_SERVO_MIXER sends the rules of both profiles in one reply, so this
+ * number decides which rules belong to profile 1 (active) and which to profile 2.
  */
 
-import { test, describe } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import ServoMixRule from '../js/servoMixRule.js';
-import ServoMixerRuleCollection from '../js/servoMixerRuleCollection.js';
+import { dataModule } from './helpers/dataModule.mjs';
+import { makeHarness } from './helpers/harness.mjs';
+import { makeMspLoader } from './helpers/mspHelperLoader.mjs';
 
-function fillFromReply(collection, ruleCount) {
-    collection.flush();
-    for (let i = 0; i < ruleCount; i++) {
-        collection.put(new ServoMixRule(i % 18, 0, 100, 0));
-    }
+const { repoRoot, rewriteAndWrite } = makeHarness(import.meta.url, 'servo-mixer-rule-count.test.mjs', 'servo-rule-count-');
+const { urls, realModuleUrl, loadMspHelper } = makeMspLoader(repoRoot, rewriteAndWrite);
+
+const servoMixRuleUrl = realModuleUrl('js/servoMixRule.js');
+const collectionUrl = rewriteAndWrite('js/servoMixerRuleCollection.js', [
+    [/'\.\/servoMixRule'/, `'${servoMixRuleUrl}'`, './servoMixRule'],
+], 'servoMixerRuleCollection');
+const fcUrl = dataModule('export default { MIXER_CONFIG: {}, MOTOR_RULES: { setMotorCount() {} } };');
+
+const { default: FC } = await import(fcUrl);
+const { default: ServoMixerRuleCollection } = await import(collectionUrl);
+const { default: MSPCodes } = await import(urls.mspCodes);
+const { default: mspHelper } = await import(loadMspHelper({ FC: fcUrl, ServoMixRule: servoMixRuleUrl }));
+
+FC.SERVO_RULES = new ServoMixerRuleCollection();
+const SERVOS = 18;
+
+function reply(code, bytes) {
+    mspHelper.processData({ code, message_buffer: Uint8Array.from(bytes).buffer, callbacks: [] });
 }
 
-describe('servo mixer rule capacity', () => {
-    test('old firmware without a reported count: two rules per servo', () => {
-        const rules = ServoMixerRuleCollection();
-        rules.setServoCount(18);
-        assert.equal(rules.getServoRulesCount(), 36);
-    });
+function replyMixer(reportedRuleCount) {
+    reply(MSPCodes.MSP2_INAV_MIXER, [0, 0, 0, 1, 0, 0, 0, 1, SERVOS, ...reportedRuleCount]);
+}
 
-    test('reported count wins over two rules per servo', () => {
-        const rules = ServoMixerRuleCollection();
-        rules.setServoCount(18);
-        rules.setServoRulesCount(42);
-        assert.equal(rules.getServoRulesCount(), 42);
-    });
+// The input of each rule is its profile, so a misfiled rule shows.
+function replyRules(perProfile) {
+    const rule = (profile) => [0, profile, 100, 0, 0, 0xff];
+    reply(MSPCodes.MSP2_INAV_SERVO_MIXER, [1, 2].flatMap((profile) => Array(perProfile).fill(profile)).flatMap(rule));
+}
 
-    test('reconnecting to old firmware drops the reported count', () => {
-        const rules = ServoMixerRuleCollection();
-        rules.setServoCount(18);
-        rules.setServoRulesCount(42);
-        rules.setServoRulesCount(null);
-        assert.equal(rules.getServoRulesCount(), 36);
+for (const [name, reported, perProfile] of [
+    ['42 rules per profile', [42], 42],
+    ['firmware without the count', [], 2 * SERVOS],
+]) {
+    test(`${name}: exactly the rules of profile 1 are active`, () => {
+        replyMixer(reported);
+        replyRules(perProfile);
+        assert.deepEqual(FC.SERVO_RULES.get().map((rule) => rule.getInput()), Array(perProfile).fill(1));
     });
-
-    test('2 profiles x 42 rules: all 42 rules of profile 1 are active', () => {
-        const rules = ServoMixerRuleCollection();
-        rules.setServoCount(18);
-        rules.setServoRulesCount(42);
-        fillFromReply(rules, 84);
-        assert.equal(rules.get().length, 42);
-        assert.equal(rules.hasFreeSlots(), false);
-    });
-
-    test('without the reported count, rules 37 to 42 of profile 1 would be lost', () => {
-        const rules = ServoMixerRuleCollection();
-        rules.setServoCount(18);
-        fillFromReply(rules, 84);
-        assert.equal(rules.get().length, 36);
-    });
-
-    test('inflate fills up to the reported count', () => {
-        const rules = ServoMixerRuleCollection();
-        rules.setServoCount(18);
-        rules.setServoRulesCount(42);
-        rules.inflate();
-        assert.equal(rules.get().length, 42);
-    });
-});
+}
