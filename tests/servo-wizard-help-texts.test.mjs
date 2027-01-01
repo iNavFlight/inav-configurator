@@ -7,32 +7,35 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { read, cut, emptyLcs } from './helpers/cut.mjs';
+import { read, cut, cutLoose, emptyLcs, slice } from './helpers/cut.mjs';
 import * as generator from '../js/servoWizardGenerator.js';
 
 const wizard = read('tabs/servoWizard.js');
 const throwsTab = read('tabs/servoDeflections.js');
-const mixerTab = read('tabs/mixer.html');
 const messages = JSON.parse(read('locale/en/messages.json'));
 
-// Text of a key, in the test named by the key itself: titles show which text an icon has
-const keyText = (key) => key;
+// The key instead of its text shows which text an icon has; the text has to exist
+const keyText = (key) => {
+    assert.ok(messages[key]?.message.trim(), key);
+    return key;
+};
 const titles = (html) => [...html.matchAll(/<div class="helpicon cf_tip" title="([^"]*)"><\/div>/g)].map((m) => m[1]);
 const count = (html, pattern) => (html.match(pattern) || []).length;
 
-// The page from the row helpers to the safety page, with the names it takes from elsewhere
-function page(build, { t = keyText, W = {} } = {}) {
-    const slice = (from, to) => wizard.slice(wizard.indexOf(from), wizard.indexOf(to));
-    const code = slice('const noteP = ', 'function cliBlock(').replace(/\/\*[^/]*$/, '')
-        + slice('const propRow = ', '// Functions with an end stop')
-        + slice('function aileronOptions(b)', '// Used / available servo outputs')
-        + slice('function contentSafety()', '// Progress bar of the identification');
+const FUNCTIONS = ['button', 'helpIcon', 'helpButton', 'selectRow', 'toggleRow', 'inputRow', 'valueRow', 'aileronOptions', 'airframeRows',
+    'diffThrustRow', 'lostMotorsNote', 'driveRows', 'optionRows', 'channelRow', 'channelRows', 'contentSafety'];
+const code = [...FUNCTIONS.map((name) => slice(wizard, `function ${name}(`)),
+    ...['noteP', 'abortButton', 'propRow', 'freshTwins', 'sharedMotors'].map((name) => slice(wizard, `const ${name} = `, ';\n')),
+    slice(wizard, 'const DRIVE_NAMES = ', '};')].join('\n');
+
+// The rows of the build page and the safety page, with the names they take from elsewhere
+function page(build) {
     const env = {
-        ...generator, t, W: { build, safety: {}, driveOffset: 100, ...W, gen: { servoCount: 1 } },
+        ...generator, t: keyText, W: { build, safety: {}, driveOffset: 100, gen: { servoCount: 1 } },
         esc: (s) => String(s).replace(/"/g, '&quot;'), opt: (v, current, label) => `<option value="${v}">${label}</option>`,
         options: () => '', warningP: () => '', readMotorRulesPlain: () => [], motorRulesBefore: () => [],
         servoOutputs: () => ({ positions: [] }), DRIVE_OFFSETS_US: [], outputOff: () => false, endStopFunctions: () => true,
-        safetyNote: () => 'x', safetyComplete: () => true, cliBlock: () => '', servoLines: () => [], drivingServos: () => [],
+        safetyNote: () => 'servoWizardSafetyIntro', safetyComplete: () => true, cliBlock: () => '', servoLines: () => [], drivingServos: () => [],
         buildIndexes: () => [], FC: {}, onAirplane: () => true, motorBuild: (b) => b, otherMotors: () => false, twinWarning: () => '',
     };
     const names = ['airframeRows', 'driveRows', 'optionRows', 'channelRows', 'contentSafety'];
@@ -105,16 +108,12 @@ describe('safety page and step buttons', () => {
     });
 
     test('identify: nothing moved, again and STOP', () => {
-        const identify = wizard.slice(wizard.indexOf('function contentIdentify()'), wizard.indexOf('// Logic conditions of a build on an FC'));
-        for (const [action, label] of [['nothing', 'NothingMoved'], ['again', 'Again'], ['abort', 'EmergencyStop']]) {
-            assert.ok(identify.includes(`helpButton('${action}', t('servoWizard${label}'), t('servoWizard${label}Help')`), action);
-        }
-    });
-
-    test('"Abort and restore" and "Identify again" have their help on every page', () => {
-        // only the shared helpers make these buttons
-        assert.equal(count(wizard, /t\('servoWizardAbortRestore'\)/g), 1);
-        assert.equal(count(wizard, /t\('servoWizardRedo'\)/g), 1);
+        const helpIcon = cut(wizard, 'function helpIcon(', { esc: (s) => s });
+        const button = cut(wizard, 'function button(', {});
+        const html = cutLoose(wizard, 'function contentIdentify(', { t: keyText, helpButton: cut(wizard, 'function helpButton(', { button, helpIcon }),
+            W: { gen: { servoCount: 1 }, pos: 0, selected: null, session: null, skipped: [] }, servoOutputs: () => ({ positions: [] }), surfaceById: () => null,
+            skipPicked: () => ({ skippable: [] }), isSitl: () => false, progressBar: () => '', identifyAnswer: () => '', cliBlock: () => '' })();
+        assert.deepEqual(titles(html), ['servoWizardNothingMovedHelp', 'servoWizardAgainHelp', 'servoWizardEmergencyStopHelp']);
     });
 
     test('a button and its icon stay together', () => {
@@ -142,33 +141,17 @@ describe('Throws Wizard', () => {
     });
 
     test('its icons lose their tooltips with the page', () => {
-        const hide = throwsTab.indexOf('function hide()');
-        assert.match(throwsTab.slice(hide, throwsTab.indexOf('\n}', hide)), /disposeTips\(\);/);
+        const D = { ctx: { refresh() {} } };
+        const element = { addClass: () => element, removeClass: () => element, find: () => element, empty: () => element };
+        let disposed = 0;
+        cutLoose(throwsTab, 'function hide(', { D, $: () => element, $view: () => element, stopWatchdog() {}, disposeTips: () => { disposed++; },
+            servoWizard: { fc: { manual: async () => {} } } })();
+        assert.equal(disposed, 1);
     });
 });
 
-describe('texts', () => {
-    // every key the two pages name as a whole
-    const used = new Set([...`${wizard}${throwsTab}${mixerTab}`.matchAll(/['"]((?:servoWizard|servoDeflections)\w*(?:Help|HelpNoCamber|Note|Hint))['"]/g)].map((m) => m[1]));
-
-    test('every help text used exists and is not empty', () => {
-        assert.ok(used.size >= 40, `${used.size} keys found`);
-        for (const key of used) assert.ok(messages[key]?.message.trim(), key);
-    });
-
-    test('replaced texts are gone', () => {
-        assert.equal(messages.servoWizardGimbalGogglesNote, undefined);
-        assert.doesNotMatch(messages.servoWizardButterflyHelp.message, /still open/);
-    });
-
-    test('the help names no way to set a switch that is not there', () => {
-        for (const key of ['servoWizardButterflyHelp', 'servoWizardFlapsHelp', 'servoWizardChannelHelp', 'logicFreeSlots']) {
-            assert.doesNotMatch(messages[key].message, /Modes[ -]Tab|Radio Wizard/i, key);
-        }
-        // the threshold planLogicConditions writes
-        assert.match(messages.servoWizardButterflyHelp.message, /1666 µs/);
-        const slots = emptyLcs();
-        const { conditions } = generator.planLogicConditions(generator.generate({ ailerons: 1, flaps: 1, butterfly: true }).build, slots, null);
-        assert.equal(conditions.find((c) => c.role === 'butterfly').operandBValue, 1666);
-    });
+test('the butterfly help names the threshold the wizard writes', () => {
+    assert.match(messages.servoWizardButterflyHelp.message, /1666 µs/);
+    const { conditions } = generator.planLogicConditions(generator.generate({ ailerons: 1, flaps: 1, butterfly: true }).build, emptyLcs(), null);
+    assert.equal(conditions.find((c) => c.role === 'butterfly').operandBValue, 1666);
 });

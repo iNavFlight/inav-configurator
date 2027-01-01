@@ -2,15 +2,11 @@
 
 /*
  * Servo wizard session: drives one servo at a time without any firmware
- * change and restores the previous state afterwards.
+ * change and restores the state from before it afterwards.
  *
- * Method (measured in SITL, INAV maintenance-10.x):
- *   - MSP2_INAV_SET_SERVO_CONFIG writes RAM only and recomputes the scaling
- *     (fc_msp.c:431-438). Nothing reaches the EEPROM unless saved.
- *   - With rate 0 every servo sits exactly at its middle, sticks have no
- *     effect (servos.c:851-874). Shifting middle on one servo drives only
- *     that servo; the firmware clamps to min/max (servos.c:874).
- *   - A power cycle of the FC brings back the saved state.
+ * MSP2_INAV_SET_SERVO_CONFIG writes RAM only (fc_msp.c:431-438). With rate 0 a servo sits
+ * at its middle whatever the sticks do (servos.c:851-874), so shifting middle drives only
+ * that servo. A power cycle of the FC brings back the saved state.
  *
  * The session talks to the FC through an injected adapter, so it can be
  * tested without hardware. Every call rejects if the FC did not answer:
@@ -19,7 +15,7 @@
  *   io.isArmed()                  -> Promise<boolean>
  */
 
-import { SW_INPUT, ruleActive, inputValue, isPlaceholder, sameLogicCondition as sameLogicConditionFields, sameMotorRule } from './servoWizardGenerator.js';
+import { FIRST_SERVO, SW_INPUT, ruleActive, inputValue, isPlaceholder, sameLogicCondition as sameLogicConditionFields, sameMotorRule } from './servoWizardGenerator.js';
 
 // The firmware cuts (value + 2) * 1000 to whole numbers: it may answer one less than it was sent
 // (sameMotorRule; fc_msp.c:448-454)
@@ -46,10 +42,9 @@ function oscillateTarget(cfg, t, offset = DRIVE_OFFSET_US) {
 }
 
 // Mixer inputs that carry throttle, src/main/flight/servos.h:30, :34
-const THROTTLE_INPUTS = [3, 7];
+const THROTTLE_INPUTS = new Set([3, 7]);
 const PLATFORM_AIRPLANE = 1;   // src/main/flight/mixer.h:39
 
-// One servo config (min, max, middle, rate), and a list of them
 const sameServoConfig = (a, b) => !!a && !!b && ['min', 'max', 'middle', 'rate'].every((k) => a[k] === b[k]);
 const sameConfig = (a, b) => a.length === b.length && a.every((x, i) => sameServoConfig(x, b[i]));
 
@@ -68,7 +63,7 @@ function usedRules(rules) {
 async function readArmed(io) {
     try {
         return await io.isArmed();
-    } catch (e) {
+    } catch {
         return null;
     }
 }
@@ -79,15 +74,14 @@ async function readArmed(io) {
  * from servo 1, so servo 1 and 2 at rate 0 is that state, whatever the servo
  * count of the interrupted run was. A single servo at rate 0 is a valid setup.
  */
-function isLeftover(config, firstServo = 1) {
-    return config.length > firstServo + 1 && config[firstServo].rate === 0 && config[firstServo + 1].rate === 0;
+function isLeftover(config) {
+    return config[1]?.rate === 0 && config[2]?.rate === 0;
 }
 
 /*
- * Where to drive a servo for identification, and in which direction that is.
- * The wizard measures the direction a surface moves for an output above middle.
- * Up by offset if there is room (or at least as much as below), else
- * down, and the clicked direction is inverted (sign -1). Never beyond min or max.
+ * Where to drive a servo for identification. The wizard measures the direction a surface moves
+ * for an output above middle: up by offset if there is room (or at least as much as below),
+ * else down, and the clicked direction is inverted (sign -1). Never beyond min or max.
  */
 function driveTarget(cfg, offset = DRIVE_OFFSET_US) {
     const rest = Math.max(cfg.min, Math.min(cfg.middle, cfg.max)); // servos.c:874
@@ -100,18 +94,18 @@ function driveTarget(cfg, offset = DRIVE_OFFSET_US) {
 }
 
 class ServoWizardSession {
+    snapshot = null;
+    driven = null;
+    drivenSign = 0;
+    active = false;
+    restored = false;
+    // while searching: { loop: Promise } of the swing (oscillate)
+    osc = null;
+
     constructor(io, opts = {}) {
         this.io = io;
-        this.firstServo = opts.firstServo ?? 1;
-        // Only the servos of the build are ever touched; undefined = up to the last servo
-        this.count = opts.count;
-        this.snapshot = null;
-        this.driven = null;
-        this.drivenSign = 0;
-        this.active = false;
-        this.restored = false;
-        // while searching: { index, loop: Promise } of the oscillating servo (oscillate)
-        this.osc = null;
+        // Only the servos of the build are ever touched; without a count up to the last servo
+        this.count = opts.count ?? Infinity;
         // us off middle for oscillate and drive (safety page choice)
         this.offset = DRIVE_OFFSETS_US.includes(opts.offset) ? opts.offset : DRIVE_OFFSET_US;
         this.sleep = opts.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -129,10 +123,7 @@ class ServoWizardSession {
 
     // Servo numbers of the build
     indexes() {
-        const end = this.count === undefined ? this.snapshot.length : Math.min(this.snapshot.length, this.firstServo + this.count);
-        const out = [];
-        for (let i = this.firstServo; i < end; i++) out.push(i);
-        return out;
+        return [...this.snapshot.keys()].slice(FIRST_SERVO, FIRST_SERVO + this.count);
     }
 
     // Read and keep the current servo config, then set the rate of the build's servos to 0.
@@ -147,7 +138,7 @@ class ServoWizardSession {
         const current = (await this.io.readServoConfig()).map((c) => ({ ...c }));
         // Taking the driving state as the snapshot would make "restore" keep the servos
         // without stick control, and a shifted middle.
-        if (isLeftover(current, this.firstServo)) throw new Error('LEFTOVER');
+        if (isLeftover(current)) throw new Error('LEFTOVER');
         this.snapshot = current;
         this.restored = false;
         this.active = true;
@@ -176,6 +167,13 @@ class ServoWizardSession {
         if (osc) await osc.loop;
     }
 
+    // Driven servo back to middle, unless it is the next one to drive
+    async rest(next = null) {
+        if (this.driven === null || this.driven === next) return;
+        await this.write(this.driven, { ...this.snapshot[this.driven], rate: 0 });
+        this.driven = null;
+    }
+
     /*
      * Servo at `position` swings to both sides of its middle (searching the surface; the
      * direction does not matter yet). Returns after the first write; the swing goes on in the
@@ -186,14 +184,12 @@ class ServoWizardSession {
         this.assertActive();
         const index = this.indexFor(position);
         await this.stopOscillation();
-        if (this.driven !== null && this.driven !== index) {
-            await this.write(this.driven, { ...this.snapshot[this.driven], rate: 0 });
-        }
+        await this.rest(index);
         this.driven = index;
         this.drivenSign = 0;
         const cfg = this.snapshot[index];
         const start = this.now();
-        const osc = { index };
+        const osc = {};
         const step = () => this.write(index, { ...cfg, middle: oscillateTarget(cfg, this.now() - start, this.offset), rate: 0 });
         await step();
         // set before the loop starts: it runs while this.osc is this swing
@@ -204,33 +200,27 @@ class ServoWizardSession {
                 if (this.osc !== osc || !this.active) break;
                 try {
                     await step();
-                } catch (e) {
+                } catch {
                     if (this.osc === osc) this.osc = null;
                     break;
                 }
             }
         })();
-        return { index };
     }
 
     indexFor(position) {
-        const index = this.firstServo + position;
-        if (position < 0 || index >= this.snapshot.length || (this.count !== undefined && position >= this.count)) {
-            throw new Error('RANGE');
-        }
+        const index = this.indexes()[position];
+        if (index === undefined) throw new Error('RANGE');
         return index;
     }
 
-    // Servo at `position` (0 = firstServo) off its middle (driveTarget) and held there, the one
+    // Servo at `position` (0 = first servo) off its middle (driveTarget) and held there, the one
     // before back to middle. After oscillate(): the surface stops in one clear direction.
     async drive(position) {
         this.assertActive();
         const index = this.indexFor(position);
         await this.stopOscillation();
-        if (this.driven !== null && this.driven !== index) {
-            await this.write(this.driven, { ...this.snapshot[this.driven], rate: 0 });
-            this.driven = null;
-        }
+        await this.rest(index);
         const cfg = this.snapshot[index];
         const target = driveTarget(cfg, this.offset);
         await this.write(index, { ...cfg, middle: target.us, rate: 0 });
@@ -249,10 +239,7 @@ class ServoWizardSession {
     async center() {
         this.assertActive();
         await this.stopOscillation();
-        if (this.driven !== null) {
-            await this.write(this.driven, { ...this.snapshot[this.driven], rate: 0 });
-            this.driven = null;
-        }
+        await this.rest();
     }
 
     // Write the saved config back and read it again; true if identical.
@@ -271,7 +258,7 @@ class ServoWizardSession {
     }
 
     // Called by the UI on a timer: aborts and restores as soon as the FC is armed,
-    // or when the arming status cannot be read (a stale status must not count as disarmed).
+    // or when the arming status cannot be read (readArmed).
     async watchdog() {
         if (!this.active) return 'idle';
         const armed = await readArmed(this.io);
@@ -315,17 +302,17 @@ function poseTargets(mixer, inputs, offset = DRIVE_OFFSET_US, scaled = []) {
  * or its status cannot be read (frozen surfaces with a running motor).
  * opts: { offset: distance of the safety page, scaled: servo indexes for poseTargets, sleep }
  */
-const POSE_NEUTRAL_MS = 400; // every pose starts from neutral this long
+const POSE_NEUTRAL_MS = 400;
 
 class ControlPose {
+    posed = false;
+
     constructor(io, servos, opts = {}) {
         this.io = io;
         this.servos = servos.map((s) => ({ ...s }));
         this.offset = DRIVE_OFFSETS_US.includes(opts.offset) ? opts.offset : DRIVE_OFFSET_US;
         this.scaled = opts.scaled || [];
         this.sleep = opts.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
-        this.posed = false;
-        this.targets = null;
     }
 
     async hold(targets) {
@@ -340,7 +327,6 @@ class ControlPose {
         if (await this.io.isArmed()) throw new Error('ARMED');
         const targets = poseTargets({ rules: mixer.rules, servos: this.servos }, inputs, this.offset, this.scaled);
         this.posed = true;
-        this.targets = null;
         const neutral = poseTargets({ rules: [], servos: this.servos }, {});
         await this.hold(neutral);
         await this.sleep(POSE_NEUTRAL_MS);
@@ -348,10 +334,8 @@ class ControlPose {
             await this.release();
             throw new Error('ARMED');
         }
-        this.targets = targets;
         // servos that stay at neutral already stand there
         await this.hold(targets.filter((x, k) => x.us !== neutral[k].us));
-        return targets;
     }
 
     // Final config back: the sticks of a radio move the surfaces again. Posed until every
@@ -363,7 +347,6 @@ class ControlPose {
             await this.io.writeServoConfig(s.index, { ...s });
         }
         this.posed = false;
-        this.targets = null;
         return true;
     }
 
@@ -410,8 +393,8 @@ function holdRecoveryPlan({ record, modeRanges = [], servoConfig = [] }) {
     if (!record) return plan;
     const m = Number.isInteger(record.slot) ? modeRanges[record.slot] : null;
     const b = record.slotBefore;
-    if (m && Array.isArray(b) && m.id === RECOVERY_MANUAL_ID && m.auxChannelIndex === 0
-        && m.range && m.range.start === RECOVERY_RANGE_US[0] && m.range.end === RECOVERY_RANGE_US[1]) {
+    if (Array.isArray(b) && m?.id === RECOVERY_MANUAL_ID && m.auxChannelIndex === 0
+        && m.range?.start === RECOVERY_RANGE_US[0] && m.range.end === RECOVERY_RANGE_US[1]) {
         plan.slotWrite = [record.slot, b[2] < b[3] ? b[0] : 0, b[1], b[2], b[3]];
     }
     Object.entries(record.servos || {}).forEach(([i, orig]) => {
@@ -426,16 +409,8 @@ function holdRecoveryPlan({ record, modeRanges = [], servoConfig = [] }) {
  * ends at the first rule with rate 0. Returns { lo, hi } or null without rules.
  */
 function servoRange(lists) {
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const rules of lists) {
-        for (const r of rules || []) {
-            if (!r.rate) break; // servos.c:170
-            lo = Math.min(lo, r.target);
-            hi = Math.max(hi, r.target);
-        }
-    }
-    return lo === Infinity ? null : { lo, hi };
+    const targets = lists.flatMap(usedRules).map((r) => r.target);
+    return targets.length ? { lo: Math.min(...targets), hi: Math.max(...targets) } : null;
 }
 
 /*
@@ -444,15 +419,14 @@ function servoRange(lists) {
  * servo number in the saved mixer rules of all mixer profiles (servos.c:161-183,
  * :213-216). The outputs during identification must be the ones the final mixer
  * gets after its reboot, else a servo number ends up on another pad. The final
- * mixer uses firstServo..firstServo+count-1 in this profile and leaves the other
- * profile as it is.
+ * mixer uses servo 1..count in this profile and leaves the other profile as it is.
  * rules:      [{ target, input, rate }] of the current profile, as saved on the FC
  * otherRules: rules of the other mixer profile
  */
-function needsProvisionalMixer(rules, count, otherRules = [], firstServo = 1) {
+function needsProvisionalMixer(rules, count, otherRules = []) {
     const now = servoRange([rules, otherRules]);
-    const after = servoRange([[{ target: firstServo, rate: 1 }, { target: firstServo + count - 1, rate: 1 }], otherRules]);
-    return !now || now.lo !== after.lo || now.hi !== after.hi;
+    const after = servoRange([[{ target: FIRST_SERVO, rate: 1 }, { target: FIRST_SERVO + count - 1, rate: 1 }], otherRules]);
+    return now?.lo !== after.lo || now.hi !== after.hi;
 }
 
 /*
@@ -477,8 +451,6 @@ function provisionalNeeded({ rules, count, otherRules = [], flapsNow, flapsAfter
  *                      with rate 0 or the provisional mixer that output would sit at middle,
  *                      about half throttle, instead of minimum (servos.c:801-804)
  *   LEFTOVER           the driving state of an interrupted run, it must not become the backup
- */
-/*
  * pwmOutput: feature PWM_OUTPUT_ENABLE (undefined = not known). Without it the firmware drives
  * the servo pins low as GPIO (pwm_output.c:220-227): nothing would move while identifying.
  * sitl: the SITL has no servo pins, the feature does not matter there.
@@ -494,7 +466,7 @@ function preflight({ platformType, rules, otherRules, servoConfig, pwmOutput, si
         problems.push({ code: 'PWM_OUTPUT_DISABLED', severity: 'error' });
     }
     const throttle = [...(rules || []), ...(otherRules || [])]
-        .filter((r) => r.rate && THROTTLE_INPUTS.includes(r.input))
+        .filter((r) => r.rate && THROTTLE_INPUTS.has(r.input))
         .map((r) => r.target);
     if (throttle.length) {
         problems.push({ code: 'THROTTLE_ON_SERVO', severity: 'error', servos: [...new Set(throttle)].sort((a, b) => a - b) });
@@ -533,13 +505,10 @@ function resumePlan({ run, fcKey, rules, servoConfig }) {
     if (!run || run.fc !== fcKey) {
         return { page: null, restoreServoConfig: false, restoreLogicConditions: [], motorSlots: 0, warnProvisional: isProvisionalMixer(rules) };
     }
-    const baseline = run.backup && run.backup.servoConfig;
+    const baseline = run.backup?.servoConfig;
     const restoreServoConfig = !!baseline && !sameConfig(servoConfig, baseline);
     const page = run.phase === 'safety' && isProvisionalMixer(rules) && !restoreServoConfig ? 'safety' : 'interrupted';
-    const restoreLogicConditions = Array.isArray(run.lcTouched) ? run.lcTouched.slice() : [];
-    // Runs stored before the wizard wrote motor rules have no motorSlots: nothing to restore there
-    const motorSlots = Number.isInteger(run.motorSlots) && run.motorSlots > 0 ? run.motorSlots : 0;
-    return { page, restoreServoConfig, restoreLogicConditions, motorSlots, warnProvisional: false };
+    return { page, restoreServoConfig, restoreLogicConditions: run.lcTouched.slice(), motorSlots: run.motorSlots, warnProvisional: false };
 }
 
 function sameRule(a, b) {
@@ -552,8 +521,8 @@ function sameRule(a, b) {
  * Apply. Not among them: rules written again as they are, rules of the last run, the wizard's
  * placeholders, and `told` (keepCompensation's, the page has notes of its own for them).
  *   before: the FC's rules before the run, after: the final mixer
- *   last:   stored result of the last run { rules: [[target, input, rate]], lc: [{ index }] } or
- *           null. A rule is one of these by servo and input, as in wizardPreview: weights are
+ *   last:   stored result of the last run { rules: [[target, input, rate]], lc: [{ index }] }, or
+ *           none. A rule is one of these by servo and input, as in wizardPreview: weights are
  *           tuned on the Mixer tab. Several on one servo and input (camber): the same weight
  *           first, and none with a condition that is not the wizard's. A rule with the wizard's
  *           condition comes before one without.
@@ -565,14 +534,14 @@ function lostServoRules(before, after, last, told = []) {
         if (i >= 0) list.splice(i, 1);
         return i >= 0;
     };
-    const slots = last?.lc && new Set(last.lc.map((c) => c.index));
+    const slots = new Set(last?.lc.map((c) => c.index));
     const lastRules = [...(last?.rules || [])];
     const written = [...after];
     const all = usedRules(before);
-    const wizardFirst = [...all.filter((r) => slots?.has(r.condition)), ...all.filter((r) => !slots?.has(r.condition))];
+    const wizardFirst = [...all.filter((r) => slots.has(r.condition)), ...all.filter((r) => !slots.has(r.condition))];
     const replaced = new Set();
     for (const sameRate of [true, false]) {
-        wizardFirst.filter((r) => !replaced.has(r) && (!slots || (r.condition ?? -1) === -1 || slots.has(r.condition))).forEach((r) => {
+        wizardFirst.filter((r) => !replaced.has(r) && ((r.condition ?? -1) === -1 || slots.has(r.condition))).forEach((r) => {
             if (take(lastRules, ([target, input, rate]) => target === r.target && input === r.input && (!sameRate || rate === r.rate))) replaced.add(r);
         });
     }
@@ -589,8 +558,7 @@ function sameLogicCondition(a, b) {
  * Compare what was read back from the FC after a restore with the backup.
  * readBack: { mixer, servoRules (used rules), servoConfig, logicConditions, motorRules (used rules) }
  * lcTouched: logic condition slots the wizard wrote; others are not compared.
- * motorsTouched: the wizard wrote motor rules; then they are compared too
- * (backups taken before the wizard wrote motor rules hold none and are never compared).
+ * motorsTouched: the wizard wrote motor rules; then they are compared too.
  * Returns the names of the parts that differ, [] if the restore is complete.
  */
 function restoreMismatches(backup, readBack, lcTouched = [], motorsTouched = false) {
@@ -605,9 +573,9 @@ function restoreMismatches(backup, readBack, lcTouched = [], motorsTouched = fal
     if (!sameConfig(readBack.servoConfig, backup.servoConfig)) out.push('servoConfig');
     if (!lcTouched.every((i) => sameLogicCondition(readBack.logicConditions[i], backup.logicConditions[i]))) out.push('logicConditions');
     if (motorsTouched) {
-        const wantM = backup.motorRules || [];
-        const gotM = readBack.motorRules || [];
-        if (!Array.isArray(backup.motorRules) || wantM.length !== gotM.length || !wantM.every((x, i) => sameMotorRule(x, gotM[i], MOTOR_ROUNDING))) {
+        const wantM = backup.motorRules;
+        const gotM = readBack.motorRules;
+        if (wantM.length !== gotM.length || !wantM.every((x, i) => sameMotorRule(x, gotM[i], MOTOR_ROUNDING))) {
             out.push('motorRules');
         }
     }
@@ -634,13 +602,10 @@ function motorRulePayload(r) {
  * backupRules: used motor rules of the backup; slots: number of slots the wizard wrote.
  */
 function motorRestoreWrites(backupRules, slots) {
-    const n = Math.max((backupRules || []).length, slots || 0);
-    const out = [];
-    for (let i = 0; i < n; i++) {
-        const r = (backupRules || [])[i];
-        out.push({ index: i, throttle: r ? r.throttle : 0, roll: r ? r.roll : 0, pitch: r ? r.pitch : 0, yaw: r ? r.yaw : 0 });
-    }
-    return out;
+    return Array.from({ length: Math.max(backupRules.length, slots) }, (_, index) => {
+        const { throttle = 0, roll = 0, pitch = 0, yaw = 0 } = backupRules[index] ?? {};
+        return { index, throttle, roll, pitch, yaw };
+    });
 }
 
 /*
@@ -715,22 +680,17 @@ function safetyNote(provisionalSaved) {
  */
 function makeBackup(fc) {
     return {
-        version: 2, // 1: before a mixer with an unused motor slot before a used one was refused (hasMotorSlots)
         date: new Date().toISOString(),
         mixer: { ...fc.mixer },
         servoRules: fc.servoRules.map((r) => ({ ...r })),
         servoConfig: fc.servoConfig.map((c) => ({ ...c })),
         logicConditions: (fc.logicConditions || []).map((c) => ({ ...c })),
-        // used motor rules of the current mixer profile (the wizard may change the motor count)
+        // used motor rules of the current mixer profile
         motorRules: (fc.motorRules || []).map((r) => ({ ...r })),
         // every servo and motor slot of the other mixer profile, never written, only compared (profileMismatches)
-        ...(fc.other ? { other: structuredClone(fc.other) } : {}),
+        other: structuredClone(fc.other),
     };
 }
-
-// Whether the backup's motor rules are known to be the slots 0, 1, 2 ... of the mixer. An older one
-// can be from a mixer with a gap, which the rules read from the FC do not show (motorSlotGap).
-const hasMotorSlots = (backup) => backup.version >= 2;
 
 /*
  * Has the FC booted since the provisional mixer was saved? The servo outputs only
@@ -744,12 +704,10 @@ const hasMotorSlots = (backup) => backup.version >= 2;
  */
 const BOOT_TOLERANCE_S = 3; // whole seconds on the FC plus MSP round trips
 
-function bootedSince(saved, now, toleranceS = BOOT_TOLERANCE_S) {
-    const ok = (v) => typeof v === 'number' && Number.isFinite(v);
-    if (!saved || !now || !ok(saved.uptime) || !ok(saved.at) || !ok(now.uptime) || !ok(now.at)) return false;
+function bootedSince(saved, now) {
+    if (![saved?.uptime, saved?.at, now?.uptime, now?.at].every(Number.isFinite)) return false;
     const passed = (now.at - saved.at) / 1000;
-    if (passed < 0) return false;
-    return now.uptime + toleranceS < saved.uptime + passed;
+    return passed >= 0 && now.uptime + BOOT_TOLERANCE_S < saved.uptime + passed;
 }
 
 /*
@@ -776,29 +734,27 @@ function freesMotorOutputs(before, after) {
 }
 
 /*
- * MSP2_COMMON_MOTOR_MIXER as answered: { own, other }, every motor slot of the mixer profile (the
- * first `count`) and of the other one, unused ones too (throttle 0). FC.MOTOR_RULES drops those, so
- * a rule behind an unused slot moves up there. null if the answer cannot be read.
+ * The answer to a mixer read, slots of `size` bytes: { own, other }, every slot of the active mixer
+ * profile (the first `count`) and of the other one (fc_msp.c:652-660: active first, then
+ * nextMixerProfileIndex, not profile 1 and 2). null if the answer cannot be read.
  */
-function motorMixerSlots(data, count) {
-    if (!data || !data.byteLength || data.byteLength % 8 !== 0) return { own: null, other: null };
-    const value = (at) => (data.getUint16(at, true) - 2000) / 1000;
-    const slots = Array.from({ length: data.byteLength / 8 }, (_, i) => (
-        { throttle: value(i * 8), roll: value(i * 8 + 2), pitch: value(i * 8 + 4), yaw: value(i * 8 + 6) }));
+function mixerSlots(data, size, count, slotAt) {
+    if (!data?.byteLength || data.byteLength % size !== 0) return { own: null, other: null };
+    const slots = Array.from({ length: data.byteLength / size }, (_, i) => slotAt(i * size));
     return { own: slots.slice(0, count), other: slots.slice(count) };
 }
 
-/*
- * MSP2_INAV_SERVO_MIXER as answered: { own, other }, every servo rule slot of the active mixer profile
- * (the first `count`) and of the other one (fc_msp.c:652-660: active first, then nextMixerProfileIndex,
- * not profile 1 and 2). null if the answer cannot be read.
- */
+// MSP2_COMMON_MOTOR_MIXER, unused slots too (throttle 0). FC.MOTOR_RULES drops those, so a rule
+// behind an unused slot moves up there.
+function motorMixerSlots(data, count) {
+    const value = (at) => (data.getUint16(at, true) - 2000) / 1000;
+    return mixerSlots(data, 8, count, (at) => ({ throttle: value(at), roll: value(at + 2), pitch: value(at + 4), yaw: value(at + 6) }));
+}
+
+// MSP2_INAV_SERVO_MIXER
 function servoMixerSlots(data, count) {
-    if (!data || !data.byteLength || data.byteLength % 6 !== 0) return { own: null, other: null };
-    const slots = Array.from({ length: data.byteLength / 6 }, (_, i) => ({
-        target: data.getUint8(i * 6), input: data.getUint8(i * 6 + 1), rate: data.getInt16(i * 6 + 2, true),
-        speed: data.getUint8(i * 6 + 4), condition: data.getInt8(i * 6 + 5) }));
-    return { own: slots.slice(0, count), other: slots.slice(count) };
+    return mixerSlots(data, 6, count, (at) => ({ target: data.getUint8(at), input: data.getUint8(at + 1), rate: data.getInt16(at + 2, true),
+        speed: data.getUint8(at + 4), condition: data.getInt8(at + 5) }));
 }
 
 // The fields MSP2_INAV_SET_MIXER writes (fc_msp.c:3751-3764), of the active mixer profile
@@ -864,7 +820,7 @@ function motorSlotGap(slots) {
 }
 
 export {
-    freesMotorOutputs, motorMixerSlots, motorSlotGap, hasMotorSlots,
+    freesMotorOutputs, motorMixerSlots, motorSlotGap,
     servoMixerSlots, mixerFields, sameMixerFields, profileMismatches, profileChanges, bootedAfter, sameRule,
     ServoWizardSession, needsProvisionalMixer, isProvisionalMixer, makeBackup, resumePlan, isLeftover,
     driveTarget, servoRange, preflight, restoreMismatches, mspResult, closePlan, safetyNote, DRIVE_OFFSET_US, DRIVE_OFFSETS_US,

@@ -1,24 +1,24 @@
 'use strict';
 
 /*
- * Status tab (tabs/setup.js): the same 3D avatar as the mixer tab preview
- * (js/mixerPreview3d.js) in place of the fixed glTF model, turned by the attitude.
+ * Status tab and alignment tool (js/fcAvatar3d.js): the same 3D avatar as the mixer
+ * tab preview (js/mixerPreview3d.js), turned by the attitude on the status tab.
  * What to show comes from js/mixerPreviewModel.js, with the preset applied on the
  * FC and the FC's own mixer rules, or the servo wizard build while the FC has
  * exactly the rules the wizard wrote. No numbers on the surfaces: the tab shows
  * the attitude, the numbers belong to the mixer tab. For the same reason no free
  * channels, which only their labels tell apart.
  *
- *   const avatar = createStatusAvatar({ preset, servoRules, motorRules, wizard, reversed }, size);
+ *   const avatar = createStatusAvatar({ preset, servoRules, motorRules, wizard, reversed }, size, sizeWithoutMount);
  *   if (!avatar) -> keep the glTF model
  *   modelWrapper.add(avatar.object); ... avatar.dispose();
  *
  * avatar.object is centred on the model and scaled so its bounding sphere has the
  * radius size (scene units), so it can turn about its centre without leaving the view.
  * avatar.mount: where an FC sits on top of it (airplanes, same frame as object), or null.
- * avatar.setRadius(r): another radius, while object still sits at the origin.
+ * sizeWithoutMount: the radius if there is no mount (default size).
  * avatar.fixedWing: airplane or flying wing; fitSpan(avatar, camera) scales those so the
- * span fills a share of the view width (level, heading 0; the tips may leave the view in a
+ * span fills 90 % of the view width (level, heading 0; the tips may leave the view in a
  * steep bank).
  */
 
@@ -26,37 +26,24 @@ import * as THREE from 'three';
 import { createVehicleModel } from './vehicle3dScene.js';
 import { previewSource, previewDescription } from './mixerPreviewModel.js';
 
-function createStatusAvatar({ preset, servoRules, motorRules, wizard, reversed }, size) {
+function createStatusAvatar({ preset, servoRules, motorRules, wizard, reversed }, size, sizeWithoutMount = size) {
     if (!preset) return null;
-    const src = previewSource({ preset, loadedPresetId: preset.id, servoRules, motorRules, wizard, reversed });
-    if (!src) return null;
-    const description = previewDescription(src);
+    const description = previewDescription(previewSource({ preset, loadedPresetId: preset.id, servoRules, motorRules, wizard, reversed }));
     description.parts = description.parts.filter((p) => p.role !== 'free');
     const model = createVehicleModel(description, { labels: false });
     model.resetDeflections();
     const sphere = tightSphere(model.object, model.bounds());
-    if (!(sphere.radius > 0)) {
-        model.dispose();
-        return null;
-    }
     model.object.position.copy(sphere.center).negate();
     const object = new THREE.Group();
     object.name = 'statusAvatar';
     object.add(model.object);
-    object.scale.setScalar(size / sphere.radius);
+    object.scale.setScalar((description.mount ? size : sizeWithoutMount) / sphere.radius);
     return {
         object,
-        kind: src.kind,
         fixedWing: description.type === 'airplane' || description.type === 'flyingWing',
         points: framePoints(object, model.object),
         radius: sphere.radius,
         mount: mountPoint(object, model.object, description.mount),
-        // New bounding sphere radius, before object is moved: mount scales along
-        setRadius(radius) {
-            const k = radius / (object.scale.x * sphere.radius);
-            object.scale.setScalar(radius / sphere.radius);
-            if (this.mount) this.mount.multiplyScalar(k);
-        },
         dispose() {
             model.dispose();
             object.removeFromParent();
@@ -71,7 +58,7 @@ function eachVertex(root, frame, visit) {
     const m = new THREE.Matrix4();
     const v = new THREE.Vector3();
     root.traverse((o) => {
-        if (!o.isMesh || !o.geometry.attributes.position) return;
+        if (!o.isMesh) return;
         m.multiplyMatrices(toFrame, o.matrixWorld);
         const pos = o.geometry.attributes.position;
         for (let i = 0; i < pos.count; i++) visit(v.fromBufferAttribute(pos, i).applyMatrix4(m));
@@ -84,10 +71,9 @@ function eachVertex(root, frame, visit) {
  * still stays inside the sphere whichever way it turns.
  */
 function tightSphere(modelObject, boxSphere) {
-    if (!(boxSphere.radius > 0)) return boxSphere;
     let r2 = 0;
     eachVertex(modelObject, modelObject, (v) => { r2 = Math.max(r2, v.distanceToSquared(boxSphere.center)); });
-    return r2 > 0 ? new THREE.Sphere(boxSphere.center.clone(), Math.sqrt(r2)) : boxSphere;
+    return new THREE.Sphere(boxSphere.center.clone(), Math.sqrt(r2));
 }
 
 // At most this many model vertices are kept for fitSpan
@@ -117,30 +103,30 @@ function viewExtent(points, s, camera) {
 // low view (a 1366 x 768 screen) asks for a wing that reaches past the camera, where the
 // projection flips and the scale collapses
 const MAX_RADIUS = 0.95;
+// Share of the view's width and height a fitted avatar takes at most
+const VIEW_SHARE = 0.9;
 
 /*
- * Scale a fixed-wing avatar so its span takes `width` of the view width, as long as its
- * height (level, seen from the camera) stays within `height` of the view height and its
+ * Scale a fixed-wing avatar so its span takes VIEW_SHARE of the view width, as long as its
+ * height (level, seen from the camera) stays within that share of the view height and its
  * lowest part just above the view's lower edge. However it turns, it stays clear of the camera
  * (MAX_RADIUS).
  * The camera must look at the origin with its matrices updated. Returns the share reached,
  * or null and leaves the scale as it is when the view has no usable shape (a hidden canvas
  * gives an aspect of 0, NaN or Infinity, and with it a scale that never recovers).
  */
-function fitSpan(avatar, camera, { width = 0.9, height = 0.9 } = {}) {
-    if (!avatar || !avatar.fixedWing || !avatar.points.length) return null;
-    if (camera.isPerspectiveCamera && !(Number.isFinite(camera.aspect) && camera.aspect > 0)) return null;
-    camera.updateMatrixWorld(true);
+function fitSpan(avatar, camera) {
     const usable = (x) => Number.isFinite(x) && x > 0;
+    if (!avatar?.fixedWing || !usable(camera.aspect)) return null;
+    camera.updateMatrixWorld(true);
     let s = avatar.object.scale.x;
-    if (!usable(s)) return null;
     const max = MAX_RADIUS * camera.position.length() / avatar.radius;
     // perspective is not linear in the scale: half the step (of the logarithm), for the full
     // one swings around the lower edge; these rounds settle it to well under 1 %
     for (let i = 0; i < 16; i++) {
         const e = viewExtent(avatar.points, s, camera);
-        const k = Math.min(2 * width / e.width, 2 * height / e.height, -0.98 / e.bottom);
-        if (!usable(k) || !usable(s * k)) return null;
+        const k = Math.min(2 * VIEW_SHARE / e.width, 2 * VIEW_SHARE / e.height, -0.98 / e.bottom);
+        if (!usable(k)) return null;
         const next = Math.min(s * Math.sqrt(k), max);
         const settled = Math.abs(next / s - 1) < 0.001;
         s = next;
@@ -168,7 +154,6 @@ function mountPoint(object, modelObject, mount) {
     object.updateMatrixWorld(true);
     const meshes = [];
     modelObject.traverse((o) => { if (o.isMesh && o.name === 'mesh:airframe') meshes.push(o); });
-    if (!meshes.length) return null;
     const box = new THREE.Box3();
     meshes.forEach((m) => box.expandByObject(m));
     const sphere = box.getBoundingSphere(new THREE.Sphere());
@@ -190,7 +175,6 @@ function mountPoint(object, modelObject, mount) {
             if (hit) top = Math.max(top, hit.point.clone().applyMatrix4(toModel).y);
         }
     }
-    if (top === -Infinity) return null;
     return new THREE.Vector3(mount[0], top, mount[2]).applyMatrix4(toWorld);
 }
 

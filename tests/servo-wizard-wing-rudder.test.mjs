@@ -18,7 +18,6 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { loadMixerModel } from './helpers/mixerModel.mjs';
 import { stubTexture, turn, v3 } from './helpers/vehicle3d.mjs';
 import {
@@ -29,8 +28,6 @@ import { createVehicleModel } from '../js/vehicle3dScene.js';
 import { renderAvatar } from '../js/servoWizardAvatar.js';
 
 const { mixer, PLATFORM } = await loadMixerModel(import.meta.url, 'servo-wizard-wing-rudder.test.mjs', 'wing-rudder-');
-
-const en = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url)));
 
 const ROLL = 0, PITCH = 1, YAW = 2, THROTTLE = 3;
 const preset = (id) => mixer.getById(id);
@@ -209,18 +206,6 @@ describe('wizard: flying wing with rudder', () => {
         assert.deepEqual(yaw({ tail: 'none', drive: 'twin' }), [0.1, -0.1]);
         assert.deepEqual(yaw({ tail: 'wingRudder', drive: 'twin' }), [0.1, -0.1]);
         for (const tail of ['conventional', 'vtail', 'noRudder']) assert.deepEqual(yaw({ tail, drive: 'twin' }), [0.3, -0.3], tail);
-    });
-
-    test('no tail dropdown: the mixer tab preset sets the tail', () => {
-        assert.equal(en.servoWizardTailWingRudder, undefined);
-    });
-
-    test('page: no tail dropdown, flying wing checks use the helper', () => {
-        const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-        assert.doesNotMatch(tab, /selectRow\('tail'/);
-        assert.doesNotMatch(tab, /[!=]== TAIL\.NONE/);
-        const gen = readFileSync(new URL('../js/servoWizardGenerator.js', import.meta.url), 'utf8');
-        assert.equal((gen.match(/[!=]== TAIL\.NONE/g) || []).length, 1, 'only in isFlyingWing');
     });
 
     test('2D avatar: no tail plane, one rudder at the end of the body (fin), arrow as the rudder moves', () => {

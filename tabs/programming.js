@@ -50,7 +50,6 @@ programmingTab.initialize = function (callback, scrollPosition) {
 
     function processHtml() {
         FC.LOGIC_CONDITIONS.init($('#subtab-lc'));
-        // the servo wizard's conditions: locked and labelled (js/servoWizardLcOwners.js)
         applyWizardLcOwners(FC.LOGIC_CONDITIONS, store, FC, i18n);
         FC.LOGIC_CONDITIONS.render();
         GUI.switchery();

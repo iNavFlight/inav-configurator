@@ -10,7 +10,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { previewSource, usedServoRules, usedMotorRules } from '../js/mixerPreviewModel.js';
+import { previewSource } from '../js/mixerPreviewModel.js';
 import { describePreset } from '../js/vehicle3dModel.js';
 import { wizardPreview } from '../js/servoWizardUi.js';
 import { buildSurfaces, SW_INPUT } from '../js/servoWizardGenerator.js';
@@ -48,8 +48,10 @@ describe('rules the preview uses', () => {
     });
 
     test('as the firmware counts: servo list ends at rate 0, motors at throttle 0', () => {
-        assert.deepEqual(usedServoRules([s(1, 0, 50), s(2, 0, 0), s(3, 0, 50)]), [{ target: 1, input: 0, rate: 50 }]);
-        assert.equal(usedMotorRules([m(1, 0, 0, 0), m(0, 0, 0, 0), m(1, 1, 1, 1)]).length, 1);
+        const src = previewSource({ preset: PLANE, loadedPresetId: 14, servoRules: [s(1, 0, 50), s(2, 0, 0), s(3, 0, 50)],
+            motorRules: [m(1, 0, 0, 0), m(0, 0, 0, 0), m(1, 1, 1, 1)] });
+        assert.deepEqual(src.servoMixer, [{ target: 1, input: 0, rate: 50 }]);
+        assert.deepEqual(src.motorMixer, [{ throttle: 1, roll: 0, pitch: 0, yaw: 0 }]);
     });
 
     test('the key follows every rule change (the model is rebuilt without reloading)', () => {

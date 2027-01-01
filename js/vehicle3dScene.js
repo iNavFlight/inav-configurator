@@ -42,14 +42,11 @@ const LEADER_COLOR = 0x495057;
 // Label height as a share of the view height, until updateLabels() knows the canvas
 const LABEL_SIZE = 0.034;
 const NO_EDGES = new Set(['prop', 'lens', 'hit']);
-// Colours of the mark (setMarked) and the motion arrows (setMotionArrows)
 const MARK_COLOR = 0xffd400;
 const MARK_OUTLINE = 0x111111;
 // Motion arrows as the configurator draws its buttons: blue outline (#37a8db), white fill
 const ARROW_COLOR = 0x37a8db;
 const ARROW_FILL = 0xffffff;
-
-// ---------------------------------------------------------------- geometry
 
 /*
  * Ring point of a loft station. Profile 'ellipse' (default): centre y, width w,
@@ -74,7 +71,8 @@ function indexedGeometry(positions, index) {
     return g;
 }
 
-function loftGeometry(shape, segments = 28) {
+function loftGeometry(shape) {
+    const segments = 28;
     const st = shape.stations;
     const pos = [];
     const idx = [];
@@ -105,7 +103,7 @@ function loftGeometry(shape, segments = 28) {
 // Panel: airfoil (or flat plate) section lofted from root to tip, between chord fractions cut[0]..cut[1]
 function panelGeometry(shape) {
     const flat = shape.profile === 'flat';
-    const [x0, x1] = shape.cut || [0, 1];
+    const [x0, x1] = shape.cut;
     const K = flat ? 2 : 14;
     const xs = [];
     for (let k = 0; k < K; k++) xs.push(x0 + (x1 - x0) * (1 - Math.cos(Math.PI * k / (K - 1))) / 2);
@@ -117,23 +115,20 @@ function panelGeometry(shape) {
     const pos = [];
     const idx = [];
     const strip = (a, b) => {
-        // a, b: arrays of points along root and tip, same length
         const base = pos.length / 3;
-        a.forEach((p) => pos.push(...p));
-        b.forEach((p) => pos.push(...p));
+        pos.push(...a.flat(), ...b.flat());
         const n = a.length;
         for (let k = 0; k < n - 1; k++) idx.push(base + k, base + k + 1, base + n + k, base + k + 1, base + n + k + 1, base + n + k);
     };
     strip(r.upper, t.upper);
-    strip(r.lower.slice().reverse(), t.lower.slice().reverse());
+    strip(r.lower.toReversed(), t.lower.toReversed());
     if (flat || x0 > 0.001) strip([r.lower[0], r.upper[0]], [t.lower[0], t.upper[0]]);
     if (flat || x1 < 0.999) strip([r.upper[K - 1], r.lower[K - 1]], [t.upper[K - 1], t.lower[K - 1]]);
     const cap = (s, reverse) => {
-        const loop = s.upper.concat(s.lower.slice().reverse());
+        const loop = s.upper.concat(s.lower.toReversed());
         const c = loop.reduce((acc, p) => [acc[0] + p[0], acc[1] + p[1], acc[2] + p[2]], [0, 0, 0]).map((v) => v / loop.length);
         const base = pos.length / 3;
-        pos.push(...c);
-        loop.forEach((p) => pos.push(...p));
+        pos.push(...c, ...loop.flat());
         for (let k = 0; k < loop.length; k++) {
             const a = base + 1 + k, b = base + 1 + (k + 1) % loop.length;
             if (reverse) idx.push(base, b, a); else idx.push(base, a, b);
@@ -192,14 +187,10 @@ function shapeMesh(shape, material) {
             mesh.position.copy(v3(shape.from));
             break;
         }
-        default:
-            throw new Error(`vehicle3dScene: unknown shape type ${shape.type}`);
     }
     mesh.geometry = geometry;
     return mesh;
 }
-
-// ---------------------------------------------------------------- labels
 
 // Label canvas in pixels: as wide as the text with its margin, between the width of a servo
 // number and the widest label
@@ -226,7 +217,6 @@ function defaultLabelTexture(fullText, color) {
     if (typeof document === 'undefined') return null;
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
     ctx.font = LABEL_FONT;
     const { text, width } = labelLayout(fullText, (s) => ctx.measureText(s).width);
     // a new size clears the canvas and its settings, the font too
@@ -260,8 +250,6 @@ function defaultLabelTexture(fullText, color) {
     return tex;
 }
 
-// ---------------------------------------------------------------- spin arrow
-
 // Direction arrow on the prop disc; spin null draws a closed grey ring with two
 // dots instead: "turns, direction does not matter" (yaw weight 0).
 function spinArrow(rotor, spin, color) {
@@ -282,7 +270,6 @@ function spinArrow(rotor, spin, color) {
             dot.position.set(R * Math.cos(a + Math.PI / 2), R * Math.sin(a + Math.PI / 2), 0);
             group.add(dot);
         });
-        group.name = 'spinNeutral';
     }
     if (spin === 'cw') group.scale.x = -1;
     const holder = new THREE.Group();
@@ -292,8 +279,6 @@ function spinArrow(rotor, spin, color) {
     holder.name = 'spinArrow';
     return holder;
 }
-
-// ---------------------------------------------------------------- model
 
 /*
  * description: from describePreset() / describeBuild().
@@ -313,9 +298,7 @@ function createVehicleModel(description, opts = {}) {
     const shared = {};
     const disposables = [];
     const baseMaterial = (name, color) => {
-        const spec = { side: THREE.DoubleSide, ...(BASE_MATERIALS[name] || BASE_MATERIALS.body) };
-        if (color !== undefined) spec.color = color;
-        const m = new THREE.MeshStandardMaterial(spec);
+        const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...BASE_MATERIALS[name], ...(color && { color }) });
         disposables.push(m);
         return m;
     };
@@ -340,64 +323,42 @@ function createVehicleModel(description, opts = {}) {
         return mesh;
     };
 
-    // static airframe, shared materials
-    (description.airframe || []).forEach((shape) => {
-        const key = shape.material || 'body';
-        shared[key] = shared[key] || baseMaterial(key);
-        addShape(content, shape, shared[key], null);
+    description.airframe.forEach((shape) => {
+        shared[shape.material] ??= baseMaterial(shape.material);
+        addShape(content, shape, shared[shape.material], null);
     });
 
-    // parts: joints first (attachments and nested joints may refer to them)
     const parts = new Map();
-    for (const part of description.parts) {
-        const group = new THREE.Group();
-        group.name = `part:${part.id}`;
-        parts.set(part.id, { part, group, pivots: [], inner: [], meshes: [], materials: {}, deflection: part.rest || 0,
-            arrow: null, label: null, labelText: part.label });
-    }
     const materialFor = (entry, key) => {
-        if (!entry.materials[key]) {
-            entry.materials[key] = key === 'part' ? baseMaterial('body', new THREE.Color(entry.part.color)) : baseMaterial(key);
-        }
+        entry.materials[key] ??= key === 'part' ? baseMaterial('body', entry.part.color) : baseMaterial(key);
         return entry.materials[key];
     };
-    const containerOf = (id) => {
-        const e = parts.get(id);
-        return e && e.inner.length ? e.inner[0] : null;
-    };
-    const ordered = [];
-    const visit = (part, seen = new Set()) => {
-        if (ordered.includes(part) || seen.has(part.id)) return;
-        seen.add(part.id);
-        const deps = [part.attach, ...(part.joints || []).map((j) => j.parent)].filter(Boolean);
-        deps.forEach((d) => { const p = parts.get(d); if (p) visit(p.part, seen); });
-        ordered.push(part);
-    };
-    description.parts.forEach((p) => visit(p));
-
-    for (const part of ordered) {
-        const entry = parts.get(part.id);
-        const host = (part.attach && containerOf(part.attach)) || content;
-        host.add(entry.group);
-        (part.joints || []).forEach((joint, i) => {
+    // a part stands behind the one it rides on (attach, joint.parent) in description.parts
+    const containerOf = (id) => parts.get(id).inner[0];
+    for (const part of description.parts) {
+        const entry = { part, group: new THREE.Group(), pivots: [], inner: [], meshes: [], materials: {}, deflection: part.rest,
+            arrow: null, label: null, labelText: part.label };
+        parts.set(part.id, entry);
+        entry.group.name = `part:${part.id}`;
+        (part.attach ? containerOf(part.attach) : content).add(entry.group);
+        part.joints.forEach((joint, i) => {
             const pivot = new THREE.Group();
             pivot.name = `joint:${part.id}:${i}`;
             pivot.position.copy(v3(joint.origin));
             const inner = new THREE.Group();
             inner.position.copy(v3(joint.origin)).multiplyScalar(-1);
             pivot.add(inner);
-            const parent = (joint.parent && containerOf(joint.parent)) || entry.group;
-            parent.add(pivot);
+            (joint.parent ? containerOf(joint.parent) : entry.group).add(pivot);
             entry.pivots.push(pivot);
             entry.inner.push(inner);
-            joint.meshes.forEach((shape) => entry.meshes.push(addShape(inner, shape, materialFor(entry, shape.material || 'part'), part.id)));
+            joint.meshes.forEach((shape) => entry.meshes.push(addShape(inner, shape, materialFor(entry, shape.material), part.id)));
         });
         if (part.rotor && (part.spin || part.spinIrrelevant)) {
             entry.arrow = spinArrow(part.rotor, part.spin, VEHICLE_COLORS[part.spin]);
             entry.group.add(entry.arrow);
         }
-        (part.meshes || []).forEach((shape) => {
-            entry.meshes.push(addShape(entry.group, shape, materialFor(entry, shape.material || 'part'), part.id));
+        part.meshes.forEach((shape) => {
+            entry.meshes.push(addShape(entry.group, shape, materialFor(entry, shape.material), part.id));
         });
     }
 
@@ -434,7 +395,7 @@ function createVehicleModel(description, opts = {}) {
             sizeAttenuation: false }));
         entry.labelAspect = tex.image.width / tex.image.height;
         sprite.scale.set(LABEL_SIZE * entry.labelAspect, LABEL_SIZE, 1);
-        entry.anchor = v3(entry.part.labelAt || entry.part.rotor?.origin || [0, 0, 0]);
+        entry.anchor = v3(entry.part.labelAt);
         sprite.position.copy(entry.anchor);
         sprite.renderOrder = 10;
         sprite.userData.partId = entry.part.id;
@@ -445,8 +406,6 @@ function createVehicleModel(description, opts = {}) {
     };
     parts.forEach(makeLabel);
     labelLayer.visible = opts.labels !== false;
-
-    // ---------------------------------------------------------------- API
 
     const applyDeflection = (entry) => {
         entry.part.joints.forEach((joint, i) => {
@@ -459,7 +418,6 @@ function createVehicleModel(description, opts = {}) {
     let labelView = null; // { camera, width, height } of the last updateLabels()
     // sprite scale for a label labelPixels high: NDC height = scale * P11 (sizeAttenuation off)
     const labelScaleY = () => {
-        if (!labelView.camera.isPerspectiveCamera) return LABEL_SIZE;
         const tanHalf = Math.tan(THREE.MathUtils.degToRad(labelView.camera.fov) / 2);
         return 2 * labelPixels * tanHalf / labelView.height;
     };
@@ -486,18 +444,17 @@ function createVehicleModel(description, opts = {}) {
         /** Deflect a part: f in -1..+1 in the surface's convention (see vehicle3dModel.js). */
         setDeflection(id, f) {
             const e = parts.get(id);
-            if (!e || !e.part.movable) return false;
+            if (!e?.part.movable) return false;
             e.deflection = Math.max(-1, Math.min(1, +f || 0));
             applyDeflection(e);
             return true;
         },
         getDeflection(id) {
-            const e = parts.get(id);
-            return e ? e.deflection : undefined;
+            return parts.get(id)?.deflection;
         },
         /** Back to the rest position (surfaces neutral, spoilers / mast retracted, gear down). */
         resetDeflections() {
-            parts.forEach((e) => { if (e.part.movable) { e.deflection = e.part.rest || 0; applyDeflection(e); } });
+            parts.forEach((e) => { if (e.part.movable) { e.deflection = e.part.rest; applyDeflection(e); } });
         },
         /** Labels on or off; names: those of the free channels, if other than the rest. */
         setLabelsVisible(on, names = on) {
@@ -520,7 +477,7 @@ function createVehicleModel(description, opts = {}) {
             const items = [];
             const sy = labelScaleY();
             parts.forEach((e) => {
-                if (!e.label || !e.label.visible) return;
+                if (!e.label?.visible) return;
                 e.label.scale.set(e.labelAspect * sy, sy, 1);
                 const ndc = labelLayer.localToWorld(e.anchor.clone()).project(camera);
                 items.push({ e, id: e.part.id, ndc, ax: (ndc.x + 1) / 2 * width, ay: (1 - ndc.y) / 2 * height,
@@ -559,7 +516,7 @@ function createVehicleModel(description, opts = {}) {
             if (labelView) api.updateLabels(labelView.camera, labelView.width, labelView.height);
             return true;
         },
-        getLabel(id) { const e = parts.get(id); return e ? e.labelText : undefined; },
+        getLabel: (id) => parts.get(id)?.labelText,
         /**
          * Part id at normalised device coordinates (-1..1), or null (nothing or airframe). Labels of
          * parts that are not pickable(id) let the click through to what they cover.
@@ -586,7 +543,7 @@ function createVehicleModel(description, opts = {}) {
             return b.getBoundingSphere(new THREE.Sphere());
         },
         /** Place a perspective camera so the whole model is visible. Returns the target point. */
-        frame(camera, view = 'default', margin = 1.12) {
+        frame(camera, view = 'default') {
             const direction = (typeof view === 'string' ? VIEW_DIRECTIONS[view] : view) || description.view;
             content.updateMatrixWorld(true);
             const pts = [];
@@ -597,15 +554,15 @@ function createVehicleModel(description, opts = {}) {
                 const step = Math.max(1, Math.floor(a.count / 400));
                 for (let i = 0; i < a.count; i += step) pts.push(tmp.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld).clone());
             });
-            if (labelLayer.visible) parts.forEach((e) => { if (e.label && e.label.visible) pts.push(labelLayer.localToWorld(e.anchor.clone())); });
+            if (labelLayer.visible) parts.forEach((e) => { if (e.label?.visible) pts.push(labelLayer.localToWorld(e.anchor.clone())); });
             const center = new THREE.Box3().setFromPoints(pts).getCenter(new THREE.Vector3());
             const dir = v3(direction).normalize();
             // camera basis: looks along -dir, up as close to +y as possible
             const upRef = Math.abs(dir.y) > 0.99 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
             const right = new THREE.Vector3().crossVectors(upRef, dir).normalize();
             const up = new THREE.Vector3().crossVectors(dir, right).normalize();
-            const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov || 45) / 2) / margin;
-            const tanH = tanV * (camera.aspect || 1);
+            const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / 1.12; // with a margin of 12 %
+            const tanH = tanV * camera.aspect;
             // distance that fits every point; then shift the target so the projection is centred, and fit again
             const fit = () => pts.reduce((d, q) => {
                 const p = q.clone().sub(center);
@@ -641,14 +598,14 @@ function createVehicleModel(description, opts = {}) {
         setMarked(ids, markOpts = {}) {
             clearMark();
             mark.color.set(markOpts.color ?? MARK_COLOR);
-            mark.width = markOpts.width ?? api.bounds().radius * 0.012;
-            new Set([].concat(ids ?? [])).forEach((id) => {
+            const width = api.bounds().radius * 0.012;
+            new Set([ids ?? []].flat()).forEach((id) => {
                 const e = parts.get(id);
                 if (!e) return;
                 mark.ids.push(id);
                 e.meshes.forEach((m) => {
                     if (m.userData.hit) return;
-                    const shell = new THREE.Mesh(inflatedGeometry(m.geometry, mark.width), mark.outline);
+                    const shell = new THREE.Mesh(inflatedGeometry(m.geometry, width), mark.outline);
                     shell.name = `mark:${id}`;
                     shell.raycast = noRaycast;
                     shell.renderOrder = -1;
@@ -666,7 +623,7 @@ function createVehicleModel(description, opts = {}) {
         marked: [],
         /** Phase of the pulsing mark, 0..1 (0 and 1 = strongest). */
         pulse(phase) {
-            const k = 0.5 + 0.5 * Math.cos(2 * Math.PI * (+phase || 0));
+            const k = 0.5 + 0.5 * Math.cos(2 * Math.PI * phase);
             mark.materials.forEach((mat) => {
                 mat.color.copy(mat.userData.baseColor).lerp(mark.color, 0.5 + 0.45 * k);
                 mat.emissive.copy(mark.color).multiplyScalar(0.35 * k);
@@ -725,8 +682,7 @@ function createVehicleModel(description, opts = {}) {
         },
     };
 
-    // ---------------------------------------------------------------- mark and motion arrows
-    const mark = { ids: [], shells: [], materials: [], color: new THREE.Color(MARK_COLOR), width: 0,
+    const mark = { ids: [], shells: [], materials: [], color: new THREE.Color(MARK_COLOR),
         outline: new THREE.MeshBasicMaterial({ color: MARK_OUTLINE, side: THREE.BackSide }) };
     disposables.push(mark.outline);
     function clearMark() {
@@ -763,13 +719,11 @@ function createVehicleModel(description, opts = {}) {
 // Copy of a geometry with every vertex moved out along its normal (outline shell)
 function inflatedGeometry(geometry, width) {
     const g = geometry.clone();
-    if (!g.attributes.normal) g.computeVertexNormals();
     const p = g.attributes.position;
     const n = g.attributes.normal;
     for (let i = 0; i < p.count; i++) {
         p.setXYZ(i, p.getX(i) + n.getX(i) * width, p.getY(i) + n.getY(i) * width, p.getZ(i) + n.getZ(i) * width);
     }
-    p.needsUpdate = true;
     g.computeBoundingSphere();
     return g;
 }
@@ -779,7 +733,7 @@ function inflatedGeometry(geometry, width) {
  * head length hl. inset > 0 gives the same arrow shrunk by that margin (the fill inside the
  * outline).
  */
-function arrowShape(inset = 0) {
+function arrowShape(inset) {
     const w = 0.09 - inset, hw = 0.3 - inset * 2.2, hl = 0.42 - inset * 0.6;
     const y0 = inset, tip = 1 - inset * 2.2, neck = 1 - hl;
     const shape = new THREE.Shape();
@@ -816,7 +770,6 @@ function faceArrows(group, camera) {
     const c = new THREE.Vector3();
     group.children.forEach((holder) => {
         const flat = holder.getObjectByName('arrowFace');
-        if (!flat) return;
         holder.updateMatrixWorld(true);
         holder.worldToLocal(c.copy(camera.position));
         flat.rotation.y = Math.atan2(c.x, c.z);
@@ -829,7 +782,7 @@ function faceArrows(group, camera) {
  * along the axis with the smaller overlap, half for each label; labels stay
  * inside the width x height view. Deterministic.
  */
-function declutterLabels(items, width, height, pad = 2) {
+function declutterLabels(items, width, height, pad) {
     items.forEach((it) => { it.x = it.ax; it.y = it.ay; });
     const clamp = (it) => {
         it.x = Math.min(Math.max(it.x, it.w / 2), Math.max(it.w / 2, width - it.w / 2));
@@ -848,7 +801,6 @@ function declutterLabels(items, width, height, pad = 2) {
         }
         if (!moved) break;
     }
-    return items;
 }
 
 // Move two overlapping label rectangles apart (b after a in the list by `order` places, which
@@ -924,7 +876,6 @@ function addDefaultLights(scene) {
     const fill = new THREE.DirectionalLight(0xffffff, 0.6);
     fill.position.set(-2, 1, -1.5);
     scene.add(hemi, key, fill);
-    return [hemi, key, fill];
 }
 
 export { createVehicleModel, addDefaultLights, declutterLabels, placeLabels, labelLayout, stepTowards, EASE_MS };

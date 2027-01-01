@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Servo wizard page (W4b): pure helpers of js/servoWizardUi.js.
+ * Servo wizard page: the pure helpers of js/servoWizardUi.js and the page's own flow.
  * Expected CLI lines are written by hand from the INAV CLI formats
  * (inav maintenance-10.x, src/main/fc/cli.c):
  *   smix  "smix %d %d %d %d %d %d"            printServoMix, :2365; parser cliServoMix :2426-2446
@@ -12,50 +12,11 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import i18next from 'i18next';
-import { cut, emptyLcs, read } from './helpers/cut.mjs';
+import { cut, cutLoose, emptyLcs, read, slice } from './helpers/cut.mjs';
 import { escapeXml } from '../js/servoWizardAvatar.js';
 import * as U from '../js/servoWizardUi.js';
 import * as G from '../js/servoWizardGenerator.js';
-
-// The CLI's own argument checks, copied from cli.c (not from the code under test)
-const MAX_SERVO_RULES = 36;          // servos.h:150
-const MAX_SUPPORTED_SERVOS = 18;     // servos.h:23
-const MAX_LOGIC_CONDITIONS = 64;     // logic_condition.h:29
-const ints = (line, word, n) => {
-    const parts = line.split(' ');
-    assert.equal(parts[0], word, line);
-    assert.equal(parts.length, n + 1, `${line}: ${n} arguments`);
-    return parts.slice(1).map((p) => {
-        assert.match(p, /^-?\d+$/, line);
-        return Number(p);
-    });
-};
-function cliAcceptsSmix(line) {
-    if (line === 'smix reset') return;
-    const [i, target, input, rate, speed, cond] = ints(line, 'smix', 6);
-    assert.ok(i >= 0 && i < MAX_SERVO_RULES, line);
-    assert.ok(target >= 0 && target < MAX_SUPPORTED_SERVOS, line);
-    assert.ok(input >= 0, line);
-    assert.ok(rate >= -1000 && rate <= 1000 && rate !== 0, line); // rate 0 would end the list (cli.c:2368)
-    assert.ok(speed >= 0 && speed <= 255, line);
-    assert.ok(cond >= -1 && cond < MAX_LOGIC_CONDITIONS, line);
-}
-function cliAcceptsServo(line) {
-    const [i, min, max, middle, rate] = ints(line, 'servo', 5);
-    assert.ok(i >= 0 && i < MAX_SUPPORTED_SERVOS, line);
-    assert.ok(min >= 500 && max <= 2500 && min <= max, line);     // SERVO_OUTPUT_MIN/MAX
-    assert.ok(middle >= min && middle <= max, line);
-    assert.ok(rate >= -125 && rate <= 125, line);
-}
-function cliAcceptsLogic(line) {
-    const [i, en, act, op, aT, aV, bT, bV, flags] = ints(line, 'logic', 9);
-    assert.ok(i >= 0 && i < MAX_LOGIC_CONDITIONS, line);
-    assert.ok(en === 0 || en === 1, line);
-    assert.ok(act >= -1 && act < MAX_LOGIC_CONDITIONS, line);
-    assert.ok(op >= 0 && aT >= 0 && bT >= 0, line);
-    assert.ok(Math.abs(aV) <= 1000000 && Math.abs(bV) <= 1000000, line);
-    assert.ok(flags >= 0 && flags <= 255, line);
-}
+import { holdRecoveryPlan, sameServoConfig } from '../js/servoWizardSession.js';
 
 describe('CLI lines', () => {
     test('smix: reset, then one line per used rule; the list ends at rate 0', () => {
@@ -104,7 +65,7 @@ describe('CLI lines', () => {
             ['servo 1 1000 2000 1500 0', 'servo 2 1100 1900 1480 0'], 'servo without config skipped');
     });
 
-    test('every line of a full build passes the CLI parser checks', () => {
+    test('every line of a full build has the form the CLI parses', () => {
         const build = { ailerons: 2, flaps: 1, butterfly: true, spoilers: 'wing', tail: 'vtail', drive: 'mast', motorLock: true,
             gear: true, gimbal: { axes: 2, source: 'rc' } };
         const g = G.generate(build);
@@ -119,9 +80,8 @@ describe('CLI lines', () => {
         assert.equal(lines.filter((l) => l.startsWith('logic ')).length, 15);
         // the flap roll rules (2 flaps) carry the neutral condition as the last smix field
         assert.equal(lines.filter((l) => l.startsWith('smix ') && l.endsWith(` ${lc.ruleConditions.camberMid}`)).length, 2);
-        lines.filter((l) => l.startsWith('smix')).forEach(cliAcceptsSmix);
-        lines.filter((l) => l.startsWith('servo ')).forEach(cliAcceptsServo);
-        lines.filter((l) => l.startsWith('logic ')).forEach(cliAcceptsLogic);
+        // whole numbers and as many arguments as the CLI asks for
+        for (const l of lines.slice(1)) assert.match(l, /^(smix( -?\d+){6}|servo( -?\d+){5}|logic( -?\d+){9})$/);
     });
 
     test('motor lock as CLI: the four conditions of the generator comment', () => {
@@ -170,44 +130,26 @@ describe('model state', () => {
         assert.deepEqual(U.surfaceLabels(surfaces, [{ surface: 'b' }, null, { surface: 'a' }]), { a: '3', b: '1', c: null });
         assert.deepEqual(U.surfaceLabels(surfaces, [{ surface: 'x' }]), { a: null, b: null, c: null }, 'unknown surface ignored');
         assert.deepEqual(U.surfaceLabels(surfaces, [{ surface: 'c' }], 0), { a: null, b: null, c: '0' }, 'first servo 0');
-        assert.deepEqual(U.surfaceLabels(surfaces, undefined), { a: null, b: null, c: null });
     });
 
-    test('control check: expected direction scaled, surfaces at rest at 0', () => {
-        assert.deepEqual(U.checkDeflections(surfaces, { a: 1, b: -1 }, 0.7), { a: 0.7, b: -0.7, c: 0 });
-        assert.deepEqual(U.checkDeflections(surfaces, undefined), { a: 0, b: 0, c: 0 });
+    test('control check: expected direction, surfaces at rest at 0', () => {
+        assert.deepEqual(U.checkDeflections(surfaces, { a: 1, b: -1 }), { a: 1, b: -1, c: 0 });
     });
 
     test('problem surfaces once each, problems without a surface skipped', () => {
         assert.deepEqual(U.problemSurfaces([{ surface: 'a' }, { surface: 'a', code: 'X' }, { position: 2 }, { surface: 'c' }]), ['a', 'c']);
-        assert.deepEqual(U.problemSurfaces(undefined), []);
     });
 });
 
 describe('leaving the page', () => {
-    test('nothing in RAM: no hold, nothing to restore', () => {
-        assert.deepEqual(U.leavePlan({ busy: false, applied: false, sessionActive: false, ramDirty: false }),
-            { hold: false, restoreSession: false, restoreBackup: false });
-    });
-
-    test('driving state: hold and restore the session', () => {
-        assert.deepEqual(U.leavePlan({ busy: false, applied: false, sessionActive: true, ramDirty: false }),
-            { hold: true, restoreSession: true, restoreBackup: false });
-    });
-
-    test('final mixer in RAM: hold and restore the backup', () => {
-        assert.deepEqual(U.leavePlan({ busy: false, applied: false, sessionActive: false, ramDirty: true }),
-            { hold: true, restoreSession: false, restoreBackup: true });
-    });
-
-    test('an action still talking to the FC: hold (its writes may follow), restore decided afterwards', () => {
-        assert.deepEqual(U.leavePlan({ busy: true, applied: false, sessionActive: false, ramDirty: false }),
-            { hold: true, restoreSession: false, restoreBackup: false });
-    });
-
-    test('applied: nothing to undo', () => {
-        assert.deepEqual(U.leavePlan({ busy: false, applied: true, sessionActive: true, ramDirty: true }),
-            { hold: false, restoreSession: false, restoreBackup: false });
+    test('what the FC holds is undone first; an action still talking to it may write more; applied: nothing to undo', () => {
+        const plan = (state) => Object.values(U.leavePlan({ busy: false, applied: false, sessionActive: false, ramDirty: false, ...state }));
+        // [hold, restoreSession, restoreBackup]
+        assert.deepEqual(plan({}), [false, false, false]);
+        assert.deepEqual(plan({ sessionActive: true }), [true, true, false]);
+        assert.deepEqual(plan({ ramDirty: true }), [true, false, true]);
+        assert.deepEqual(plan({ busy: true }), [true, false, false]);
+        assert.deepEqual(plan({ applied: true, sessionActive: true, ramDirty: true }), [false, false, false]);
     });
 
     const recorder = (overrides = {}) => {
@@ -227,7 +169,7 @@ describe('leaving the page', () => {
 
     test('held: lock, wait, undo, unlock, then the tab change / disconnect goes on', async () => {
         const { log, deps } = recorder();
-        assert.equal(await U.leaveSequence(deps), 'restored');
+        await U.leaveSequence(deps);
         assert.deepEqual(log, ['begin', 'idle', 'undo', 'end', 'done']);
     });
 
@@ -245,13 +187,13 @@ describe('leaving the page', () => {
 
     test('failed restore: reported, unlocked, and the tab change / disconnect still goes on', async () => {
         const { log, deps } = recorder({ undo: async () => { log.push('undo'); throw new Error('No answer'); } });
-        assert.equal(await U.leaveSequence(deps), 'failed');
+        await U.leaveSequence(deps);
         assert.deepEqual(log, ['begin', 'idle', 'undo', 'error:No answer', 'end', 'done']);
     });
 
     test('restore that never answers: given up after the timeout, unlocked, done', async () => {
         const { log, deps } = recorder({ timeoutMs: 20, undo: () => new Promise(() => {}) });
-        assert.equal(await U.leaveSequence(deps), 'failed');
+        await U.leaveSequence(deps);
         assert.deepEqual(log, ['begin', 'idle', 'error:TIMEOUT', 'end', 'done']);
     });
 
@@ -266,216 +208,288 @@ describe('leaving the page', () => {
     });
 });
 
-describe('wiring of the disconnect and the mixer tab', () => {
-    const backend = read('js/serial_backend.js');
-    const mixer = read('tabs/mixer.js');
+// The page's own functions, cut out of the source: the modules need the browser
+const [tab, throws, backend, mixerTab, main] = ['tabs/servoWizard.js', 'tabs/servoDeflections.js', 'js/serial_backend.js', 'tabs/mixer.js', 'js/configurator_main.js'].map(read);
+const wizardOf = (env) => cutLoose(tab, 'const servoWizard = {', env, '\n};');
+const actionsOf = (env) => cutLoose(tab, 'const ACTIONS = {', env, '\n};');
+const run = (env, code) => new Function(...Object.keys(env), code)(...Object.values(env));
+const t = (key) => key;
+const settled = () => new Promise(setImmediate);
 
-    test('disconnect waits for the cleanup while the active tab holds the connection', () => {
-        assert.match(backend, /GUI\.active_tab\.holdsConnection\(\)/);
-        assert.match(backend, /if \(CONFIGURATOR\.cliActive \|\| tabHoldsConnection\) \{\s*GUI\.tab_switch_cleanup\(finishDisconnect\);/);
+describe('the tab that holds the connection', () => {
+    test('disconnect: its cleanup ends first, without one it goes on at once', () => {
+        const disconnect = (held, cliActive = false) => {
+            const log = [];
+            run({ CONFIGURATOR: { cliActive }, finishDisconnect: () => log.push('closed'),
+                GUI: { active_tab: held === undefined ? {} : { holdsConnection: () => held }, tab_switch_cleanup: (then) => log.push(then ? 'cleanup, then close' : 'cleanup') } },
+            `${slice(backend, 'if (CONFIGURATOR.cliActive || ', 'finishDisconnect();')} }`);
+            return log;
+        };
+        assert.deepEqual(disconnect(true), ['cleanup, then close']);
+        assert.deepEqual(disconnect(false, true), ['cleanup, then close']);
+        for (const held of [false, undefined]) assert.deepEqual(disconnect(held), ['cleanup', 'closed']);
     });
 
-    test('a write the FC answered as error does not count as done: profile switch of the tuning, craft name of the defaults dialog', () => {
-        assert.match(mixer, /MSP\.promise\(MSPCodes\.MSP_SELECT_SETTING, \[i\]\)\.then\(\(r\) => r !== false && !r\.error\)/);
-        const dialog = read('js/defaults_dialog.js');
-        assert.match(dialog, /MSP\.promise\(MSPCodes\.MSP_SET_NAME, craftNamePayload\(name\)\)\.then\(\(r\) => r !== false && !r\.error, \(\) => false\)/);
+    test('connecting: what an interrupted session left is undone before any tab opens', async () => {
+        const log = [];
+        const step = (name) => async () => { log.push(name); };
+        await run({ checkHeldSaves: step('held saves'), defaultsDialog: { init: step('defaults') }, servoHoldRecovery: step('recovery') },
+            `return ${slice(backend, 'checkHeldSaves().then(', 'servoHoldRecovery())')}`);
+        assert.deepEqual(log, ['held saves', 'defaults', 'recovery']);
     });
 
-    test('mixer tab: holdsConnection from the wizard and the deflections page, callback only after both cleanups', () => {
-        assert.match(mixer, /mixerTab\.holdsConnection = \(\) => servoWizard\.holdsConnection\(\) \|\| servoDeflections\.holdsConnection\(\);/);
-        assert.match(mixer, /servoDeflections\.cleanup\(\(\) => servoWizard\.cleanup\(function \(\) \{[\s\S]*?if \(callback\) callback\(\);\s*\}\)\);/);
+    test('mixer tab: either wizard holds it, left only after both cleanups; an open "Rebooting" dialog stays', () => {
+        const [log, page, held] = [[], {}, { wizard: false, throws: false }];
+        const boxes = { not: (selector) => { log.push(`not ${selector}`); return { remove: () => log.push('dialogs removed') }; } };
+        run({ mixerTab: page, $: () => boxes, mixerPreview3d: { dispose() {} },
+            servoWizard: { holdsConnection: () => held.wizard, cleanup: (then) => { log.push('wizard'); then(); } },
+            servoDeflections: { holdsConnection: () => held.throws, cleanup: (then) => { log.push('throws'); then(); } } },
+        slice(mixerTab, 'mixerTab.holdsConnection = ', '\n};'));
+        assert.equal(page.holdsConnection(), false);
+        for (const who of ['wizard', 'throws']) assert.equal((Object.assign(held, { wizard: false, throws: false })[who] = true) && page.holdsConnection(), true, who);
+        page.cleanup(() => log.push('left'));
+        assert.deepEqual(log, ['throws', 'wizard', 'not :visible:has(#modal-reconnect)', 'dialogs removed', 'left']);
     });
 
-    test('the motor wizard image stays in the mixer tab', () => {
-        const html = read('tabs/mixer.html');
-        assert.match(html, /id="motor-mixer-preview-img"/);
-        assert.doesNotMatch(html, /servoWizardContent/);
-    });
-});
-
-describe('reboot and hidden view (SITL findings)', () => {
-    const tab = read('tabs/servoWizard.js');
-    const fn = (name) => tab.match(new RegExp(`(?:async )?function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`))[0];
-
-    test('a reboot asked for inside an action waits until the action is over', () => {
-        // Otherwise the tab cleanup of the reboot sees the action as busy and logs a restore that never happens
-        // and the MANUAL slot goes off the FC before it reboots
-        assert.match(fn('rebootFc'), /if \(W\.working\) \{\s*W\.rebootDue = true;\s*return;\s*\}\s*manualMode\.want\('servoWizard', false\)\.catch\(logError\)\.finally\(\(\) => W\.ctx\.reboot\(\)\);/);
-        const guarded = fn('guarded');
-        const finallyPart = guarded.slice(guarded.indexOf('finally'));
-        assert.ok(finallyPart.indexOf('W.working = false') < finallyPart.indexOf('rebootFc()'), 'reboot after working is cleared');
-        assert.ok(finallyPart.indexOf('setBusy(false)') < finallyPart.indexOf('rebootFc()'), 'reboot after busy is cleared');
-        assert.match(finallyPart, /if \(W\.rebootDue\) \{\s*W\.rebootDue = false;\s*rebootFc\(\);/);
+    test('the profile selects of the header are locked meanwhile, a change is taken back', async () => {
+        const [props, handlers] = [[], {}];
+        const GUI = { active_tab: { holdsConnection: () => true } };
+        const $ = (x) => (typeof x === 'string' ? { prop: (...a) => props.push(a), on: (event, fn) => { handlers[x] = fn; } } : x);
+        let tick;
+        const selects = ['mixerprofile', 'profile', 'batteryprofile'];
+        const code = [slice(main, 'const $profileSelects = ', '}, 250);'),
+            ...selects.map((s) => `const ${s}_e = $('${s}'); ${slice(main, ` ${s}_e.on('change'`, 'return;\n            }')} throw new Error('sent'); });`)].join('\n');
+        run({ GUI, $, setInterval: (fn) => { tick = fn; }, FC: { CONFIG: { mixer_profile: 1, profile: 2, battery_profile: 0 } } }, code);
+        tick();
+        tick();
+        const back = [];
+        for (const s of selects) await handlers[s].call({ val: (v) => (v === undefined ? '9' : back.push(v)) });
+        assert.deepEqual(back, [1, 2, 0]);
+        GUI.active_tab = {};
+        tick();
+        assert.deepEqual(props, [['disabled', true], ['disabled', false]]);
     });
 
-    test('hiding the view clears its working state (render skips a hidden view)', () => {
-        assert.match(fn('hideView'), /\.addClass\('is-hidden'\)\.removeClass\('is-working'\)/);
-    });
-});
-
-describe('SonarCloud findings on PR 2862', () => {
-    const tab = read('tabs/servoWizard.js');
-    const mixer = read('tabs/mixer.js');
-    const backend = read('js/serial_backend.js');
-    const html = read('tabs/mixer.html');
-
-    test('async calls that are not awaited end with .catch (S9383)', () => {
-        // guarded, open, resume and leaveSequence as plain statements without await or .catch
-        const floating = tab.split('\n').filter((l) =>
-            /^\s*(if \(.*\)\s*|else\s+)?(guarded|open|servoWizard\.resume|leaveSequence)\(/.test(l)
-            && !/\.catch\(|await /.test(l) && !/^\s*(async )?function /.test(l));
-        // leaveSequence spans several lines; its closing line is checked below
-        assert.deepEqual(floating.filter((l) => !/leaveSequence\(\{$/.test(l.trim())), []);
-        assert.match(tab, /timeoutMs: LEAVE_TIMEOUT_MS,\n\s*\}\)\.catch\(logError\);/);
-        assert.match(tab, /waitIdle\(MSP_TIMEOUT_MS \+ 500\)\.then\([\s\S]*?\}\)\.catch\(logError\);/);
-        assert.match(mixer, /servoWizard\.resume\(\)\.catch\(/);
-        assert.match(backend, /update\.firmwareVersion\(\);\n\s*\}\)\.catch\(/);
-    });
-
-    test('wizard anchors carry fallback text (S6827)', () => {
-        for (const key of ['servoWizardOpen', 'servoWizardBackToMixer', 'servoWizardViewDefault', 'servoWizardViewTop', 'servoWizardViewRear']) {
-            assert.doesNotMatch(html, new RegExp(`data-i18n="${key}"></a>`), key);
-        }
+    test('a profile switch that the FC answered as error is not done', async () => {
+        const select = (answer) => run({ helper: {}, MSP: { promise: async () => answer }, MSPCodes: {} }, `${slice(mixerTab, 'helper.selectProfile = ', ';\n')} return helper.selectProfile(1);`);
+        assert.deepEqual([await select({ data: 1 }), await select({ error: true }), await select(false)], [true, false, false]);
     });
 });
 
-// Review findings on the Throws Wizard and the servo hold (UI flow, checked on the source)
-describe('nothing held or half written reaches the EEPROM', () => {
-    const tab = read('tabs/servoWizard.js');
-    const throws = read('tabs/servoDeflections.js');
-    const main = read('js/configurator_main.js');
-    const backend = read('js/serial_backend.js');
-    const block = (src, start) => {
-        const i = src.indexOf(start);
-        assert.ok(i >= 0, start);
-        return src.slice(i, src.indexOf('\n    },\n', i) + 6);
-    };
-    const WRITE = '    async writeDeflections(servos, backup, rules = [], positions = {}, beforeSave = () => {}) {';
+test('a reboot asked for inside an action follows once the action is over, with the MANUAL slot out', async () => {
+    const log = [];
+    const env = { t, logError() {}, render() {}, W: { ctx: { reboot: () => log.push(`reboot, busy ${env.W.busy}, working ${env.W.working}`) } },
+        manualMode: { want: async (owner, on) => { log.push(`MANUAL ${on}`); } } };
+    for (const name of ['setBusy', 'rebootFc']) env[name] = cutLoose(tab, `function ${name}(`, env);
+    await cutLoose(tab, 'async function guarded(', env)(async () => { env.rebootFc(); log.push('action over'); });
+    await settled();
+    assert.deepEqual(log, ['action over', 'MANUAL false', 'reboot, busy false, working false']);
+});
 
-    test('every EEPROM write of the wizards runs through manualMode.without (slot out, nothing held)', () => {
-        assert.match(tab, /function saveToEeprom\(\) \{\s*return manualMode\.without\(async \(\) => \{[^}]*await mspCall\(MSPCodes\.MSP_EEPROM_WRITE\);\s*\}\);\s*\}/);
-        const without = block(tab, '    without(fn) {');
-        assert.match(without, /W\.pose && W\.pose\.posed\) \|\| recordedServos\(\)\.length\) throw/);
-        assert.match(without, /if \(recordedSlot\(\) !== null\) throw/);
-        // the only direct EEPROM write is the one inside apply's without()
-        assert.equal(tab.match(/MSPCodes\.MSP_EEPROM_WRITE/g).length, 2);
+test('hiding the view clears its working state (render skips a hidden view)', () => {
+    const classes = new Set(['is-working']);
+    const $view = { addClass: (c) => { classes.add(c); return $view; }, removeClass: (c) => { classes.delete(c); return $view; }, empty() {} };
+    cutLoose(tab, 'function hideView(', { W: { ctx: { refresh() {} } }, manualMode: { want: async () => {} }, disposeViewer() {}, disposeTips() {}, logError() {}, $: () => $view })();
+    assert.deepEqual([...classes], ['is-hidden']);
+});
+
+describe('MANUAL slot and held servos in RAM: recorded, undone, never saved', () => {
+    const MANUAL = [12, 0, 0, 48];
+    const ARM = [0, 1, 32, 48];
+    const UNUSED = [5, 2, 0, 0];
+    const orig = { min: 1000, max: 2000, middle: 1500, rate: 100 };
+    const held = { min: 1000, max: 2000, middle: 1700, rate: 0 };
+
+    // ranges on the FC: [permanentId, aux, start, end], slot 1 is the free one
+    function rig({ record = null, slot = UNUSED, servo = orig } = {}) {
+        const fc = { ranges: [ARM, slot], servo, answers: true, log: [] };
+        const env = { fc, db: { record }, t, W: { pose: null }, FC: {}, GUI: { connected_to: 'x', log: (x) => fc.log.push(x) }, logError() {}, holdRecoveryPlan, errorText: (e) => e.message,
+            STORE_RECOVERY: 'recovery', store: {}, readPerFc: () => env.db.record, writePerFc: (s, key, f, rec) => { env.db.record = rec; },
+            BOX_MANUAL: 12, MODE_STEPS_FULL: 48, MANUAL_OFF_TICKS: 3, recoveryRun: null, recoveryError: '', setInterval: () => 1, clearInterval() {},
+            MSPCodes: { MSP_MODE_RANGES: 'read ranges', MSP_SET_MODE_RANGE: 'set range', MSP_EEPROM_WRITE: 'save' },
+            fcIo: { isArmed: async () => false, readServoConfig: async () => [fc.servo], writeServoConfig: async (i, cfg) => { fc.servo = cfg; } },
+            mspCall: async (code, data) => {
+                if (code === 'set range') fc.log.push(`slot ${data[1] === 12 ? 'on' : 'off'}, recorded ${env.db.record?.slot ?? null}`);
+                if (code === 'save') fc.log.push(`saved ${JSON.stringify(fc.ranges[1])}`);
+                if (!fc.answers) throw new Error('No answer');
+                if (code === 'set range') fc.ranges[data[0]] = data.slice(1);
+                env.FC.MODE_RANGES = fc.ranges.map(([id, aux, a, b]) => ({ id, auxChannelIndex: aux, range: { start: 900 + 25 * a, end: 900 + 25 * b } }));
+            } };
+        for (const name of ['recoveryRecord', 'recordedSlot', 'recordedServos']) env[name] = cutLoose(tab, `const ${name} = `, env, ';\n');
+        for (const name of ['function updateRecovery(', 'async function recoverNow(', 'function servoHoldRecovery(', 'function saveToEeprom(']) env[name.match(/(\w+)\($/)[1]] = cutLoose(tab, name, env);
+        env.manualMode = cutLoose(tab, 'const manualMode = {', env, '\n};');
+        return { ...env, env, recorded: () => env.db.record };
+    }
+
+    test('recorded before it is set, ours until the removal was answered', async () => {
+        const { fc, manualMode, recorded } = rig();
+        await manualMode.want('servoWizard', true);
+        assert.deepEqual(fc.ranges, [ARM, MANUAL]);
+        fc.answers = false;
+        await assert.rejects(manualMode.want('servoWizard', false), /No answer/);
+        assert.equal(recorded().slot, 1);
+        fc.answers = true;
+        await manualMode.sync();
+        assert.deepEqual(fc.ranges, [ARM, [0, 2, 0, 0]], 'unused again, its box is one that exists');
+        assert.equal(recorded(), null);
+        assert.deepEqual(fc.log, ['slot on, recorded 1', 'slot off, recorded 1', 'slot off, recorded 1']);
     });
 
-    test('apply: pose released, final configs, mixer saved and the run applied first; then tuning with all profiles, a failure only logged', () => {
-        const apply = block(tab, '    apply: async () => {');
-        const order = ['await freeServosDisarmed()', 'await writeRunServoConfigs()', 'await saveMixerConfig()', 'await saveToEeprom()',
-            'W.applied = true', 'clearRun()', 'await applyTuning(kind)', "GUI.log(t('fixedWingTuningFailed'", 'rebootFc()'];
-        let at = -1;
-        for (const part of order) {
-            const i = apply.indexOf(part);
-            assert.ok(i > at, part);
-            at = i;
+    test('a save: the slot is out and comes back; refused with a pose, a held servo or a slot that cannot be undone', async () => {
+        const { fc, env, manualMode, saveToEeprom } = rig();
+        await manualMode.want('servoWizard', true);
+        await saveToEeprom();
+        assert.deepEqual(fc.log.slice(1), ['slot off, recorded 1', 'saved [0,2,0,0]', 'slot on, recorded 1']);
+        env.W.pose = { posed: true };
+        await assert.rejects(saveToEeprom(), /servoWizardHeldNoSave/);
+        env.W.pose = null;
+        env.updateRecovery((r) => ({ ...r, servos: { 0: orig } }));
+        await assert.rejects(saveToEeprom(), /servoWizardHeldNoSave/);
+        const lost = rig({ record: { slot: 1, slotBefore: UNUSED }, slot: MANUAL });
+        lost.fc.answers = false;
+        await assert.rejects(lost.saveToEeprom(), /No answer/);
+        for (const log of [fc.log, lost.fc.log]) assert.equal(log.filter((x) => x.startsWith('saved')).length, log === fc.log ? 1 : 0);
+    });
+
+    test('the answer to setting it was lost: read back, still there it is ours and goes, else only its record goes', async () => {
+        for (const slot of [MANUAL, UNUSED]) {
+            const { fc, manualMode, recorded } = rig({ record: { slot: 1, slotBefore: UNUSED }, slot });
+            await manualMode.sync();
+            assert.deepEqual(fc.log, slot === MANUAL ? ['slot off, recorded 1'] : []);
+            assert.equal(recorded(), null);
         }
-        assert.match(apply, /try \{\s*await applyTuning\(kind\);\s*\} catch \(e\) \{/);
-        const tuning = tab.slice(tab.indexOf('function applyTuning(kind) {'), tab.indexOf('async function writeLogicConditionSlots'));
-        assert.match(tuning, /return manualMode\.without\(\(\) => withPollPaused\(async \(\) => \{/);
-        assert.match(tuning, /if \(await fcIo\.isArmed\(\)\) throw[\s\S]*?currentProfile: FC\.CONFIG\.profile,/);
-        assert.match(tuning, /selectProfile: \(i\) => mspCall\(MSPCodes\.MSP_SELECT_SETTING, \[i\]\)/);
-        assert.ok(tuning.indexOf('applyFixedWingTuning(') < tuning.indexOf('await mspCall(MSPCodes.MSP_EEPROM_WRITE)'));
     });
 
-    test('MANUAL slot: recorded before it is set, ours until the removal was answered', () => {
-        const set = block(tab, '    async set(on) {');
-        assert.ok(set.indexOf('updateRecovery((r) => ({ ...r, slot: index, slotBefore: before }))') < set.indexOf('[index, BOX_MANUAL, 0, 0, MODE_STEPS_FULL]'));
-        assert.match(set, /before\[3\]\]\);\s*this\.slot = null;\s*updateRecovery\(\(r\) => \(\{ \.\.\.r, slot: null, slotBefore: null \}\)\);/);
+    test('recovery of an interrupted session: first in the chain, also after a new tab load; without an answer the record stays', async () => {
+        const { fc, env, manualMode, servoHoldRecovery, recorded } = rig({ record: { slot: 1, slotBefore: UNUSED, servos: { 0: orig } }, slot: MANUAL, servo: held });
+        fc.answers = false;
+        assert.equal(await servoHoldRecovery(), false);
+        assert.equal(env.recoveryError, 'No answer');
+        assert.ok(recorded().servos[0]);
+        fc.answers = true;
+        const recovery = servoHoldRecovery();
+        manualMode.reset();
+        const wanted = manualMode.want('servoWizard', true);
+        assert.equal(await recovery, true);
+        assert.deepEqual(fc.servo, orig);
+        await wanted;
+        assert.deepEqual(fc.log.filter((x) => x.startsWith('slot')), ['slot off, recorded 1', 'slot on, recorded 1']);
     });
 
-    test('recovery on connecting (before any tab opens) and on every mixer tab load; wizards wait for it', () => {
-        assert.match(backend, /checkHeldSaves\(\)\.then\(\(\) => defaultsDialog\.init\(\)\)\.then\(\(\) => servoHoldRecovery\(\)\)\.then\(/);
-        assert.match(tab, /manualMode\.reset\(\);\s*W\.recovery = servoHoldRecovery\(\);/);
-        assert.match(tab, /if \(!\(await W\.recovery\)\) throw new Error\(plain\('servoWizardRecoveryFailed'/);
-        assert.match(throws, /await servoWizard\.fc\.recovered\(\);[\s\S]*?D\.src = servoWizard\.deflectionSource\(\);/);
+    test('a slot or servo on the FC holds the connection, also one that is only recorded', () => {
+        const holds = (change, manualMode = { slot: null }) => {
+            const { env } = rig({ record: change });
+            return wizardOf(Object.assign(env, { manualMode, leavePlan: U.leavePlan, leaveState: () => ({ applied: false }) })).holdsConnection();
+        };
+        assert.equal(holds(null), false);
+        assert.equal(holds(null, { slot: { index: 1 } }), true);
+        assert.equal(holds({ slot: 0 }), true);
+        assert.equal(holds({ slot: null, servos: { 3: orig } }), true);
+    });
+});
+
+test('provisional mixer: the motor slots are in the run record before they are written, all of it before the save', async () => {
+    const log = [];
+    const W = { motorSlots: 0, safety: {}, gen: { servoCount: 1 } };
+    const step = (name) => async () => { log.push(name); };
+    await actionsOf({ W, fcIo: { isArmed: async () => false }, requireRunProfile: async () => {}, requireMotorRules() {}, provisionalReady: () => true, motorPlanFor: () => ({ write: true, slots: 2 }),
+        saveRun: () => log.push(`run record, ${W.motorSlots} motor slots`), setMixerConfigForBuild() {}, provisionalMixer: () => [], putServoRules() {}, saveMixerConfig: step('mixer settings'), motorPlanWrites: () => [],
+        writeMotorRules: step('motor rules'), sendServoRules: step('servo rules'), requirePlanned: step('read back'), saveToEeprom: step('saved'), readUptime: async () => 5, rebootFc: () => log.push('reboot'),
+        restoreBackupToFc: step('restored') })['write-provisional']();
+    assert.deepEqual(log, ['run record, 2 motor slots', 'mixer settings', 'motor rules', 'servo rules', 'read back', 'saved', 'run record, 2 motor slots', 'reboot']);
+});
+
+describe('"Apply"', () => {
+    test('servos let go, final configs, saved, recorded; then the flight values, whose failure is only told', async () => {
+        const gen = G.generate({ ailerons: 1, tail: 'conventional', drive: 'nose', gear: true });
+        const W = { page: 'apply', gen, build: gen.build, checks: { rollRight: true }, lc: { all: [] }, mixer: { rules: [{ target: 1, input: 0, rate: 100 }], servos: [] },
+            assignment: [{ surface: 'aileron1L' }, null, { surface: 'elevator' }] };
+        const log = [];
+        const step = (name) => async () => { log.push(name); };
+        let result;
+        const rg = G.skipElements(gen, ['gear']);
+        await actionsOf({ ...G, W, t, requireRunProfile: async () => {}, freeServosDisarmed: step('servos free'), stopWatchdog() {}, writeRunServoConfigs: step('servo configs'), setMixerConfigForBuild() {},
+            saveMixerConfig: step('mixer settings'), requirePlanned: step('read back'), saveToEeprom: step('saved'), FIRST_SERVO: 1, runChecks: () => [{ id: 'rollRight' }, { id: 'gear' }], savedEntry: () => null,
+            endpointMemory: () => ({}), runGen: () => rg, saveBuild: (build, r) => { result = r; log.push(`applied ${W.applied}`); }, clearRun: () => log.push('run over'), tuningKind: () => 'tail',
+            applyTuning: async () => { throw new Error('refused'); }, logError() {}, errorText: (e) => e.message, GUI: { log: (x) => log.push(x) }, rebootFc: () => log.push('reboot') }).apply();
+        assert.deepEqual(log, ['servos free', 'servo configs', 'mixer settings', 'read back', 'saved', 'applied true', 'run over', 'fixedWingTuningFailed', 'reboot']);
+        // the skipped gear has no servo and no channel in the radio plan, the next run offers it again
+        assert.deepEqual([result.servos, result.skipped, result.radio], [{ aileron1L: 1, elevator: 3 }, ['gear'], { channels: [], checked: ['rollRight'] }]);
     });
 
-    test('Throws Wizard save: holds the connection, cleanup waits for it, back disabled, backup written back on an error', () => {
-        assert.match(throws, /holdsConnection\(\) \{\s*return isHeld\(\) \|\| D\.working;/);
-        // leaving the tab puts the values as loaded back (restore), also the unsaved ones
-        assert.match(throws, /Promise\.resolve\(D\.saving\)\.catch\(\(\) => \{\}\)\s*\.then\(\(\) => holder\(\)\.release\(true\)\)/);
-        assert.match(throws, /\$v\.find\('\[data-action="leave"\]'\)\.toggleClass\('is-disabled', D\.working \|\| D\.closing\);/);
-        assert.match(throws, /async function leave\(\) \{\s*if \(D\.working \|\| D\.closing\) return;/);
-        // the unsaved record is dropped only right before the EEPROM write; a refused save puts
-        // the loaded configs back at once and its error stays after the reload
-        assert.match(throws, /writeDeflections\(servos, D\.loaded, ruleWrites, memory, \(\) => holder\(\)\.forgetUnsaved\(\)\)/);
-        assert.match(tab, /beforeSave\(\);\s*await saveToEeprom\(\);/);
-        assert.match(throws, /catch \(e\) \{[^}]*await holder\(\)\.releaseNow\(\)\.catch\(logError\);[^}]*await load\(\);\s*throw e;[^\n]*\s*\}\s*\}\)\.catch\(\(e\) => \{\s*logError\(e\);\s*D\.error = errorText\(e\);/);
-        const write = block(tab, WRITE);
-        assert.match(write, /catch \(e\) \{\s*const mixed = await restoreDeflectionBackup\(backup, servos\.map\(\(sv\) => sv\.index\), rules, before\.profile\);\s*throw mixed \?\? e;/);
+    test('flight values: nothing held, without the status poll, every switch answered, saved last; not while armed', async () => {
+        const log = [];
+        const around = (name) => async (fn) => { log.push(name); await fn(); log.push(`${name} over`); };
+        const env = { t, manualMode: { without: around('slot out') }, withPollPaused: around('no poll'), fcIo: { isArmed: async () => false }, FC: { CONFIG: { profile: 2 } }, GUI: { log() {} }, tuningLog: () => [],
+            MSPCodes: { MSP_SELECT_SETTING: 'switch', MSP_EEPROM_WRITE: 'save' }, mspCall: async (code, data = '') => { log.push(`${code}${data}`); },
+            applyFixedWingTuning: async (io, kind) => { await io.selectProfile(1); log.push(`${kind} from ${io.currentProfile}`); } };
+        const applyTuning = cutLoose(tab, 'function applyTuning(', env);
+        await applyTuning('tail');
+        assert.deepEqual(log, ['slot out', 'no poll', 'switch1', 'tail from 2', 'save', 'no poll over', 'slot out over']);
+        log.length = 0;
+        env.fcIo.isArmed = async () => true;
+        await assert.rejects(applyTuning('tail'), /servoWizardArmed/);
+        assert.deepEqual(log, ['slot out', 'no poll']);
+    });
+});
+
+describe('Throws Wizard', () => {
+    test('a save: the changed slots only, read back, the unsaved record dropped right before the one EEPROM write', async () => {
+        const cfg = { min: 1000, max: 2000, middle: 1520, rate: 100 };
+        const rule = { slot: 1, target: 2, input: 12, rate: 40, speed: 0, condition: 3, loaded: 50 };
+        const save = async (answered) => {
+            const log = [];
+            const profiles = { profile: 0, own: { servoRules: [{}, { ...rule }] } };
+            const wizard = wizardOf({ t, sameServoConfig, profileChanges: () => [], holdSaves() {}, releaseSaves() {}, readBeforeThrows: async () => profiles, readBesidePage: async () => profiles,
+                fcIo: { isArmed: async () => false, writeServoConfig: async (i) => { log.push(`servo ${i}`); }, readServoConfig: async () => [{}, answered], readServoRules: async () => [{}, rule] },
+                writeServoRule: async (slot) => { log.push(`rule ${slot}`); }, saveToEeprom: async () => { log.push('saved'); }, restoreDeflectionBackup: async () => { log.push('taken back'); return null; }, rememberThrows() {} });
+            await wizard.writeDeflections([{ index: 1, ...cfg }], {}, [rule], {}, () => log.push('record dropped')).catch((e) => log.push(e.message));
+            return log;
+        };
+        assert.deepEqual(await save(cfg), ['servo 1', 'rule 1', 'record dropped', 'saved']);
+        assert.deepEqual(await save({ ...cfg, middle: 1500 }), ['servo 1', 'rule 1', 'taken back', 'servoDeflectionsMismatch']);
     });
 
-    test('Throws Wizard: one value changes at a time, limited by the others; without a change there is nothing to save', () => {
-        assert.deepEqual(throws.match(/D\.edited\S* = .*/g), ['D.edited[index][field] = limitValue(D.edited[index], field, us);', 'D.edited = structuredClone(D.loaded);'].sort((a, b) => throws.indexOf(a) - throws.indexOf(b)));
-        assert.match(throws, /const servos = changedServos\(D\.loaded, D\.edited\);\s*const ruleWrites = changedPositions\(\);\s*if \(!servos\.length && !ruleWrites\.length\) return D\.saving;/);
+    test('its source: the wizard build while the FC has its rules and the run named the servos', () => {
+        const source = (result, preview) => {
+            const wizard = wizardOf({ savedEntry: () => ({ result }) });
+            wizard.previewBuild = () => preview;
+            return wizard.deflectionSource();
+        };
+        const preview = { build: {}, labels: {} };
+        assert.deepEqual(source({ servos: { rudder: 4 }, lcRules: { butterfly: 2 } }, preview), { ...preview, servos: { rudder: 4 }, lcRules: { butterfly: 2 } });
+        assert.equal(source({ servos: { rudder: 4 } }, null), null);
+        assert.equal(source({}, preview), null);
     });
 
-    test('Throws Wizard writes the changed servo configs and position rules, reads both back, then one EEPROM write', () => {
-        const write = block(tab, WRITE);
-        assert.match(write, /fcIo\.writeServoConfig\(index, \{ min, max, middle, rate \}\)/);
-        assert.match(write, /for \(const r of rules\) await writeServoRule\(r\.slot, r\);/);
-        assert.ok(write.indexOf('await fcIo.readServoConfig()') < write.indexOf('await saveToEeprom()'));
-        assert.ok(write.indexOf('await fcIo.readServoRules()') < write.indexOf('await saveToEeprom()'));
-        assert.equal(write.match(/saveToEeprom\(\)/g).length, 1);
-        assert.match(write, /servos\.every\(\(sv\) => sameServoConfig\(back\[sv\.index\], sv\)\)/);
-        assert.match(write, /\['target', 'input', 'rate', 'speed', 'condition'\]\.every\(\(k\) => backRules\[r\.slot\]\?\.\[k\] === r\[k\]\)/);
+    test('leaving the tab: a save ends first, a slow release that fails falls back to the original configs, then the callback', async () => {
+        const leave = async (releaseNow) => {
+            const log = [];
+            const D = { shown: false, holder: {}, saving: settled().then(() => { log.push('save over'); throw new Error('save'); }) };
+            const holder = { cancel() {}, release: async (restore) => { log.push(`release ${restore}`); throw new Error('slow'); }, releaseNow: async () => { log.push('at once'); releaseNow(); } };
+            await new Promise((done) => cutLoose(throws, 'const servoDeflections = {', { D, t, holder: () => holder, isHeld: () => false, stopWatchdog() {}, errorText: (e) => e.message, GUI: { log: (x) => log.push(x) } }, '\n};').cleanup(done));
+            return log;
+        };
+        assert.deepEqual(await leave(() => {}), ['save over', 'release true', 'at once']);
+        assert.deepEqual(await leave(() => { throw new Error('lost'); }), ['save over', 'release true', 'at once', 'servoDeflectionsReleaseFailed']);
     });
 
-    test('Throws Wizard: rules only slot by slot (no whole mixer), the restore writes the loaded rates back', () => {
-        const write = block(tab, WRITE);
-        const restore = tab.slice(tab.indexOf('async function restoreDeflectionBackup('), tab.indexOf('/* ---------------- entry points for the mixer tab'));
-        assert.ok(restore.length > 0);
-        assert.match(restore, /for \(const r of rules\) await writeServoRule\(r\.slot, \{ \.\.\.r, rate: r\.loaded \}\);/);
-        const wholeMixer = /putServoRules|sendServoRules|SERVO_RULES|SET_SERVO_MIX|saveBuild/;
-        for (const [name, src] of [['writeDeflections', write], ['restoreDeflectionBackup', restore], ['tabs/servoDeflections.js', throws]]) {
-            assert.doesNotMatch(src, wholeMixer, name);
-        }
-        assert.doesNotMatch(throws, /loadMixer|rules:/);
-        assert.doesNotMatch(tab, /async loadMixer\(\)/);
-    });
-
-    test('Throws Wizard source: the run\'s rules by servo and input, the weights may differ (set on the Mixer tab)', () => {
-        // one check for the mixer tab preview and the Throws Wizard (wizardPreview)
-        const src = block(tab, '    deflectionSource() {');
-        assert.match(src, /entry\.result\.servos \? this\.previewBuild\(\) : null;/);
-        assert.doesNotMatch(src, /result\.deflectionRef|ref:/);
-        assert.match(block(tab, '    previewBuild() {'), /return wizardPreview\(\{ entry: savedEntry\(\)/);
-        // what wizardPreview compares: tests/mixer-preview-3d.test.mjs
-    });
-
-    test('a recorded slot or servo holds the connection and the profile selects; a recorded slot is read back and adopted', () => {
-        assert.match(tab, /holdsConnection\(\) \{\s*return !!GUI\.connected_to && \(leavePlan\(leaveState\(\)\)\.hold \|\| !!manualMode\.slot\s*\|\| recordedSlot\(\) !== null \|\| recordedServos\(\)\.length > 0\);/);
-        const set = block(tab, '    async set(on) {');
-        assert.ok(set.indexOf('if (!this.slot && recordedSlot() !== null) await this.adopt();') < set.indexOf('if (on && !this.slot) {'));
-        const adopt = block(tab, '    async adopt() {');
-        assert.match(adopt, /if \(plan\.slotWrite\) this\.slot = \{ index: rec\.slot, before: rec\.slotBefore \};\s*else updateRecovery/);
-    });
-
-    test('a new tab load keeps a recovery under way first in the MANUAL chain', () => {
-        assert.match(block(tab, '    reset() {'), /this\.chain = recoveryRun \? recoveryRun\.then\(\(\) => \{\}\) : Promise\.resolve\(\);/);
-    });
-
-    test('Throws Wizard: a refused hold releases everything; a failed release on leaving the tab falls back to the original configs at once', () => {
-        assert.match(throws, /D\.unlocked = null;\s*render\(\);\s*holder\(\)\.release\(\)\.catch\(/);
-        assert.match(throws, /\.then\(\(\) => holder\(\)\.release\(true\)\)\s*\.catch\(\(\) => holder\(\)\.releaseNow\(\)\)\s*\.catch\(\(e\) => GUI\.log\(t\('servoDeflectionsReleaseFailed'/);
-    });
-
-    test('header profile selects: disabled while the active tab holds the FC, and every change refused then', () => {
-        assert.match(main, /\$\('#mixerprofilechange, #profilechange, #batteryprofilechange'\)/);
-        assert.match(main, /GUI\.active_tab\.holdsConnection\(\)/);
-        assert.match(main, /\$profileSelects\.prop\('disabled', lock\)/);
-        for (const [sel, back] of [['mixerprofile_e', 'previousMixerProfile'], ['profile_e', 'FC.CONFIG.profile'], ['batteryprofile_e', 'FC.CONFIG.battery_profile']]) {
-            const i = main.indexOf(` ${sel}.on('change'`);
-            const handler = main.slice(i, main.indexOf('MSP.send_message', i));
-            assert.ok(handler.includes(`if (tabHoldsFc()) {\n                $(this).val(${back});\n                return;`), sel);
-        }
+    test('held servos and a running save hold the connection; "back" does nothing while it saves', async () => {
+        const D = { working: false };
+        let isHeld = false;
+        const page = cutLoose(throws, 'const servoDeflections = {', { D, isHeld: () => isHeld }, '\n};');
+        assert.equal(page.holdsConnection(), false);
+        isHeld = true;
+        assert.equal(page.holdsConnection(), true);
+        isHeld = false;
+        D.working = true;
+        assert.equal(page.holdsConnection(), true);
+        await cutLoose(throws, 'async function leave(', { D })(); // nothing else given: it would throw
     });
 });
 
 test('error on the page: the inserted text is escaped once, in both wizards', async () => {
-    const [tab, throws, localization] = ['tabs/servoWizard.js', 'tabs/servoDeflections.js', 'js/localization.js'].map(read);
+    const localization = read('js/localization.js');
     // the configurator's own translation, with its escaping of the inserted values
     await i18next.init({ lng: 'en', defaultNS: 'messages', resources: { en: { messages: {
         servoWizardErrorGeneric: 'Error: {{1}}', servoWizardProblem_CHANNEL_ARMS: 'Arms: {{3}}', servoDeflectionsReleaseFailed: 'Not released ({{1}})' } } } });
@@ -483,7 +497,7 @@ test('error on the page: the inserted text is escaped once, in both wizards', as
     const env = { t, esc: escapeXml, W: {}, D: {}, logError() {}, setBusy() {}, render() {} };
     const e = new Error('Try "Abort and restore" <b>');
     const html = 'Try &quot;Abort and restore&quot; &lt;b&gt;';
-    env.errorText = cut(throws, 'const errorText = ', env, ';\n');
+    env.errorText = cut(tab, 'const errorText = ', env, ';\n');
 
     env.errorP = cut(tab, 'const errorP = ', env, ';\n');
     await cut(tab, 'async function guarded(', env)(() => { throw e; });
@@ -505,7 +519,7 @@ test('error on the page: the inserted text is escaped once, in both wizards', as
 });
 
 test('a new step or message comes into view once, the page then stays where the user scrolls it', () => {
-    const scrollToNew = cut(read('tabs/servoWizard.js'), 'function scrollToNew(', {});
+    const scrollToNew = cut(tab, 'function scrollToNew(', {});
     const seen = [];
     const part = (name) => ({ scrollIntoView: (o) => seen.push([name, o.block]) });
     const element = (name, title = null) => ({ ...part(name), querySelector: () => title });

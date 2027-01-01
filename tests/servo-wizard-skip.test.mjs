@@ -11,9 +11,10 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyLcs, read } from './helpers/cut.mjs';
+import { cutLoose, emptyLcs, read } from './helpers/cut.mjs';
 import * as THREE from 'three';
 import * as G from '../js/servoWizardGenerator.js';
+import { directionsFor } from '../js/servoWizardUi.js';
 import { describeBuild } from '../js/vehicle3dModel.js';
 import { createVehicleModel } from '../js/vehicle3dScene.js';
 
@@ -72,13 +73,13 @@ describe('skip: surfaces, channels, radio plan', () => {
     });
 
     test('free channels: only the skipped one is left out, the names keep their numbers', () => {
-        const b = { ailerons: 1, free: [{ name: 'Licht' }, { name: 'Schleppkupplung' }] };
+        const b = { ailerons: 1, free: [{ name: 'lights' }, { name: 'tow release' }] };
         const gf = G.generate(b);
         assert.deepEqual(gf.build.free.map((f) => f.channel), [8, 9]);
         const r = G.skipElements(gf, ['free1']);
         assert.deepEqual(r.functions, ['free2']);
         assert.deepEqual(G.radioChannelPlan(b, r.functions),
-            [{ channel: 9, function: 'free2', name: 'Schleppkupplung', control: 'proportional', high: 'follows' }]);
+            [{ channel: 9, function: 'free2', name: 'tow release', control: 'proportional', high: 'follows' }]);
     });
 });
 
@@ -122,7 +123,6 @@ describe('skip: final mixer', () => {
         const all = G.skipElements(g, g.surfaces.map((s) => s.id));
         assert.deepEqual(all.surfaces, []);
         assert.deepEqual(G.buildMixer(all, [null, null, null, null, null]).rules, []);
-        assert.match(tab, /errors\.length > 0 \|\| nothingLeft/);
     });
 });
 
@@ -187,32 +187,45 @@ describe('skip: choices and the note on primary surfaces', () => {
         assert.deepEqual(G.skipElements(vt, ['vtailR']).primaryMissing, ['vtailR']);
         assert.deepEqual([...G.PRIMARY_ROLES].sort(), ['aileron', 'elevator', 'elevon', 'rudder', 'vtail']);
     });
+});
 
-    test('review: note in the warning style, not blocking; skipped rows with undo', () => {
-        assert.match(tab, /const warningP = \(html\) => `<p class="note note_spacer">\$\{html\}<\/p>`;/);
-        assert.match(tab, /\? warningP\(t\('servoWizardSkippedPrimary'/);
-        assert.match(tab, /data-unskip="\$\{id\}">\$\{t\('servoWizardUnskip'\)\}/);
+describe('skip: the page', () => {
+    const g = G.generate(gearBuild);
+    const html = { t: (key) => key, esc: String, surfaceName: (s) => s.id, warningP: (x) => `warning ${x}`, errorP: (x) => `error ${x}`, redoButton: () => '', abortButton: () => '', cliBlock: () => '' };
+
+    test('review: skipped rows with undo; a skipped primary surface is told, not blocked; nothing left is', () => {
+        const review = (skipped) => {
+            const W = { gen: g, skipped, assignment: g.surfaces.map((s) => (skipped.includes(s.id) ? null : at(s.id))) };
+            return cutLoose(tab, 'function contentReview(', { ...html, W, checkAssignment: G.checkAssignment, runGen: () => G.skipElements(g, skipped), plannedMixer: () => null,
+                servoOutputs: () => ({ positions: g.surfaces.map((s, i) => ({ label: `S${i + 1}` })) }), reviewCells: (a) => [a?.surface], button: (action, label, cls, disabled) => `${action} ${disabled ? 'off' : 'on'}` })();
+        };
+        const two = review(['gear', 'elevator']);
+        assert.deepEqual([...two.matchAll(/data-unskip="(\w+)"/g)].map((m) => m[1]), ['elevator', 'gear']);
+        assert.match(two, /warning servoWizardSkippedPrimary/);
+        assert.match(two, /to-control on/);
+        assert.doesNotMatch(review(['gear']), /servoWizardSkippedPrimary/);
+        assert.match(review(g.surfaces.map((s) => s.id)), /to-control off/);
     });
 
-    test('store: the result records the skipped elements, the radio plan leaves their channels out', () => {
-        assert.match(tab, /radio: \{ channels: radioChannelPlan\(W\.build, runGen\(\)\.functions\), checked \}/);
-        assert.match(tab, /skipped: runGen\(\)\.skipped \}\);/);
-        // the servos of the result come from the assignment only: a skipped element has none
-        assert.match(tab, /W\.assignment\.forEach\(\(a, p\) => \{\n\s+if \(a\) servos\[a\.surface\]/);
+    test('the pick of the list is kept in the state: that one is skipped, nothing picked or clicked skips nothing', async () => {
+        const W = { gen: g, assignment: [], pos: 0, skipped: [], selected: null, skipPick: '' };
+        const { skip } = cutLoose(tab, 'const ACTIONS = {', { W, skipPicked: cutLoose(tab, 'function skipPicked(', { W, skipChoices: G.skipChoices }) }, '\n};');
+        await skip();
+        assert.deepEqual(W.skipped, []);
+        W.skipPick = 'gear';
+        await skip();
+        assert.deepEqual([W.skipped, W.skipPick], [['gear'], '']);
     });
 
-    test('a new run starts without skipped elements', () => {
-        assert.match(tab, /W\.assignment = \[\];\n\s+W\.skipped = \[\];\n\s+W\.skipPick = '';/);
-        assert.match(tab, /assignment: \[\], skipped: \[\], skipPick: '',/);
-    });
-
-    // Every action redraws the page before it runs (guarded): a list read from the DOM then
-    // gave its first entry, and "Skip element" left out an elevon instead of the picked gear
-    test('the skip list: the pick is kept in the state, nothing picked skips nothing', () => {
-        assert.match(tab, /\$view\.on\('change\.servoWizard', '\[data-skip\]', function \(\) \{\n\s+W\.skipPick = \$\(this\)\.val\(\);/);
-        assert.match(tab, /skip: async \(\) => \{\n\s+const \{ id \} = skipPicked\(\);\n\s+if \(!id\) return;\n\s+W\.skipPick = '';/);
-        assert.match(tab, /options\(skipId, \[\['', '–'\], \.\.\.skippable/);
-        assert.doesNotMatch(tab, /\$\('#servo-wizard-skip'\)\.val\(\)/);
+    test('a new run starts without skipped elements', async () => {
+        const W = { build: {}, ownMotorRules: [], skipped: ['gear'], skipPick: 'rudder', assignment: [at('elevator')] };
+        const nothing = async () => {};
+        await cutLoose(tab, 'const ACTIONS = {', { W, outputOff: () => false, requireRunProfile: nothing, requireMotorRules() {}, motorPlanFor: () => ({ outputs: 1 }), motorCount: () => 1, bootedWithMore: () => false,
+            manualMode: { sync: nothing }, beginSession: nothing, saveRun() {}, startWatchdog() {}, gotoPosition: nothing }, '\n};').start();
+        assert.deepEqual([W.skipped, W.skipPick, W.assignment, W.page], [[], '', [], 'identify']);
+        W.skipped = ['gear'];
+        cutLoose(tab, 'function resetRun(', { W })();
+        assert.deepEqual(W.skipped, []);
     });
 });
 
@@ -245,7 +258,7 @@ describe('gimbal: one camera, the answer names axis and direction', () => {
         assert.deepEqual(m.servos.slice(-3).map((s) => [s.index, s.rate]), [[5, 100], [6, -100], [7, 100]]);
     });
 
-    test('the former failure: every camera click on tilt is refused (duplicate, pan and roll missing)', () => {
+    test('every camera click on tilt is refused (duplicate, pan and roll missing)', () => {
         const a = [at('aileron1L'), at('aileron1R'), at('elevator'), at('rudder'), at('gimbaltilt'), at('gimbaltilt'), at('gimbaltilt')];
         assert.deepEqual(G.checkAssignment(g3.surfaces, a).map((p) => p.code).sort(),
             ['DUPLICATE_SURFACE', 'SURFACE_MISSING', 'SURFACE_MISSING']);
@@ -267,16 +280,19 @@ describe('gimbal: one camera, the answer names axis and direction', () => {
         assert.deepEqual(G.buildMixer(r, a).problems, []);
     });
 
-    test('page: answers in camera words, left before right, locked axes disabled, the button names its axis', () => {
-        const dirs = tab.slice(tab.indexOf('const GIMBAL_DIRECTIONS'), tab.indexOf('const dirsFor'));
-        assert.match(dirs, /tilt: \[\[1, 'servoWizardDirCameraUp'\], \[-1, 'servoWizardDirCameraDown'\]\]/);
-        assert.match(dirs, /pan: \[\[-1, 'servoWizardDirCameraLeft'\], \[1, 'servoWizardDirCameraRight'\]\]/);
-        assert.match(dirs, /roll: \[\[-1, 'servoWizardDirCameraRollLeft'\], \[1, 'servoWizardDirCameraRollRight'\]\]/);
-        assert.match(tab, /dirButtons\(g, held && !c\.taken\)/);
-        assert.match(tab, /\$\{enabled \? '' : ' is-disabled'\}/);
-        assert.match(tab, /const surface = \$\(this\)\.attr\('data-dir-surface'\) \|\| W\.selected;/);
-        // the review names the gimbal direction in the same words
-        assert.match(tab, /dirsFor\(surface\)\.find\(\(d\) => d\[0\] === a\.seen\)/);
+
+    test('page: answers in camera words, left before right, an axis another servo has is locked, the button names its axis', () => {
+        const env = { ...G, directionsFor, t: (key) => key, esc: String, surfaceName: (s) => s.id, W: { gen: g3, pos: 5, skipped: [], assignment: [null, null, null, null, at('gimbalroll')] },
+            surfaceById: (id) => g3.surfaces.find((s) => s.id === id) };
+        env.GIMBAL_DIRECTIONS = cutLoose(tab, 'const GIMBAL_DIRECTIONS = ', env, ';\n');
+        env.dirsFor = cutLoose(tab, 'const dirsFor = ', env, ';\n');
+        env.dirButtons = cutLoose(tab, 'function dirButtons(', env);
+        const answers = cutLoose(tab, 'function identifyAnswer(', env)(env.surfaceById('gimbaltilt'), true);
+        const buttons = [...answers.matchAll(/class="([^"]*)" data-dir="(-?1)" data-dir-surface="gimbal(\w+)">servoWizardDirCamera(\w+)</g)];
+        assert.deepEqual(buttons.map(([, cls, value, axis, word]) => [axis, +value, word, cls.includes('is-disabled')]),
+            [['tilt', 1, 'Up', false], ['tilt', -1, 'Down', false], ['pan', -1, 'Left', false], ['pan', 1, 'Right', false], ['roll', -1, 'RollLeft', true], ['roll', 1, 'RollRight', true]]);
+        // the review names the direction in the same words
+        assert.deepEqual(cutLoose(tab, 'function reviewCells(', env)(at('gimbalpan', -1), env.surfaceById('gimbalpan')), ['gimbalpan', 'servoWizardDirCameraLeft', 'servoWizardReversed']);
     });
 });
 

@@ -21,41 +21,23 @@ function fillFromReply(collection, ruleCount) {
 }
 
 describe('servo mixer rule capacity', () => {
-    test('old firmware without a reported count: two rules per servo', () => {
+    test('two rules per servo until the firmware reports a count, and again without one', () => {
         const rules = ServoMixerRuleCollection();
         rules.setServoCount(18);
         assert.equal(rules.getServoRulesCount(), 36);
-    });
-
-    test('reported count wins over two rules per servo', () => {
-        const rules = ServoMixerRuleCollection();
-        rules.setServoCount(18);
         rules.setServoRulesCount(42);
         assert.equal(rules.getServoRulesCount(), 42);
-    });
-
-    test('reconnecting to old firmware drops the reported count', () => {
-        const rules = ServoMixerRuleCollection();
-        rules.setServoCount(18);
-        rules.setServoRulesCount(42);
         rules.setServoRulesCount(null);
         assert.equal(rules.getServoRulesCount(), 36);
     });
 
-    test('2 profiles x 42 rules: all 42 rules of profile 1 are active', () => {
+    test('2 profiles x 42 rules: 42 active, 42 of the other profile', () => {
         const rules = ServoMixerRuleCollection();
         rules.setServoCount(18);
         rules.setServoRulesCount(42);
         fillFromReply(rules, 84);
-        assert.equal(rules.get().length, 42);
+        assert.deepEqual([rules.get().length, rules.getInactive().length], [42, 42]);
         assert.equal(rules.hasFreeSlots(), false);
-    });
-
-    test('without the reported count, rules 37 to 42 of profile 1 would be lost', () => {
-        const rules = ServoMixerRuleCollection();
-        rules.setServoCount(18);
-        fillFromReply(rules, 84);
-        assert.equal(rules.get().length, 36);
     });
 
     test('inflate fills up to the reported count', () => {

@@ -2,15 +2,13 @@
 /**
  * One "Fixed Wing Aircraft" entry in the first-start dialog; the flight
  * values of a tail or a flying wing come with the mixer preset (js/fixedWingTuning.js).
- * Expected values by hand from the two former dialog entries "Airplane with a Tail" and
- * "Airplane without a Tail (Wing, Delta, etc)".
  */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { FIXED_WING_TUNING, PROFILE_SETTINGS, fixedWingKind, tuningChanges, applyFixedWingTuning, formatTuningChanges, tuningLog } from '../js/fixedWingTuning.js';
+import { FIXED_WING_TUNING, PROFILE_SETTINGS, fixedWingKind, tuningChanges, applyFixedWingTuning, tuningLog } from '../js/fixedWingTuning.js';
 import entries from '../js/defaults_dialog_entries.js';
+import { slice, read } from './helpers/cut.mjs';
 
 test('one fixed wing entry, with the tail mixer and the tail values', () => {
     assert.deepEqual(entries.map((e) => e.title), ['Mini Quad with 3" propellers', 'Mini Quad with 5" propellers',
@@ -18,7 +16,7 @@ test('one fixed wing entry, with the tail mixer and the tail values', () => {
     const e = entries.find((x) => x.title === 'Fixed Wing Aircraft');
     assert.deepEqual([e.id, e.mixerToApply], [3, 14]);
     const v = Object.fromEntries(e.settings.map((s) => [s.key, s.value]));
-    assert.equal(e.settings.length, 52, 'as many settings as the former airplane entry');
+    assert.equal(e.settings.length, 52);
     assert.deepEqual([v.fw_p_yaw, v.fw_d_yaw, v.fw_ff_yaw, v.nav_fw_launch_max_angle, v.platform_type], [50, 20, 255, 45, 'AIRPLANE']);
 });
 
@@ -62,10 +60,10 @@ test('apply without selectProfile: reads the twelve, writes the changes only, ac
 });
 
 test('the nine control profile settings: as in js/fc.js getControlProfileParameters', () => {
-    const src = readFileSync(new URL('../js/fc.js', import.meta.url), 'utf8');
-    const body = src.slice(src.indexOf('getControlProfileParameters'), src.indexOf(']', src.indexOf('getControlProfileParameters')));
-    const inFc = Object.keys(FIXED_WING_TUNING.tail).filter((k) => body.includes(`'${k}'`));
-    assert.deepEqual([...inFc].sort(), [...PROFILE_SETTINGS].sort());
+    // js/fc.js needs the whole application: the method is run alone
+    const fc = new Function(`return { ${slice(read('js/fc.js'), 'getControlProfileParameters: function () {', '\n    }')} };`)();
+    const inFc = Object.keys(FIXED_WING_TUNING.tail).filter((k) => fc.getControlProfileParameters().includes(k));
+    assert.deepEqual(inFc.sort(), [...PROFILE_SETTINGS].sort());
     // by hand from firmware settings.yaml: PG_PID_PROFILE (PROFILE_VALUE) vs PG_NAV_CONFIG
     assert.deepEqual([...PROFILE_SETTINGS].sort(), ['fw_d_yaw', 'fw_ff_pitch', 'fw_ff_yaw', 'fw_p_yaw',
         'fw_turn_assist_pitch_gain', 'max_angle_inclination_rll', 'nav_fw_pos_xy_p', 'nav_fw_pos_z_d', 'nav_fw_pos_z_p']);
@@ -170,26 +168,15 @@ test('a failed switch back to the active profile is an error', async () => {
     await assert.rejects(applyFixedWingTuning(fc.helper, 'wing'), (e) => /profile 3/.test(e.message) && e.changes.length === 3 + 9 + 9 + 9);
 });
 
-test('log text: rounded values, one entry per value pair with its profiles', () => {
-    const name = (i) => `Control Profile ${i + 1}`;
-    assert.equal(formatTuningChanges([
-        { key: 'nav_wp_radius', from: 800, to: 1000 },
-        { key: 'fw_p_yaw', from: 50, to: 20, profile: 0 },
-        { key: 'fw_p_yaw', from: 50, to: 20, profile: 2 },
-        { key: 'fw_p_yaw', from: 38, to: 20, profile: 1 },
-        { key: 'fw_d_yaw', to: 0, profile: 1 },
-    ], name), 'nav_wp_radius 800 → 1000, fw_p_yaw 50 → 20 (Control Profile 1, Control Profile 3), fw_p_yaw 38 → 20 (Control Profile 2), fw_d_yaw → 0 (Control Profile 2)');
-    assert.equal(formatTuningChanges(tuningChanges('wing', { fw_turn_assist_pitch_gain: 0.4000000059604645 })), 'fw_turn_assist_pitch_gain 0.4 → 0.3');
-});
-
-test('log lines: the written changes with the kind, then the rejected ones; none without changes', () => {
+test('log lines: the written changes with the kind, one entry per value pair with its profiles, then the rejected ones; none without changes', () => {
     const translate = (key, params) => (params ? `${key}[${params.join('; ')}]` : key);
     const result = (written, rejected) => Object.defineProperty(written, 'rejected', { value: rejected });
     assert.deepEqual(tuningLog('wing', result([], []), translate), []);
-    assert.deepEqual(tuningLog('wing', result([{ key: 'fw_p_yaw', from: 50, to: 20, profile: 1 }], []), translate),
-        ['fixedWingTuningApplied[fixedWingKind_wing; fw_p_yaw 50 → 20 (sensorProfile2)]']);
+    assert.deepEqual(tuningLog('wing', result([
+        { key: 'fw_p_yaw', from: 50, to: 20, profile: 0 },
+        { key: 'fw_p_yaw', from: 50, to: 20, profile: 2 },
+        { key: 'fw_p_yaw', from: 38, to: 20, profile: 1 },
+    ], []), translate), ['fixedWingTuningApplied[fixedWingKind_wing; fw_p_yaw 50 → 20 (sensorProfile1, sensorProfile3), fw_p_yaw 38 → 20 (sensorProfile2)]']);
     assert.deepEqual(tuningLog('tail', result([{ key: 'nav_wp_radius', from: 1000, to: 800 }], [{ key: 'fw_d_yaw', to: 20, profile: 2 }]), translate),
         ['fixedWingTuningApplied[fixedWingKind_tail; nav_wp_radius 1000 → 800]', 'fixedWingTuningRejected[fw_d_yaw → 20 (sensorProfile3)]']);
-    assert.deepEqual(tuningLog('tail', result([], [{ key: 'fw_d_yaw', to: 20, profile: 0 }]), translate),
-        ['fixedWingTuningRejected[fw_d_yaw → 20 (sensorProfile1)]']);
 });

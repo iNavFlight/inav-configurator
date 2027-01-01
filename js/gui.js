@@ -14,7 +14,7 @@ var GUI_control = function () {
     this.connect_lock = false;
     this.active_tab;
     this.tab_switch_in_progress = false;
-    this.profile_change_held = false; // a wizard writes: no tab reload meanwhile (tabs/servoWizard.js writing)
+    this.profile_change_held = false; // no tab reload while the servo wizard writes
     this.operating_system;
     this.defaultAllowedTabsWhenDisconnected = [
         'landing',

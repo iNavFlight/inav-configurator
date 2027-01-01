@@ -32,10 +32,10 @@ import GUI from './../js/gui';
 import { PLATFORM } from './../js/model';
 import { generate, isPositionRule } from './../js/servoWizardGenerator';
 import { servoBoxes, limitValue, sliderRange, changedServos, beyondAutotrim, surfaceDeflection, ServoHolder,
-    isPosition, positionRules, loadedPositions, positionAt, setPosition, changedRules, positionMemory } from './../js/servoDeflections';
+    isPosition, positionRules, loadedPositions, positionAt, setPosition, changedRules, positionMemory, logError } from './../js/servoDeflections';
 import { createServoWizardViewer } from './../js/servoWizardViewer';
 import { escapeXml as esc } from './../js/servoWizardAvatar';
-import servoWizard, { t } from './servoWizard';
+import servoWizard, { t, errorText } from './servoWizard';
 
 const WATCHDOG_MS = 1000;
 
@@ -64,11 +64,6 @@ const D = {
 };
 
 const $view = () => $('#servo-deflections-view');
-const errorText = (e) => (e && e.message ? e.message : String(e));
-// Calls that are not awaited handle their own errors; anything that still escapes is logged
-const logError = (e) => console.error('throws wizard', e);
-
-/* ---------------- page ---------------- */
 
 const isUnlocked = (index, field) => D.unlocked?.index === index && D.unlocked.field === field;
 // A value as it is now: an endpoint or the middle as edited, a position where the servo goes
@@ -110,13 +105,6 @@ function surfaceBox(b) {
 const warningP = (cls, html, shown = true) =>
     `<p class="note note_spacer ${cls}" ${shown ? '' : 'style="display: none"'}>${html}</p>`;
 
-function box(title, body) {
-    return `<div class="servo-wizard-box config-section gui_box grey is-active">
-      <div class="gui_box_titlebar"><div class="spacer_box_title">${title}</div></div>
-      <div class="spacer_box">${body}</div>
-    </div>`;
-}
-
 const errorHtml = () => (D.error ? `<p class="servo-wizard-error">${esc(D.error)}</p>` : '');
 
 function disposeTips() {
@@ -139,12 +127,16 @@ function render() {
     html += `<p>${t('servoDeflectionsIntro')}</p>`;
     html += warningP('servo-deflections-manual', t('servoWizardManualOff'), servoWizard.fc.manualOff());
     html += D.boxes.map(surfaceBox).join('');
-    html += box(t('save'), `
+    html += `<div class="servo-wizard-box config-section gui_box grey is-active">
+      <div class="gui_box_titlebar"><div class="spacer_box_title">${t('save')}</div></div>
+      <div class="spacer_box">
         ${warningP('servo-deflections-unsaved', t('servoDeflectionsUnsaved'))}
         <div class="servo-wizard-buttons">
           <a class="modal__button modal__button--main" data-action="save">${t('servoDeflectionsSave')}</a>
         </div>
-        <p class="servo-wizard-note">${t('servoDeflectionsSaveNote')}</p>`);
+        <p class="servo-wizard-note">${t('servoDeflectionsSaveNote')}</p>
+      </div>
+    </div>`;
     disposeTips();
     $boxes.html(html);
     D.tips = servoWizard.attachTips($boxes);
@@ -170,43 +162,27 @@ function updateBox(b, dragged) {
 
 function updateModel() {
     if (!D.viewer || !D.src) return;
-    // the unlocked value's surface at its position (the servo follows on the FC; SITL has none)
     const b = D.unlocked && D.boxes.find((x) => x.index === D.unlocked.index);
     const deflections = b ? { [b.surface.id]: surfaceDeflection(D.edited[b.index], D.unlocked.field, valueOf(b.index, D.unlocked.field)) } : {};
     D.viewer.show(D.src.build, { labels: D.src.labels || {}, marked: Object.keys(deflections), deflections, animate: true, pick: true });
 }
 
-/* ---------------- servos ---------------- */
-
 // Held servos through the servo wizard's MSP calls, recorded for a lost connection
 function holder() {
-    if (!D.holder) {
-        D.holder = new ServoHolder({
-            isArmed: () => servoWizard.fc.isArmed(),
-            readOutputs: () => servoWizard.fc.readServoOutputs(),
-            writeServoConfig: (index, cfg) => servoWizard.fc.writeServoConfig(index, cfg),
-            noteHold: (index, orig) => servoWizard.fc.noteHold(index, orig),
-            noteUnsaved: (index, cfg) => servoWizard.fc.noteUnsaved(index, cfg),
-            clearHold: (index) => servoWizard.fc.clearHold(index),
-        }, {
-            onError: (e) => {
-                D.error = errorText(e);
-                D.unlocked = null;
-                render();
-            },
-        });
-    }
+    D.holder ??= new ServoHolder({ ...servoWizard.fc, readOutputs: servoWizard.fc.readServoOutputs }, {
+        onError: (e) => {
+            D.error = errorText(e);
+            D.unlocked = null;
+            render();
+        },
+    });
     return D.holder;
 }
 // Held servos, or configs left in RAM unsaved after a lock (ServoHolder.dirty)
 const isHeld = () => !!D.holder && D.holder.dirty;
 
-/*
- * The servo of the unlocked value goes there, slowly; every other held servo goes slowly to
- * where it stands with the values set on the page and is released there with them (a changed
- * neutral point is its neutral point from then on). The first hold checks that the FC is not
- * armed; nothing is held without the servo positions from the FC.
- */
+// The servo of the unlocked value goes there, slowly; every other held servo is released
+// (ServoHolder.hold)
 async function holdUnlocked() {
     if (D.closing || D.working || !D.shown || !D.unlocked) return;
     const { index, field } = D.unlocked;
@@ -219,7 +195,6 @@ async function holdUnlocked() {
     holder().release().catch(releaseFailed);
 }
 
-// A servo could not be released: said on the page
 function releaseFailed(e) {
     // errorHtml escapes it
     D.error = t('servoDeflectionsReleaseFailed', { 1: errorText(e), interpolation: { escapeValue: false } });
@@ -247,17 +222,13 @@ async function watchdogTick() {
 
 function startWatchdog() {
     if (D.watchdog) return;
-    D.watchdog = setInterval(() => {
-        watchdogTick().catch(logError);
-    }, WATCHDOG_MS);
+    D.watchdog = setInterval(() => watchdogTick().catch(logError), WATCHDOG_MS);
 }
 
 function stopWatchdog() {
-    if (D.watchdog) clearInterval(D.watchdog);
+    clearInterval(D.watchdog);
     D.watchdog = null;
 }
-
-/* ---------------- flow ---------------- */
 
 async function load() {
     D.loading = true;
@@ -291,9 +262,8 @@ async function load() {
 /*
  * Save: every servo released first (nothing is written while one is held), then the servo
  * configs the user changed and the position rules whose rate changed (servoWizard.writeDeflections,
- * which writes configs and rates as loaded back on an error). No other servo rule is written.
- * While it runs, the tab change and the disconnect wait (holdsConnection, cleanup) and
- * "back" is disabled.
+ * which writes configs and rates as loaded back on an error). While it runs, the
+ * tab change and the disconnect wait (holdsConnection, cleanup) and "back" is disabled.
  */
 function save() {
     if (D.working || D.closing) return D.saving;
@@ -338,12 +308,8 @@ function save() {
     return D.saving;
 }
 
-/*
- * One value unlocked at a time: unlocking one locks every other at once (the page shows it
- * right away); its servo then goes slowly to that value, another held servo slowly to where it
- * stands with the values set on the page. Locking it releases its servo there. Any change of
- * the lock voids a hold still waiting for the FC's answer.
- */
+// One value unlocked at a time, or none (null). Any change of the lock voids a hold still
+// waiting for the FC's answer.
 function setUnlocked(next) {
     holder().cancel();
     D.unlocked = next;
@@ -378,7 +344,7 @@ function show() {
     D.shown = true;
     D.closing = false;
     holder().cancel();
-    D.unlocked = null;   // every value locked on opening
+    D.unlocked = null;
     D.note = null;
     const stage = $view().find('.servo-wizard-stage').empty()[0];
     D.viewer = stage ? createServoWizardViewer(stage, { onPick: pickSurface }) : null;
@@ -405,7 +371,7 @@ function hide() {
     $view().addClass('is-hidden').removeClass('is-working');
     $view().find('.servo-wizard-stage').empty();
     $('.tab-mixer').removeClass('servo-wizard-active');
-    if (D.ctx && D.ctx.refresh) D.ctx.refresh();
+    D.ctx.refresh();
     return servoWizard.fc.manual(false);
 }
 
@@ -458,7 +424,7 @@ function bind() {
 const servoDeflections = {
     // Mixer tab load: refresh redraws the mixer table after a save
     init(ctx) {
-        D.ctx = ctx || null;
+        D.ctx = ctx;
         // a new tab load: holds of an earlier one are the recovery record's (servoWizard.init)
         stopWatchdog();
         D.holder = null;
@@ -482,7 +448,6 @@ const servoDeflections = {
     // Airplanes only; greyed until the servo wizard has run (its rules are on the FC)
     updateVisibility() {
         const airplane = FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE;
-        // the configurator's greyed button (src/css/main.css .default_btn a.disabled)
         $('#servo-deflections-open').toggleClass('is-hidden', !airplane);
         $('#servo-deflections-button').toggleClass('disabled', airplane && !servoWizard.deflectionSource());
     },

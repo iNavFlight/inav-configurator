@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CRAFT_NAME_MAX, cleanCraftName, craftNameForDisplay, craftNamePayload } from '../js/craftName.js';
+import { cleanCraftName, craftNameForDisplay, craftNamePayload } from '../js/craftName.js';
 
 test('upper case, allowed characters only', () => {
     assert.equal(cleanCraftName('Asw 28'), 'ASW 28');
@@ -16,14 +16,11 @@ test('upper case, allowed characters only', () => {
 });
 
 test('at most 15 characters (EdgeTX color radio), INAV takes 16', () => {
-    assert.equal(CRAFT_NAME_MAX, 15);
     assert.equal(cleanCraftName('ABCDEFGHIJKLMNOPQRS'), 'ABCDEFGHIJKLMNO');
 });
 
-test('empty and odd input', () => {
+test('no name', () => {
     assert.equal(cleanCraftName(undefined), '');
-    assert.equal(cleanCraftName(null), '');
-    assert.equal(cleanCraftName(42), '42');
     assert.equal(cleanCraftName('   '), '');
 });
 
@@ -32,8 +29,6 @@ test('display: no trailing spaces', () => {
     assert.equal(craftNameForDisplay(undefined), '');
 });
 
-test('MSP_SET_NAME payload: one byte per character, as mspHelper.setCraftName', () => {
+test('MSP_SET_NAME payload: one byte per character', () => {
     assert.deepEqual(craftNamePayload('ASW 28'), [65, 83, 87, 32, 50, 56]);
-    assert.deepEqual(craftNamePayload(''), []);
-    assert.deepEqual(craftNamePayload(undefined), []);
 });

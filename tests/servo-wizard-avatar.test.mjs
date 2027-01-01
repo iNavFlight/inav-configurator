@@ -15,7 +15,7 @@ const surfaceIds = (svg) => [...svg.matchAll(/data-surface="([^"]+)"/g)].map((m)
 describe('servo wizard avatar', () => {
     test('one clickable group per surface, for a fully loaded build', () => {
         const g = generate({ ailerons: 3, flaps: 2, spoilers: 'wing', drive: 'edf', gear: true,
-            gimbal: { axes: 3, source: 'headtracker' }, free: ['Licht'] });
+            gimbal: { axes: 3, source: 'headtracker' }, free: ['lights'] });
         const svg = renderAvatar(g.surfaces);
         assert.deepEqual(surfaceIds(svg), g.surfaces.map((s) => s.id));
         assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'));

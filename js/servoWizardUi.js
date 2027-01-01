@@ -16,29 +16,16 @@
 import { closePlan, usedRules } from './servoWizardSession.js';
 import { normalizeBuild, buildSurfaces, SW_INPUT } from './servoWizardGenerator.js';
 
-const TAIL_ROLES = ['elevator', 'vtail'];
-
 // The numbered boxes of the page, in order
 const STEPS = ['build', 'safety', 'identify', 'review', 'control', 'apply'];
 
-// Page -> box. The reboot page prepares the servo outputs for the safety step;
-// 'interrupted' belongs to no box (all locked until the user resumes or restores).
-const PAGE_STEP = {
-    build: 'build',
-    reboot: 'safety',
-    safety: 'safety',
-    identify: 'identify',
-    review: 'review',
-    control: 'control',
-    apply: 'apply',
-};
-
 /*
  * State of every box for a page: 'done' (before the active box), 'active',
- * 'locked' (after it, or all boxes on an unknown / interrupted page).
+ * 'locked' (after it). The reboot page prepares the servo outputs for the safety step;
+ * 'interrupted' belongs to no box (all locked until the user resumes or restores).
  */
 function stepStates(page) {
-    const active = STEPS.indexOf(PAGE_STEP[page]);
+    const active = STEPS.indexOf(page === 'reboot' ? 'safety' : page);
     return STEPS.map((id, i) => {
         let state = 'locked';
         if (active >= 0 && i < active) state = 'done';
@@ -46,8 +33,6 @@ function stepStates(page) {
         return { id, number: i + 1, state };
     });
 }
-
-/* ---------------- CLI lines ---------------- */
 
 // The wizard replaces the whole servo mixer of the current profile: reset, then every used
 // rule (cli.c printServoMix)
@@ -58,12 +43,12 @@ function smixLines(rules) {
 
 // servos: [{ index, min, max, middle, rate }]
 function servoLines(servos) {
-    return (servos || []).map((s) => `servo ${s.index} ${s.min} ${s.max} ${s.middle} ${s.rate}`);
+    return servos.map((s) => `servo ${s.index} ${s.min} ${s.max} ${s.middle} ${s.rate}`);
 }
 
 // conditions: [{ index, enabled, activatorId, operation, operandAType, operandAValue, operandBType, operandBValue, flags }]
 function logicLines(conditions) {
-    return (conditions || []).map((c) => `logic ${c.index} ${c.enabled ? 1 : 0} ${c.activatorId} ${c.operation} `
+    return conditions.map((c) => `logic ${c.index} ${c.enabled ? 1 : 0} ${c.activatorId} ${c.operation} `
         + `${c.operandAType} ${c.operandAValue} ${c.operandBType} ${c.operandBValue} ${c.flags || 0}`);
 }
 
@@ -74,7 +59,7 @@ function logicLines(conditions) {
  */
 function mmixLines(rules) {
     const f = (v) => (+v || 0).toFixed(3);
-    return (rules || []).map((r, i) => `mmix ${r.index ?? i} ${f(r.throttle)} ${f(r.roll)} ${f(r.pitch)} ${f(r.yaw)}`);
+    return rules.map((r, i) => `mmix ${r.index ?? i} ${f(r.throttle)} ${f(r.roll)} ${f(r.pitch)} ${f(r.yaw)}`);
 }
 
 /*
@@ -118,8 +103,6 @@ function drivingServos(config, indexes, driven) {
     }));
 }
 
-/* ---------------- 3D model state ---------------- */
-
 /*
  * Servo number on every surface the user has identified, null on the others.
  * assignment: by servo position (0 = firstServo) { surface, ... } or null.
@@ -127,7 +110,7 @@ function drivingServos(config, indexes, driven) {
 function surfaceLabels(surfaces, assignment, firstServo = 1) {
     const out = {};
     surfaces.forEach((s) => { out[s.id] = null; });
-    (assignment || []).forEach((a, p) => {
+    assignment.forEach((a, p) => {
         if (a && a.surface in out) out[a.surface] = String(firstServo + p);
     });
     return out;
@@ -146,19 +129,15 @@ function withFreeNames(surfaces, labels) {
     return out;
 }
 
-// Deflection of every surface for a control check (expected: { id: +1|-1 }), scaled for the model
-function checkDeflections(surfaces, expected, amount = 0.7) {
-    const out = {};
-    surfaces.forEach((s) => { out[s.id] = (expected && expected[s.id] ? expected[s.id] : 0) * amount; });
-    return out;
+// Deflection of every surface for a control check (expected: { id: +1|-1 })
+function checkDeflections(surfaces, expected) {
+    return Object.fromEntries(surfaces.map((s) => [s.id, expected[s.id] ?? 0]));
 }
 
 // Surfaces named by identification problems (checkAssignment), to highlight them
 function problemSurfaces(problems) {
-    return [...new Set((problems || []).map((p) => p.surface).filter(Boolean))];
+    return [...new Set(problems.map((p) => p.surface).filter(Boolean))];
 }
-
-/* ---------------- leaving the page ---------------- */
 
 /*
  * What leaving the wizard (back to the mixer, tab change, disconnect, reboot by
@@ -190,17 +169,16 @@ const plainRule = (r) => (typeof r.getTarget === 'function'
  *   rules:        the FC's servo rules (FC.SERVO_RULES.get() or plain)
  *   presetFor:    build -> preset id the wizard records
  * Returns { build, labels: { surfaceId: text|null } for every surface } or null.
- * Labels: "S<servo>" from result.servos.
- * Free channels with their name (withFreeNames).
+ * Labels: "S<servo>" from result.servos, free channels with their name (withFreeNames).
  */
 function wizardPreview({ entry, appliedPreset, rules, presetFor }) {
-    if (!entry || !entry.result || !entry.build || !Array.isArray(entry.result.rules)) return null;
+    if (!entry?.build || !Array.isArray(entry.result?.rules)) return null;
     const build = normalizeBuild(entry.result.build ?? entry.build);
     if (Number(appliedPreset) !== Number(presetFor(build))) return null;
     const { surfaces } = buildSurfaces(build);
     // the pilot may add a compensation to the tail on the Mixer tab, as the wizard writes none:
     // MAX rules on elevator and V-tail servos do not count, with or without a condition
-    const tail = new Set(surfaces.filter((s) => TAIL_ROLES.includes(s.role)).map((s) => entry.result.servos?.[s.id]));
+    const tail = new Set(surfaces.filter((s) => s.role === 'elevator' || s.role === 'vtail').map((s) => entry.result.servos?.[s.id]));
     const counts = ([target, input]) => !(input === SW_INPUT.MAX && tail.has(target));
     const onFc = usedRules((rules || []).map(plainRule)).map((r) => [r.target, r.input]).filter(counts);
     const written = entry.result.rules.map(([target, input]) => [target, input]).filter(counts);
@@ -221,16 +199,14 @@ function wizardPreview({ entry, appliedPreset, rules, presetFor }) {
  *   then end() (unlock) and only then done() (the tab change / disconnect goes on).
  * done() also follows a failed or timed-out undo: the connection may be gone, the
  * run record stays for the next connection. onError(e) reports the failure.
- * Returns 'none' | 'restored' | 'failed'.
  */
 async function leaveSequence({ connected, hold, begin, waitIdle, undo, end, done, onError, timeoutMs }) {
     if (!connected || !hold) {
         done();
-        return 'none';
+        return;
     }
     begin();
     let timer;
-    let result = 'restored';
     try {
         const work = (async () => {
             await waitIdle();
@@ -242,18 +218,16 @@ async function leaveSequence({ connected, hold, begin, waitIdle, undo, end, done
         });
         await Promise.race([work, limit]);
     } catch (e) {
-        result = 'failed';
         onError(e);
     } finally {
         clearTimeout(timer);
         end();
         done();
     }
-    return result;
 }
 
 export {
     stepStates, smixLines, servoLines, logicLines, mixerSetLines, drivingServos,
     surfaceLabels, withFreeNames, checkDeflections, problemSurfaces, leavePlan, leaveSequence, wizardPreview,
-    mmixLines, DIRECTIONS, directionsFor,
+    mmixLines, directionsFor,
 };

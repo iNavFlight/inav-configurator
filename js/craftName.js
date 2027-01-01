@@ -11,30 +11,16 @@
  */
 
 const CRAFT_NAME_MAX = 15;
-const CRAFT_NAME_CHARS = /[A-Z0-9 _.+#-]/;
 
-// What the user typed -> what goes to the FC: upper case, allowed characters only,
-// no leading spaces, at most CRAFT_NAME_MAX characters
+// What the user typed -> what goes to the FC
 function cleanCraftName(raw) {
-    const upper = String(raw === undefined || raw === null ? '' : raw).toUpperCase();
-    let out = '';
-    for (const c of upper) {
-        if (CRAFT_NAME_CHARS.test(c)) out += c;
-    }
-    return out.replace(/^ +/, '').slice(0, CRAFT_NAME_MAX);
+    return (raw ?? '').toUpperCase().replace(/[^A-Z0-9 _.+#-]/g, '').trimStart().slice(0, CRAFT_NAME_MAX);
 }
 
-// For the header and the radio: the name without trailing spaces
-function craftNameForDisplay(name) {
-    const text = String(name || '');
-    let end = text.length;
-    while (end > 0 && text[end - 1] === ' ') end--;
-    return text.slice(0, end);
-}
+// For the header and the radio; the FC's name is undefined until it was read
+const craftNameForDisplay = (name) => (name ?? '').trimEnd();
 
 // MSP_SET_NAME payload: one byte per character (the name is plain ASCII after cleanCraftName)
-function craftNamePayload(name) {
-    return Array.from(String(name || ''), (c) => c.codePointAt(0));
-}
+const craftNamePayload = (name) => Array.from(name, (c) => c.codePointAt(0));
 
-export { CRAFT_NAME_MAX, cleanCraftName, craftNameForDisplay, craftNamePayload };
+export { cleanCraftName, craftNameForDisplay, craftNamePayload };

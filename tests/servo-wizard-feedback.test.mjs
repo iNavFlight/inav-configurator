@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 /**
- * Tester feedback on the servo wizard and the Throws Wizard (issue 3): the note from the click to
+ * Servo wizard and Throws Wizard, what the user sees while they work: the note from the click to
  * the reboot, the Throws Wizard's buttons, the check page's switches and the hold note during an
  * action. The functions are cut out of the tabs and run with stand-ins.
  */
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { cut, read } from './helpers/cut.mjs';
+import { cut, cutLoose, read } from './helpers/cut.mjs';
 import { leavePlan } from '../js/servoWizardUi.js';
 
 const tab = read('tabs/servoWizard.js');
 const throwsTab = read('tabs/servoDeflections.js');
-const t= (key) => key;
+const t = (key) => key;
 
-describe('1: saving, then the reboot', () => {
+describe('saving, then the reboot', () => {
     function setup(rebootDue) {
         const notices = [];
         class jBox { constructor(type, opts) { this.opts = opts; this.state = 'new'; notices.push(this); } open() { this.state = 'open'; } destroy() { this.state = 'gone'; } }
@@ -37,7 +37,10 @@ describe('1: saving, then the reboot', () => {
     });
 
     test('closed by the tab\'s cleanup before the reboot goes out, and when the reboot is not sent (tab being left)', async () => {
-        assert.match(tab, /\n {4}cleanup\(callback\) \{\n {8}closeNotice\(\);/, 'first thing of the cleanup, which the reboot runs before MSP_SET_REBOOT (tabs/mixer.js reboot)');
+        const order = [];
+        cutLoose(tab, 'const servoWizard = {', { W: {}, GUI: {}, $() {}, leavePlan, leaveState: () => ({}), LEAVE_TIMEOUT_MS: 1, closeNotice: () => order.push('note gone'),
+            leaveSequence: async () => { order.push('leaving'); } }, '\n};').cleanup();
+        assert.deepEqual(order, ['note gone', 'leaving'], 'the reboot runs the cleanup before MSP_SET_REBOOT (tabs/mixer.js reboot)');
         const s = setup(true);
         await s.saving(async () => {});
         s.W.leaving = true;
@@ -56,12 +59,6 @@ describe('1: saving, then the reboot', () => {
         assert.equal(s.W.notice, null);
     });
 
-    test('the mixer tab\'s cleanup leaves only the open reboot dialog: the second cleanup (connection closed) no longer takes it away', () => {
-        const mixer = read('tabs/mixer.js');
-        assert.match(mixer, /\$\('\.jBox-wrapper'\)\.not\(':visible:has\(#modal-reconnect\)'\)\.remove\(\);/);
-        assert.doesNotMatch(tab, /cleanUpOnce|active_tab/, 'the tab\'s cleanup is never replaced');
-    });
-
     test('a flight value write that is never answered ends in an error, not a dialog that stays (apply, applyTuning)', async () => {
         const withTimeout = cut(tab, 'function withTimeout(promise, ms, name) {', {});
         const asked = [];
@@ -74,9 +71,8 @@ describe('1: saving, then the reboot', () => {
     });
 
     test('a setting read without an answer: the error names the setting', async () => {
-        const source = tab.slice(tab.indexOf('async getSetting(name) {'));
-        const { getSetting } = new Function('mspHelper', 'withTimeout', 'MSP_TIMEOUT_MS', `return { ${source.slice(0, source.indexOf('\n        },') + 10)} };`)(
-            { getSetting: async (name) => { if (name === 'fw_p_roll') throw new TypeError('null'); return { value: 7 }; } }, (promise) => promise, 20);
+        const { getSetting } = cutLoose(tab, 'const servoWizard = {', { withTimeout: (promise) => promise, MSP_TIMEOUT_MS: 20,
+            mspHelper: { getSetting: async (name) => { if (name === 'fw_p_roll') throw new TypeError('null'); return { value: 7 }; } } }, '\n};').fc;
         await assert.rejects(getSetting('fw_p_roll'), /^Error: No answer to fw_p_roll$/);
         assert.equal(await getSetting('fw_i_roll'), 7);
     });
@@ -99,14 +95,10 @@ describe('1: saving, then the reboot', () => {
         assert.equal(saves('abort'), true, 'confirmed there: saved, rebooted');
         W.page = 'control';
         assert.equal(saves('abort'), false, 'confirmed on the safety page, for something else');
-        // abortAndRestore reboots exactly then
-        assert.match(cut(tab, 'async function abortAndRestore() {', {}).toString(), /const reboot = W\.provisionalSaved;[\s\S]*if \(reboot\) rebootFc\(\);/);
-        // the click: the action itself, or inside saving
-        assert.match(tab, /const action = ACTIONS\[name\];\s*if \(!action\) return;\s*const run = savesAndReboots\(name\) \? \(\) => saving\(action\) : action;\s*userAction\(\(\) => writing\(run\)\);/);
     });
 });
 
-describe('2: Throws Wizard, a button per value', () => {
+describe('Throws Wizard, a button per value', () => {
     function row({ unlocked = null, working = false } = {}) {
         const D = { unlocked, working };
         const isUnlocked = (index, field) => D.unlocked?.index === index && D.unlocked.field === field;
@@ -116,7 +108,7 @@ describe('2: Throws Wizard, a button per value', () => {
 
     test('locked: slider and number field off, the button is plain and can be clicked', () => {
         const html = row();
-        assert.equal(inputs(html).length, 2, 'no lock box any more');
+        assert.equal(inputs(html).length, 2);
         for (const i of inputs(html)) assert.match(i, /data-servo="3" data-field="max"[^>]* disabled/);
         assert.match(html, /<a class="modal__button  " data-set-servo="3" data-set-field="max">servoDeflectionsFn_up<\/a>/);
         assert.doesNotMatch(html, /is-selected/);
@@ -148,12 +140,11 @@ describe('2: Throws Wizard, a button per value', () => {
         click.call(button(false));
         click.call(button(false));
         click.call(button(true));
-        assert.deepEqual(asked, [{ index: 3, field: 'max' }, null], 'the same path as the lock box before (setUnlocked)');
-        assert.equal(Object.keys(handlers).some((k) => k.includes('lock')), false, 'no lock box handler left');
+        assert.deepEqual(asked, [{ index: 3, field: 'max' }, null]);
     });
 });
 
-describe('3: check page, the switch next to its button', () => {
+describe('check page, the switch next to its button', () => {
     function page(w) {
         const checks = [{ id: 'rollRight' }, { id: 'rollLeft' }, { id: 'pitchDown' }];
         const W = { checks: {}, ctrl: null, pose: null, working: false, lc: null, mixer: null, motorPlan: null, driveOffset: 100, ...w };
@@ -213,17 +204,17 @@ describe('3: check page, the switch next to its button', () => {
     });
 });
 
-describe('4: the hold note during an action', () => {
-    // render: shown while this holds (W.leaving aside)
-    const shown = (state) => leavePlan({ ...state, busy: false }).hold;
-
-    test('render asks what the FC holds, not whether an action runs', () => {
-        assert.match(tab, /\} else if \(leavePlan\(\{ \.\.\.leaveState\(\), busy: false \}\)\.hold\) \{/);
-        assert.doesNotMatch(tab, /hold && !W\.working/);
-    });
-
-    test('changes in RAM: the note stays while an action talks to the FC (no jump)', () => {
-        assert.equal(shown({ busy: true, applied: false, sessionActive: false, ramDirty: true }), true);
-        assert.equal(shown({ busy: true, applied: false, sessionActive: true, ramDirty: false }), true);
-    });
+test('the hold note tells what the FC holds: it stays while an action talks to the FC', () => {
+    const shown = (w) => {
+        let html = '';
+        const $boxes = { html: (x) => { html = x; }, find: () => [] };
+        const $view = { length: 1, toggleClass() {}, find: (sel) => (sel === '.servo-wizard-boxes' ? $boxes : { toggleClass() {} }) };
+        const W = { shown: true, page: 'control', gen: {}, loading: false, leaving: false, busy: false, working: false, applied: false, ramDirty: false, session: null, ...w };
+        cutLoose(tab, 'function render() {', { W, t, $: () => $view, leavePlan, leaveState: cutLoose(tab, 'function leaveState(', { W }), stepStates: () => [], disposeTips() {}, attachTips() {}, updateModel() {}, scrollToNew() {}, GUI: { switchery() {} } })();
+        return html.includes('servoWizardLockNote');
+    };
+    for (const talking of [false, true]) {
+        const state = { busy: talking, working: talking };
+        assert.deepEqual([shown({ ...state, ramDirty: true }), shown({ ...state, session: { pending: true } }), shown(state)], [true, true, false]);
+    }
 });

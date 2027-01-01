@@ -74,14 +74,12 @@ mixerTab.initialize = function (callback, scrollPosition) {
         Settings.saveInputs(onComplete);
     }
 
-    // Airplane: the flight values of a tail or a flying wing go with the preset; only values
-    // still at the other kind's default change, in all three control profiles as the
-    // first-start dialog sets them (js/fixedWingTuning.js). No wizard is open while the
-    // Mixer tab saves, so the profile switches (each one an EEPROM write on the FC) cannot
-    // hit a MANUAL slot or a servo hold; while armed only the active profile is touched.
+    // The flight values of a tail or a flying wing go with the airplane preset
+    // (js/fixedWingTuning.js). Each profile switch is an EEPROM write on the FC; no wizard is
+    // open while the Mixer tab saves, so it cannot store a MANUAL slot or a servo hold.
     function saveFixedWingTuning(onComplete) {
         const airframe = FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE ? presetAirframe(FC.MIXER_CONFIG.appliedMixerPreset) : null;
-        const kind = fixedWingKind(airframe && airframe.tail);
+        const kind = fixedWingKind(airframe?.tail);
         if (!kind) {
             onComplete();
             return;
@@ -93,16 +91,16 @@ mixerTab.initialize = function (callback, scrollPosition) {
             currentProfile: FC.CONFIG.profile,
         };
         if (!armed) {
-            // the FC answers error while armed (fc_msp.c:2237-2240): not switched
+            // the FC refuses the switch while armed: only the active profile is set then
             helper.selectProfile = (i) => MSP.promise(MSPCodes.MSP_SELECT_SETTING, [i]).then((r) => r !== false && !r.error);
         }
         // a status poll that saw a temporary profile would reload this tab mid-save
         periodicStatusUpdater.stop();
         applyFixedWingTuning(helper, kind).then((changes) => {
-            tuningLog(kind, changes, (key, params) => i18n.getMessage(key, params)).forEach((line) => GUI.log(line));
+            tuningLog(kind, changes, i18n.getMessage).forEach((line) => GUI.log(line));
         }).catch((e) => {
             console.error('fixed wing tuning', e);
-            GUI.log(i18n.getMessage('fixedWingTuningFailed', [String(e && e.message || e)]));
+            GUI.log(i18n.getMessage('fixedWingTuningFailed', [String(e?.message || e)]));
         }).finally(() => {
             periodicStatusUpdater.resume();
             onComplete();
@@ -247,7 +245,6 @@ mixerTab.initialize = function (callback, scrollPosition) {
             $(this).css("color", "");
         });
 
-        // 3D model in place of the preset image; image and numbers below stay (hidden)
         mixerPreview3d.update(mixerPreview, {
             preset: currentMixerPreset,
             loadedPresetId: loadedMixerPresetID,
@@ -1136,7 +1133,6 @@ mixerTab.initialize = function (callback, scrollPosition) {
         });
 
         $("[data-role='role-logic-conditions-open']").on('click', function () {
-            // the servo wizard's conditions locked and labelled, as in the Programming tab
             applyWizardLcOwners(FC.LOGIC_CONDITIONS, store, FC, i18n);
             FC.LOGIC_CONDITIONS.open();
         });
@@ -1190,15 +1186,12 @@ mixerTab.initialize = function (callback, scrollPosition) {
 
 };
 
-// The servo wizard and the deflections page restore the FC before the tab is left (and the
-// disconnect waits for it)
+// Leaving the tab and the disconnect wait until the wizards have restored the FC
 mixerTab.holdsConnection = () => servoWizard.holdsConnection() || servoDeflections.holdsConnection();
 
 mixerTab.cleanup = function (callback) {
     mixerPreview3d.dispose();
     servoDeflections.cleanup(() => servoWizard.cleanup(function () {
-        //delete modal;
-        //delete motorWizardModal;
         // the open "Rebooting" dialog of GUI.handleReconnect stays: the cleanup runs again when the connection closes
         $('.jBox-wrapper').not(':visible:has(#modal-reconnect)').remove();
         if (callback) callback();

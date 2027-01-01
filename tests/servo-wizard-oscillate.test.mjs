@@ -5,16 +5,14 @@
  * (drive). The distance is chosen on the safety page (100 / 175 / 250 us, small by default)
  * and never goes beyond the endpoints min / max. Nothing writes after a hold, a centre or a
  * restore, and a write the FC does not answer ends the swing.
- *
- * Fake FC as in servo-wizard-review.test.mjs; fake clock: every sleep step is 60 ms.
  */
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ServoWizardSession, oscillateTarget, driveTarget, DRIVE_OFFSETS_US, DRIVE_OFFSET_US } from '../js/servoWizardSession.js';
 
-function fakeFc(n = 18) {
-    const cfg = Array.from({ length: n }, () => ({ min: 1000, max: 2000, middle: 1500, rate: 100 }));
+function fakeFc() {
+    const cfg = Array.from({ length: 18 },() => ({ min: 1000, max: 2000, middle: 1500, rate: 100 }));
     const fc = {
         cfg, writes: [], fail: false,
         io: {
@@ -30,18 +28,12 @@ function fakeFc(n = 18) {
     return fc;
 }
 
-// fake clock: sleep advances 60 ms and yields to the event loop
-function clock() {
-    const c = { t: 0 };
-    c.now = () => c.t;
-    c.sleep = (ms) => new Promise((r) => setImmediate(() => { c.t += ms; r(); }));
-    return c;
-}
-const turns = (n) => new Promise(async (r) => { for (let i = 0; i < n; i++) await new Promise((s) => setImmediate(s)); r(); });
+const turns = async (n) => { for (let i = 0; i < n; i++) await new Promise(setImmediate); };
 
+// fake clock: a sleep (60 ms between two writes) advances it and yields to the event loop
 async function session(fc, opts = {}) {
-    const c = clock();
-    const s = new ServoWizardSession(fc.io, { count: 4, now: c.now, sleep: c.sleep, ...opts });
+    let t = 0;
+    const s = new ServoWizardSession(fc.io, { count: 4, now: () => t, sleep: async (ms) => { await turns(1); t += ms; }, ...opts });
     await s.begin();
     fc.writes = [];
     return s;

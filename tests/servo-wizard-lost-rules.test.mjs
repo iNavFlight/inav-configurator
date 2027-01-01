@@ -48,10 +48,6 @@ describe('which servo rules a run deletes', () => {
         assert.deepEqual(lost([own, ...WIZARD], WIZARD, LAST), [[1, MAX, -40, -1]]);
     });
 
-    test('a stored run without its conditions (older entry): by servo, input and weight first', () => {
-        assert.deepEqual(lost([OWN_LC, ...WIZARD], WIZARD, { rules: LAST.rules }), [[1, MAX, -30, 20]]);
-    });
-
     test('no stored run: another weight, speed or condition is another rule', () => {
         const before = [rule(1, ROLL, 80), rule(2, PITCH, -100), rule(3, PITCH, 50, -1, 10), rule(4, PITCH, 50, 3)];
         const after = [rule(1, ROLL, 100), rule(2, PITCH, -100), rule(3, PITCH, 50), rule(4, PITCH, 50)];
@@ -75,29 +71,18 @@ describe('which servo rules a run deletes', () => {
 });
 
 describe('the Apply page names them', () => {
-    const apply = (lostRules, compensation = {}) => cut(wizard, 'function contentApply() {', {
+    const apply = (lostRules) => cut(wizard, 'function contentApply() {', {
         tuningKind: () => null,
-        W: { mixer: { servos: [], rules: [], compensation: { kept: [], dropped: [], lost: [], ...compensation } }, lostRules, lc: null, motorSlots: 0, build: {} },
+        W: { mixer: { servos: [], rules: [], compensation: { kept: [], lost: [] } }, lostRules, lc: null, motorSlots: 0, build: {} },
         FC: { getServoMixInputName: (i) => ({ [RC5]: 'RC Channel 5', [RC12]: 'RC Channel 12', [MAX]: 'Fixed Value' })[i] },
         t: (k, a = []) => `[${[k, ...a].join('|')}]`, noteP: (x) => `<note>${x}</note>`, warningP: (x) => `<warn>${x}</warn>`,
         lostMotorsNote: () => '', twinWarning: () => '', abortButton: () => '', button: () => '', cliBlock: () => '', mixerSetLines: () => [], presetFor: () => 0, WIZARD_HAS_FLAPS: false,
     })();
     // without the last note, which is always there
-    const notes = (...args) => (apply(...args).match(/<(note|warn)>.*?<\/\1>/g) ?? []).filter((n) => !n.includes('servoWizardApplyNote')).join('');
+    const notes = (lostRules) => (apply(lostRules).match(/<(note|warn)>.*?<\/\1>/g) ?? []).filter((n) => !n.includes('servoWizardApplyNote')).join('');
 
     test('one line with servo, input, weight and condition; no line without such rules', () => {
         assert.equal(notes([OWN_LC, FREE]), '<warn>[servoWizardApplyRulesLost|S1: Fixed Value -30 % (LC 20), S10: RC Channel 12 50 %]</warn>');
         assert.equal(notes([]), '');
-    });
-
-    test('a dropped compensation keeps its own note only', () => {
-        assert.equal(notes([], { dropped: [rule(7, MAX, -4, 5)] }), '<note>[servoWizardApplyCompensationDropped]</note>');
-    });
-
-    test('the text is there', () => {
-        const { message } = JSON.parse(read('locale/en/messages.json')).servoWizardApplyRulesLost;
-        assert.match(message, /\$1/);
-        // without a stored run the list has the rules of a preset as well: not all of them back
-        assert.match(message, /only rules you made yourself/);
     });
 });

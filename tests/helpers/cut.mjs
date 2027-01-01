@@ -4,7 +4,7 @@ import { compileFunction } from 'node:vm';
 import { EMPTY_LOGIC_CONDITION } from '../../js/servoWizardGenerator.js';
 
 export const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
-export const copy = (x) => JSON.parse(JSON.stringify(x));
+export const copy = structuredClone;
 
 // The logic conditions of an FC without any
 export const emptyLcs = (n = 64) => Array.from({ length: n }, () => ({ ...EMPTY_LOGIC_CONDITION }));
@@ -29,7 +29,7 @@ export function cutLoose(source, start, env, end) {
     const stub = (k) => () => { throw new Error(`not in the test env: ${String(k)}`); };
     const scope = new Proxy(env, {
         has: (target, k) => k in target || !(k in globalThis),
-        get: (target, k) => (k in target ? target[k] : k === Symbol.unscopables ? undefined : stub(k)),
+        get: (target, k) => (k in target || k === Symbol.unscopables ? target[k] : stub(k)),
     });
     return compileFunction(`with (scope) { ${slice(source, start, end)}; return ${nameOf(start)}; }`, ['scope'])(scope);
 }

@@ -2,9 +2,6 @@
 
 import { FIXED_WING_TUNING } from './fixedWingTuning.js';
 
-// { key, value } entries of the fixed wing values of one kind
-const tuningSettings = (kind) => Object.entries(FIXED_WING_TUNING[kind]).map(([key, value]) => ({ key, value }));
-
 var defaultsDialogData = [
     {
         "title": 'Mini Quad with 3" propellers',
@@ -546,9 +543,8 @@ var defaultsDialogData = [
                 key: "tpa_rate",
                 value: 80
             },
-            // tail or flying wing: from the mixer preset (js/fixedWingTuning.js); the tail values go
-            // with this entry's tail mixer
-            ...tuningSettings('tail'),
+            // for this entry's tail mixer; a flying wing preset in the Mixer tab changes them
+            ...Object.entries(FIXED_WING_TUNING.tail).map(([key, value]) => ({ key, value })),
         ],
     },
     {

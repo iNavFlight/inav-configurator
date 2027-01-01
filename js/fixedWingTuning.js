@@ -2,15 +2,11 @@
 
 /*
  * Flight and navigation values that differ between an airplane with a tail and a flying
- * wing. The first-start dialog has one "Fixed Wing Aircraft" entry; the rest comes from the
- * mixer preset. Values as the two former dialog entries "Airplane with a Tail" and "Airplane
- * without a Tail (Wing, Delta, etc)" set them; every other setting of those two entries was
- * the same.
- *
- * The dialog entry sets the tail values with its tail mixer (preset 14), in all three control
- * profiles. Applying a fixed wing preset in the Mixer tab (Load and apply, Save, the servo
- * wizard's Apply) moves a value to the preset's kind only while it still is the other kind's
- * default: a value the user tuned stays. The rule holds per control profile.
+ * wing. The first-start dialog's one "Fixed Wing Aircraft" entry sets the tail values with
+ * its tail mixer (preset 14), in all three control profiles. Applying a fixed wing preset in
+ * the Mixer tab (Load and apply, Save, the servo wizard's Apply) moves a value to
+ * the preset's kind only while it still is the other kind's default: a value the user tuned
+ * stays. The rule holds per control profile.
  */
 
 const FIXED_WING_TUNING = {
@@ -44,9 +40,9 @@ const FIXED_WING_TUNING = {
     },
 };
 
-// The twelve settings that live in the control profile (firmware settings.yaml: group
-// PG_PID_PROFILE, value_type PROFILE_VALUE; also in js/fc.js getControlProfileParameters).
-// nav_fw_bank_angle, nav_wp_radius and nav_fw_launch_max_angle are global (PG_NAV_CONFIG).
+// Those that live in the control profile (firmware settings.yaml: group PG_PID_PROFILE,
+// value_type PROFILE_VALUE; also in js/fc.js getControlProfileParameters).
+// The others are global (PG_NAV_CONFIG).
 const PROFILE_SETTINGS = [
     'fw_p_yaw', 'fw_d_yaw', 'fw_ff_yaw', 'fw_ff_pitch', 'fw_turn_assist_pitch_gain',
     'max_angle_inclination_rll', 'nav_fw_pos_xy_p', 'nav_fw_pos_z_p', 'nav_fw_pos_z_d',
@@ -117,10 +113,8 @@ async function applyFixedWingTuning(helper, kind) {
     const profileKeys = keys.filter((k) => PROFILE_SETTINGS.includes(k));
     const globalKeys = keys.filter((k) => !PROFILE_SETTINGS.includes(k));
     const current = helper.currentProfile;
-    const allProfiles = typeof helper.selectProfile === 'function' &&
-        Number.isInteger(current) && current >= 0 && current < PROFILE_COUNT;
+    const allProfiles = helper.selectProfile && Number.isInteger(current) && current >= 0 && current < PROFILE_COUNT;
 
-    const tag = (entry, profile) => (profile === undefined ? entry : { ...entry, profile });
     async function readAndWrite(names, profile) {
         const values = {};
         for (const name of names) {
@@ -129,7 +123,7 @@ async function applyFixedWingTuning(helper, kind) {
         }
         for (const c of tuningChanges(kind, values)) {
             const ok = await helper.setSetting(c.key, c.to);
-            (ok === true ? applied : rejected).push(tag(c, profile));
+            (ok === true ? applied : rejected).push(profile === undefined ? c : { ...c, profile });
         }
     }
     const select = (i) => Promise.resolve()
@@ -163,11 +157,8 @@ async function applyFixedWingTuning(helper, kind) {
     return applied;
 }
 
-/*
- * Log text for changes: "fw_p_yaw 50 → 20 (P1, P2)", one entry per key and value pair.
- * profileName(i) names profile i (0..2).
- */
-function formatTuningChanges(changes, profileName = (i) => String(i + 1)) {
+// Log text for changes: "fw_p_yaw 50 → 20 (P1, P2)", one entry per key and value pair
+function formatTuningChanges(changes, profileName) {
     const groups = new Map();
     for (const c of changes) {
         const id = `${c.key}|${c.from}|${c.to}`;
@@ -197,4 +188,4 @@ function tuningLog(kind, changes, translate) {
     return lines;
 }
 
-export { FIXED_WING_TUNING, PROFILE_SETTINGS, fixedWingKind, tuningChanges, applyFixedWingTuning, formatTuningChanges, tuningLog };
+export { FIXED_WING_TUNING, PROFILE_SETTINGS, fixedWingKind, tuningChanges, applyFixedWingTuning, tuningLog };

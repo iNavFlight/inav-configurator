@@ -89,7 +89,7 @@ function shapeOf(s, index) {
 }
 
 const GIMBAL_SHORT = { tilt: 'T', pan: 'P', roll: 'R' };
-const STATE_CLASSES = { selected: 'is-selected', assigned: 'is-assigned', pending: 'is-pending', error: 'is-error', deflection: 'is-moving' };
+const STATE_CLASSES = { selected: 'is-selected', assigned: 'is-assigned', error: 'is-error', deflection: 'is-moving' };
 
 function arrowFor(s, deflection) {
     if (!deflection) return '';
@@ -138,7 +138,7 @@ function surfaceSvg(s, st, index) {
 
 /*
  * surfaces: from generate()
- * opts.state: { [surfaceId]: { label?, selected?, assigned?, pending?, deflection?: +1|-1, error? } }
+ * opts.state: { [surfaceId]: { label?, selected?, assigned?, deflection?: +1|-1, error? } }
  * opts.title: accessible title
  * Returns the SVG markup.
  */
@@ -146,16 +146,15 @@ function renderAvatar(surfaces, opts = {}) {
     const state = opts.state || {};
     const cx = VIEW.W / 2;
     const tailY = TAIL.Y;
-    const out = [];
-    out.push(`<svg xmlns="http://www.w3.org/2000/svg" class="servo-wizard-avatar" viewBox="0 0 ${VIEW.W} ${VIEW.H}" role="img">`);
-    if (opts.title) out.push(`<title>${escapeXml(opts.title)}</title>`);
-
-    // Airframe
     const wl = cx - WING.ROOT_X - WING.HALF_SPAN, wr = cx + WING.ROOT_X + WING.HALF_SPAN;
-    out.push(`<g class="servo-wizard-airframe" fill="${BODY}">`);
-    out.push(`<path d="M${cx - 12} 70 Q${cx} 4 ${cx + 12} 70 L${cx + 7} ${tailY + TAIL.DEPTH} L${cx - 7} ${tailY + TAIL.DEPTH} Z"/>`);
-    out.push(`<path d="M${cx - WING.ROOT_X} ${WING.LE_Y} L${wl} ${WING.LE_Y + 8} L${wl} ${WING.TE_Y - 4} L${cx - WING.ROOT_X} ${WING.TE_Y} Z"/>`);
-    out.push(`<path d="M${cx + WING.ROOT_X} ${WING.LE_Y} L${wr} ${WING.LE_Y + 8} L${wr} ${WING.TE_Y - 4} L${cx + WING.ROOT_X} ${WING.TE_Y} Z"/>`);
+    const out = [
+        `<svg xmlns="http://www.w3.org/2000/svg" class="servo-wizard-avatar" viewBox="0 0 ${VIEW.W} ${VIEW.H}" role="img">`,
+        opts.title ? `<title>${escapeXml(opts.title)}</title>` : '',
+        `<g class="servo-wizard-airframe" fill="${BODY}">`,
+        `<path d="M${cx - 12} 70 Q${cx} 4 ${cx + 12} 70 L${cx + 7} ${tailY + TAIL.DEPTH} L${cx - 7} ${tailY + TAIL.DEPTH} Z"/>`,
+        `<path d="M${cx - WING.ROOT_X} ${WING.LE_Y} L${wl} ${WING.LE_Y + 8} L${wl} ${WING.TE_Y - 4} L${cx - WING.ROOT_X} ${WING.TE_Y} Z"/>`,
+        `<path d="M${cx + WING.ROOT_X} ${WING.LE_Y} L${wr} ${WING.LE_Y + 8} L${wr} ${WING.TE_Y - 4} L${cx + WING.ROOT_X} ${WING.TE_Y} Z"/>`,
+    ];
     const vtail = surfaces.some((s) => s.role === 'vtail');
     // flying wing: elevons and no tail plane (with a yaw servo the rudder sits at the end of the body, in the fin)
     const tailless = surfaces.some((s) => s.role === 'elevon') && !surfaces.some((s) => ['elevator', 'vtail'].includes(s.role));
@@ -163,12 +162,9 @@ function renderAvatar(surfaces, opts = {}) {
         const top = tailY + (vtail ? 6 : 4);
         out.push(`<path d="M${cx - TAIL.HALF_SPAN} ${top} L${cx + TAIL.HALF_SPAN} ${top} L${cx + TAIL.HALF_SPAN} ${tailY + TAIL.DEPTH} L${cx - TAIL.HALF_SPAN} ${tailY + TAIL.DEPTH} Z"/>`);
     }
-    out.push('</g>');
     // Flight direction arrow, as in the preset images
-    out.push(`<path fill="#ffffff" d="M${cx} 34 l9 14 h-5 v16 h-8 v-16 h-5 z"/>`);
-
-    surfaces.forEach((s, i) => out.push(surfaceSvg(s, state[s.id] || {}, i)));
-    out.push('</svg>');
+    out.push('</g>', `<path fill="#ffffff" d="M${cx} 34 l9 14 h-5 v16 h-8 v-16 h-5 z"/>`,
+        ...surfaces.map((s, i) => surfaceSvg(s, state[s.id] || {}, i)), '</svg>');
     return out.join('');
 }
 

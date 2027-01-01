@@ -21,8 +21,6 @@ import { describePreset } from '../js/vehicle3dModel.js';
 
 const { allPresets, repoRoot } = await loadMixerModel(import.meta.url, 'vehicle-3d-motor-order-svg.test.mjs', 'vehicle3d-svg-');
 
-// ---------------------------------------------------------------- SVG reading
-
 // Subpaths of an SVG path as lists of segment end points (M L H V C S Q T Z, absolute and relative)
 function subpaths(d) {
     const tokens = d.match(/[MmLlHhVvCcSsQqTtZz]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) || [];
@@ -108,8 +106,6 @@ function pair(motors, circles) {
     }
     return pairs;
 }
-
-// ---------------------------------------------------------------- tests
 
 const svgPath = (image) => join(repoRoot, 'resources/motor_order', `${image}.svg`);
 const withArrows = allPresets.filter((p) => p.image && existsSync(svgPath(p.image)) && motorArrows(readFileSync(svgPath(p.image), 'utf8')).length);
