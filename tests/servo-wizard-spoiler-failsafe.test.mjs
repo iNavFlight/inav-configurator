@@ -92,7 +92,7 @@ describe('spoilers retract in RC failsafe', () => {
             assert.deepEqual(plan.conditions, [{ index: 0, ...inFailsafe() }, { index: 1, ...override(0, 8) }]);
             assert.deepEqual(logicLines(plan.conditions), ['logic 0 1 -1 1 2 24 0 1 0', 'logic 1 1 0 38 0 8 0 1000 0']);
             assert.deepEqual([plan.roles, plan.ruleConditions, plan.clears, plan.spoilerShared], [{}, {}, [], false]);
-            // the rules as ever: the channel at 100 %, without condition
+            // the rules: the channel at 100 %, without condition
             const rules = mixer.rules.filter((r) => r.input === 11);
             assert.equal(rules.length, build === WING ? 2 : 1);
             assert.ok(rules.every((r) => r.rate === 100 && r.condition === -1));
@@ -291,7 +291,7 @@ describe('next run', () => {
         }
     });
 
-    test('a model from before (roles stored, no spoiler conditions): roles kept, the two added once', () => {
+    test('spoilers added to a build (roles stored, no spoiler conditions): roles kept, the two added once', () => {
         const old = run({ ...GLIDER, spoilers: 'none', channels: { camber: 9, butterfly: 10 } });
         const build = { ...GLIDER, channels: { spoiler: 8, camber: 9, butterfly: 10 } };
         const second = planLogicConditions(build, old.fc, previous(old.plan));
@@ -299,7 +299,7 @@ describe('next run', () => {
         apply(old.fc, second);
         assert.deepEqual([old.fc[9], old.fc[10]], [inFailsafe(), override(9, 8)]);
         assert.equal(old.fc.filter(isUsed).length, 11);
-        // a model with spoilers only had no conditions at all: an empty memory
+        // an empty memory
         const only = emptyLcs();
         apply(only, planLogicConditions(WING, only, { lc: [], roles: {} }));
         assert.equal(only.filter(isUsed).length, 2);
@@ -478,7 +478,7 @@ describe('who reads the conditions and the rules', () => {
     test('the label comes from its own message', () => {
         const { fc, plan } = run(WING);
         const slot = (c) => ({ getEnabled: () => c.enabled, getActivatorId: () => c.activatorId, getOperation: () => c.operation,
-            getOperandAType: () => c.operandAType, getOperandAValue: () => c.operandAValue, getOperandBType: () => c.operandBType, getOperandBValue: () => c.operandBValue });
+            getOperandAType: () => c.operandAType, getOperandAValue: () => c.operandAValue, getOperandBType: () => c.operandBType, getOperandBValue: () => c.operandBValue, getFlags: () => 0 });
         const FC = { CONFIG: { boardIdentifier: 'SITL', uid: [0, 1, 2] }, LOGIC_CONDITIONS: { get: () => fc.map(slot) } };
         const entry = { build: WING, result: { lc: plan.all, lcRoles: {}, lcRules: {} } };
         const store = { get: () => ({ 'SITL-0-1-2': entry }) };
@@ -592,10 +592,10 @@ describe('who reads the conditions and the rules', () => {
         assert.equal(planned([1, 4], ['spoilerR']).spoilerShared, true, 'servo 4 is no spoiler of this run');
     });
 
-    test('preview, Throws Wizard and radio plan: the rules are the ones of a model from before', () => {
+    test('preview, Throws Wizard and radio plan: the override changes no rule', () => {
         const { g, fc, mixer } = run(WING);
         const rules = mixer.rules.map((r) => [r.target, r.input, r.rate]);
-        // servos 2 and 4 on CH8 (input 11), as written before this change
+        // servos 2 and 4 on CH8 (input 11)
         assert.deepEqual(rules.filter(([, input]) => input === 11), [[2, 11, 100], [4, 11, 100]]);
         assert.equal(rules.length, g.ruleCount);
         const entry = { build: g.build, result: { rules, servos: {} } };

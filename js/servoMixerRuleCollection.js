@@ -18,13 +18,12 @@ var ServoMixerRuleCollection = function () {
         return maxServoCount;
     }
 
-    // null when the firmware does not report it
+    // null: firmware that does not report it, which has two rules per servo
     self.setServoRulesCount = function (value) {
         maxServoRuleCount = value;
     };
 
     self.getServoRulesCount = function () {
-        // Firmware that does not report its rule count has two rules per servo
         return maxServoRuleCount ?? self.getServoCount() * 2;
     }
 

@@ -131,30 +131,11 @@ describe('autotrim', () => {
 describe('the 3D model follows the unlocked value', () => {
     test('an endpoint from the neutral point, the neutral point from 1500, in the surface direction, at most 1', () => {
         const cfg = cfgOf({ min: 1300, middle: 1550, max: 1800 });
-        assert.equal(surfaceDeflection(cfg, 'max'), 0.5);
-        assert.equal(surfaceDeflection(cfg, 'min'), -0.5);
-        assert.equal(surfaceDeflection(cfg, 'middle'), 0.1);
-        assert.equal(surfaceDeflection({ ...cfg, rate: -100 }, 'max'), -0.5);
-        assert.equal(surfaceDeflection(cfgOf({ max: 2400 }), 'max'), 1);
-    });
-});
-
-// Why endpoints and not weights: the endpoint is the output of a full mix on that side,
-// whatever the rule weights (independent firmware mix, servos.c:840-871)
-describe('the three values and the firmware mix', () => {
-    function firmware(cfg, rate, stick) {
-        const f32 = Math.fround;
-        let s = Math.trunc(500 * stick * rate / 100);
-        s = Math.trunc(cfg.rate * s / 100);
-        const scale = s > 0 ? f32((cfg.max - cfg.middle) / 500) : f32((cfg.middle - cfg.min) / 500);
-        s = Math.trunc(f32(s * scale));
-        return Math.max(cfg.min, Math.min(cfg.max, s + cfg.middle));
-    }
-
-    test('full stick reaches each endpoint, the centred stick the neutral point, also beyond 1000..2000; weight 50 half the throw', () => {
-        const cfg = cfgOf({ min: 900, middle: 1540, max: 2100 });
-        assert.deepEqual([firmware(cfg, 100, 1), firmware(cfg, 100, 0), firmware(cfg, 100, -1)], [2100, 1540, 900]);
-        assert.deepEqual([firmware(cfg, 50, 1), firmware(cfg, 50, -1)], [1820, 1220]);
+        assert.equal(surfaceDeflection(cfg, 'max', 1800), 0.5);
+        assert.equal(surfaceDeflection(cfg, 'min', 1300), -0.5);
+        assert.equal(surfaceDeflection(cfg, 'middle', 1550), 0.1);
+        assert.equal(surfaceDeflection({ ...cfg, rate: -100 }, 'max', 1800), -0.5);
+        assert.equal(surfaceDeflection(cfgOf({ max: 2400 }), 'max', 2400), 1);
     });
 });
 
@@ -169,6 +150,8 @@ describe('a position and its rule rate', () => {
     test('output of a rule rate: symmetric, asymmetric endpoints, reversed servo', () => {
         assert.deepEqual([10, -20, -40].map((r) => positionOutput(cfgOf(), r)), [1550, 1400, 1300]);
         assert.deepEqual([10, -20].map((r) => positionOutput(asym, r)), [1525, 1425]);
+        // full input lands on the endpoints, half of it halfway, also beyond 1000..2000
+        assert.deepEqual([100, 50, -50, -100].map((r) => positionOutput(cfgOf({ min: 900, middle: 1540, max: 2100 }), r)), [2100, 1820, 1220, 900]);
         // reversed servo: the same rule rate goes the other way, onto the other endpoint's scale:
         // -50 x 0.75 = -37.5, truncated to -37
         assert.deepEqual([10, -20].map((r) => positionOutput({ ...asym, rate: -100 }, r)), [1463, 1550]);
@@ -176,8 +159,8 @@ describe('a position and its rule rate', () => {
         assert.equal(positionOutput(cfgOf({ max: 1625 }), 120), 1625);
     });
 
-    test('the scale is a float as in the firmware: 105 us / 500 and 72 us / 500 lose the last us (measured in SITL)', () => {
-        // exact 300 x 0.21 = 63 and 375 x 0.144 = 54; SITL (maintenance-10.x) put out 1562 and 1553
+    test('the scale is a float as in the firmware: 105 us / 500 and 72 us / 500 lose the last us', () => {
+        // exact 300 x 0.21 = 63 and 375 x 0.144 = 54; the firmware puts out 62 and 53
         assert.equal(positionOutput(cfgOf({ max: 1605 }), 60), 1562);
         assert.equal(positionOutput(cfgOf({ max: 1572 }), 75), 1553);
     });
@@ -263,7 +246,7 @@ describe('positions of a build', () => {
         assert.deepEqual(positionRules(fc.surfaces, fc.servoOf, fc.rules, undefined), {});
     });
 
-    test('a rule changed on the Mixer tab to another condition is no longer a position; the slot is the FC rule\'s', () => {
+    test('a rule changed on the Mixer tab to another condition is not a position; the slot is the FC rule\'s', () => {
         const fc = onFc({ ailerons: 1, flaps: 1, butterfly: false });
         // flap1L on servo 1: roll (camber middle), speed, thermal in slots 0..2
         fc.rules[1].condition = 9;

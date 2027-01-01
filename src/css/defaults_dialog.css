@@ -69,7 +69,6 @@
 
 .defaults-dialog__content--wrapper {
     overflow-y: auto;
-    min-height: 0;
 }
 
 .defaults-dialog__info {
@@ -77,8 +76,6 @@
     margin-bottom: 1em;
 }
 
-/* craft name: as the wizard part of this dialog (.defaults-dialog__wizard: 1.2em, label),
-   a plain input */
 .defaults-dialog__craft-name {
     font-size: 1.2em;
     margin-bottom: 1em;

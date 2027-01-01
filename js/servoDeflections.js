@@ -10,13 +10,10 @@
  * floats; applied at :855-859) and clamps the output to min / max (:864-871). A mix of +-500
  * (rule weights x servo rate at full input) lands exactly on the endpoint; the rule weights,
  * set on the Mixer tab, decide how much of that throw each function uses. So the Throws Wizard
- * writes no servo rate, and of the servo rules only these:
- *
- * The camber (speed, thermal) and butterfly positions of flaps and ailerons are servo outputs
- * too, one value per position: the output of its rule (input MAX, acting in that switch
- * position) with the servo config as edited (positionOutput). The output is what the page
- * keeps: changing an endpoint or the neutral point leaves a position where it is, and the
- * rate is worked out anew on saving (positionRate; only a changed rate is written).
+ * writes no servo rate, and of the servo rules only the camber (speed, thermal) and butterfly
+ * positions of flaps and ailerons: a position is the output of its rule (input MAX, acting in
+ * that switch position). The page keeps that output, so changing an endpoint or the neutral
+ * point leaves a position where it is, and its rate is worked out anew on saving.
  *
  * Generator convention (js/servoWizardGenerator.js): a surface's positive direction is
  * trailing edge up (ailerons, elevator, elevons, flaps, V-tail panels), trailing edge right
@@ -110,7 +107,7 @@ const mapPositions = (positions, fn) => Object.fromEntries(Object.entries(positi
 // The output of every position with the servo config as loaded: { index: { role: us } }
 const loadedPositions = (positions, servoConfig) => mapPositions(positions, (rule, index) => positionOutput(servoConfig[index], rule.rate));
 
-// A position us with the servo config cfg as the FC would put it: { rate, us }; rule: as loaded
+// A position us with the servo config cfg as the FC would put it; rule: as loaded
 function positionAt(cfg, us, rule) {
     const rate = positionRate(cfg, us, rule.rate);
     return { rate, us: positionOutput(cfg, rate) };
@@ -125,7 +122,7 @@ function positionAt(cfg, us, rule) {
 function setPosition(cfg, us, rule, current) {
     const at = positionAt(cfg, us, rule);
     if (at.us !== current || us === current) return at;
-    const step = Math.sign(us - current) * (Math.sign(cfg.rate) || 1);
+    const step = Math.sign(us - current) * rateSign(cfg);
     for (let rate = at.rate + step; Math.abs(rate) <= RULE_RATE_MAX; rate += step) {
         const out = rate ? positionOutput(cfg, rate) : current;
         if (out !== current) return { rate, us: out };
@@ -174,25 +171,20 @@ function beyondAutotrim(surface, cfg) {
         && surface.rules.some((r) => [SW_INPUT.STABILIZED_ROLL, SW_INPUT.STABILIZED_PITCH].includes(r.input));
 }
 
-// The 3D model of the page (SITL has no servos to look at): deflection -1..+1 of the surface for
-// a value, an endpoint or a position (us) from the neutral point, the neutral point from 1500 us
-function surfaceDeflection(cfg, field, us = cfg[field]) {
+// The 3D model of the page: deflection -1..+1 of the surface for a value, an endpoint or a
+// position (us) from the neutral point, the neutral point from 1500 us
+function surfaceDeflection(cfg, field, us) {
     const from = field === 'middle' ? PWM_CENTER : cfg.middle;
     return Math.max(-1, Math.min(1, rateSign(cfg) * (us - from) / 500));
 }
 
-/*
- * Slow servo movement on the Throws Wizard (the surfaces follow the slider, but slowly, to
- * avoid damage): every RAMP_MS the held output moves at most RAMP_STEP_US
- * towards its goal, 200 us/s, half the travel (500 us) in 2.5 s. Also back to where it
- * stood before (its rest) when a servo is released.
- */
+// Held servos move slowly to avoid damage: 200 us/s, half the travel (500 us) in 2.5 s
 const RAMP_MS = 50;
 const RAMP_STEP_US = 10;
 
-function rampToward(pos, goal, step = RAMP_STEP_US) {
+function rampToward(pos, goal) {
     const d = goal - pos;
-    return Math.abs(d) <= step ? goal : pos + Math.sign(d) * step;
+    return Math.abs(d) <= RAMP_STEP_US ? goal : pos + Math.sign(d) * RAMP_STEP_US;
 }
 
 // Held output: rate 0, middle = position, endpoints widened to it (RAM only)
@@ -212,8 +204,7 @@ function outputUnder(us, from, to) {
     return Math.max(to.min, Math.min(to.max, to.middle + Math.trunc(share * span(to))));
 }
 
-// The ramp loop runs in the background: run() reports its own errors (onError) and releases;
-// whatever still escapes it (an onError that throws) is logged, not left unhandled
+// Calls that are not awaited handle their own errors; anything that still escapes is logged
 const logError = (e) => console.error('throws wizard', e);
 
 // A servo output the FC reported (MSP_SERVO, fc_msp.c:624-625): SERVO_OUTPUT_MIN..MAX
@@ -241,15 +232,16 @@ const isServoUs = (us) => Number.isInteger(us) && us >= SERVO_US_MIN && us <= SE
  * waits for them nor writes their original configs at once.
  */
 class ServoHolder {
+    servos = {};
+    unsaved = {};  // { index: { orig, free, rest } }: released with a changed config
+    gen = 0;
+    taken = 0;
+    running = false;
+    loop = Promise.resolve();
+    armCheck = null;
+
     constructor(io, opts = {}) {
         this.io = io;
-        this.servos = {};
-        this.unsaved = {};  // { index: { orig, free, rest } }: released with a changed config
-        this.gen = 0;
-        this.taken = 0;
-        this.running = false;
-        this.loop = Promise.resolve();
-        this.armCheck = null;
         this.sleep = opts.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
         this.onError = opts.onError || (() => {});
     }
@@ -269,8 +261,13 @@ class ServoHolder {
 
     // The arming status (readArmed), one read for all holds that start while it is under way
     armed() {
-        this.armCheck = this.armCheck || readArmed(this.io).finally(() => { this.armCheck = null; });
+        this.armCheck ??= readArmed(this.io).finally(() => { this.armCheck = null; });
         return this.armCheck;
+    }
+
+    // The servo positions, null without an answer
+    readOutputs() {
+        return this.io.readOutputs().catch(() => null);
     }
 
     /*
@@ -294,11 +291,11 @@ class ServoHolder {
         const fresh = targets.map((x) => x.index).filter((i) => !this.servos[i]);
         let outputs = [];
         if (fresh.length) {
-            outputs = await Promise.resolve().then(() => this.io.readOutputs()).catch(() => null);
+            outputs = await this.readOutputs();
             if (gen !== this.gen) return 'cancelled';
             if (!outputs || fresh.some((i) => !isServoUs(outputs[i]))) return 'noOutput';
         }
-        if (targets.some((x) => this.servos[x.index] && this.servos[x.index].now)) return 'busy';
+        if (targets.some((x) => this.servos[x.index]?.now)) return 'busy';
         this.releaseOthers(targets);
         this.taken++;
         targets.forEach(({ index, us }) => {
@@ -311,7 +308,7 @@ class ServoHolder {
             const left = this.unsaved[index];
             delete this.unsaved[index];
             const orig = left ? left.orig : { ...configs[index] };
-            if (this.io.noteHold) this.io.noteHold(index, orig);
+            this.io.noteHold?.(index, orig);
             const rest = outputs[index];
             this.servos[index] = { orig, rest, restCfg: left ? left.free : orig, free: free[index] || orig,
                 pos: rest, goal: us, release: false, now: false, fresh: true };
@@ -327,14 +324,10 @@ class ServoHolder {
 
     // every held servo that is not among targets slowly to its free position and released
     releaseOthers(targets) {
-        const want = new Set(targets.map((x) => x.index));
-        let any = false;
-        Object.entries(this.servos).forEach(([i, sv]) => {
-            if (want.has(+i) || sv.now || sv.release) return;
-            this.letGo(sv);
-            any = true;
-        });
-        if (any) this.kick().catch(logError);
+        const others = Object.entries(this.servos)
+            .filter(([i, sv]) => !sv.now && !sv.release && !targets.some((x) => x.index === +i));
+        others.forEach(([, sv]) => this.letGo(sv));
+        if (others.length) this.kick().catch(logError);
     }
 
     kick() {
@@ -355,7 +348,7 @@ class ServoHolder {
             const free = { ...sv.orig, min: sv.free.min, max: sv.free.max, middle: sv.free.middle, rate: sv.free.rate };
             const changed = !sameServoConfig(free, sv.orig);
             // recorded before the write: the connection may end before its answer
-            if (changed && this.io.noteUnsaved) this.io.noteUnsaved(+i, free);
+            if (changed) this.io.noteUnsaved?.(+i, free);
             await this.io.writeServoConfig(+i, free);
             if (this.servos[i] !== sv || !sv.release || sv.now || !sameServoConfig(free, sv.free)) {
                 // taken again, or restore() wants another config meanwhile: held again first
@@ -383,13 +376,13 @@ class ServoHolder {
         } catch (e) {
             this.running = false;
             this.onError(e);
-            await this.releaseNow().catch(() => {});
+            await this.releaseNow().catch(() => {}); // stays held, the watchdog tries again
         }
     }
 
     drop(i) {
         delete this.servos[i];
-        if (this.io.clearHold) this.io.clearHold(+i);
+        this.io.clearHold?.(+i);
     }
 
     /*
@@ -403,8 +396,7 @@ class ServoHolder {
     async release(restore = false) {
         // an unsaved servo is held where it stands now (the sticks may have moved it) and goes
         // back like a held one
-        const outputs = restore && Object.keys(this.unsaved).length
-            ? await Promise.resolve().then(() => this.io.readOutputs()).catch(() => null) : null;
+        const outputs = restore && Object.keys(this.unsaved).length ? await this.readOutputs() : null;
         this.gen++;
         const taken = this.taken;
         if (restore) {
@@ -440,15 +432,15 @@ class ServoHolder {
                 await this.io.writeServoConfig(+i, sv.orig);
                 if (this.servos[i] === sv) this.drop(i);
             } catch (e) {
-                failed = failed || e;
+                failed ??= e;
             }
         }
         if (failed) throw failed;
     }
 
-    // Saved as they are in RAM: no longer anything to undo
+    // Saved as they are in RAM: nothing to undo
     forgetUnsaved() {
-        Object.keys(this.unsaved).forEach((i) => { if (this.io.clearHold) this.io.clearHold(+i); });
+        Object.keys(this.unsaved).forEach((i) => this.io.clearHold?.(+i));
         this.unsaved = {};
     }
 
@@ -460,7 +452,7 @@ class ServoHolder {
         if (armed === false) return 'ok';
         try {
             await this.releaseNow();
-        } catch (e) {
+        } catch {
             return 'failed';
         }
         return armed ? 'released' : 'lost';
@@ -471,7 +463,6 @@ export {
     SERVO_US_MIN,
     SERVO_US_MAX,
     ServoHolder,
-    outputUnder,
     RAMP_MS,
     RAMP_STEP_US,
     rampToward,
@@ -488,4 +479,5 @@ export {
     changedServos,
     beyondAutotrim,
     surfaceDeflection,
+    logError,
 };

@@ -448,7 +448,7 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         // hiding the view
         log.length = 0;
         const chain = new Proxy({}, { get: (t, k) => () => chain });
-        cutLoose(wizard, 'function hideView() {', { W, stopMotorStep: () => log.push('stop'), $: () => chain, manualMode: { want: async () => {} },
+        cutLoose(wizard, 'function hideView() {', { W: Object.assign(W, { ctx: { refresh() {} } }), stopMotorStep: () => log.push('stop'), $: () => chain, manualMode: { want: async () => {} },
             disposeViewer: () => log.push('viewer'), disposeTips: () => {}, logError: () => {} })();
         assert.deepEqual(log, ['stop', 'viewer']);
         // the mixer tab: the motors stop before any cleanup that waits
@@ -776,7 +776,7 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         async function abortWith(restore, store = true, servos = null) {
             const W = { page: 'motors', backup, provisionalSaved: true, provisionalBoot: { uptime: 5, at: 0 }, vtol: { holder: { held: servos === 'held' } }, safety: {} };
             const log = [];
-            let run = { fc: 'A', phase: 'safety', backup, provisionalSaved: true };
+            let run = { fc: 'A', phase: 'safety', backup, provisionalSaved: true, lcTouched: [], motorSlots: 0 };
             let during = null;
             const saveRun = (phase) => {
                 if (!store) throw new Error('quota');

@@ -38,7 +38,7 @@ const part = (start, end) => slice(tab, start, end);
 const W = { otherRules: [], pwmOutput: true };
 const FC = { MIXER_CONFIG: { platformType: 1 }, SERVO_CONFIG: [], MOTOR_RULES: { getMotorCount: () => 12 }, motorsUseTimers: () => false };
 const env = { ...G, ...S, W, FC, onAirplane: () => true, isVtol: () => false, outputWanted: () => false, isSitl: () => false, readServoRulesPlain: () => [], readMotorRulesPlain: () => W.ownMotorRules.filter((r) => r.throttle) };
-const page = new Function(...Object.keys(env), `${['function preflightProblems(', 'function motorProblems(', 'function motorSign(', 'function motorPlanFor(', 'function motorPlanWrites(', 'function backupMotorCount(', 'function motorPads(',
+const page = new Function(...Object.keys(env), `${['function preflightProblems(', 'function motorProblems(', 'function motorSign(', 'function motorPlanFor(', 'function motorPlanWrites(', 'function motorPads(',
     'function motorsFreed(', 'function provisionalFrees(', 'function abortFrees('].map((s) => part(s, '\n}')).join('\n')}
 ${['const motorCount = ', 'const motorSlotsKnown = ', 'const otherMotors = ', 'const motorBuild = ', 'const motorRulesBefore = ', 'const fewerMotorRules = '].map((s) => part(s, ';\n')).join('')}
 return { preflightProblems, motorPlanFor, motorPlanWrites, provisionalFrees, abortFrees };`)(...Object.values(env));
@@ -51,7 +51,7 @@ function run(own, other, build) {
     FC.MIXER_CONFIG.yawMotorDirection = build.sign < 0 ? 1 : 0;
     Object.assign(W, { build: G.normalizeBuild({ drive: build.drive, diffThrust: build.diffThrust }), backup: null, provisionalSaved: false, motorSlots: 0, ownMotorRules: own, otherMotorRules: other });
     if (page.preflightProblems().length) return null;
-    W.backup = { version: 2, motorRules: env.readMotorRulesPlain() };
+    W.backup = { motorRules: env.readMotorRulesPlain() };
     const plan = page.motorPlanFor(W.build);
     const asked = !!page.provisionalFrees();
     const after = write(own, page.motorPlanWrites(plan));

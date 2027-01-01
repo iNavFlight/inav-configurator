@@ -101,7 +101,7 @@ test('without servos: no step for them, after the reboot straight to the motors'
     const onFc = (rules, servoCount) => cut(wizard, 'function hasProvisional(build) {', { isProvisionalMixer, usedRules,
         readServoRulesPlain: () => rules, generateBuild: () => ({ servoCount }) })({});
     assert.deepEqual([onFc([], 0), onFc([], 1), onFc([rule], 1), onFc([rule], 0)], [true, false, true, false]);
-    const run = { fc: 'A', phase: 'safety', backup: { servoConfig: [] } };
+    const run = { fc: 'A', phase: 'safety', backup: { servoConfig: [] }, lcTouched: [], motorSlots: 0 };
     assert.equal(resumePlan({ run, fcKey: 'A', rules: [], servoConfig: [], provisional: true }).page, 'safety');
     assert.equal(resumePlan({ run, fcKey: 'A', rules: [], servoConfig: [] }).page, 'interrupted');
 });
@@ -173,9 +173,8 @@ test('apply page: what became of the butterfly rules on the tail is said here to
     const own = { target: 5, input: 29, rate: -7, condition: 3 };
     const lc = { overrides: [], spoilerOverrides: [], readers: [], ruleConditions: { butterfly: 3 } };
     const of = (compensation) => applyPage(NONE, withProfiles(NONE, 0, 0), { lc, compensation }).html;
-    assert.match(of({ kept: [], dropped: [own], lost: [] }), /<note>servoWizardApplyCompensationDropped[^<]*<\/note><note>servoWizardApplyButterflyNeutral/);
-    assert.match(of({ kept: [], dropped: [], lost: [own] }), /<warning>servoWizardApplyCompensationLost[^<]*<\/warning>/);
-    assert.doesNotMatch(of({ kept: [own], dropped: [], lost: [] }), /servoWizardApplyCompensation|servoWizardApplyButterflyNeutral/);
+    assert.match(of({ kept: [], lost: [own] }), /<warning>servoWizardApplyCompensationLost[^<]*<\/warning><note>servoWizardApplyButterflyNeutral/);
+    assert.doesNotMatch(of({ kept: [own], lost: [] }), /servoWizardApplyCompensation|servoWizardApplyButterflyNeutral/);
 });
 
 test('apply page: the settings Apply changes besides the mixers are named, each only where it does', () => {

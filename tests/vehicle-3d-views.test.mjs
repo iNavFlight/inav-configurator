@@ -16,19 +16,18 @@ import { createVehicleModel, declutterLabels } from '../js/vehicle3dScene.js';
 
 const { allPresets } = await loadMixerModel(import.meta.url, 'vehicle-3d-views.test.mjs', 'vehicle3d-views-');
 
-// Wizard builds: [build, describeBuild options]
 const BUILDS = {
-    glider4: [{ ailerons: 1, flaps: 1, butterfly: true, tail: 'vtail', drive: 'none' }],
-    glider6mast: [{ ailerons: 2, flaps: 1, butterfly: true, tail: 'conventional', drive: 'mast' }],
-    motorglider: [{ ailerons: 1, flaps: 0, tail: 'conventional', drive: 'nose' }],
-    jet: [{ ailerons: 1, flaps: 1, butterfly: false, tail: 'conventional', drive: 'none', gear: true,
-        gimbal: { axes: 3, source: 'headtracker' } }, { style: 'jet' }],
-    ventus: [{ ailerons: 3, flaps: 1, butterfly: true, spoilers: 'wing', tail: 'conventional', drive: 'edf' }],
-    full: [{ ailerons: 2, flaps: 2, spoilers: 'center', tail: 'vtail', drive: 'mast', gear: true,
-        gimbal: { axes: 2, source: 'rc' }, free: ['Light', 'Tow'] }],
+    glider4: { ailerons: 1, flaps: 1, butterfly: true, tail: 'vtail', drive: 'none' },
+    glider6mast: { ailerons: 2, flaps: 1, butterfly: true, tail: 'conventional', drive: 'mast' },
+    motorglider: { ailerons: 1, flaps: 0, tail: 'conventional', drive: 'nose' },
+    gimbal: { ailerons: 1, flaps: 1, butterfly: false, tail: 'conventional', drive: 'none', gear: true,
+        gimbal: { axes: 3, source: 'headtracker' } },
+    ventus: { ailerons: 3, flaps: 1, butterfly: true, spoilers: 'wing', tail: 'conventional', drive: 'edf' },
+    full: { ailerons: 2, flaps: 2, spoilers: 'center', tail: 'vtail', drive: 'mast', gear: true,
+        gimbal: { axes: 2, source: 'rc' }, free: ['Light', 'Tow'] },
 };
 const MODELS = allPresets.map((p) => [p.name, () => describePreset(p)])
-    .concat(Object.entries(BUILDS).map(([k, [b, o]]) => [`build ${k}`, () => describeBuild(b, o)]));
+    .concat(Object.entries(BUILDS).map(([k, b]) => [`build ${k}`, () => describeBuild(b)]));
 const FORMATS = [[800, 600], [1280, 800]];
 
 // Extent of all meshes in normalised device coordinates
@@ -91,7 +90,7 @@ describe('vehicle 3D views', () => {
     }
 
     test('labels: 20 px high on any canvas, sprite follows the decluttered rectangle', () => {
-        const model = createVehicleModel(describeBuild(BUILDS.full[0]), { labelTexture: stubTexture });
+        const model = createVehicleModel(describeBuild(BUILDS.full), { labelTexture: stubTexture });
         // on the small canvas the labels do not all fit at their parts
         const small = [400, 300];
         for (const [w, h] of [...FORMATS, small]) {
@@ -114,7 +113,7 @@ describe('vehicle 3D views', () => {
     });
 
     test("frame(camera, 'top'): straight from above, nose up on the screen", () => {
-        const model = createVehicleModel(describeBuild(BUILDS.glider4[0]), { labels: false });
+        const model = createVehicleModel(describeBuild(BUILDS.glider4), { labels: false });
         const camera = new THREE.PerspectiveCamera(40, 4 / 3, 0.01, 100);
         const target = model.frame(camera, 'top');
         const off = camera.position.clone().sub(target);

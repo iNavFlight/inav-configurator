@@ -278,9 +278,7 @@ var SerialBackend = (function () {
 
                         // The CLI, and a tab that must undo its changes on the FC first (servo
                         // wizard: RAM state), keep the connection until their cleanup is done
-                        const tabHoldsConnection = GUI.active_tab && typeof GUI.active_tab.holdsConnection === 'function'
-                            && GUI.active_tab.holdsConnection();
-                        if (CONFIGURATOR.cliActive || tabHoldsConnection) {
+                        if (CONFIGURATOR.cliActive || GUI.active_tab?.holdsConnection?.()) {
                             GUI.tab_switch_cleanup(finishDisconnect);
                         } else {
                             GUI.tab_switch_cleanup();
@@ -362,7 +360,6 @@ var SerialBackend = (function () {
     });
 }
 
-    // After the defaults dialog: the first tab of the connection
     privateScope.openFirstTab = function () {
         // A MANUAL slot or held servo the servo wizards left in RAM when the connection
         // was lost is undone before any tab can save it (servoHoldRecovery never rejects)
@@ -384,7 +381,7 @@ var SerialBackend = (function () {
             }
 
             update.firmwareVersion();
-        }).catch((error) => console.error('Defaults dialog init failed:', error));
+        }).catch(console.error);
     };
 
     privateScope.onInvalidFirmwareVariant = function ()

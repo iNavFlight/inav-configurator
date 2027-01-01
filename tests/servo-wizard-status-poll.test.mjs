@@ -39,7 +39,7 @@ function wizard({ mixerProblems = [] } = {}) {
     // lost(i, cfg): this servo write gets no answer; slow: ms the FC takes for a status, restore or
     // save request. A status read that a poll runs into gets no answer (as on a loaded MSP queue)
     const fc = { servo: Array.from({ length: 4 }, () => ({ ...SERVO })), armed: false, answers: true, writes: true, polls: 0, reads: 0, tuning: null,
-        lost: () => false, slow: 0, saves: 0, finalWrites: 0, saveError: null, restoreError: null, storeError: null };
+        lost: () => false, slow: 0, saves: 0, finalWrites: 0, otherProfile: false, manual: [], saveError: null, restoreError: null, storeError: null };
     const answered = () => (fc.slow ? new Promise((resolve) => { setTimeout(resolve, fc.slow); }) : Promise.resolve());
     interval.add(POLL, () => { fc.polls++; }, 300);
     const W = { page: 'safety', busy: false, working: false, error: null, session: null, pose: null, watchdog: null, pollPaused: false, pollHolds: 0, provisionalSaved: false, ramDirty: false, backup: { servoRules: [] },
@@ -58,15 +58,15 @@ function wizard({ mixerProblems = [] } = {}) {
         ...S, W, fcIo, interval, BitHelper, FC, t: (k) => k, GUI: { log: noop }, FIRST_SERVO: 1,
         $: () => ({ toggle: noop }), logError: noop, errorText: (e) => e.message, render: noop, hideView: noop, endRun: noop, rebootFc: noop, clearRun: noop,
         saveRun: () => { if (fc.storeError) throw new Error(fc.storeError); },
-        setBusy: (on) => { W.busy = on; }, isVtol: () => false, outputOff: () => false, requireMotorRules: () => {}, requireRunProfile: none, requireLogicConditions: noop, writeFinalToRam: async () => { fc.finalWrites++; }, releasePose: none,
+        setBusy: (on) => { W.busy = on; }, isVtol: () => false, outputOff: () => false, requireMotorRules: () => {}, requireRunProfile: async () => { if (fc.otherProfile) throw new Error('other profile'); }, requireLogicConditions: noop, writeFinalToRam: async () => { fc.finalWrites++; }, releasePose: none,
         restoreBackupToFc: async () => {
             await answered();
             if (fc.restoreError) throw new Error(fc.restoreError);
         },
-        manualMode: { tick: () => false, offTicks: 0, sync: none, without: (fn) => fn() }, gotoPosition: async (p) => W.session.oscillate(p),
+        manualMode: { tick: () => false, offTicks: 0, sync: async () => { fc.manual.push(W.session); }, without: (fn) => fn() }, gotoPosition: async (p) => W.session.oscillate(p),
         leavePlan: (s) => ({ hold: s.sessionActive, restoreSession: s.sessionActive, restoreBackup: false }),
         planFinal: () => ({ lc: { problems: [] }, lcWrites: [], mixer: { rules: [], servos: [], problems: mixerProblems, compensation: { kept: [], dropped: [], lost: [] } } }), problemText: (p) => p.code, motorPlanFor: () => ({ write: false, outputs: 1 }),
-        readMotorRulesPlain: () => [], motorCount: () => 1, bootedWithMore: () => false, toReboot: () => { W.page = 'reboot'; }, abortAsks: () => null, restoresOldMotors: () => false,
+        readMotorRulesPlain: () => [], motorCount: () => 1, bootedWithMore: () => false, toReboot: () => { W.page = 'reboot'; }, abortAsks: () => null,
         endStopServos: () => [], hasMotorStep: () => false, runChecks: () => [], runGen: () => ({}), savedEntry: () => null,
         applyFixedWingTuning: () => new Promise((resolve) => { fc.tuning = resolve; }), tuningLog: () => [], MSPCodes: { MSP_EEPROM_WRITE: 'EEPROM', MSPV2_INAV_STATUS: 'STATUS' },
         mspCall: async (code) => {
@@ -108,6 +108,7 @@ describe('status poll while the servo wizard drives servos', () => {
         await identify();
         assert.equal(W.error, null);
         assert.equal(W.page, 'identify');
+        assert.deepEqual(fc.manual, [null], 'MANUAL asked for before the session begins');
         const { polls, reads } = fc;
         await pass(3000);
         assert.equal(fc.polls, polls);
@@ -180,6 +181,15 @@ describe('status poll while the servo wizard drives servos', () => {
         await assertPolling(fc);
     });
 
+    test('to the check page in another mixer profile: refused, the session still runs with its watchdog', async () => {
+        const { W, fc, page, identify } = wizard();
+        await identify();
+        fc.otherProfile = true;
+        await through(page.guarded(page.ACTIONS['to-control']));
+        assert.deepEqual([W.page, fc.finalWrites], ['identify', 0]);
+        assert.ok(W.session.active && W.watchdog);
+    });
+
     test('poll added anew meanwhile (reconnect): it is not started twice, the next session pauses it', async () => {
         const { fc, page, identify } = wizard();
         await identify();
@@ -216,8 +226,6 @@ describe('status poll while the servo wizard drives servos', () => {
         await pass(300);
         assert.equal(fc.polls, 1);
     });
-
-    /* ---- a session never without its watchdog ---- */
 
     const before = Array.from({ length: 4 }, () => SERVO);
     // the watchdog works: armed, it ends the session and restores the servos
@@ -324,8 +332,6 @@ describe('status poll while the servo wizard drives servos', () => {
         assert.deepEqual(fc.servo, before);
         await assertPolling(fc);
     });
-
-    /* ---- arming status reads outside a session ---- */
 
     // The run was stopped by its watchdog: the poll runs again, the provisional mixer is still saved
     async function stopped() {

@@ -34,7 +34,7 @@ globalThis.__jsProgrammingStubs = {
     './../js/gui.js': { log: (message) => logged.push(message) },
     './../js/fc.js': { LOGIC_CONDITIONS: { get: () => [] } },
     './../js/settingsCache.js': { get: () => null },
-    './../js/servoWizardLcOwners.js': { wizardLcOwners: () => new Map() },
+    './../js/servoWizardLcOwners.js': { wizardLcOwners: () => new Map(), fcLogicConditionAt() {}, wizardLinkedSlots: () => [] },
 };
 // The module assigns self.MonacoEnvironment at load time.
 globalThis.self = globalThis;

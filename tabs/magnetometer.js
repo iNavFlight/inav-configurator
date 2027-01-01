@@ -48,13 +48,6 @@ const MODEL_SCALE = 15;
 const FC_BOTTOM_BELOW_OFFSET = 0.62;
 const MOUNT_GAP = 0.1;
 
-// The avatar of the mixer tab for the preset on the FC, or null: the glTF model stays
-function createAlignmentAvatar() {
-    const avatar = createFcAvatar(AVATAR_RADIUS_ON_AIRFRAME);
-    if (avatar && !avatar.mount) avatar.setRadius(AVATAR_RADIUS);
-    return avatar;
-}
-
 /*
  * Puts the avatar under modelWrapper, and beside it an empty frame of the glTF model's scale
  * for the sensor and FC models. With a mount (airplanes: the wing root) the mount moves to
@@ -1254,7 +1247,7 @@ magnetometerTab.initialize3D = function () {
 
     // the avatar of the mixer tab for the preset on the FC; the glTF model if there is none
     self.avatar?.dispose();
-    self.avatar = createAlignmentAvatar();
+    self.avatar = createFcAvatar(AVATAR_RADIUS_ON_AIRFRAME, AVATAR_RADIUS);
 
     let _renderPending = false;
     this.render3D = function () {
@@ -1377,7 +1370,6 @@ magnetometerTab.initialize3D = function () {
     };
 
     if (self.avatar) {
-        // the avatar brings its own light
         addDefaultLights(scene);
         const { mounts, offset } = addAvatar(self.avatar, modelWrapper);
         loadMounts(mounts, offset || getDistanceByModelName(model_file));

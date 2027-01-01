@@ -15,7 +15,7 @@ import { describePreset, describeBuild, motorRule, servoRule } from './vehicle3d
 // Rules as plain objects, up to the first one whose `key` is 0
 function usedRules(rules, read, key) {
     const out = [];
-    for (const r of rules || []) {
+    for (const r of rules) {
         const rule = read(r);
         if (!rule[key]) break;
         out.push(rule);
@@ -36,7 +36,7 @@ const usedMotorRules = (rules) => usedRules(rules, motorRule, 'throttle');
  * { kind: 'preset', preset, servoMixer, motorMixer, reversed, key }.
  */
 function previewSource({ preset, loadedPresetId, servoRules, motorRules, wizard, reversed }) {
-    if (wizard && wizard.build) {
+    if (wizard?.build) {
         return { kind: 'build', build: wizard.build, labels: wizard.labels, key: JSON.stringify(['build', wizard.build, wizard.labels]) };
     }
     if (!preset) return null;
@@ -62,4 +62,4 @@ function previewDescription(src) {
     return describePreset(src.preset, { servoMixer: src.servoMixer, motorMixer: src.motorMixer, reversed: src.reversed });
 }
 
-export { usedServoRules, usedMotorRules, previewSource, previewDescription };
+export { previewSource, previewDescription };

@@ -593,14 +593,12 @@ if (inav.flight.homeDistance > 100) {
     onLogicConditionsLoaded: function(callback) {
         const self = this;
 
-        // Get logic conditions from FC object; the servo wizard's stay out of the script
-        // (js/servoWizardLcOwners.js): they are its own, the save keeps them as they are
-        const owners = wizardLcOwners(store, FC);
-        const logicConditions = self.getLogicConditionsArray().filter((c) => !owners.has(c.index));
-        if (owners.size) GUI.log(i18n.getMessage('javascriptWizardSlots', [[...owners.keys()].join(', ')]));
-        // conditions linked to the wizard's (activator, LC operand) do not survive the script:
-        // shown as they decompile, saving from here is refused (saveToFC)
-        const linked = owners.size ? wizardLinkedSlots(fcLogicConditionAt(FC), new Set(owners.keys())) : [];
+        // Get logic conditions from FC object; the servo wizard's stay out of the script,
+        // saveToFC() keeps them as they are
+        const owned = new Set(wizardLcOwners(store, FC).keys());
+        const logicConditions = self.getLogicConditionsArray().filter((c) => !owned.has(c.index));
+        if (owned.size) GUI.log(i18n.getMessage('javascriptWizardSlots', [[...owned].join(', ')]));
+        const linked = wizardLinkedSlots(fcLogicConditionAt(FC), owned);
         if (linked.length) GUI.log(i18n.getMessage('javascriptWizardLinkedLoad', [linked.join(', ')]));
 
         if (!logicConditions || logicConditions.length === 0) {
@@ -625,7 +623,7 @@ if (inav.flight.homeDistance > 100) {
         self.previouslyOccupiedSlots = new Set();
         const conditions = FC.LOGIC_CONDITIONS.get();
         for (let i = 0; i < conditions.length; i++) {
-            if (conditions[i].getEnabled() !== 0 && !owners.has(i)) {
+            if (conditions[i].getEnabled() !== 0 && !owned.has(i)) {
                 self.previouslyOccupiedSlots.add(i);
             }
         }
@@ -763,24 +761,24 @@ if (inav.flight.homeDistance > 100) {
         }
 
         // The servo wizard's conditions keep their slots: the script goes into the others
-        const owners = wizardLcOwners(store, FC);
+        const owned = new Set(wizardLcOwners(store, FC).keys());
         // a condition linked to the wizard's would lose its activator or operand (always active)
-        const linked = owners.size ? wizardLinkedSlots(fcLogicConditionAt(FC), new Set(owners.keys())) : [];
+        const linked = wizardLinkedSlots(fcLogicConditionAt(FC), owned);
         if (linked.length) {
             this.showError(i18n.getMessage('javascriptWizardLinkedSave', [linked.join(', ')]));
             return;
         }
-        if (owners.size) {
+        if (owned.size) {
             try {
-                const moved = remapLogicLines(result.commands, new Set(owners.keys()), LC_COUNT);
+                const moved = remapLogicLines(result.commands, owned);
                 result.commands = moved.lines;
                 if (result.lcToLineMapping) {
-                    const mapping = {};
-                    Object.entries(result.lcToLineMapping).forEach(([lc, line]) => { mapping[moved.map.has(+lc) ? moved.map.get(+lc) : lc] = line; });
-                    result.lcToLineMapping = mapping;
+                    result.lcToLineMapping = Object.fromEntries(Object.entries(result.lcToLineMapping)
+                        .map(([lc, line]) => [moved.map.get(+lc) ?? lc, line]));
                 }
-            } catch (e) {
-                this.showError(i18n.getMessage('javascriptWizardNoSlots', [result.logicConditionCount, LC_COUNT - owners.size]));
+            } catch {
+                // remapLogicLines() throws when the free slots do not suffice
+                this.showError(i18n.getMessage('javascriptWizardNoSlots', [result.logicConditionCount, LC_COUNT - owned.size]));
                 return;
             }
         }
@@ -805,7 +803,6 @@ if (inav.flight.homeDistance > 100) {
             settingsCache.set('javascript_variables', result.variableMap);
         }
 
-        // Before clearing: the servo wizard's conditions are put back unchanged at their slots
         const before = FC.LOGIC_CONDITIONS.get().slice();
 
         // Clear existing logic conditions
@@ -878,9 +875,8 @@ if (inav.flight.homeDistance > 100) {
         // the next save without a new load has to clear these
         self.previouslyOccupiedSlots = new Set(conditionMap.keys());
 
-        // every slot in its place (sendLogicConditions writes by position), the servo wizard's and
-        // untouched ones as they were
-        placeAroundOwners(conditionMap, new Set(owners.keys()), before, createEmptyCondition)
+        // sendLogicConditions writes by position: every slot is given, untouched ones as they were
+        placeAroundOwners(conditionMap, owned, before, createEmptyCondition)
             .forEach((c) => FC.LOGIC_CONDITIONS.put(c));
 
         const saveChainer = new MSPChainerClass();

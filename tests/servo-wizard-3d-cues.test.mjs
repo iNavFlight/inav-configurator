@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { describeBuild } from '../js/vehicle3dModel.js';
 import { createVehicleModel, stepTowards, EASE_MS } from '../js/vehicle3dScene.js';
-import { bootedSince, continuePage, BOOT_TOLERANCE_S } from '../js/servoWizardSession.js';
+import { bootedSince, continuePage } from '../js/servoWizardSession.js';
 
 const build = { ailerons: 1, flaps: 1, butterfly: true, tail: 'conventional', drive: 'none', spoilers: 'wing' };
 const make = () => createVehicleModel(describeBuild(build));
@@ -170,11 +170,9 @@ describe('continue only after the boot with the provisional mixer', () => {
         assert.equal(bootedSince(saved, { uptime: 300, at: saved.at + 600_000 }), true);
     });
 
-    test('within the tolerance it stays "not booted"', () => {
-        const passed = 20;
-        const edge = saved.uptime + passed - BOOT_TOLERANCE_S; // now.uptime + tol == saved + passed
-        assert.equal(bootedSince(saved, { uptime: edge, at: saved.at + passed * 1000 }), false);
-        assert.equal(bootedSince(saved, { uptime: edge - 1, at: saved.at + passed * 1000 }), true);
+    test('within the tolerance of 3 s it stays "not booted": 20 s later 60 s are expected', () => {
+        assert.equal(bootedSince(saved, { uptime: 57, at: saved.at + 20_000 }), false);
+        assert.equal(bootedSince(saved, { uptime: 56, at: saved.at + 20_000 }), true);
     });
 
     test('unknown values or a clock running backwards: not booted', () => {

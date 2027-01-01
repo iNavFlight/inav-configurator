@@ -219,12 +219,11 @@ setupTab.initialize = function (callback) {
 
 // Camera distance of the 3D view, radius of the avatar's bounding sphere in the same
 // units (the sphere seen from the camera just fits the vertical fov 50: 52 / 125 < sin 25 deg,
-// so the model stays in view whichever way it turns), and how far the camera looks down on it
+// so the model stays in view whichever way it turns; airplanes are fitted by their span,
+// fitSpan), and how far the camera looks down on it
 const CAMERA_DISTANCE = 125;
 const AVATAR_RADIUS = 52;
 const AVATAR_ELEVATION = 15 * Math.PI / 180;
-// Airplanes and flying wings instead: the span fills this share of the view width
-const AVATAR_SPAN_SHARE = 0.9;
 
 setupTab.initialize3D = function () {
     var self = this,
@@ -296,7 +295,7 @@ setupTab.initialize3D = function () {
         // camera behind the model and a little above it, so a wing is not a line
         camera.position.set(0, CAMERA_DISTANCE * Math.sin(AVATAR_ELEVATION), CAMERA_DISTANCE * Math.cos(AVATAR_ELEVATION));
         camera.lookAt(0, 0, 0);
-        fitSpan(self.avatar, camera, { width: AVATAR_SPAN_SHARE });
+        fitSpan(self.avatar, camera);
     } else {
         const manager = new THREE.LoadingManager();
         loader = new GLTFLoader(manager);
@@ -342,7 +341,7 @@ setupTab.initialize3D = function () {
         renderer.setSize(wrapper.width()*2, wrapper.height()*2);
         camera.aspect = wrapper.width() / wrapper.height();
         camera.updateProjectionMatrix();
-        fitSpan(self.avatar, camera, { width: AVATAR_SPAN_SHARE });
+        fitSpan(self.avatar, camera);
 
         self.render3D();
     };

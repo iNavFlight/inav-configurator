@@ -6,7 +6,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { cut, cutLoose, read } from './helpers/cut.mjs';
+import { cut, cutLoose, read, slice } from './helpers/cut.mjs';
 
 const wizard = read('tabs/servoWizard.js');
 const FC = { SERVO_RULES: { getServoRulesCount: () => 72, get: () => [] } };
@@ -35,8 +35,16 @@ describe('72 rules on the FC', () => {
 });
 
 test('the OSD and the Outputs tab read the rule count before the rules', () => {
-    assert.match(read('tabs/osd.js'), /loadMixerConfig\(\(\) => mspHelper\.loadServoMixRules\(\)\)/);
-    const outputs = read('tabs/outputs.js');
-    const [count, rules] = ['mspHelper.loadMixerConfig,', 'mspHelper.loadServoMixRules,'].map((step) => outputs.indexOf(step));
-    assert.ok(count > 0 && count < rules);
+    const calls = [];
+    let answered;
+    const osd = slice(read('tabs/osd.js'), 'mspHelper.loadMixerConfig(', ');\n');
+    new Function('mspHelper', osd)({ loadMixerConfig: (done) => { answered = done; }, loadServoMixRules: () => calls.push('rules') });
+    assert.deepEqual(calls, [], 'not before the answer with the count');
+    answered();
+    assert.deepEqual(calls, ['rules']);
+    const outputs = slice(read('tabs/outputs.js'), 'loadChainer.setChain([', ']);');
+    let chain;
+    const names = new Proxy({}, { get: (_, name) => name });
+    new Function('loadChainer', 'mspHelper', 'motorReorderOutputs', outputs)({ setChain: (steps) => { chain = steps; } }, names, names);
+    assert.ok(chain.includes('loadMixerConfig') && chain.indexOf('loadMixerConfig') < chain.indexOf('loadServoMixRules'));
 });

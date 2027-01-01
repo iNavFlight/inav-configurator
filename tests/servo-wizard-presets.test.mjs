@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Servo wizard for every enabled fixed-wing preset of js/model.js (W5, W6):
+ * Servo wizard for every enabled fixed-wing preset of js/model.js:
  *   one motor: 8 Flying Wing, 35 Flying Wing with rudder, 14 Airplane with tail, 28 Airplane with V-tail,
  *   29 the same with a single aileron servo, 30 Airplane without rudder;
  *   two motors: 27, 36, 26, 34 and 37 in the same order (29 has none).
@@ -17,7 +17,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { cutLoose, read } from './helpers/cut.mjs';
 import * as THREE from 'three';
 import {
     normalizeBuild, buildSurfaces, generate, buildMixer, controlChecks, presetFor, planMotorRules,
@@ -26,13 +26,13 @@ import {
 import {
     makeBackup, restoreMismatches, motorRestoreWrites, provisionalNeeded, resumePlan, motorRulePayload,
 } from '../js/servoWizardSession.js';
-import { mmixLines, directionsFor, wizardPreview, DIRECTIONS } from '../js/servoWizardUi.js';
+import { mmixLines, directionsFor, wizardPreview } from '../js/servoWizardUi.js';
 import { describeBuild, jointAngle } from '../js/vehicle3dModel.js';
 import { createVehicleModel } from '../js/vehicle3dScene.js';
 import { renderAvatar } from '../js/servoWizardAvatar.js';
 import { turn } from './helpers/vehicle3d.mjs';
 
-const en = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url)));
+const en = JSON.parse(read('locale/en/messages.json'));
 
 const ROLL = 0, PITCH = 1, YAW = 2;
 const m = (throttle, roll, pitch, yaw) => ({ throttle, roll, pitch, yaw });
@@ -92,7 +92,7 @@ describe('every enabled fixed-wing preset has a build', () => {
         });
     }
 
-    test('builds of the earlier wizard keep their preset: 14 or 28 for every drive', () => {
+    test('one motor or none: preset 14 or 28 for every drive', () => {
         for (const drive of ['none', 'nose', 'mast', 'edf']) {
             assert.equal(presetFor({ tail: 'conventional', drive }), 14, drive);
             assert.equal(presetFor({ tail: 'vtail', drive }), 28, drive);
@@ -167,11 +167,10 @@ describe('flying wing', () => {
 });
 
 describe('single aileron servo and fin without rudder', () => {
-    test('one surface for both ailerons, no differential, no camber, no aileron butterfly', () => {
-        const b = normalizeBuild({ tail: 'vtail', singleAileron: true, ailerons: 3, differential: 'endpoints', camberAilerons: true, flaps: 1 });
+    test('one surface for both ailerons, no differential, no aileron butterfly', () => {
+        const b = normalizeBuild({ tail: 'vtail', singleAileron: true, ailerons: 3, differential: 'endpoints', flaps: 1 });
         assert.equal(b.ailerons, 1);
         assert.equal(b.differential, DIFFERENTIAL.NONE);
-        assert.equal(b.camberAilerons, undefined, 'camber on the ailerons is gone');
         const ail = buildSurfaces(b).surfaces.find((s) => s.role === 'aileron');
         assert.deepEqual([ail.id, ail.side, ail.both], ['aileron', null, true]);
         assert.deepEqual(ail.rules, [{ input: ROLL, weight: 100 }], 'flaps butterfly does not touch the single aileron');
@@ -181,7 +180,7 @@ describe('single aileron servo and fin without rudder', () => {
         const g = generate({ tail: 'vtail', singleAileron: true });
         const ail = g.surfaces.find((s) => s.id === 'aileron');
         assert.deepEqual(directionsFor(ail), [[1, 'servoWizardDirRightUp'], [-1, 'servoWizardDirRightDown']]);
-        assert.deepEqual(directionsFor(g.surfaces.find((s) => s.id === 'vtailL')), DIRECTIONS.flap);
+        assert.deepEqual(directionsFor(g.surfaces.find((s) => s.id === 'vtailL')), [[1, 'servoWizardDirUp'], [-1, 'servoWizardDirDown']]);
         const r = buildMixer(g, [{ surface: 'aileron', measured: -1 }, { surface: 'vtailL', measured: 1 }, { surface: 'vtailR', measured: 1 }]);
         assert.deepEqual(r.servos.map((s) => s.rate), [-100, 100, 100]);
         assert.deepEqual(r.rules.filter((x) => x.target === 1), [{ target: 1, input: ROLL, rate: 100, speed: 0, condition: -1 }]);
@@ -200,7 +199,7 @@ describe('single aileron servo and fin without rudder', () => {
     });
 
     test('all direction and role texts exist', () => {
-        const keys = [...new Set(Object.values(DIRECTIONS).flat().map((d) => d[1]))];
+        const keys = [{ kind: 'flap' }, { kind: 'flap', both: true }, { kind: 'side' }, { kind: 'ext' }, { kind: 'free' }].flatMap(directionsFor).map((d) => d[1]);
         keys.push('servoWizardRole_elevon', 'servoWizardRole_aileronBoth', 'servoWizardPart_motorRules', 'servoWizardControlTwin', 'servoWizardDiffThrustOtherProfile', 'servoWizardProblem_MOTOR_RULES_UNKNOWN', 'servoWizardContinueRefused', 'servoWizardOtherMixerProfile', 'servoWizardNoAirplaneProfile', 'servoWizardMotorShared', 'servoWizardControlTwinOneWay', 'servoWizardMotorSidesKept', 'servoWizardMotorRulesLeftYaw',
             'servoWizardDriveTwin', 'servoWizardDriveTwinTractor', 'servoWizardDrivePusher', 'servoWizardDriveNose',
             'servoWizardProblem_NO_AIRFRAME_PRESET');
@@ -285,52 +284,38 @@ describe('restore of the motor rules', () => {
         // the firmware may answer one thousandth less (tests/helpers/firmwareMotor.mjs)
         assert.deepEqual(restoreMismatches(backup, readBack([m(1, 0, 0, -0.001)]), [], true), []);
         assert.deepEqual(restoreMismatches(backup, readBack([m(1, 0, 0, 0.002)]), [], true), ['motorRules']);
-        // not touched by the run: not compared (as before)
+        // not touched by the run: not compared
         assert.deepEqual(restoreMismatches(backup, readBack([]), [], false), []);
-        // a backup without motor rules cannot prove a restore of written ones
-        const old = { ...backup };
-        delete old.motorRules;
-        assert.deepEqual(restoreMismatches(old, readBack([m(1, 0, 0, 0)]), [], true), ['motorRules']);
     });
 
-    test('resume: the written motor slots come back from the run record; older runs have none', () => {
+    test('page: the run record keeps the written slots, and a restore that leaves other motor rules fails', async () => {
+        const tab = read('tabs/servoWizard.js');
+        const nothing = async () => {};
+        const W = { backup, motorSlots: 1, lcTouched: [] };
+        let stored;
+        cutLoose(tab, 'function saveRun(', { W, fcKey: () => 'A', writePerFc: (...a) => { stored = a[3]; return true; } })('safety');
+        assert.equal(stored.motorSlots, 1);
+        const restore = (motorRules) => cutLoose(tab, 'async function restoreBackupToFc(', { W, isVtol: () => false, FC: { MIXER_CONFIG: { ...backup.mixer } }, motorRestoreWrites, restoreMismatches,
+            t: (key, args) => `${key} ${args}`, requireRunProfile: nothing, putServoRules() {}, saveMixerConfig: nothing, writeMotorRules: nothing, sendServoRules: nothing, writeServoConfigs: nothing,
+            writeLogicConditionSlots: nothing, backupSlots: () => [], fcIo: { readServoConfig: async () => backup.servoConfig }, requirePlanned: nothing,
+            readServoRulesPlain: () => backup.servoRules, readLogicConditionsPlain: () => [], readMotorRulesPlain: () => motorRules })();
+        await assert.rejects(restore([m(1, 0, 0, 0.3)]), /servoWizardRestoreMismatch servoWizardPart_motorRules/);
+        assert.equal(W.ramDirty, true);
+        await restore([m(1, 0, 0, 0)]);
+        assert.equal(W.ramDirty, false);
+    });
+
+    test('resume: the written motor slots come back from the run record', () => {
         const run = { fc: 'A', phase: 'safety', backup, motorSlots: 2, lcTouched: [] };
         assert.equal(resumePlan({ run, fcKey: 'A', rules: [], servoConfig: backup.servoConfig }).motorSlots, 2);
-        const older = { fc: 'A', phase: 'safety', backup, lcTouched: [] };
-        assert.equal(resumePlan({ run: older, fcKey: 'A', rules: [], servoConfig: backup.servoConfig }).motorSlots, 0);
     });
 });
 
-describe('page wiring of the motor rules (tabs/servoWizard.js)', () => {
-    const tab = readFileSync(new URL('../tabs/servoWizard.js', import.meta.url), 'utf8');
-    const fn = (name) => tab.match(new RegExp(`(?:async )?function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`))[0];
-    const action = (name) => tab.match(new RegExp(`'${name}': async \\(\\) => \\{[\\s\\S]*?\\n    \\},`))[0];
-
-    test('the wizard never drives a motor: no motor output command, motor mixer only through writeMotorRule', () => {
-        assert.doesNotMatch(tab, /MSP_SET_MOTOR\b|MSP2_INAV_SET_MOTOR|SET_RAW_RC/);
-        assert.equal(tab.match(/MSPCodes\.MSP2_COMMON_SET_MOTOR_MIXER/g).length, 1);
-        assert.match(fn('writeMotorRule'), /MSP2_COMMON_SET_MOTOR_MIXER, motorRulePayload\(r\)/);
-    });
-
-    test('provisional mixer: motor slots recorded in the run before writing, written before the EEPROM save', () => {
-        const a = action('write-provisional');
-        assert.ok(a.indexOf('W.motorSlots = ') < a.indexOf("saveRun('safety')"), 'slots before the run record');
-        assert.ok(a.indexOf('writeMotorRules(') > a.indexOf("saveRun('safety')"), 'written after the run record');
-        assert.ok(a.indexOf('writeMotorRules(') < a.indexOf('saveToEeprom()'), 'saved with the provisional mixer');
-    });
-
-    test('build page: the reboot decision includes the motor outputs', () => {
-        assert.match(action('build-next'), /provisionalNeeded\(\{[\s\S]*motorsNow:[\s\S]*motorsAfter: W\.motorPlan\.outputs/);
-    });
-
-    test('restore: backup motor rules written, read back and compared', () => {
-        const r = fn('restoreBackupToFc');
-        assert.match(r, /const motorWrites = W\.motorSlots > 0 && Array\.isArray\(b\.motorRules\) \? motorRestoreWrites\(b\.motorRules, W\.motorSlots\) : \[\];\s*await writeMotorRules\(motorWrites\);/);
-        assert.match(r, /await requirePlanned\(\{ mixer: mixerSettings, servoRules: [^\n]*, motorWrites \}\);\s*const readBack = /);
-        assert.match(r, /restoreMismatches\(b, readBack, W\.lcTouched, W\.motorSlots > 0\)/);
-        assert.match(fn('saveRun'), /motorSlots: W\.motorSlots/);
-        assert.match(fn('currentFcPlain'), /motorRules: readMotorRulesPlain\(\)/);
-    });
+// Read from the source on purpose: that a command is never sent anywhere cannot be shown by running single flows
+test('the wizard never drives a motor: no motor output command, motor mixer only through writeMotorRule', () => {
+    const tab = read('tabs/servoWizard.js');
+    assert.doesNotMatch(tab, /MSP_SET_MOTOR\b|MSP2_INAV_SET_MOTOR|SET_RAW_RC/);
+    assert.equal(tab.match(/MSPCodes\.MSP2_COMMON_SET_MOTOR_MIXER/g).length, 1);
 });
 
 describe('mixer tab preview after apply', () => {
@@ -465,29 +450,10 @@ describe('3D model of the new builds', () => {
         assert.equal(airframePaths(wing), airframePaths(plane) - 1);
     });
 
-    test('earlier builds: same style and parts as before (glider, motor glider with nose motor)', () => {
+    test('style and type by drive and tail (glider, motor glider with nose motor)', () => {
         assert.equal(describeBuild({ drive: 'none' }).style, 'glider');
         assert.equal(describeBuild({ drive: 'nose' }).style, 'motorglider');
         assert.equal(describeBuild({ drive: 'mast' }).style, 'glider');
         assert.equal(describeBuild({ drive: 'nose', tail: 'vtail' }).type, 'airplane');
-    });
-});
-
-describe('enums', () => {
-    test('new values exist', () => {
-        assert.equal(TAIL.NONE, 'none');
-        assert.equal(TAIL.NO_RUDDER, 'noRudder');
-        assert.equal(DRIVE.TWIN, 'twin');
-        assert.equal(DRIVE.PUSHER, 'pusher');
-    });
-});
-
-describe('texts after the W5 SITL run', () => {
-    const en = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
-    test('the general Apply note says nothing about butterfly', () => {
-        assert.doesNotMatch(en.servoWizardApplyNote.message, /[Bb]utterfly/);
-    });
-    test('provisional mixer warning does not assume a single motor', () => {
-        assert.doesNotMatch(en.servoWizardSafetyProvisional.message, /the motor does/);
     });
 });

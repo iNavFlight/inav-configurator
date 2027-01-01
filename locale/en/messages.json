@@ -8977,9 +8977,6 @@
     "servoWizardApplyNote": {
         "message": "Fine tuning afterwards: throws (endpoints) in the Throws Wizard, weights on the Mixer tab."
     },
-    "servoWizardApplyCompensationDropped": {
-        "message": "The elevator share for butterfly that an earlier run of the wizard set as default is removed."
-    },
     "servoWizardApplyCompensationLost": {
         "message": "These mixer rules of the elevator or V-tail are not taken over: $1. Write them down if you need them on the Mixer tab. Check servo, direction and logic condition before you set them again."
     },
@@ -9034,9 +9031,6 @@
     "servoWizardMotorOutputsFreed": {
         "message": "After this reboot there can be fewer motor outputs, and an output that drove a motor before can become a servo output. An ESC still connected there can get about half throttle. First unplug the ESCs of all motors this mixer no longer uses and remove the propellers."
     },
-    "servoWizardMotorSlotsCheck": {
-        "message": "The backup of this run is from an earlier version of the wizard, and it does not tell whether there were empty motor slots. After restoring, check in the CLI (mmix) that every motor is on its slot, before you fit the propellers."
-    },
     "servoWizardContinueRefused": {
         "message": "This run cannot go on, only \"Abort and restore\" is left. $1"
     },
@@ -9044,7 +9038,7 @@
         "message": "Another mixer profile is active, so the wizard has stopped here and saved nothing. Switch back to mixer profile $1 of this run and try again."
     },
     "servoWizardNoAirplaneProfile": {
-        "message": "The active mixer profile cannot be the one of this run: it is not an airplane, or the wizard's provisional mixer is in the other one. The wizard has stopped here and saved nothing. Switch back to the mixer profile of this run and try again."
+        "message": "The active mixer profile is not an airplane. The wizard has stopped here and saved nothing. Switch to the airplane's mixer profile and try again."
     },
     "servoWizardProfilesMixed": {
         "message": "Take USB and battery off the flight controller now, and save nothing in any tab before that. The wizard has saved nothing, so the mixer goes back to what was saved last. Then select mixer profile $2, connect again and choose \"Continue\" or \"Abort and restore\". Do not fly before. Reason: $1 not as planned, probably because the mixer profile was switched while the wizard was writing."
@@ -9057,9 +9051,6 @@
     },
     "servoWizardOtherProfileChanged": {
         "message": "Mixer profile $1 has changed since this run began, for example in the Mixer tab. The wizard leaves it as it is now and does not put it back. If that is fine, click again. If not, set it right in the Mixer tab first."
-    },
-    "servoWizardOtherProfileUnknown": {
-        "message": "This run is from an earlier version of the wizard, which did not note the other mixer profile. The wizard has stopped here and saved nothing. Take USB and battery off the flight controller once, so that it has only what is saved. Then connect again and choose the same button. Check the other mixer profile in the Mixer tab before you fly."
     },
     "servoWizardOutputRefused": {
         "message": "The flight controller did not take the change of PWM output (feature PWM_OUTPUT_ENABLE). Nothing was saved; try again."

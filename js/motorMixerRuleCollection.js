@@ -29,7 +29,7 @@ var MotorMixerRuleCollection = function () {
         return data;
     };
 
-    // rules of the other mixer profile (as servoMixerRuleCollection.getInactive)
+    // Rules of the other mixer profile (read only)
     self.getInactive = function () {
         return inactiveData;
     };

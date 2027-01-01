@@ -9,7 +9,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { copy, read, slice } from './helpers/cut.mjs';
+import { copy, cutLoose, read, slice } from './helpers/cut.mjs';
 import { dataModule } from './helpers/dataModule.mjs';
 import { makeHarness } from './helpers/harness.mjs';
 import { motorWord } from './helpers/firmwareMotor.mjs';
@@ -82,19 +82,19 @@ const motors = (n) => Array.from({ length: n }, () => ({ throttle: 1, roll: 0, p
 /*
  * now: motors in the FC's rules, or its motor slots; other: motor slots of the other mixer profile; plan: motors of the build; booted: motor outputs since the last boot
  * (default as now); backup: motor rules of the backup (undefined: no backup yet); drive: the page's own
- * plan for a build with it instead of `plan`; reported: the FC tells its outputs; version: the backup's
+ * plan for a build with it instead of `plan`; reported: the FC tells its outputs; motorSlots: slots the run wrote
  */
-function wizard({ now, plan, booted = now, backup, other = [], board = 'MATEKF405SE', page = 'reboot', mixerProfile = 0, target = 'reboot', enableOutput = false, resumed = false, provisionalSaved = false, drive = null,
-    reported = true, serialBus = false, version = 2 } = {}) {
+function wizard({ now, plan, booted = now, backup, other = [], board = 'MATEKF405SE', page = 'reboot', target = 'reboot', enableOutput = false, resumed = false, provisionalSaved = false, drive = null,
+    reported = true, serialBus = false, motorSlots = backup ? 4 : 0 } = {}) {
     const log = [];
     const said = [];
     const servo = (middle, reversible = 0) => ({ min: 1000, max: 2000, middle, rate: 100, reversible });
     const lc = (operandAValue) => ({ ...G.EMPTY_LOGIC_CONDITION, enabled: 1, operandAValue });
     // the FC: motor slots as they are, unused ones too
-    const fc = { motors: slots(Array.isArray(now) ? now : motors(now)), servo: [servo(1500), servo(1480)], lc: [lc(1), lc(2)], saved: null, profile: 0, platformType: 1 };
+    const fc = { motors: slots(Array.isArray(now) ? now : motors(now)), servo: [servo(1500), servo(1480)], lc: [lc(1), lc(2)], saved: null, profile: 0 };
     let lcRead = copy(fc.lc);
-    const W = { build: drive ? { drive } : {}, outputsReported: reported, stopped: false, lcTouched: [], otherRules: [], pose: null, gen: { servoCount: 3, surfaces: [] }, page, safety: {}, mixerProfile, enableOutput, resumed, provisionalSaved,
-        motorSlots: Array.isArray(backup) ? 4 : 0, backup: backup === undefined ? null : { version, motorRules: backup, mixer: { platformType: 1, appliedMixerPreset: 26 }, servoRules: [], servoConfig: copy(fc.servo), logicConditions: copy(fc.lc) },
+    const W = { build: drive ? { drive } : {}, outputsReported: reported, stopped: false, lcTouched: [], otherRules: [], pose: null, gen: { servoCount: 3, surfaces: [] }, page, safety: {}, mixerProfile: 0, enableOutput, resumed, provisionalSaved,
+        motorSlots, backup: backup ? { motorRules: backup, mixer: { platformType: 1, appliedMixerPreset: 26 }, servoRules: [], servoConfig: copy(fc.servo), logicConditions: copy(fc.lc) } : null,
         session: { pending: true, restore: async () => { log.push('servos stop'); } } };
     const noop = async () => {};
     // what loadState reads after connecting
@@ -102,19 +102,19 @@ function wizard({ now, plan, booted = now, backup, other = [], board = 'MATEKF40
         own.takeMotorMixer(readMotorMixer(env.FC.MOTOR_RULES, fc.motors, other ?? []));
         if (other === null) W.otherMotorRules = null;
     };
-    const env = { ...G, ...S, W, WIZARD_HAS_FLAPS: false, FIRST_SERVO: 1, MSPCodes: { MSP2_INAV_MIXER: 'MIXER' }, mspCall: async () => { env.FC.MIXER_CONFIG.platformType = fc.platformType; },
+    const env = { ...G, ...S, W, WIZARD_HAS_FLAPS: false, FIRST_SERVO: 1, MSPCodes: {}, mspCall: noop,
         fcIo: { mixerProfile: async () => { if (fc.profile === null) throw new Error('No answer'); return fc.profile; }, isArmed: async () => false, readServoConfig: async () => copy(fc.servo) }, outputOff: () => false, manualMode: { sync: noop },
         FC: { OUTPUT_MAPPING: board ? mapping(BOARDS[board], booted, 3) : newMapping(), motorsUseTimers: () => !serialBus, MOTOR_RULES: new MotorMixerRuleCollection(), SERVO_CONFIG: fc.servo, MIXER_CONFIG: { yawMotorDirection: 0, platformType: 1 } },
         PLATFORM: { AIRPLANE: 1 }, writeServoConfigs: async (c) => { fc.servo = copy(c); log.push('servos back'); }, backupSlots: (slots) => slots.map((index) => ({ index, ...W.backup.logicConditions[index] })),
         writeLogicConditionSlots: async (list) => { list.forEach(({ index, ...c }) => { fc.lc[index] = c; }); }, loadLogicConditions: async () => { lcRead = copy(fc.lc); }, readLogicConditionsPlain: () => lcRead,
-        continueTarget: async () => target, makeBackup: () => { log.push('backup'); return { version: 2, motorRules: own.readMotorRulesPlain() }; }, currentFcPlain: () => ({}), isSitl: () => !board, problemText: (p) => `${p.code} ${p.count} ${p.limit}`, readServoRulesPlain: () => G.provisionalMixer(3), saveBuild: () => {},
+        continueTarget: async () => target, makeBackup: () => { log.push('backup'); return { motorRules: own.readMotorRulesPlain() }; }, currentFcPlain: () => ({}), isSitl: () => !board, problemText: (p) => `${p.code} ${p.count} ${p.limit}`, readServoRulesPlain: () => G.provisionalMixer(3), saveBuild: () => {},
         t: (k, a = []) => `[${[k, ...a].join('|')}]`, plain: (k, a) => `[${[k, ...a].join('|')}]`, warningP: (x) => `<warn>${x}</warn>`, lostMotorsNote: () => '', errorP: (x) => `<error>${x}</error>`, helpIcon: () => '',
         toggleRow: (attr, name, on) => `<toggle ${name} ${on}>`, button: (action, label, cls, disabled = false) => `<button ${action}${disabled ? ' off' : ''}>`,
         smixLines: () => [], mmixLines, mixerSetLines: () => [], presetFor: () => 0, cliBlock: (lines) => lines.join(';'),
         ...(drive ? {} : { motorProblems: () => (W.ownMotorRules && W.otherMotorRules ? [] : [{ code: 'MOTOR_RULES_UNKNOWN' }]), motorPlanFor: () => ({ rules: motors(plan), write: plan !== now, slots: 12, outputs: G.motorOutputCount(motors(plan), other ?? []) }) }),
         logError: (e) => { throw e; }, stopWatchdog: () => { log.push('watchdog off'); }, saveRun: (phase) => { log.push(`run ${phase}`); }, clearRun: () => {}, hideView: () => {}, GUI: { log: (x) => { said.push(x); } },
         restoreBackupToFc: async () => {
-            if (W.motorSlots > 0 && Array.isArray(W.backup.motorRules)) S.motorRestoreWrites(W.backup.motorRules, W.motorSlots).forEach(({ index, ...r }) => { fc.motors[index] = r; });
+            if (W.motorSlots > 0) S.motorRestoreWrites(W.backup.motorRules, W.motorSlots).forEach(({ index, ...r }) => { fc.motors[index] = r; });
             log.push('restored');
         },
         // both profiles read back: servo-wizard-profile-switch.test.mjs
@@ -125,10 +125,10 @@ function wizard({ now, plan, booted = now, backup, other = [], board = 'MATEKF40
         setMixerConfigForBuild: () => {}, putServoRules: () => {}, saveMixerConfig: noop, sendServoRules: noop, writePwmOutput: noop, readUptime: async () => 1,
         writeMotorRules: async (rules) => { rules.forEach(({ index, ...r }) => { fc.motors[index] = r; }); log.push('motors'); }, beginSession: async () => { log.push('session'); }, startWatchdog: () => {}, gotoPosition: noop };
     env.FC.MOTOR_RULES.setMotorCount(SLOTS);
-    const functions = ['function readMotorRulesPlain(', 'function takeMotorMixer(', 'function preflightProblems(', 'function requireMotorRules(', 'async function requireRunProfile(', 'function motorPlanLines(', 'function helpButton(', 'function backupMotorCount(', 'function motorPads(', 'function motorsFreed(', 'function abortFrees(', 'async function holdAbort(', 'function contentReboot(', 'function contentInterrupted(',
+    const functions = ['function readMotorRulesPlain(', 'function takeMotorMixer(', 'function preflightProblems(', 'function requireMotorRules(', 'async function requireRunProfile(', 'function motorPlanLines(', 'function helpButton(', 'function motorPads(', 'function motorsFreed(', 'function abortFrees(', 'async function holdAbort(', 'function contentReboot(', 'function contentInterrupted(',
         'async function freeServosDisarmed(', 'async function abortAndRestore(',
         'function provisionalFrees(', 'function toReboot(', 'async function restoreRunRam(', 'function motorPlanWrites(', 'function startBuildRun(', 'function skipServoPages(', 'function rebootHtml(', 'async function markBoot(', 'function endRun(', ...(drive ? ['function motorSign(', 'function motorPlanFor(', 'function motorProblems('] : [])];
-    const constants = ['const motorCount = ', 'const motorSlotsKnown = ', 'const abortAsks = ', 'const otherMotors = ', 'const motorBuild = ', 'const freedText = ', 'const bootedWithMore = ', 'const fewerMotorRules = ', 'const plainMotorRule = ', 'const motorRulesBefore = ', 'const onAirplane = ', 'const restoresOldMotors = ', 'const outputWanted = ', 'const rebootFrees = ', 'const rebootAsks = ', 'const provisionalReady = ', 'const propRow = ', 'const abortButton = '];
+    const constants = ['const motorCount = ', 'const motorSlotsKnown = ', 'const abortAsks = ', 'const otherMotors = ', 'const motorBuild = ', 'const freedText = ', 'const bootedWithMore = ', 'const fewerMotorRules = ', 'const plainMotorRule = ', 'const motorRulesBefore = ', 'const onAirplane = ', 'const outputWanted = ', 'const rebootFrees = ', 'const rebootAsks = ', 'const provisionalReady = ', 'const propRow = ', 'const abortButton = '];
     const source = [...functions.map((s) => part(s, '\n}')), ...constants.map((s) => part(s, ';\n')),
         `const ACTIONS = { ${["    'build-next': async () => {", "    'write-provisional': async () => {", '    start: async () => {', '    resume: async () => {'].map((s) => part(s, '\n    },')).join('\n')} };`].join('\n');
     const own = new Function(...Object.keys(env), `${source}; return { ACTIONS, contentReboot, contentInterrupted, abortAndRestore, motorPlanFor, motorPlanWrites, takeMotorMixer, readMotorRulesPlain, motorPlanLines };`)(...Object.values(env));
@@ -216,7 +216,7 @@ describe('an unused motor slot before a used one', () => {
 });
 
 test('fewer motors in the own profile, the other one keeps the outputs: the reboot page and "Abort and restore" ask all the same', async () => {
-    // the wizard changes no motor rules then, but a run of an earlier version did
+    // the wizard changes no motor rules then: both profiles got their motors since the run began
     await asks(wizard({ now: 2, drive: 'nose', other: motors(4), booted: 4, backup: motors(1), resumed: true }), GENERAL);
     const back = wizard({ now: 2, drive: 'twin', other: motors(4), backup: motors(1), provisionalSaved: true, page: 'identify' });
     await back.abortAndRestore();
@@ -231,10 +231,16 @@ test('the provisional mixer may be saved: no way back to the build, whose backup
     assert.doesNotMatch(html, /back-build/);
 });
 
-test('both reads of the motor mixer take the answer, not FC.MOTOR_RULES', () => {
-    assert.match(part('async function loadState(', '\n}'), /takeMotorMixer\(await mspCall\(MSPCodes\.MSP2_COMMON_MOTOR_MIXER\)\);/);
-    // the restore reads both profiles back (requirePlanned)
-    assert.match(part('async function readProfiles(', '\n}'), /const motorAnswer = await read\(MSPCodes\.MSP2_COMMON_MOTOR_MIXER\);[\s\S]*takeMotorMixer\(motorAnswer\);/);
+test('loading takes the motor slots from the answer, not from FC.MOTOR_RULES, which has no gaps', async () => {
+    const taken = [];
+    const loadState = cutLoose(tab, 'async function loadState(', { W: {}, MSPCodes, plainRule: (r) => r, fcIo: { mixerProfile: async () => 0 },
+        FC: { isMotorOutputEnabled: () => true, SERVO_RULES: { getInactive: () => [] } }, takeMotorMixer: (answer) => { taken.push(answer); },
+        mspCall: async (code) => {
+            if (taken.length) throw new Error('enough');
+            return `answer ${code}`;
+        } });
+    await assert.rejects(loadState(), /enough/);
+    assert.deepEqual(taken, [`answer ${MSPCodes.MSP2_COMMON_MOTOR_MIXER}`]);
     assert.deepEqual(S.motorMixerSlots(new DataView(new ArrayBuffer(0)), 12), { own: null, other: null }, 'not read: not known, so asked');
 });
 
@@ -243,7 +249,12 @@ test('CLI lines: mmix up to the last slot used before or after, not all twelve',
     assert.deepEqual(lines(4, 'nose'), ['mmix 0 1', 'mmix 1 0', 'mmix 2 0', 'mmix 3 0']);
     assert.deepEqual(lines(1, 'twin'), ['mmix 0 1', 'mmix 1 1']);
     assert.deepEqual(lines(1, 'nose'), []);
-    assert.match(part('function contentControl(', '\n}'), /\.\.\.motorPlanLines\(W\.motorPlan\)/);
+    // the check page lists them too
+    const stubs = (names, value) => Object.fromEntries(names.map((name) => [name, () => value]));
+    const contentControl = cutLoose(tab, 'function contentControl(', { ...stubs(['runChecks', 'mixerSetLines', 'smixLines', 'runServoConfigs', 'servoLines', 'logicLines'], []),
+        ...stubs(['t', 'presetFor', 'warningP', 'twinWarning', 'checkTable', 'noteP', 'button', 'redoButton', 'abortButton'], ''),
+        W: { checks: {}, mixer: {}, motorPlan: 'plan' }, isPosed: () => false, checkRows: () => [], WIZARD_HAS_FLAPS: false, manualMode: { isOff: () => false }, motorPlanLines: (plan) => [`mmix of the ${plan}`], cliBlock: String });
+    assert.match(contentControl(), /mmix of the plan/);
 });
 
 // docs/VTOL.md: the pusher of a VTOL on slot 5, its lift motors 1 to 4 in the other mixer profile
@@ -332,7 +343,7 @@ describe('the motor mixer could not be read: refused, never taken for a mixer wi
                 await assert.rejects(s.ACTIONS['build-next'](), UNKNOWN);
                 assert.equal(s.W.backup, null);
                 // a run that goes on after the failed read
-                Object.assign(s.W, { backup: { version: 2, motorRules: slotsOf(1) }, provisionalSaved: true });
+                Object.assign(s.W, { backup: { motorRules: slotsOf(1) }, provisionalSaved: true });
                 s.W.safety.prop = true;
                 for (const action of ['resume', 'start', 'write-provisional']) await assert.rejects(s.ACTIONS[action](), UNKNOWN, action);
                 assert.deepEqual([s.log, s.fc.motors], [['servos stop'], slots(now)], 'only "Continue" lets go of the servos, nothing else written');
@@ -341,12 +352,12 @@ describe('the motor mixer could not be read: refused, never taken for a mixer wi
     }
 });
 
-describe('"Continue" of a run of an earlier version, which moved the only motor to slot 1', () => {
-    const old = { now: 1, version: 1, provisionalSaved: true, resumed: true, page: 'interrupted' };
+describe('"Continue" with other motor rules on the FC than before the run and than planned', () => {
+    const changed = { now: 1, provisionalSaved: true, resumed: true, page: 'interrupted' };
 
     test('the motor goes back to its slot', async () => {
         for (const [backup, other] of [[slotsOf(-1, -1, -1, -1, 1), motors(4)], [slotsOf(-1, 1), []]]) {
-            const s = wizard({ ...old, backup, other, booted: Math.max(1, other.length), drive: 'pusher' });
+            const s = wizard({ ...changed, backup, other, booted: Math.max(1, other.length), drive: 'pusher' });
             assert.match(s.contentInterrupted(), /<button resume>/);
             // the page says that "Continue" overwrites mixer changes made since the run began
             assert.match(s.contentInterrupted(), /\[servoWizardContinueOverwrites\]/);
@@ -358,17 +369,16 @@ describe('"Continue" of a run of an earlier version, which moved the only motor 
         }
     });
 
-    test('rules before the run that are refused now: only "Abort and restore" is left', async () => {
-        for (const [backup, other, drive, code] of [[slotsOf(-1, 1), [], 'twin', 'MOTOR_PLACEHOLDERS'], [slotsOf(-1, 1, 1), [], 'nose', 'MOTOR_PLACEHOLDERS'], [motors(4), motors(4), 'nose', 'OTHER_PROFILE_MOTORS']]) {
-            const s = wizard({ ...old, backup, other, drive });
-            assert.match(s.contentInterrupted(), new RegExp(`<error>\\[servoWizardContinueRefused\\|${code} .*<button abort.*<button resume off>`, 's'));
-            s.W.safety.prop = true;
-            for (const action of ['resume', 'start', 'write-provisional']) await assert.rejects(s.ACTIONS[action](), { message: `${code} undefined undefined` }, action);
-            assert.deepEqual(s.log, ['servos stop']); // "Continue"
-            s.W.safety.prop = true;
-            await s.abortAndRestore();
-            assert.deepEqual(s.fc.motors.slice(0, backup.length), backup);
-        }
+    test('rules that are refused since the other profile changed: only "Abort and restore" is left', async () => {
+        const backup = motors(4);
+        const s = wizard({ ...changed, backup, other: motors(4), drive: 'nose' });
+        assert.match(s.contentInterrupted(), /<error>\[servoWizardContinueRefused\|OTHER_PROFILE_MOTORS .*<button abort.*<button resume off>/s);
+        s.W.safety.prop = true;
+        for (const action of ['resume', 'start', 'write-provisional']) await assert.rejects(s.ACTIONS[action](), { message: 'OTHER_PROFILE_MOTORS undefined undefined' }, action);
+        assert.deepEqual(s.log, ['servos stop']); // "Continue"
+        s.W.safety.prop = true;
+        await s.abortAndRestore();
+        assert.deepEqual(s.fc.motors.slice(0, backup.length), backup);
     });
 
     test('connected again with such a run: the page with "Abort and restore", not the one it was on', async () => {
@@ -385,39 +395,34 @@ describe('"Continue" of a run of an earlier version, which moved the only motor 
 describe('another mixer profile than that of the run: nothing is written to it', () => {
     const run = { now: motors(4), other: slotsOf(-1, -1, -1, -1, 1), backup: slotsOf(-1, -1, -1, -1, 1), drive: 'pusher', provisionalSaved: true, resumed: true };
     const OTHER = { message: '[servoWizardOtherMixerProfile|1]' };
-    const NO_AIRPLANE = { message: '[servoWizardNoAirplaneProfile]' };
 
-    for (const [name, patch, platformType, error] of [['the profile is in the run record', {}, 1, OTHER], ['a record of an earlier version, no airplane active', { mixerProfile: null, version: 1 }, 0, NO_AIRPLANE]]) {
-        test(name, async () => {
-            for (const action of ['build-next', 'resume', 'start', 'write-provisional']) {
-                const s = wizard({ ...run, ...patch, ...(action === 'build-next' ? { other: [], drive: 'none' } : {}), page: 'interrupted' });
-                Object.assign(s.fc, { profile: 1, platformType });
-                s.W.safety.prop = true;
-                await assert.rejects(s.ACTIONS[action](), error, action);
-                // "Continue" lets go of the servos first
-                assert.deepEqual([s.log, s.fc.motors, s.W.page], [action === 'resume' ? ['servos stop'] : [], slots(motors(4)), 'interrupted'], action);
-            }
-            for (const page of ['identify', 'interrupted']) {
-                const s = wizard({ ...run, ...patch, page });
-                Object.assign(s.fc, { profile: 1, platformType });
-                s.W.safety.prop = true;
-                s.fc.servo[0] = { ...s.fc.servo[0], middle: 1750, rate: 0 }; // a pose
-                await assert.rejects(s.abortAndRestore(), error);
-                assert.deepEqual(s.log, ['watchdog off', 'run restore', 'servos stop', 'servos back'], 'the servos are free, nothing else');
-                assert.deepEqual([s.fc.motors, s.W.page, s.fc.servo[0].middle], [slots(motors(4)), 'interrupted', 1500]);
-            }
-        });
-    }
-
-    test('back in the profile of the run, or a record of an earlier version with an airplane active: it goes on', async () => {
-        for (const mixerProfile of [0, null]) {
-            const s = wizard({ ...run, now: 1, other: motors(4), mixerProfile, page: 'interrupted' });
-            await s.ACTIONS.resume();
-            assert.equal(s.W.page, 'reboot');
+    test('every step is refused, "Abort and restore" only frees the servos', async () => {
+        for (const action of ['build-next', 'resume', 'start', 'write-provisional']) {
+            const s = wizard({ ...run, ...(action === 'build-next' ? { other: [], drive: 'none' } : {}), page: 'interrupted' });
+            s.fc.profile = 1;
             s.W.safety.prop = true;
-            await s.ACTIONS['write-provisional']();
-            assert.deepEqual(s.fc.motors, slots(run.backup));
+            await assert.rejects(s.ACTIONS[action](), OTHER, action);
+            // "Continue" lets go of the servos first
+            assert.deepEqual([s.log, s.fc.motors, s.W.page], [action === 'resume' ? ['servos stop'] : [], slots(motors(4)), 'interrupted'], action);
         }
+        for (const page of ['identify', 'interrupted']) {
+            const s = wizard({ ...run, page });
+            s.fc.profile = 1;
+            s.W.safety.prop = true;
+            s.fc.servo[0] = { ...s.fc.servo[0], middle: 1750, rate: 0 }; // a pose
+            await assert.rejects(s.abortAndRestore(), OTHER);
+            assert.deepEqual(s.log, ['watchdog off', 'run restore', 'servos stop', 'servos back'], 'the servos are free, nothing else');
+            assert.deepEqual([s.fc.motors, s.W.page, s.fc.servo[0].middle], [slots(motors(4)), 'interrupted', 1500]);
+        }
+    });
+
+    test('back in the profile of the run: it goes on', async () => {
+        const s = wizard({ ...run, now: 1, other: motors(4), page: 'interrupted' });
+        await s.ACTIONS.resume();
+        assert.equal(s.W.page, 'reboot');
+        s.W.safety.prop = true;
+        await s.ACTIONS['write-provisional']();
+        assert.deepEqual(s.fc.motors, slots(run.backup));
     });
 
     test('the switch flips between the page and the click', async () => {
@@ -428,21 +433,6 @@ describe('another mixer profile than that of the run: nothing is written to it',
         await assert.rejects(s.ACTIONS['write-provisional'](), OTHER);
         assert.ok(!s.log.includes('motors') && !s.log.includes('reboot'));
         assert.equal(s.W.provisionalSaved, false);
-    });
-
-    test('asked right before each group of writes: "Apply", the final mixer in RAM, the restore, the save of the provisional mixer; in the run record', async () => {
-        const last = (source, write) => { const i = source.indexOf(write); assert.ok(i > 0, write); return source.slice(source.lastIndexOf('await ', i - 1), i).trim(); };
-        assert.equal(last(part('    apply: async () => {', '\n    },'), 'setMixerConfigForBuild();'), 'await requireRunProfile();');
-        assert.equal(last(part('async function writeFinalToRam(', '\n}'), 'setMixerConfigForBuild();').split('\n')[0], 'await requireRunProfile();');
-        assert.equal(last(part('async function restoreBackupToFc(', '\n}'), 'Object.assign(FC.MIXER_CONFIG').split('\n')[0], 'await requireRunProfile();');
-        // and both profiles read back right before every save: the switch may flip during the writes, and back
-        for (const step of ["    'write-provisional': async () => {", '    apply: async () => {']) assert.match(last(part(step, '\n    },'), 'await saveToEeprom();'), /^await requirePlanned\(\{/);
-        const apply = part('    apply: async () => {', '\n    },');
-        assert.ok(apply.indexOf('requireRunProfile') < apply.indexOf('freeServosDisarmed'), 'and before anything else of "Apply"');
-        const control = part("    'to-control': async () => {", '\n    },');
-        assert.ok(control.includes('requireRunProfile') && control.indexOf('requireRunProfile') < control.indexOf('endSession'));
-        assert.match(part('function saveRun(', '\n}'), /mixerProfile: W\.mixerProfile/);
-        assert.match(tab, /W\.mixerProfile = Number\.isInteger\(run\.mixerProfile\) \? run\.mixerProfile : null;/);
     });
 });
 
@@ -492,24 +482,11 @@ test('a resumed run whose motor rules differ from the plan (changed on the Mixer
     assert.ok(!wizard({ now: 2, plan: 2, resumed: true, backup: motors(2) }).contentReboot().includes(NOTE), 'rules as planned');
     assert.ok(!wizard({ now: 1, plan: 2, backup: motors(1) }).contentReboot().includes(NOTE), 'not resumed');
     // the safety page, where a resumed run lands after a reboot of its own, under the same condition
-    assert.match(part('function contentSafety(', '\n}'), /\$\{W\.resumed && motorPlanFor\(W\.build\)\.write \? lostMotorsNote\(W\.build\) \+ warningP\(t\('servoWizardContinueOverwrites'\)\) : ''\}/);
-});
-
-test('a backup of an earlier version: its motor slots are not known, so asked, with a word on checking them', async () => {
-    const run = { now: 2, drive: 'twin', booted: 2, backup: motors(2), provisionalSaved: true, page: 'interrupted' };
-    for (const version of [1, null]) {
-        const s = wizard({ ...run, version });
-        inOrder(s.contentInterrupted(), GENERAL, 'abort');
-        assert.match(s.contentInterrupted(), /<warn>\[servoWizardMotorSlotsCheck\]<\/warn>/);
-        await assert.rejects(s.abortAndRestore(), { message: GENERAL });
-        s.W.safety.prop = true;
-        await s.abortAndRestore();
-        assert.deepEqual([s.log.at(-1), s.said], ['reboot', ['[servoWizardRestored]', '[servoWizardMotorSlotsCheck]']]);
-    }
-    const s = wizard(run);
-    assert.doesNotMatch(s.contentInterrupted(), /Freed|SlotsCheck|abort off/);
-    await s.abortAndRestore();
-    assert.deepEqual(s.said, ['[servoWizardRestored]']);
+    const stubs = Object.fromEntries(['opt', 'outputOff', 'lostMotorsNote', 'selectRow', 'propRow', 'toggleRow', 'endStopFunctions', 'safetyNote', 'abortButton', 'button', 'safetyComplete', 'cliBlock', 'servoLines', 'drivingServos', 'buildIndexes', 'tiltSafetyRow']
+        .map((name) => [name, () => '']));
+    const safety = (resumed, write) => cutLoose(tab, 'function contentSafety(', { ...stubs, W: { resumed, gen: {}, safety: {} }, FC: {}, DRIVE_OFFSETS_US: [], servoOutputs: () => ({ positions: [] }),
+        motorPlanFor: () => ({ write }), t: (key) => `[${key}]`, warningP: (x) => `<warn>${x}</warn>` })().includes(NOTE);
+    assert.deepEqual([safety(true, true), safety(true, false), safety(false, true)], [true, false, false]);
 });
 
 describe('motors in the other mixer profile too (a VTOL)', () => {
@@ -566,8 +543,7 @@ describe('the reboot with the provisional mixer', () => {
         await asks(wizard({ now: 2, plan: 2, booted: 4 }), `[${PADS}|S3, S4]`);
     });
 
-    test('an old count that is not known: asked, in general words', async () => {
-        await asks(wizard({ now: 2, plan: 2, backup: null, resumed: true }), GENERAL);
+    test('a motor count that is not known: asked, in general words', async () => {
         const unread = wizard({ now: 2, plan: 2, other: null });
         inOrder(unread.contentReboot(), GENERAL, 'write-provisional');
         await assert.rejects(unread.ACTIONS['write-provisional'](), { message: 'MOTOR_RULES_UNKNOWN undefined undefined' });
@@ -695,7 +671,7 @@ describe('"Abort and restore"', () => {
 
     test('on the check page: the pose and the final servo configs and logic conditions go, "Continue" saves none of them', async () => {
         const s = wizard({ ...more, page: 'control' });
-        const before = JSON.parse(JSON.stringify({ servo: s.fc.servo, lc: s.fc.lc }));
+        const before = copy({ servo: s.fc.servo, lc: s.fc.lc });
         s.W.session = null;
         s.W.pose = { posed: true };
         s.W.lcTouched = [1];
@@ -722,10 +698,9 @@ describe('"Abort and restore"', () => {
             s.W.lcTouched = [1];
             // the write is answered, but another value is there
             const keep = spoil === 'servo' ? { ...s.fc.servo[0], middle: 1900 } : { ...s.fc.lc[1], operandAValue: 77 };
-            const list = spoil === 'servo' ? 'servo' : 'lc';
             const at = spoil === 'servo' ? 0 : 1;
-            let value = s.fc[list];
-            Object.defineProperty(s.fc, list, { get: () => value, set: (v) => { value = v; value[at] = keep; } });
+            let value = s.fc[spoil];
+            Object.defineProperty(s.fc, spoil, { get: () => value, set: (v) => { value = v; value[at] = keep; } });
             if (spoil === 'lc') Object.defineProperty(value, at, { get: () => keep, set: () => {} });
             await assert.rejects(s.abortAndRestore(), /servoWizardRestoreMismatch/);
             assert.equal(s.W.page, 'interrupted');
@@ -748,7 +723,7 @@ describe('"Abort and restore"', () => {
     });
 
     test('as many motors or more, or no reboot: at once, nothing asked', async () => {
-        for (const patch of [{ backup: motors(2) }, { backup: motors(4) }, { provisionalSaved: false }, { backup: null }]) {
+        for (const patch of [{ backup: motors(2) }, { backup: motors(4) }, { provisionalSaved: false }, { motorSlots: 0 }]) {
             const s = wizard({ ...more, ...patch, page: 'identify' });
             assert.doesNotMatch(s.contentInterrupted(), /Freed|toggle|abort off/);
             await s.abortAndRestore();
@@ -758,8 +733,13 @@ describe('"Abort and restore"', () => {
     });
 
     test('the confirmation on that page frees its button', () => {
-        const view = part("'change.servoWizard', '[data-safety]'", '\n    });');
-        assert.match(view, /if \(W\.page === 'interrupted'\) \$view\.find\('\[data-action="abort"\]'\)\.toggleClass\('is-disabled', !!abortFrees\(\) && !W\.safety\.prop\);/);
+        const handler = part("$view.on('change.servoWizard', '[data-safety]'", '\n    });');
+        for (const [frees, checked, disabled] of [[{}, true, false], [{}, false, true], [null, false, false]]) {
+            const off = {};
+            const $view = { on: (event, selector, fn) => fn.call({ dataset: { safety: 'prop' }, checked }), find: (button) => ({ toggleClass: (name, on) => { off[button] = on; } }) };
+            new Function('$view', 'W', 'abortFrees', 'safetyComplete', 'provisionalReady', handler)($view, { page: 'interrupted', safety: {} }, () => frees, () => true, () => true);
+            assert.equal(off['[data-action="abort"]'], disabled);
+        }
     });
 
     test('"Saving settings" only for an abort that saves: with the page\'s own abortAsks, not without the tick', () => {

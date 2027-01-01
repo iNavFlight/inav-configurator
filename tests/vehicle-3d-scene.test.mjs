@@ -164,7 +164,7 @@ describe('vehicle 3D scene', () => {
     });
 
     test('every geometry is finite and dispose() detaches the model', () => {
-        const d = describeBuild(build, { style: 'jet' });
+        const d = describeBuild(build);
         const model = createVehicleModel(d, { labelTexture: stubTexture });
         model.object.traverse((o) => {
             if (!o.geometry) return;

@@ -2920,7 +2920,7 @@ var mspHelper = (function () {
                             };
                             const conditionTimeout = setTimeout(function() {
                                 console.warn('MSP2_INAV_LOGIC_CONDITIONS_SINGLE: timed out waiting for condition ' + idx);
-                                advance(false);
+                                advance();
                             }, 1000);
                             MSP.send_message(MSPCodes.MSP2_INAV_LOGIC_CONDITIONS_SINGLE, [idx], false, advance);
                             return; // Wait for async MSP response
@@ -2952,7 +2952,7 @@ var mspHelper = (function () {
     }
 
     self.sendLogicConditions = function (onCompleteCallback) {
-        // By position: never a list with a gap. The save chain stops here
+        // Without the callback the save chain stops here, before the EEPROM write
         if (!self.logicConditionsComplete()) {
             GUI.log(i18n.getMessage('logicConditionsIncomplete'));
             return;

@@ -298,7 +298,7 @@ describe('the page', () => {
         assert.equal(same.W.page, 'safety');
     });
 
-    test('a run continued after an update, with the four motors still on the FC: no identification before the reboot', async () => {
+    test('a continued run, with the four motors still on the FC: no identification before the reboot', async () => {
         const s = wizard(LEFTOVER['Quad X'], { backup: { motorRules: LEFTOVER['Quad X'] } });
         s.W.page = 'safety';
         await s.page.ACTIONS.start();

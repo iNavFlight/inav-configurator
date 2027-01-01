@@ -1,10 +1,9 @@
 'use strict';
 
 /*
- * The mixer tab's 3D avatar for the aircraft on the connected FC, for the tabs that
- * used the fixed glTF model: status tab (tabs/setup.js) and alignment tool
- * (tabs/magnetometer.js). js/statusAvatar3d.js builds the model; this module only
- * reads what it needs from the FC.
+ * The mixer tab's 3D avatar for the aircraft on the connected FC, for the
+ * status tab (tabs/setup.js) and the alignment tool (tabs/magnetometer.js).
+ * js/statusAvatar3d.js builds the model; this module only reads what it needs from the FC.
  *
  *   loadChain.push(...fcAvatarLoadChain);       // servo and motor rules, motor direction
  *   const avatar = createFcAvatar(48);           // null: keep the glTF model
@@ -35,18 +34,17 @@ const fcAvatarLoadChain = [
     loadMotorDirection,
 ];
 
-// Avatar of the preset applied on the FC (the servo wizard build on an airplane), or null
-function createFcAvatar(size) {
-    const preset = FC.MIXER_CONFIG.appliedMixerPreset === -1 ? null : mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset);
-    if (!preset) return null;
+// Avatar of the preset applied on the FC (the servo wizard build on an airplane), or null.
+// size, sizeWithoutMount: as for createStatusAvatar
+function createFcAvatar(size, sizeWithoutMount) {
     try {
         return createStatusAvatar({
-            preset,
+            preset: mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset),
             servoRules: FC.SERVO_RULES.get(),
             motorRules: FC.MOTOR_RULES.get(),
             wizard: FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE ? servoWizard.previewBuild() : null,
             reversed: motorDirectionInverted,
-        }, size);
+        }, size, sizeWithoutMount);
     } catch (e) {
         console.error('[3D] avatar', e);
         return null;

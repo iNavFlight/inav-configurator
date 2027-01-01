@@ -221,9 +221,9 @@ describe('vehicle 3D model: wizard builds', () => {
         });
     }
 
-    test('labels can be given per surface and firstServo shifts the numbers', () => {
-        const d = describeBuild({ ailerons: 1 }, { firstServo: 3, labels: { elevator: 'S12' } });
-        assert.equal(d.parts.find((p) => p.id === 'aileron1L').label, 'S3');
+    test('labels can be given per surface, the others are numbered from 1', () => {
+        const d = describeBuild({ ailerons: 1 }, { labels: { elevator: 'S12' } });
+        assert.equal(d.parts.find((p) => p.id === 'aileron1L').label, 'S1');
         assert.equal(d.parts.find((p) => p.id === 'elevator').label, 'S12');
     });
 
@@ -276,9 +276,6 @@ describe('vehicle 3D model: hinges and directions', () => {
                 .forEach((m) => out.push({ name: `${name}/${p.id}`, part: p, joint: j, panel: m }))));
         allPresets.forEach((p) => add(describePreset(p), p.name));
         BUILDS.forEach((b, i) => add(describeBuild(b), `build${i}`));
-        add(describeBuild(BUILDS[3], { style: 'jet' }), 'jet');
-        add(describeBuild(BUILDS[4], { style: 'jet' }), 'jet-vtail');
-        add(describeBuild(BUILDS[0], { style: 'trainer' }), 'trainer');
         return out;
     };
 
@@ -333,8 +330,8 @@ describe('vehicle 3D model: hinges and directions', () => {
         assert.equal(part('spoilerR').rest, -1);
         // gear: every wheel lower when extended, for every airframe style (glider: one centre wheel,
         // the others: nose leg plus two main legs folding inwards)
-        for (const style of ['glider', 'motorglider', 'trainer', 'jet']) {
-            const gear = describeBuild({ gear: true }, { style }).parts.find((p) => p.id === 'gear');
+        for (const [style, build] of Object.entries({ glider: { drive: 'none' }, motorglider: { drive: 'nose' }, wing: { tail: 'none', drive: 'pusher' } })) {
+            const gear = describeBuild({ gear: true, ...build }).parts.find((p) => p.id === 'gear');
             assert.equal(gear.joints.length, style === 'glider' ? 1 : 3, style);
             assert.equal(gear.rest, 1);
             for (const j of gear.joints) {

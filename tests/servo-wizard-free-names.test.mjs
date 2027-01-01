@@ -10,7 +10,9 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { cutLoose, read } from './helpers/cut.mjs';
+import { makeHarness } from './helpers/harness.mjs';
 import { stubTexture } from './helpers/vehicle3d.mjs';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { startBuild, generate } from '../js/servoWizardGenerator.js';
 import { describeBuild } from '../js/vehicle3dModel.js';
 import * as scene from '../js/vehicle3dScene.js';
@@ -73,6 +75,31 @@ function drawnSize(model, camera, [w, h]) {
         }
     });
     return box.getSize(new THREE.Vector2()).length();
+}
+// js/vehicle3dViewer.js on a canvas of STAGE size: without WebGL and with every frame drawn at once
+const drawn = {};
+globalThis.viewerImports = {
+    three: { ...THREE, WebGLRenderer: class {
+        setPixelRatio() {}
+        setSize() {}
+        render(shown, camera) { shown.updateMatrixWorld(); camera.updateMatrixWorld(); drawn.camera = camera; }
+    } },
+    'three/examples/jsm/controls/OrbitControls': { OrbitControls },
+    './vehicle3dScene.js': { ...scene, createVehicleModel: (...args) => (drawn.model = createVehicleModel(...args)) },
+};
+const { createVehicleViewer } = await import(makeHarness(import.meta.url, 'servo-wizard-free-names.test.mjs', 'vehicle-viewer-').rewriteAndWrite('js/vehicle3dViewer.js',
+    [[/^import (?:\* as )?(.+) from ('.+');$/gm, 'const $1 = globalThis.viewerImports[$2];', 'imports']], 'vehicle3dViewer'));
+function viewerOf(description, opts) {
+    const handlers = {};
+    const size = { clientWidth: STAGE[0], clientHeight: STAGE[1] };
+    const canvas = { ...size, style: {}, classList: { toggle() {} }, addEventListener: (type, fn) => { (handlers[type] ??= []).push(fn); }, removeEventListener() {},
+        getRootNode: () => canvas, getBoundingClientRect: () => ({ left: 10, top: 20, width: STAGE[0], height: STAGE[1] }) };
+    Object.assign(globalThis, { window: {}, document: { createElement: () => canvas }, requestAnimationFrame: (f) => f(), ResizeObserver: class { observe() {} } });
+    const viewer = createVehicleViewer({ ...size, appendChild() {} }, { modelOptions: { labelTexture: textTexture }, ...opts });
+    for (const name of ['window', 'document', 'ResizeObserver']) delete globalThis[name];
+    viewer.setDescription(description, 'key');
+    // ours is the last listener, after the orbit controls'
+    return { viewer, click: (e) => ['pointerdown', 'pointerup'].forEach((type) => handlers[type].at(-1)(e)) };
 }
 const freeIds = (model) => model.partIds().filter((id) => /^free\d+$/.test(id));
 
@@ -248,20 +275,20 @@ describe('symbols of the free channels', () => {
         });
 
         test(`${name}: from behind only the names, on free ground; the other views show every label again`, () => {
-            const model = make();
-            const count = model.updateLabels(cameraOn(model, 'default'), ...STAGE).length;
+            const { surfaces } = generate(build);
+            const labels = U.withFreeNames(surfaces, Object.fromEntries(surfaces.map((s, i) => [s.id, `${i + 1}`])));
+            const { viewer } = viewerOf(describeBuild(build, { labels }));
+            const { model } = drawn;
+            const count = visibleLabels(model).length;
             const show = (view) => {
-                const viewer = read('js/vehicle3dViewer.js').replace('setView(name) {', 'function setView(name) {');
-                const env = { model, view: null, frame: () => {}, state: {}, applyLabels: () => {}, canvas: { style: {}, classList: { toggle: () => {} } } };
-                cutLoose(viewer, 'function setView(name) {', env, '\n        }')(view);
+                viewer.setView(view);
                 const want = view === 'rear' ? freeIds(model).length : count;
                 assert.equal(visibleLabels(model).length, want);
                 // and it stays so with the next state of the page, and with a new label
                 model.setLabel('aileron1L', '7');
                 assert.equal(visibleLabels(model).length, want);
-                cutLoose(viewer, 'function applyState() {', env, '\n    }')();
-                const camera = cameraOn(model, view);
-                return [camera, model.updateLabels(camera, ...STAGE)];
+                viewer.show({ labels });
+                return [drawn.camera, model.updateLabels(drawn.camera, ...STAGE)];
             };
             const [camera, names] = show('rear');
             assert.deepEqual(names.map((r) => r.id), freeIds(model));
@@ -317,21 +344,24 @@ describe('symbols of the free channels', () => {
     test('a click on a motor label is for what lies under it while motors are not clicked', () => {
         const build = { ailerons: 1, tail: 'conventional', drive: 'nose' };
         const ids = generate(build).surfaces.map((s) => s.id);
-        const model = createVehicleModel(describeBuild(build, { labels: Object.fromEntries(ids.map((id) => [id, null])) }), { labelTexture: textTexture });
-        const camera = cameraOn(model, 'top');
-        model.updateLabels(camera, ...STAGE);
+        const clicked = [];
+        // the wizard page's rule: only surfaces are clicked
+        const { viewer, click } = viewerOf(describeBuild(build, { labels: Object.fromEntries(ids.map((id) => [id, null])) }),
+            { pickable: (id) => ids.includes(id), onPick: (id) => clicked.push(id) });
+        viewer.setView('top');
+        viewer.show({ pick: true });
+        const { model, camera } = drawn;
+        const clickAt = (point) => {
+            const ndc = point.clone().project(camera);
+            click({ clientX: 10 + (ndc.x + 1) / 2 * STAGE[0], clientY: 20 + (1 - ndc.y) / 2 * STAGE[1] });
+        };
+        const centre = (id) => new THREE.Box3().setFromObject(model.parts.get(id).meshes[0]).getCenter(new THREE.Vector3());
+        clickAt(centre('motor1'));
+        assert.deepEqual(clicked, [], 'a motor');
         // the label pushed over the elevator
-        const at = new THREE.Box3().setFromObject(model.parts.get('elevator').meshes[0]).getCenter(new THREE.Vector3());
-        model.object.getObjectByName('label:motor1').position.copy(at);
-        const ndc = at.project(camera);
-        // through the viewer, with the wizard page's rule: only surfaces are clicked
-        const env = { model, camera, canvas: { getBoundingClientRect: () => ({ left: 10, top: 20, width: STAGE[0], height: STAGE[1] }) },
-            opts: { pickable: (id) => ids.includes(id) } };
-        const partAt = cutLoose(read('js/vehicle3dViewer.js'), 'function partAt(e) {', env, '\n    }');
-        const click = { clientX: 10 + (ndc.x + 1) / 2 * STAGE[0], clientY: 20 + (1 - ndc.y) / 2 * STAGE[1] };
-        assert.equal(partAt(click), 'elevator');
-        env.opts = {};
-        assert.equal(partAt(click), 'motor1');
+        model.object.getObjectByName('label:motor1').position.copy(centre('elevator'));
+        clickAt(centre('elevator'));
+        assert.deepEqual(clicked, ['elevator']);
     });
 
     test('marked and driven like a surface: outline on every mesh, mark colour on every material, motion arrow', () => {

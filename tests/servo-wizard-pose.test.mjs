@@ -37,7 +37,7 @@ describe('poseTargets', () => {
             [{ index: 1, us: 1750 }, { index: 2, us: 1750 }, { index: 3, us: 1250 }]);
     });
 
-    test('end stop functions (scaled) keep their share as before: rule 40 of 175 -> 70', () => {
+    test('end stop functions (scaled) move by their share, at most the whole distance: rule 40 of 175 -> 70', () => {
         const mixer = { rules: [{ target: 4, input: SW_INPUT.RC_CH5, rate: 40 }, { target: 5, input: SW_INPUT.RC_CH5, rate: 300 }],
             servos: [servo(4), servo(5)] };
         assert.deepEqual(poseTargets(mixer, { [SW_INPUT.RC_CH5]: 1 }, 175, [4, 5]), [{ index: 4, us: 1570 }, { index: 5, us: 1675 }]);
@@ -72,7 +72,7 @@ describe('poseTargets', () => {
 /*
  * Every check of a model, as the check page clicks it: each surface the check moves goes the
  * whole chosen distance in its direction (no mixer weight shrinks it), the others stay at
- * neutral; end stop functions move no more than their share did before (u * offset).
+ * neutral; end stop functions move in their direction, no further than that distance.
  * Servo directions alternate (reversed servos) and the endpoints are wide, so only the
  * offset limits the throw.
  */
@@ -103,15 +103,13 @@ describe('check poses: the chosen distance, fully, for every check of every mode
                 assert.ok(checks.length >= 3, 'roll both ways and pitch at least (yaw only with a rudder)');
                 for (const check of checks) {
                     const pose = poseTargets(mixer, check.inputs, offset, scaled);
-                    const shareBefore = poseTargets(mixer, check.inputs, offset, mixer.servos.map((s) => s.index));
                     assignment.forEach((a, p) => {
                         const index = mixer.servos[p].index;
                         const us = pose.find((x) => x.index === index).us;
                         const sign = check.expected[a.surface] || 0;
                         const label = `${check.id}: ${a.surface}`;
                         if (scaled.includes(index)) {
-                            const before = shareBefore.find((x) => x.index === index).us;
-                            assert.ok(Math.abs(us - 1500) <= Math.abs(before - 1500), `${label} not more than before`);
+                            assert.ok(Math.abs(us - 1500) <= offset, label);
                             assert.equal(Math.sign(us - 1500) * a.measured || 0, sign, label);
                         } else {
                             assert.equal(us, 1500 + sign * a.measured * offset, label);
@@ -152,6 +150,20 @@ describe('ControlPose', () => {
         assert.equal(await pose.release(), true);
         assert.deepEqual(io.writes, [[1, 1500, 100], [2, 1500, -80]]);
         assert.equal(await pose.release(), false, 'nothing to release twice');
+    });
+
+    test('release: a failed write keeps the pose (posed), the next release writes every servo again', async () => {
+        const io = fakeIo();
+        const pose = new ControlPose(io, mixer.servos, { sleep: noSleep });
+        await pose.show(mixer, { [SW_INPUT.STABILIZED_PITCH]: 1 });
+        const { writeServoConfig } = io;
+        io.writeServoConfig = async () => { throw new Error('no answer'); };
+        await assert.rejects(pose.release(), /no answer/);
+        assert.equal(pose.posed, true);
+        Object.assign(io, { writeServoConfig, writes: [] });
+        assert.equal(await pose.release(), true);
+        assert.equal(pose.posed, false);
+        assert.deepEqual(io.writes, [[1, 1500, 100], [2, 1500, -80]]);
     });
 
     test('every click starts from neutral: each check of a flying wing in turn, the same check twice', async () => {
@@ -200,7 +212,7 @@ describe('ControlPose', () => {
     test('watchdog: armed or no status -> released', async () => {
         for (const [setup, state] of [[(io) => { io.armed = true; }, 'released'], [(io) => { io.fail = true; }, 'lost']]) {
             const io = fakeIo();
-            const pose = new ControlPose(io, mixer.servos);
+            const pose = new ControlPose(io, mixer.servos, { sleep: noSleep });
             await pose.show(mixer, { [SW_INPUT.STABILIZED_PITCH]: -1 });
             assert.equal(await pose.watchdog(), 'ok');
             setup(io);

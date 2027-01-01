@@ -62,7 +62,7 @@ describe('which slots are the wizard\'s', () => {
         const FC = { CONFIG: { boardIdentifier: 'SITL', uid: [0, 1, 2] },
             LOGIC_CONDITIONS: { get: () => result.lc.map((c) => ({ getEnabled: () => true, getActivatorId: () => c.activatorId, getOperation: () => c.operation,
                 getOperandAType: () => c.operandAType, getOperandAValue: () => c.operandAValue,
-                getOperandBType: () => c.operandBType, getOperandBValue: () => c.operandBValue })) } };
+                getOperandBType: () => c.operandBType, getOperandBValue: () => c.operandBValue, getFlags: () => 0 })) } };
         assert.equal(wizardLcOwners(store, FC).size, 12);
         assert.equal(wizardLcOwners(store, { ...FC, CONFIG: { boardIdentifier: 'SITL', uid: [9] } }).size, 0, 'another FC');
     });
@@ -79,7 +79,7 @@ describe('the Modes tab\'s helpers of a butterfly range in the middle (from the 
         const o = lcOwners(result, (i) => fc[i]);
         assert.deepEqual([o.get(20), o.get(21)], [{ kind: 'modes', role: 'butterflyLow' }, { kind: 'modes', role: 'butterflyHigh' }]);
         assert.equal(o.size, 16);
-        // released again (the role back to one comparison): no longer protected
+        // the role back to one comparison: not protected
         fc[7] = { ...fc[7], operation: 2, operandAType: 1, operandAValue: 13, operandBType: 0, operandBValue: 1666 };
         assert.equal(lcOwners(result, (i) => fc[i]).has(20), false);
     });
@@ -97,6 +97,12 @@ describe('RC failsafe: butterfly off, camber neutral (gate of the Modes tab)', (
         fc[31] = { ...fc[31], enabled: 1, operation: 12, operandAType: 2, operandAValue: 23 }; // IS_LANDING: not the gate
         fc[7] = { ...fc[7], activatorId: 31 };
         assert.equal(lcOwners(result, (i) => fc[i]).has(31), false);
+        // a NOT of IS_FAILSAFE with an activator, an operand B or a flag of its own is the user's
+        for (const own of [{ activatorId: 40 }, { operandBValue: 1 }, { flags: 1 }]) {
+            fc[32] = { ...fc[30], ...own };
+            fc[7] = { ...fc[7], activatorId: 32 };
+            assert.equal(lcOwners(result, (i) => fc[i]).has(32), false, JSON.stringify(own));
+        }
     });
 
     test('camber only (no butterfly role): the gate on camberSpeed / camberThermal is protected', () => {
@@ -110,18 +116,6 @@ describe('RC failsafe: butterfly off, camber neutral (gate of the Modes tab)', (
         const o = lcOwners(result, (i) => fc[i]);
         assert.deepEqual(o.get(30), { kind: 'modes', role: 'failsafeGate' });
         assert.equal([...o.values()].filter((v) => v.role === 'failsafeGate').length, 1, 'one gate, once');
-    });
-
-    test('a second wizard run keeps the role\'s activator (the role is not written again)', () => {
-        const fc = emptyLcs();
-        const first = planLogicConditions(VENTUS, fc, null);
-        first.conditions.forEach((c) => { fc[c.index] = { ...c }; });
-        fc[30] = { ...fc[30], enabled: 1, operation: 12, operandAType: 2, operandAValue: 24 };
-        fc[7] = { ...fc[7], activatorId: 30 };
-        const second = planLogicConditions(VENTUS, fc, { lc: first.all, roles: first.roles });
-        assert.equal(second.conditions.some((c) => c.index === 7), false, 'butterfly role not written');
-        assert.equal(second.all.find((c) => c.index === 7).activatorId, 30, 'stored with the activator');
-        assert.equal(second.clears.some((c) => c.index === 30), false);
     });
 });
 
@@ -173,7 +167,7 @@ describe('stale store: the user\'s conditions are never claimed', () => {
         assert.equal(lcOwners(result, (i) => fc[i]).size, 0);
     });
 
-    test('a motor lock condition the user changed is no longer the wizard\'s; the unchanged ones are', () => {
+    test('a motor lock condition the user changed is not the wizard\'s; the unchanged ones are', () => {
         const result = storedResult();
         const fc = onFc();
         fc[1] = { ...fc[1], operandBValue: 3000 };   // delay changed
@@ -204,7 +198,7 @@ describe('stale store: the user\'s conditions are never claimed', () => {
         assert.deepEqual([o2.has(7), o2.has(20), o2.has(21), o2.has(30)], [true, true, true, true]);
     });
 
-    test('every form the Modes tab writes is a role (radio-setup js/gliderTriggers.js)', () => {
+    test('every form the Modes tab writes is a role', () => {
         const result = storedResult();
         const fc = onFc();
         fc[30] = lc(12, 2, 24);

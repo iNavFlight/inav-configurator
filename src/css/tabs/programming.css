@@ -42,9 +42,9 @@
 .logic_cell__activator {
     width: 145px;
 }
-/* Logic conditions of the servo wizard (js/servoWizardLcOwners.js): locked and labelled */
+
 .logic-row--wizard td {
-    background: rgba(55, 168, 219, 0.05);   /* as #tabs .nav-toggle-all a */
+    background: rgba(55, 168, 219, 0.05);
 }
 
 .logic_cell__owner {

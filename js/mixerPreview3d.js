@@ -31,13 +31,12 @@ function hide($preview) {
 }
 
 const mixerPreview3d = {
-    /* Returns true while the 3D model is shown */
     update($preview, input) {
-        if (!$preview || !$preview.length) return false;
+        if (!$preview.length) return;
         const src = previewSource(input);
         if (!src || state.noWebgl) {
             hide($preview);
-            return false;
+            return;
         }
         let $wrap = $preview.find('.mixer-preview-3d-wrap');
         if (!$wrap.length) {
@@ -54,19 +53,18 @@ const mixerPreview3d = {
                 state.noWebgl = true;
                 $wrap.remove();
                 hide($preview);
-                return false;
+                return;
             }
         }
         state.viewer.setDescription(previewDescription(src), src.key);
         // build: every surface gets its label or none (describeBuild would number the rest)
         state.viewer.show({ labels: src.kind === 'build' ? src.labels : undefined });
         $preview.addClass('has-3d');
-        return true;
     },
 
     // Frees the WebGL context (tab change); the next update() makes a new viewer
     dispose() {
-        if (state.viewer) state.viewer.dispose();
+        state.viewer?.dispose();
         state.viewer = null;
         state.element = null;
         state.noWebgl = false;

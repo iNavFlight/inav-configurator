@@ -61,8 +61,6 @@ const COLORS = {
 };
 const SIDES = ['L', 'R'];
 
-// ---------------------------------------------------------------- vectors
-
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
@@ -70,7 +68,6 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const len = (a) => Math.hypot(a[0], a[1], a[2]);
 const unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-const lerp = (from, to, t) => add(from, mul(sub(to, from), t));
 const mirror = (a) => [-a[0], a[1], a[2]];
 const rad = (deg) => deg * Math.PI / 180;
 // Point p turned by deg about the axis through origin (right-hand rule)
@@ -87,18 +84,15 @@ function jointAngle(joint, f) {
     return x >= 0 ? n + x * (joint.range[1] - n) : n - x * (joint.range[0] - n);
 }
 
-// ---------------------------------------------------------------- airfoil
-
 /*
  * Section offsets in chord units at chord fraction x: [upper, lower] along the
  * panel's up vector. Symmetric NACA 4-digit thickness (closed trailing edge)
  * plus a NACA camber line with its maximum at 40 % chord.
  */
 function airfoilOffsets(x, t, camber) {
-    const xx = Math.max(0, Math.min(1, x));
-    const yt = 5 * t * (0.2969 * Math.sqrt(xx) - 0.1260 * xx - 0.3516 * xx * xx + 0.2843 * xx ** 3 - 0.1036 * xx ** 4);
-    const p = 0.4, m = camber || 0;
-    const yc = xx < p ? m / (p * p) * (2 * p * xx - xx * xx) : m / ((1 - p) ** 2) * ((1 - 2 * p) + 2 * p * xx - xx * xx);
+    const yt = 5 * t * (0.2969 * Math.sqrt(x) - 0.1260 * x - 0.3516 * x * x + 0.2843 * x ** 3 - 0.1036 * x ** 4);
+    const p = 0.4;
+    const yc = x < p ? camber / (p * p) * (2 * p * x - x * x) : camber / ((1 - p) ** 2) * ((1 - 2 * p) + 2 * p * x - x * x);
     return [yc + yt, yc - yt];
 }
 
@@ -119,8 +113,6 @@ function sectionUp(panel, chordVec) {
     const c = unit(chordVec);
     return unit(sub(panel.up, mul(c, dot(panel.up, c))));
 }
-
-// ---------------------------------------------------------------- shapes
 
 const loft = (stations, material = 'body', extra = {}) => ({ type: 'loft', stations, material, ...extra });
 const cylinder = (from, to, r, material = 'dark') => ({ type: 'cylinder', from, to, r, material });
@@ -196,9 +188,7 @@ function trailingEdgeJoint(def, side, span, role, sign = 1) {
 // Main structure of a lifting surface with the trailing edge cut away where
 // hinged surfaces sit. cuts: [{ span: [a, b], hinge }]
 function structurePanels(def, side, cuts) {
-    const points = new Set([0, 1]);
-    cuts.forEach((c) => { points.add(c.span[0]); points.add(c.span[1]); });
-    const sorted = [...points].filter((p) => p >= 0 && p <= 1).sort((x, y) => x - y);
+    const sorted = [...new Set([0, 1, ...cuts.flatMap((c) => c.span)])].sort((x, y) => x - y);
     const out = [];
     for (let i = 0; i < sorted.length - 1; i++) {
         const a = sorted[i], b = sorted[i + 1];
@@ -215,8 +205,6 @@ function midTE(def, side, span, lift) {
     return add(add(r.te, mul(def.upFor(side), lift)), [0, 0, 0.03]);
 }
 
-// ---------------------------------------------------------------- rule access
-
 // Value of a mixer rule: MotorMixRule / ServoMixRule objects have getters, plain rules the field
 const ruleValue = (rule, getter, key) => Number(typeof rule?.[getter] === 'function' ? rule[getter]() : rule?.[key]) || 0;
 const motorRule = (r) => ({
@@ -232,7 +220,7 @@ const servoRule = (r) => ({
 });
 
 // Motor rules with a throttle weight, numbered as the FC numbers its motors (rule index + 1)
-const activeMotors = (motorMixer) => (motorMixer || []).map((r, i) => ({ ...motorRule(r), index: i + 1 }))
+const activeMotors = (motorMixer) => motorMixer.map((r, i) => ({ ...motorRule(r), index: i + 1 }))
     .filter((r) => r.throttle !== 0);
 
 /*
@@ -242,7 +230,7 @@ const activeMotors = (motorMixer) => (motorMixer || []).map((r, i) => ({ ...moto
  */
 function servoTargets(servoMixer) {
     const axes = new Map();
-    (servoMixer || []).map(servoRule).filter((r) => r.rate).forEach((r) => {
+    servoMixer.map(servoRule).filter((r) => r.rate).forEach((r) => {
         if (!axes.has(r.target)) axes.set(r.target, new Set());
         axes.get(r.target).add(INPUT_AXIS[r.input] || 'other');
     });
@@ -266,8 +254,6 @@ function airplaneRole(axes) {
     if (has('gimbalPan')) return 'gimbalPan';
     return 'free';
 }
-
-// ---------------------------------------------------------------- motors
 
 const MR_RADIUS = { 3: 0.20, 4: 0.16, 6: 0.24, 8: 0.30 };
 
@@ -295,7 +281,7 @@ const turned = (spin, reversed) => (reversed ? OPPOSITE_SPIN[spin] : spin);
  */
 function deriveMotorLayout(motorMixer, opts = {}) {
     const rules = activeMotors(motorMixer);
-    const R = opts.radius || MR_RADIUS[rules.length] || 0.18;
+    const R = MR_RADIUS[rules.length] || 0.18;
     const maxMag = Math.max(1e-9, ...rules.map((r) => Math.hypot(r.roll, r.pitch)));
     const maxX = Math.max(...rules.map((r) => Math.abs(r.roll) / maxMag * R));
     const keyOf = (r) => `${r.roll.toFixed(3)}/${r.pitch.toFixed(3)}`;
@@ -347,14 +333,12 @@ function airplaneMotors(motorMixer) {
     });
 }
 
-// ---------------------------------------------------------------- part helpers
-
 function makePart(p) {
     return { side: null, label: null, servo: null, motor: null, spin: null, color: COLORS.option,
         meshes: [], joints: [], rest: 0, kind: 'static', ...p, movable: !!p.joints?.length };
 }
 
-const servoLabel = (servo) => (servo === null || servo === undefined ? null : `S${servo}`);
+const servoLabel = (servo) => `S${servo}`;
 
 // Part of a surface: identity and label from the surface { id, role, kind, side?, servo?, label? }
 const surfacePart = (s, props) => makePart({ id: s.id, role: s.role, kind: s.kind, side: s.side || null, servo: s.servo ?? null,
@@ -369,10 +353,6 @@ const sidesOf = (s) => (s.both || !s.side ? SIDES : [s.side]);
  */
 function propellerMeshes(at, axis, r, bell) {
     const a = unit(axis);
-    const meshes = [];
-    const base = sub(at, mul(a, bell * 1.4));
-    meshes.push(cylinder(base, sub(at, mul(a, bell * 0.25)), bell * 0.75, 'motor'));
-    meshes.push(cylinder(sub(at, mul(a, bell * 0.25)), add(at, mul(a, bell * 0.2)), bell * 0.3, 'metal'));
     // two-blade propeller across the hub as a thin plate
     const ref = Math.abs(a[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
     const bladeDir = unit(cross(a, ref));
@@ -381,8 +361,12 @@ function propellerMeshes(at, axis, r, bell) {
     const hubPt = add(at, mul(a, 0.002));
     const end = (k) => add(hubPt, mul(bladeDir, k * r * 0.96));
     const section = (k) => ({ le: add(end(k), mul(chordDir, -w / 2)), te: add(end(k), mul(chordDir, w / 2)) });
-    meshes.push(plate(section(-1), section(1), a, Math.max(0.0015, r * 0.012), 'blade'));
-    meshes.push(disc(add(at, mul(a, 0.001)), a, r));
+    const meshes = [
+        cylinder(sub(at, mul(a, bell * 1.4)), sub(at, mul(a, bell * 0.25)), bell * 0.75, 'motor'),
+        cylinder(sub(at, mul(a, bell * 0.25)), add(at, mul(a, bell * 0.2)), bell * 0.3, 'metal'),
+        plate(section(-1), section(1), a, Math.max(0.0015, r * 0.012), 'blade'),
+        disc(add(at, mul(a, 0.001)), a, r),
+    ];
     return { meshes, rotor: { origin: at, axis: a, r } };
 }
 
@@ -396,8 +380,6 @@ function motorPart(index, at, axis, r, bell, props = {}) {
     return makePart({ ...motorBase(index), color: props.spin ? COLORS[props.spin] : COLORS.motor, meshes, rotor,
         labelAt: add(at, mul(unit(axis), r * 0.35 + 0.02)), ...props });
 }
-
-// ---------------------------------------------------------------- fixed wing
 
 // Fuselage and canopy lofts are listed nose to tail: stations { z, w, h, y }
 function flyingWingGeometry() {
@@ -420,35 +402,6 @@ function flyingWingGeometry() {
         nose: [0, 0.005, -0.30], tailEnd: [0, 0.005, 0.2], bottomY: -0.03, gimbalAt: [0, -0.035, -0.22],
         mastAt: [0, 0.03, 0.05], gearAt: { nose: [0, -0.03, -0.2], mains: [[0.08, -0.03, 0.08]] },
     };
-}
-
-function jetGeometry(vtail) {
-    const intake = (sx) => loft([{ z: -0.22, w: 0.0, h: 0.0, y: -0.01, x: sx * 0.07 }, { z: -0.2, w: 0.045, h: 0.06, y: -0.01, x: sx * 0.07 },
-        { z: 0.05, w: 0.04, h: 0.055, y: -0.005, x: sx * 0.062 }, { z: 0.15, w: 0, h: 0, y: 0, x: sx * 0.055 }]);
-    const g = {
-        wing: liftingSurface({ root: [0, -0.005, -0.12], halfSpan: 0.5, rootChord: 0.42, tipChord: 0.14,
-            sweep: 35, t: 0.08, camber: 0.01, ...dihedral(-1) }),
-        body: [loft([
-            { z: -0.66, w: 0, h: 0, y: 0 }, { z: -0.6, w: 0.045, h: 0.05, y: 0.002 },
-            { z: -0.45, w: 0.10, h: 0.11, y: 0.008 }, { z: -0.2, w: 0.13, h: 0.13, y: 0.01 },
-            { z: 0.2, w: 0.12, h: 0.12, y: 0.01 }, { z: 0.5, w: 0.09, h: 0.09, y: 0.012 },
-            { z: 0.62, w: 0.085, h: 0.085, y: 0.012 },
-        ]), loft([{ z: -0.5, w: 0, h: 0, y: 0.05 }, { z: -0.44, w: 0.06, h: 0.05, y: 0.06 },
-            { z: -0.3, w: 0.075, h: 0.06, y: 0.065 }, { z: -0.15, w: 0.05, h: 0.04, y: 0.06 },
-            { z: -0.08, w: 0, h: 0, y: 0.057 }], 'canopy'),
-        intake(1), intake(-1)],
-        nose: [0, 0, -0.66], tailEnd: [0, 0.012, 0.62], bottomY: -0.055, gimbalAt: [0, -0.06, -0.42],
-        mastAt: [0, 0.07, 0.1], gearAt: { nose: [0, -0.055, -0.40], mains: [[0.13, -0.03, 0.08]] },
-    };
-    if (vtail) {
-        g.vtail = liftingSurface({ root: [0, 0.03, 0.36], halfSpan: 0.24, rootChord: 0.22, tipChord: 0.08,
-            sweep: 40, t: 0.08, camber: 0, ...dihedral(38) });
-    } else {
-        g.stab = liftingSurface({ root: [0, 0.012, 0.40], halfSpan: 0.22, rootChord: 0.17, tipChord: 0.07,
-            sweep: 35, t: 0.08, camber: 0, ...dihedral(0) });
-        g.fin = finSurface({ root: [0, 0.055, 0.34], halfSpan: 0.19, rootChord: 0.22, tipChord: 0.08, sweep: 45, t: 0.08 });
-    }
-    return g;
 }
 
 // Glider (a single retractable wheel) and motor glider (shorter span, nose and main gear)
@@ -538,11 +491,10 @@ function xwingGeometry() {
 
 /*
  * Airframe dimensions per style (metres, rough scale models):
- * trainer 1.4 m, flying wing 1.2 m, glider 3.0 m, motor glider 2.5 m, jet 1.0 m, X-wing 1.0 m.
+ * trainer 1.4 m, flying wing 1.2 m, glider 3.0 m, motor glider 2.5 m, X-wing 1.0 m.
  * A V-tail (vtail) replaces stabiliser and fin; the flying wing has neither.
  */
-const AIRFRAMES = { wing: flyingWingGeometry, jet: jetGeometry, glider: gliderGeometry, motorglider: gliderGeometry,
-    xwing: xwingGeometry };
+const AIRFRAMES = { wing: flyingWingGeometry, glider: gliderGeometry, motorglider: gliderGeometry, xwing: xwingGeometry };
 const airplaneGeometry = (style, vtail) => (AIRFRAMES[style] || trainerGeometry)(vtail, style);
 
 // Hinged span of the tail surfaces; wing surfaces bring their own
@@ -592,13 +544,12 @@ function spoilerJoint(def, side, span) {
 
 function spoilerPart(def, s) {
     const joints = sidesOf(s).map((side) => spoilerJoint(def, side, s.span || [0.25, 0.55]));
-    return surfacePart(s, { joints, color: COLORS.spoiler, rest: -1, labelAt: add(joints[joints.length - 1].origin, [0, 0.04, 0]) });
+    return surfacePart(s, { joints, color: COLORS.spoiler, rest: -1, labelAt: add(joints.at(-1).origin, [0, 0.04, 0]) });
 }
 
 function noseMotor(g, m, style) {
     const at = add(g.nose, [0, 0, -0.035]);
     const p = motorPart(m.index, at, [0, 0, -1], style === 'trainer' ? 0.13 : 0.14, 0.015);
-    // spinner
     p.meshes.push(loft([{ z: at[2] - 0.03, w: 0, h: 0, y: at[1] }, { z: at[2] - 0.015, w: 0.03, h: 0.03, y: at[1] },
         { z: at[2] + 0.025, w: 0.045, h: 0.045, y: at[1] }], 'metal'));
     return p;
@@ -613,10 +564,6 @@ function pusherPodMotor(g, m) {
     p.meshes.push(box(add(g.mastAt, [0, h / 2, 0]), [0.012, h, 0.04], 'body'));
     return p;
 }
-
-const tailEdf = (g, m) => makePart({ ...motorBase(m.index), labelAt: add(g.tailEnd, [0, 0.07, 0.02]),
-    meshes: [duct(add(g.tailEnd, [0, 0, -0.06]), add(g.tailEnd, [0, 0, 0.005]), 0.04, 0.006, 'metal'),
-        disc(add(g.tailEnd, [0, 0, -0.02]), [0, 0, 1], 0.034, 'dark')] });
 
 /*
  * Wing motor on the side m.side: 'wingPusher' behind the trailing edge, 'wingTractor' in a
@@ -633,7 +580,7 @@ function wingMotor(g, m, style) {
         if (!wing) {
             p.meshes.push(loft([{ z: st.le[2] - 0.04, w: 0, h: 0, y: at[1] - 0.004, x: st.le[0] },
                 { z: st.le[2] - 0.015, w: 0.04, h: 0.045, y: at[1] - 0.004, x: st.le[0] },
-                { z: st.le[2] + 0.05, w: 0.05, h: 0.055, y: at[1], x: lerp(st.le, st.te, 0.3)[0] },
+                { z: st.le[2] + 0.05, w: 0.05, h: 0.055, y: at[1], x: st.le[0] },
                 { z: at[2] - 0.005, w: 0.03, h: 0.03, y: at[1], x: at[0] }], 'body'));
         }
         return p;
@@ -649,7 +596,7 @@ function wingMotor(g, m, style) {
     return p;
 }
 
-const MOTOR_PLACES = { nose: noseMotor, pusher: pusherMotor, pusherPod: pusherPodMotor, tailEdf };
+const MOTOR_PLACES = { nose: noseMotor, pusher: pusherMotor, pusherPod: pusherPodMotor };
 
 // Motor m: { index, place, side?, spin? } of a fixed wing; index 0 is a propeller without a motor rule.
 // With a spin (motor step of the wizard) the arrow reads as seen from the side the thrust points
@@ -675,8 +622,7 @@ function gearPart(gearAt, s) {
         // left leg folds inward = towards +x: rotation about +z; right leg about -z
         joints.push(leg(mirror(m), 0.09, 0.026, [0, 0, 1]), leg(m, 0.09, 0.026, [0, 0, -1]));
     }
-    return surfacePart(s, { joints, color: COLORS.option, rest: 1,
-        labelAt: add(gearAt.nose || gearAt.mainCentre, [0.05, -0.05, 0]) });
+    return surfacePart(s, { joints, rest: 1, labelAt: add(gearAt.nose || gearAt.mainCentre, [0.05, -0.05, 0]) });
 }
 
 // Folding motor mast (+ = extended): pylon rotates aft into the fuselage, motor 1 or an EDF rides on it
@@ -687,7 +633,7 @@ function mastParts(g, s, style) {
     const topAt = add(foot, [0, h, 0]);
     const pylon = box(add(foot, [0, h / 2, 0]), [0.012, h, 0.035], 'part');
     const mast = surfacePart(s, { joints: [{ origin: foot, axis: [1, 0, 0], range: [95, 0], sign: 1, meshes: [pylon] }],
-        color: COLORS.option, rest: -1, labelAt: add(topAt, [0.05, 0.03, 0]) });
+        rest: -1, labelAt: add(topAt, [0.05, 0.03, 0]) });
     if (edf) {
         return [mast, makePart({ ...motorBase(1), attach: s.id, labelAt: add(topAt, [-0.06, 0.05, 0]),
             meshes: [duct(add(topAt, [0, 0.035, -0.06]), add(topAt, [0, 0.035, 0.06]), 0.035, 0.005, 'metal'),
@@ -933,7 +879,6 @@ function buildAirplane({ style, vtail, surfaces, motors, vtol }) {
     if (g.winglet) out.airframe.push(...SIDES.map((side) => g.winglet.panel(side, 0, 1)));
     out.parts.push(...byRole('spoiler').map((s) => spoilerPart(g.wing, s)));
 
-    // tail
     const [rudder] = byRole('rudder');
     if (g.vtail) {
         addHinged(out, g.vtail, byRole('vtail'), 'L', 0.025);
@@ -945,7 +890,6 @@ function buildAirplane({ style, vtail, surfaces, motors, vtol }) {
         addFin(out, g.fin, rudder, 0.1);
     }
 
-    // drive and options
     out.parts.push(...motors.map((m) => airplaneMotorPart(g, m, style)));
     if (vtol?.tailsitter) tailsitterParts(g, vtol.motors, out, vtol.order);
     else if (vtol) tiltrotorParts(g, vtol.motors, vtol.tilts, out, vtol.order);
@@ -958,8 +902,6 @@ function buildAirplane({ style, vtail, surfaces, motors, vtol }) {
     // mount: where an FC would sit, above the wing root at mid chord
     return { ...out, mount: [0, 0, g.wing.root[2] + g.wing.rootChord / 2] };
 }
-
-// ---------------------------------------------------------------- presets
 
 function splitSpan(span, n, i) {
     const w = (span[1] - span[0]) / n;
@@ -991,7 +933,7 @@ function presetAirplaneSurfaces(servoMixer) {
             const name = role === 'elevon' && seg === 1 ? role : role + seg;
             SIDES.forEach((side, k) => surfaces.push({ id: name + side, role, kind: 'flap', side, span: segSpan, servo: list[i + k].servo }));
         }
-        if (list.length % 2 === 1) spare.push(list[list.length - 1]);
+        if (list.length % 2 === 1) spare.push(list.at(-1));
     };
     // tail surfaces: the first two servos are the left and the right half, a single servo drives both
     const tailHalves = (role) => {
@@ -1013,7 +955,7 @@ function presetAirplaneSurfaces(servoMixer) {
     single('rudder', { id: 'rudder', role: 'rudder', kind: 'side' });
     Object.entries({ gimbalTilt: 'tilt', gimbalRoll: 'roll', gimbalPan: 'pan' })
         .forEach(([role, kind]) => single(role, { id: `gimbal${kind}`, role: 'gimbal', kind }));
-    spare.sort((a, b) => a.servo - b.servo).forEach((t) => surfaces.push(freeSurface(t.servo)));
+    spare.toSorted((a, b) => a.servo - b.servo).forEach((t) => surfaces.push(freeSurface(t.servo)));
     return surfaces;
 }
 
@@ -1030,8 +972,6 @@ function describeAirplanePreset({ motorMixer, servoMixer }) {
     return { type: wing ? 'flyingWing' : 'airplane', style, generic, view: [0.8, 1.2, 1.3],
         ...buildAirplane({ style, vtail: has('vtail'), surfaces, motors }) };
 }
-
-// ---------------------------------------------------------------- multirotor
 
 function multirotorBody(R) {
     const s = R / 0.16;
@@ -1078,7 +1018,6 @@ function multirotorMotor(m, { s, propR, generic, rear, boomEnd }) {
     const part = motorPart(m.index, hub, axis, propR, 0.014 * s, { spin: generic ? null : m.spin });
     // yaw weight 0: the mixer does not use this motor for yaw, its direction does not matter to the FC
     part.spinIrrelevant = !generic && !m.spin;
-    // generic: the motors have no numbers
     if (generic) Object.assign(part, { motor: null, label: null });
     if (top) {
         return { part, arm: [cylinder(tilt ? boomEnd : [0, 0, 0], armEnd, 0.0075 * s, 'carbon'),
@@ -1158,12 +1097,12 @@ function describeBicopter({ reversed }) {
         const x = side === 'L' ? -0.2 : 0.2;
         const origin = [x, 0.02, 0];
         const id = `tilt${side}`;
-        parts.push(makePart({ id, role: 'tilt', kind: 'tilt', side, servo, label: servoLabel(servo),
+        const tilt = makePart({ id, role: 'tilt', kind: 'tilt', side, servo, label: servoLabel(servo),
             color: COLORS['aileron' + side], meshes: [box(add(origin, [0, -0.015, 0]), [0.02, 0.02, 0.03], 'dark')],
             joints: [{ origin, axis: [-1, 0, 0], range: [-30, 30], neutral: 0, sign: 1,
                 meshes: [box(add(origin, [0, 0.012, 0]), [0.03, 0.006, 0.03], 'part')] }],
-            labelAt: add(origin, [side === 'L' ? -0.06 : 0.06, 0.0, 0]) }));
-        parts.push(motorPart(motor, add(origin, [0, 0.045, 0]), [0, 1, 0], 0.15, 0.016, { spin: turned(spin, reversed), attach: id }));
+            labelAt: add(origin, [side === 'L' ? -0.06 : 0.06, 0.0, 0]) });
+        parts.push(tilt, motorPart(motor, add(origin, [0, 0.045, 0]), [0, 1, 0], 0.15, 0.016, { spin: turned(spin, reversed), attach: id }));
     });
     return { type: 'bicopter', airframe, parts, view: [0.6, 0.9, 1.2] };
 }
@@ -1174,11 +1113,11 @@ function describeBicopter({ reversed }) {
  * + = right-hand rotation about the outward radial axis (generic, not verified
  * against any firmware convention: these machines have no preset rules).
  */
-function vaneParts(centre, defs, r) {
+function vaneParts(defs, r) {
     return defs.map((v) => {
         const a = rad(v.angle);
         const dir = [Math.sin(a), 0, -Math.cos(a)];
-        const mid = add(centre, mul(dir, r * 0.5));
+        const mid = mul(dir, r * 0.5);
         const p0 = add(mid, mul(dir, -r * 0.4)), p1 = add(mid, mul(dir, r * 0.4));
         const vane = plate({ le: p0, te: add(p0, [0, -0.05, 0]) }, { le: p1, te: add(p1, [0, -0.05, 0]) }, cross(dir, [0, 1, 0]), 0.003);
         return makePart({ id: v.id, role: 'vane', kind: 'vane', side: v.side || null, servo: v.servo, label: servoLabel(v.servo),
@@ -1202,16 +1141,13 @@ function describeSinglecopter(coax) {
     const parts = [];
     if (coax) {
         // Dualcopter: SERVO.DUALCOPTER_LEFT / _RIGHT = 4 / 5 (js/model.js:17-18), two coaxial motors
-        parts.push(motorPart(1, [0, 0.085, 0], [0, 1, 0], r * 0.92, 0.016));
-        parts.push(motorPart(2, [0, 0.035, 0], [0, 1, 0], r * 0.92, 0.016));
-        parts.push(...vaneParts([0, 0, 0], [
-            { id: 'vaneL', servo: 4, angle: 270, side: 'L', color: COLORS.aileronL },
-            { id: 'vaneR', servo: 5, angle: 90, side: 'R', color: COLORS.aileronR },
-        ], r));
+        parts.push(motorPart(1, [0, 0.085, 0], [0, 1, 0], r * 0.92, 0.016), motorPart(2, [0, 0.035, 0], [0, 1, 0], r * 0.92, 0.016),
+            ...vaneParts([{ id: 'vaneL', servo: 4, angle: 270, side: 'L', color: COLORS.aileronL },
+                { id: 'vaneR', servo: 5, angle: 90, side: 'R', color: COLORS.aileronR }], r));
     } else {
         // Singlecopter: SERVO.SINGLECOPTER_1..4 = 3..6 (js/model.js:19-22); vane order front, right, rear, left (assumed)
-        parts.push(motorPart(1, [0, 0.07, 0], [0, 1, 0], r * 0.92, 0.016));
-        parts.push(...vaneParts([0, 0, 0], [3, 4, 5, 6].map((servo, i) => ({ id: `vane${i + 1}`, servo, angle: i * 90 })), r));
+        parts.push(motorPart(1, [0, 0.07, 0], [0, 1, 0], r * 0.92, 0.016),
+            ...vaneParts([3, 4, 5, 6].map((servo, i) => ({ id: `vane${i + 1}`, servo, angle: i * 90 })), r));
     }
     return { type: coax ? 'dualcopter' : 'singlecopter', airframe, parts, view: [0.8, 0.8, 1.2] };
 }
@@ -1227,8 +1163,6 @@ function describeMultirotorPreset(input) {
     return { type: 'multirotor', generic,
         ...describeMultirotor(generic ? GENERIC_QUAD : input.motorMixer, { reversed: input.reversed, generic, hints }) };
 }
-
-// ---------------------------------------------------------------- heli, rover, boat
 
 function describeHeli({ preset }) {
     const airframe = [
@@ -1271,7 +1205,6 @@ function describeRover({ motorMixer, servoMixer }) {
     ];
     const wheel = (hub) => [cylinder(add(hub, [-ww / 2, 0, 0]), add(hub, [ww / 2, 0, 0]), wr, 'tyre'),
         cylinder(add(hub, [-ww / 2 - 0.001, 0, 0]), add(hub, [ww / 2 + 0.001, 0, 0]), wr * 0.55, 'metal')];
-    // rear wheels fixed
     for (const sx of [-1, 1]) airframe.push(...wheel([sx * W, y0, L]));
     const parts = [];
     const joints = [-1, 1].map((sx) => ({ origin: [sx * W, y0, -L], axis: [0, -1, 0], range: [-30, 30], neutral: 0, sign: 1,
@@ -1336,8 +1269,6 @@ function describeBoat({ motorMixer, servoMixer }) {
     return { type: 'boat', airframe, parts, view: [0.8, 0.75, 1.1] };
 }
 
-// ---------------------------------------------------------------- public API
-
 // Platforms other than the multirotor (js/model.js platform ids)
 const PLATFORM_DESCRIBERS = {
     [PLATFORM.AIRPLANE]: describeAirplanePreset,
@@ -1364,8 +1295,8 @@ function describePreset(preset, opts = {}) {
         if (opts.motorMixer?.length) d.parts.filter((p) => p.role === 'motor').forEach((p) => { p.label = null; });
         return d;
     }
-    const input = { preset, reversed: opts.reversed, motorMixer: opts.motorMixer || preset.motorMixer || [],
-        servoMixer: opts.servoMixer || preset.servoMixer || [] };
+    const input = { preset, reversed: opts.reversed, motorMixer: opts.motorMixer || preset.motorMixer,
+        servoMixer: opts.servoMixer || preset.servoMixer };
     const d = { generic: false, ...(PLATFORM_DESCRIBERS[preset.platform] || describeMultirotorPreset)(input) };
     if (preset.platform !== PLATFORM.AIRPLANE) {
         // servos a multirotor / tricopter / rover mixer drives that the model does not show as a surface
@@ -1386,18 +1317,16 @@ function buildMotors({ drive, motorOrder, motorSpin = {} }, style) {
         const order = motorOrder || ['L', 'R'];
         return ['L', 'R'].map((side) => ({ index: order.indexOf(side) + 1, side, place, spin: motorSpin[side] }));
     }
-    if (drive === 'none' && style === 'jet') return [{ index: 1, place: 'tailEdf' }];
     return [];
 }
 
 /*
  * Servo wizard build -> description. One movable part per generator surface,
- * same id. Labels default to the provisional servo numbers (firstServo + order,
- * as provisionalMixer() hands them out). opts: { style: 'glider'|'motorglider'|
- * 'trainer'|'jet', firstServo, labels: { [surfaceId]: text } }.
+ * same id. Labels default to the provisional servo numbers (1 + order, as
+ * provisionalMixer() hands them out). opts: { labels: { [surfaceId]: text } }.
  * A flying wing (tail 'none' or 'wingRudder') is always the 'wing' style; its rudder
- * sits in a fin on the rear centre body. Without opts.style a build with a motor on
- * the airframe is a motor glider, any other a glider.
+ * sits in a fin on the rear centre body. Another build with a motor on the airframe is
+ * a motor glider, any other a glider.
  * Motors as the build's motor rules (motorRulesFor): one motor (nose, pusher, mast, EDF)
  * is motor 1; two wing motors (twin pushing, twinTractor pulling) are motor 1 left, motor 2 right (motor 1 has the
  * positive yaw weight, as airplaneMotors() places it).
@@ -1413,21 +1342,18 @@ function describeBuild(build, opts = {}) {
     const b = gen.build;
     const wing = isFlyingWing(b.tail);
     const powered = ['nose', 'pusher', 'twin', 'twinTractor'].includes(b.drive);
-    let style = opts.style || (powered ? 'motorglider' : 'glider');
+    let style = powered ? 'motorglider' : 'glider';
     if (b.vtol) style = 'trainer';
     if (wing) style = 'wing';
     if (b.vtol?.layout === 'xwing') style = 'xwing';
-    const first = opts.firstServo ?? 1;
-    const labels = opts.labels || {};
     const surfaces = gen.surfaces.map((s, i) => ({
         id: s.id, role: s.role, kind: s.kind, side: s.side, span: s.avatar?.span, panel: s.avatar?.panel, motor: s.motor,
-        servo: first + i, label: labels[s.id] === undefined ? servoLabel(first + i) : labels[s.id],
-        both: !!s.both, mirror: s.both ? 'L' : null,
+        servo: i + 1, label: opts.labels?.[s.id], both: !!s.both, mirror: s.both ? 'L' : null,
     }));
     const vtol = gen.vtol && { tailsitter: isTailsitter(b), motors: gen.vtol.motors, order: gen.vtol.order,
         tilts: surfaces.filter((s) => s.role === 'motorTilt') };
     const d = { type: wing ? 'flyingWing' : 'airplane', style, generic: false,
-        view: style === 'jet' || wing ? [0.8, 1.2, 1.3] : [0.7, 1.5, 1.2],
+        view: wing ? [0.8, 1.2, 1.3] : [0.7, 1.5, 1.2],
         ...buildAirplane({ style, vtail: b.tail === 'vtail', surfaces, motors: buildMotors(b, style), vtol }) };
     if (vtol?.tailsitter) Object.assign(d, { pose: { ...STAND }, view: STAND_VIEW });
     return d;

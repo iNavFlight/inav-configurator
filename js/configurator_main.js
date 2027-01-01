@@ -784,11 +784,9 @@ $(function() {
         });
 
         // A tab that holds RAM state on the FC (servo wizard: MANUAL slot, held servos) keeps the
-        // profile selects disabled: every profile change writes the EEPROM (fc_msp.c:2236-2238,
-        // :3843-3848, :3877-3882) and would save that state.
+        // profile selects disabled: the FC writes the EEPROM on every profile change and would save that state.
         const $profileSelects = $('#mixerprofilechange, #profilechange, #batteryprofilechange');
-        const tabHoldsFc = () => !!(GUI.active_tab && typeof GUI.active_tab.holdsConnection === 'function'
-            && GUI.active_tab.holdsConnection());
+        const tabHoldsFc = () => !!GUI.active_tab?.holdsConnection?.();
         let profilesLocked = false;
         setInterval(() => {
             const lock = tabHoldsFc();

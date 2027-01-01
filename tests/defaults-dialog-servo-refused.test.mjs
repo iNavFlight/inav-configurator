@@ -38,7 +38,7 @@ const craftName = await import(pathToFileURL(join(repoRoot, 'js/craftName.js')).
 
 // ---- recording stubs -------------------------------------------------------------------
 const events = [];           // ordered log of everything observable
-const state = { refuse: false, profile: '1', battery: '2', clickHandler: null, appliedDefaults: 0, craftName: 'PLANE' };
+const state = { refuse: false, profile: '1', battery: '2', clickHandler: null, appliedDefaults: 0, craftName: 'PLANE', nameAnswer: () => ({ error: false }) };
 const presetData = [{
     id: 1,
     title: 'Test plane',
@@ -84,9 +84,9 @@ const stubs = {
         SERVO_RULES: { cleanup() {}, inflate() {} },
         MOTOR_RULES: { cleanup() {}, inflate() {} },
     },
-    './msp': { send_message: send, promise: async (code, data) => { events.push(`msp:${code}:${JSON.stringify(data)}`); return { error: false }; } },
+    './msp': { send_message: send, promise: async (code, data) => { events.push(`msp:${code}:${JSON.stringify(data)}`); return state.nameAnswer(); } },
     './craftName': craftName,
-    './dialog': {},
+    './dialog': { alert: (text) => events.push(`alert:${text}`) },
     './../js/msp/MSPCodes': MSPCodes,
     './msp/MSPHelper': {
         getSetting: async () => ({ value: state.appliedDefaults }),
@@ -215,6 +215,26 @@ test('craft name: written before the preset; left empty or unchanged, the FC kee
         }
     } finally {
         state.craftName = 'PLANE';
+    }
+});
+
+test('craft name not taken by the FC: said, no preset, the next click tries again; a second click meanwhile does nothing', async () => {
+    const { CONFIG } = stubs['./fc'];
+    const { nameAnswer } = state;
+    try {
+        for (const answer of [() => ({ error: true }), () => false, () => { throw new Error('refused'); }]) {
+            CONFIG.name = 'OLD';
+            state.nameAnswer = answer;
+            await applyPreset({ refuse: false });
+            assert.deepEqual(events.slice(-2), [`msp:${MSPCodes.MSP_SET_NAME}:[80,76,65,78,69]`, 'alert:defaultsDialogCraftNameFailed']);
+            assert.equal(CONFIG.name, 'OLD');
+        }
+        state.nameAnswer = nameAnswer;
+        for (let i = 0; i < 2; i++) state.clickHandler({ currentTarget: {}, preventDefault() {} });
+        await new Promise(setImmediate);
+        assert.equal(events.filter((e) => e === 'sendServoMixer').length, 1);
+    } finally {
+        state.nameAnswer = nameAnswer;
     }
 });
 

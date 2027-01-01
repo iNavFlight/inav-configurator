@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * mspHelper.sendLogicConditions() writes the conditions by their position in FC.LOGIC_CONDITIONS.
- * saveToFC() handed over only the slots of the script and those to be cleared, without the gaps
- * between them, so a condition behind a gap was not cleared and stayed active on the FC.
+ * mspHelper.sendLogicConditions() writes the conditions by their position in FC.LOGIC_CONDITIONS,
+ * so saveToFC() has to hand over the gaps between the script's slots and those to be cleared, too:
+ * else a condition behind a gap stays active on the FC.
  *
  * The real tabs/javascript_programming.js is loaded with its static imports replaced by stubs, as in
  * tests/javascript-programming-confirm-dialog.test.mjs.
@@ -17,7 +17,8 @@ const { rewriteAndWrite } = makeHarness(import.meta.url, 'javascript-programming
 const STATIC_IMPORT = /^import\s+(?:\*\s+as\s+(\w+)|(\{[^}]*\})|(\w+))\s+from\s+'([^']+)';?[ \t]*$/gm;
 
 let stored = [];
-const FC = { LOGIC_CONDITIONS: { get: () => stored, flush: () => { stored = []; }, put: (c) => { stored.push(c); } }, MODE_RANGES: [], CONFIG: {} };
+const FC = { LOGIC_CONDITIONS: { get: () => stored, flush: () => { stored = []; }, put: (c) => { stored.push(c); } }, MODE_RANGES: [], CONFIG: { boardIdentifier: 'FC', uid: [1, 2, 3] } };
+let builds = {}; // of the servo wizard in the store
 class Chainer {
     setChain() {}
     setExitPoint() {}
@@ -31,7 +32,7 @@ globalThis.__jsProgrammingSlotStubs = {
     './../js/gui.js': { log() {} },
     './../js/fc.js': FC,
     './../js/settingsCache.js': { get: () => null, set() {} },
-    './../js/store.js': { get: (_key, fallback) => fallback, set() {} },
+    './../js/store.js': { get: (key, fallback) => (key === owners.STORE_BUILDS ? builds : fallback), set() {} },
     './../js/msp/MSPchainer.js': Chainer,
     './../js/msp/MSPHelper.js': mspHelper,
     './../js/servoWizardLcOwners.js': owners,
@@ -73,6 +74,20 @@ test('a second, shorter script without a new load clears what the first one wrot
     tab.transpiler = { transpile: () => ({ success: true, logicConditionCount: 1, commands: ['logic 0 1 -1 1 0 100 0 0 0'] }) };
     await tab.saveToFC();
     assert.deepEqual(stored.map((c) => c.getEnabled()), [1, 0, 0, 0, 0, 0]);
+});
+
+test('the servo wizard\'s slots stay as they are, the script goes around them', async () => {
+    prepare();
+    const before = stored;
+    const wizards = { enabled: 1, activatorId: -1, operation: 1, operandAType: 0, operandBType: 0, operandBValue: 0 };
+    before[2] = condition(1, 2);
+    builds = { 'FC-1-2-3': { result: { lc: [{ index: 0, ...wizards, operandAValue: 0 }, { index: 2, ...wizards, operandAValue: 2 }] } } };
+    // the second condition has the first as activator and as operand (type 4)
+    tab.transpiler = { transpile: () => ({ success: true, logicConditionCount: 2, commands: ['logic 0 1 -1 1 0 100 0 0 0', 'logic 1 1 0 1 4 0 0 0 0'] }) };
+    await tab.saveToFC();
+    builds = {};
+    assert.deepEqual([stored[0], stored[2]], [before[0], before[2]]);
+    assert.deepEqual(stored.map((c) => [c.getEnabled(), c.getActivatorId(), c.getOperandAValue()]), [[1, -1, 0], [1, -1, 100], [1, -1, 2], [1, 1, 1], [0, -1, 4], [0, -1, 0]]);
 });
 
 test('nothing is touched when the conditions were not read completely', async () => {

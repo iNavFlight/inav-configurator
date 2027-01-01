@@ -30,11 +30,11 @@ const AIRFRAMES = {
     37: ['noRudder', 'twin', false],
 };
 
-// The glider of the W4 SITL run: 2+2 ailerons, flaps, butterfly, V-tail, motor mast,
+// 2+2 ailerons, flaps, butterfly, V-tail, motor mast,
 // plus equipment the preset says nothing about
 const GLIDER = normalizeBuild({
     ailerons: 2, flaps: 1, butterfly: true, spoilers: 'center', tail: 'vtail', drive: 'mast',
-    gear: true, gimbal: { axes: 2, source: 'rc' }, free: [{ name: 'Licht' }], channels: { gear: 9 },
+    gear: true, gimbal: { axes: 2, source: 'rc' }, free: [{ name: 'Light' }], channels: { gear: 9 },
 });
 
 describe('startBuild: preset sets the airframe', () => {
@@ -70,7 +70,7 @@ describe('startBuild: saved build against the picked preset', () => {
         assert.equal(b.drive, 'pusher', 'no motor mast on a flying wing: it pushes');
         assert.equal(b.gear, true);
         assert.deepEqual(b.gimbal, { axes: 2, source: 'rc' });
-        assert.deepEqual(b.free.map((f) => f.name), ['Licht']);
+        assert.deepEqual(b.free.map((f) => f.name), ['Light']);
         assert.equal(b.channels.gear, 9);
         assert.equal(presetFor(b), 35);
     });

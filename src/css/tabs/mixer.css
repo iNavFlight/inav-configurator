@@ -414,8 +414,6 @@
     opacity: 0.55;
 }
 
-/* status lines: the configurator's .note (src/css/main.css), set in the markup */
-
 .servo-wizard-hint {
     font-weight: bold;
 }
@@ -489,8 +487,7 @@
 }
 
 .servo-wizard-box.config-section select {
-    width: 270px;
-    max-width: calc(100% - 10px);
+    width: calc(100% - 10px);
     margin-right: 0;
 }
 
@@ -502,7 +499,7 @@
 }
 
 .servo-wizard-box.config-section .servo-wizard-text input {
-    width: 264px;
+    width: 22em;
     max-width: calc(100% - 10px);
 }
 

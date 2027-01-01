@@ -18,19 +18,6 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
 import { createVehicleModel, addDefaultLights, stepTowards } from './vehicle3dScene.js';
 
-// As js/webgl_utils.js: hardware WebGL, else software, else none
-function webglAvailable() {
-    if (typeof window === 'undefined' || !window.WebGLRenderingContext) return false;
-    const probe = document.createElement('canvas');
-    try {
-        if (probe.getContext('webgl') || probe.getContext('experimental-webgl')) return true;
-        return !!(probe.getContext('webgl', { failIfMajorPerformanceCaveat: false })
-            || probe.getContext('experimental-webgl', { failIfMajorPerformanceCaveat: false }));
-    } catch (e) {
-        return false;
-    }
-}
-
 // A click, not the end of an orbit drag
 const CLICK_TOLERANCE_PX = 4;
 // One pulse of the mark (surfaces move with stepTowards, js/vehicle3dScene.js)
@@ -38,8 +25,7 @@ const PULSE_PERIOD_MS = 1100;
 // state.oscillate: these surfaces swing to both sides around neutral (finding a surface), one period
 const OSCILLATE_PERIOD_MS = 1200;
 
-function createVehicleViewer(container, opts = {}) {
-    if (!webglAvailable()) return null;
+function createVehicleViewer(container, opts) {
     const canvas = document.createElement('canvas');
     canvas.className = opts.className;
     let renderer;
@@ -70,8 +56,7 @@ function createVehicleViewer(container, opts = {}) {
     const start = performance.now();
 
     function draw() {
-        // labels at a fixed pixel size, moved apart, with leader lines (vehicle3dScene.js)
-        if (model) model.updateLabels(camera, canvas.clientWidth, canvas.clientHeight);
+        model?.updateLabels(camera, canvas.clientWidth, canvas.clientHeight);
         renderer.render(scene, camera);
     }
 
@@ -93,18 +78,16 @@ function createVehicleViewer(container, opts = {}) {
     }
     // Surfaces that swing to both sides (state.oscillate)
     function oscillatingIds() {
-        if (!model) return [];
         return (state.oscillate || []).filter((id) => state.deflections?.[id]);
     }
     function movingIds() {
-        if (!model) return [];
         const osc = oscillatingIds();
         return model.partIds().filter((id) => !osc.includes(id) && model.parts.get(id).part.movable
             && Math.abs(model.getDeflection(id) - targetOf(id)) > 1e-4);
     }
     // Moving surfaces and the pulsing mark need a frame loop; everything else renders on demand
     function needsLoop() {
-        return movingIds().length > 0 || oscillatingIds().length > 0 || (state.marked || []).length > 0;
+        return !!model && (movingIds().length > 0 || oscillatingIds().length > 0 || state.marked?.length > 0);
     }
     function tick() {
         loop = null;
@@ -151,40 +134,35 @@ function createVehicleViewer(container, opts = {}) {
         if (!framed) frame();
         render();
     }
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
-    if (observer) observer.observe(container);
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
 
     // The pickable part under the mouse, or null
     function partAt(e) {
-        if (!model) return null;
-        const id = model.pickAt(e.clientX, e.clientY, camera, canvas, opts.pickable);
-        return id && (!opts.pickable || opts.pickable(id)) ? id : null;
+        const id = model?.pickAt(e.clientX, e.clientY, camera, canvas, opts.pickable);
+        return id && opts.pickable(id) ? id : null;
     }
 
     let down = null;
-    const onDown = (e) => { down = { x: e.clientX, y: e.clientY }; };
-    const onUp = (e) => {
+    canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+    canvas.addEventListener('pointerup', (e) => {
         if (!down || !pickMode) return;
         const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
         down = null;
         if (moved > CLICK_TOLERANCE_PX) return;
         const id = partAt(e);
-        if (id && opts.onPick) opts.onPick(id);
-    };
+        if (id) opts.onPick(id);
+    });
     let hoverPending = false;
-    const onMove = (e) => {
+    canvas.addEventListener('pointermove', (e) => {
         if (!pickMode || hoverPending) return;
         hoverPending = true;
         requestAnimationFrame(() => {
             hoverPending = false;
             if (!disposed) canvas.style.cursor = partAt(e) ? 'pointer' : '';
         });
-    };
-    const onDouble = () => frame();
-    canvas.addEventListener('pointerdown', onDown);
-    canvas.addEventListener('pointerup', onUp);
-    canvas.addEventListener('pointermove', onMove);
-    canvas.addEventListener('dblclick', onDouble);
+    });
+    canvas.addEventListener('dblclick', frame);
 
     // Labels compared with the model itself (a description may fill in its own)
     function applyLabels(labels) {
@@ -213,16 +191,15 @@ function createVehicleViewer(container, opts = {}) {
     return {
         /** New model when the key differs from the current one (same key: kept, with its camera). */
         setDescription(description, key) {
-            if (disposed || (model && key === modelKey)) return false;
-            if (model) model.dispose();
-            model = createVehicleModel(description, opts.modelOptions || {});
+            if (disposed || (model && key === modelKey)) return;
+            model?.dispose();
+            model = createVehicleModel(description, opts.modelOptions);
             scene.add(model.object);
             modelKey = key;
             framed = false;
             applyState();
             frame();
             updateLoop();
-            return true;
         },
         /*
          * state: { labels: { id: text|null }, marked: [ids] (pulsing), markColor,
@@ -241,8 +218,8 @@ function createVehicleViewer(container, opts = {}) {
         },
         // Camera direction: 'default' (the model's own view) or 'top' / 'side' / 'front' / 'rear'
         setView(name) {
-            view = name || 'default';
-            if (model) model.setLabelsVisible(view !== 'rear', true);
+            view = name;
+            model?.setLabelsVisible(view !== 'rear', true);
             frame();
         },
         /** Direction [x, y, z] the 'default' view uses (null: the model's own); reframes if shown. */
@@ -256,13 +233,9 @@ function createVehicleViewer(container, opts = {}) {
             disposed = true;
             if (loop) cancelAnimationFrame(loop);
             loop = null;
-            if (observer) observer.disconnect();
-            canvas.removeEventListener('pointerdown', onDown);
-            canvas.removeEventListener('pointerup', onUp);
-            canvas.removeEventListener('pointermove', onMove);
-            canvas.removeEventListener('dblclick', onDouble);
+            observer.disconnect();
             controls.dispose();
-            if (model) model.dispose();
+            model?.dispose();
             model = null;
             renderer.dispose();
             renderer.forceContextLoss();

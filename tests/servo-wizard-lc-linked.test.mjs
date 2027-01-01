@@ -8,7 +8,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyLcs, read, slice } from './helpers/cut.mjs';
+import { emptyLcs } from './helpers/cut.mjs';
 import { planLogicConditions, EMPTY_LOGIC_CONDITION, LC } from '../js/servoWizardGenerator.js';
 
 const E = EMPTY_LOGIC_CONDITION;
@@ -45,14 +45,6 @@ describe('slots something refers to', () => {
         assert.deepEqual(p.conditions, []);
     });
 
-    test('the wizard\'s own previous conditions do not block their slots for the next run', () => {
-        const first = planLogicConditions(EDF, emptyLcs(), null);
-        const fc = emptyLcs();
-        first.conditions.forEach(({ index, role, ...c }) => { fc[index] = c; });
-        const again = planLogicConditions(EDF, fc, { lc: first.all, roles: first.roles });
-        assert.deepEqual(slots(again), [0, 1, 2, 3]);
-    });
-
     // the same build run again: what refers to the wizard's own slots finds its condition there again
     const again = (build, refer) => {
         const first = planLogicConditions(build, emptyLcs(), null);
@@ -62,7 +54,7 @@ describe('slots something refers to', () => {
         return { first, next: planLogicConditions(build, lc, { lc: first.all, roles: first.roles }, otherRules) };
     };
 
-    test('A: a user condition gated on the motor lock\'s delay keeps working on a repeat run', () => {
+    test('a user condition gated on the motor lock\'s delay keeps working on a repeat run', () => {
         const { first, next } = again(EDF, (p, fc) => {
             fc[20] = { ...E, enabled: 1, activatorId: 1, operation: 1, operandAType: LC.OPERAND_RC_CHANNEL, operandAValue: 5, operandBValue: 1500 };
             return { lc: fc };
@@ -73,16 +65,12 @@ describe('slots something refers to', () => {
         assert.deepEqual(next.all.map((c) => c.index), [0, 1, 2, 3]);
     });
 
-    test('B: the other profile\'s rules on the wizard\'s camber conditions keep them on a repeat run', () => {
+    test('the other profile\'s rules on the wizard\'s camber conditions keep them on a repeat run', () => {
         const GLIDER = { ailerons: 1, flaps: 1, camberFlaps: true, butterfly: true, fullSpanAilerons: true, tail: 'conventional', drive: 'nose' };
         const { first, next } = again(GLIDER, (p) => ({ otherRules: Object.values(p.ruleConditions).map((condition, i) => ({ target: i, input: 0, rate: 100, speed: 0, condition })) }));
         assert.ok(Object.keys(first.ruleConditions).length >= 3, JSON.stringify(first.ruleConditions));
         assert.deepEqual(next.clears, []);
         assert.deepEqual(next.ruleConditions, first.ruleConditions);
         assert.deepEqual(next.all.map((c) => c.index).sort((a, b) => a - b), first.all.map((c) => c.index).sort((a, b) => a - b));
-    });
-
-    test('the tab gives the planner the other profile\'s servo rules', () => {
-        assert.match(slice(read('tabs/servoWizard.js'), 'function planLogic('), /planLogicConditions\([^;]*W\.otherRules, spoilerServos\)/s);
     });
 });

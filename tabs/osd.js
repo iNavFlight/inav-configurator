@@ -3834,9 +3834,8 @@ osdTab.initialize = function (callback) {
         MSP.send_message(MSPCodes.MSP_EEPROM_WRITE, false, false, function () {
             GUI.log(i18n.getMessage('eepromSaved'));
         });
-        // the craft name in the header follows the saved name
         if ($('#craft_name').length) {
-            FC.CONFIG.name = String($('#craft_name').val() || '');
+            FC.CONFIG.name = $('#craft_name').val();
             periodicStatusUpdater.updateCraftName();
         }
     }

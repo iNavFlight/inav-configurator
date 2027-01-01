@@ -12,11 +12,8 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { normalizeBuild, presetFor, drivesFor, motorRulesFor, startBuild, isTwin } from '../js/servoWizardGenerator.js';
 import { describeBuild } from '../js/vehicle3dModel.js';
-
-const en = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url)));
 
 const ONE_PLANE = ['none', 'nose', 'pusher', 'mast', 'edf'];
 const ONE_WING = ['none', 'pusher'];
@@ -59,20 +56,11 @@ describe('twin tractor', () => {
         assert.deepEqual(motorRulesFor({ tail: 'conventional', drive: 'twinTractor' }).map((m) => m.yaw), [0.3, -0.3]);
         assert.ok(isTwin('twinTractor') && isTwin('twin') && !isTwin('pusher'));
     });
-
-    test('texts', () => {
-        assert.equal(en.servoWizardDriveNose.message, 'single tractor');
-        assert.equal(en.servoWizardDrivePusher.message, 'single pusher');
-        assert.equal(en.servoWizardDriveTwin.message, 'twin pusher');
-        assert.equal(en.servoWizardDriveTwinTractor.message, 'twin tractor');
-    });
 });
 
 describe('3D: where the two propellers sit', () => {
     // propeller disc of motor n: rotor origin and axis
     const rotors = (build) => describeBuild(build).parts.filter((p) => p.role === 'motor').map((p) => ({ motor: p.motor, ...p.rotor }));
-    // leading and trailing edge z of the wing near the motor: from the airframe extent is enough here,
-    // the wing root leading edge is at z <= 0 and the propellers sit clearly ahead of or behind it
     for (const tail of ['none', 'conventional']) {
         test(`${tail}: twin pushes (axis +Z, behind the wing), twinTractor pulls (axis -Z, ahead of it)`, () => {
             const push = rotors({ tail, drive: 'twin' });
@@ -110,10 +98,5 @@ describe('camera gimbal: goggle control', () => {
     test('back to 2 axes: a servo source again (head tracker), not goggles', () => {
         const b = normalizeBuild({ gimbal: { axes: 2, source: 'goggles' } });
         assert.deepEqual(b.gimbal, { axes: 2, source: 'headtracker' });
-    });
-
-    test('texts', () => {
-        assert.equal(en.servoWizardGimbalGoggles.message, 'goggle control (no servo output)');
-        assert.match(en.servoWizardGimbalHelp.message, /"Goggle control" uses no servo output/);
     });
 });

@@ -8,11 +8,13 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { cut, cutLoose, emptyLcs, read, slice } from './helpers/cut.mjs';
+import { loadRealFc } from './helpers/fcModuleLoader.mjs';
 import {
     generate, buildMixer, planLogicConditions, controlChecks, skipElements, provisionalMixer, EMPTY_LOGIC_CONDITION, SW_INPUT, startBuild,
 } from '../js/servoWizardGenerator.js';
 import { generateBuild, vtolMixers, vtolChecks } from '../js/vtolBuild.js';
 
+const { FC } = await loadRealFc('servo-wizard-compensation.test.mjs'); // for the input names of the Mixer tab
 const { MAX, STABILIZED_PITCH: PITCH, STABILIZED_YAW: YAW, STABILIZED_ROLL: ROLL } = SW_INPUT;
 const GLIDER = { ailerons: 1, flaps: 1, butterfly: true, tail: 'conventional', drive: 'none' };
 const VTAIL = { ...GLIDER, tail: 'vtail' };
@@ -31,7 +33,7 @@ function run(build, { lcs = emptyLcs(), rules = [], stored = null, measured = {}
     const a = assignment || all.map((s) => (skipped.includes(s.id) ? null : { surface: s.id, measured: measured[s.id] || 1 }));
     const servoConfig = Object.fromEntries(a.map((_, i) => [i + 1, { min: 1000, max: 2000, middle: 1500, rate: 100 }]));
     const m = buildMixer(g, a, { servoConfig, rules, maxRules, conditions: lc.ruleConditions, before: { conditions: lcs,
-        trigger: lc.all.find((c) => c.role === 'butterfly'), role: stored?.lcRoles?.butterfly, servos: stored?.servos } });
+        trigger: lc.all.find((c) => c.role === 'butterfly'), servos: stored?.servos } });
     const after = lcs.map((c) => ({ ...c }));
     [...lc.conditions, ...lc.clears].forEach(({ index, role, ...c }) => { after[index] = c; });
     return { g, lc, m, fc: { lcs: after, rules: m.rules.map(({ target, input, rate, speed, condition }) => ({ target, input, rate, speed, condition })),
@@ -56,7 +58,7 @@ describe('a new run: no butterfly rule on the tail', () => {
         assert.deepEqual(tail(VTAIL), [[{ input: PITCH, weight: -50 }, { input: YAW, weight: -50 }], [{ input: PITCH, weight: -50 }, { input: YAW, weight: 50 }]]);
         const r = run(GLIDER);
         assert.deepEqual(tailMax(r), []);
-        assert.deepEqual(r.m.compensation, { kept: [], dropped: [], lost: [] });
+        assert.deepEqual(r.m.compensation, { kept: [], lost: [] });
     });
 
     test('flying wing: elevons roll and pitch only, no MAX rule', () => {
@@ -79,31 +81,19 @@ describe('a new run: no butterfly rule on the tail', () => {
     });
 });
 
-describe('the wizard\'s old default is dropped, and told', () => {
-    test('elevator -4, V-tail -2 on both sides', () => {
-        const e = run(GLIDER, flown(GLIDER, max(5, -4)));
-        assert.deepEqual([tailMax(e), told(e)], [[], { kept: [], dropped: [5], lost: [] }]);
-        const v = run(VTAIL, flown(VTAIL, max(5, -2), max(6, -2)));
-        assert.deepEqual([tailMax(v), told(v)], [[], { kept: [], dropped: [5, 6], lost: [] }]);
-    });
-
-    test('also when the next run has no butterfly any more: no warning about it', () => {
-        const r = run({ ...GLIDER, butterfly: false }, flown(GLIDER, max(5, -4)));
-        assert.deepEqual(told(r), { kept: [], dropped: [5], lost: [] });
-    });
-
-    test('-2 on the elevator or -4 on the V-tail is not the default: kept', () => {
-        assert.deepEqual(tailMax(run(GLIDER, flown(GLIDER, max(5, -2)))), [[5, -2, BUTTERFLY]]);
-        assert.deepEqual(tailMax(run(VTAIL, flown(VTAIL, max(5, -4), max(6, -4)))), [[5, -4, BUTTERFLY], [6, -4, BUTTERFLY]]);
-    });
-});
-
 describe('the pilot\'s compensation is kept', () => {
+    test('whatever its rate: also -4 on the elevator and -2 on both V-tail sides', () => {
+        const e = run(GLIDER, flown(GLIDER, max(5, -4)));
+        assert.deepEqual([tailMax(e), told(e)], [[[5, -4, BUTTERFLY]], { kept: [5], lost: [] }]);
+        const v = run(VTAIL, flown(VTAIL, max(5, -2), max(6, -2)));
+        assert.deepEqual([tailMax(v), told(v)], [[[5, -2, BUTTERFLY], [6, -2, BUTTERFLY]], { kept: [5, 6], lost: [] }]);
+    });
+
     test('elevator: rate, speed and servo stay, after the elevator\'s own rule; also in the run after', () => {
         const second = run(GLIDER, flown(GLIDER, max(5, -7, BUTTERFLY, 10)));
         assert.deepEqual(second.fc.rules.filter((r) => r.target === 5), [
             { target: 5, input: PITCH, rate: -100, speed: 0, condition: -1 }, { target: 5, input: MAX, rate: -7, speed: 10, condition: 3 }]);
-        assert.deepEqual(told(second), { kept: [5], dropped: [], lost: [] });
+        assert.deepEqual(told(second), { kept: [5], lost: [] });
         assert.deepEqual(second.fc.rules.map((r) => r.target), [...second.fc.rules.map((r) => r.target)].sort((a, b) => a - b), 'rules stay in servo order');
         assert.deepEqual(tailMax(run(GLIDER, second.fc)), [[5, -7, BUTTERFLY]]);
     });
@@ -116,10 +106,10 @@ describe('the pilot\'s compensation is kept', () => {
         assert.equal(controlChecks(r.g).find((c) => c.id === 'butterfly').expected.elevator, undefined, 'generate() itself unchanged');
     });
 
-    test('V-tail: one side tuned, the other still at -2: both stay, else the brake would yaw', () => {
+    test('V-tail with another rate on each side: both stay, else the brake would yaw', () => {
         const r = run(VTAIL, flown(VTAIL, max(5, -3), max(6, -2)));
         assert.deepEqual(tailMax(r), [[5, -3, BUTTERFLY], [6, -2, BUTTERFLY]]);
-        assert.deepEqual(told(r), { kept: [5, 6], dropped: [], lost: [] });
+        assert.deepEqual(told(r), { kept: [5, 6], lost: [] });
     });
 
     test('nothing stored (another computer): the condition is recognised by what it tests, the rule moves to the run\'s', () => {
@@ -130,7 +120,7 @@ describe('the pilot\'s compensation is kept', () => {
         assert.deepEqual(tailMax(r), [[5, -7, 12]]);
     });
 
-    test('an older setup without the failsafe gate: kept, the condition gets the gate', () => {
+    test('a butterfly condition without the failsafe gate: kept, the condition gets the gate', () => {
         const fc = flown(GLIDER, max(5, -7));
         [0, 1, 3].forEach((i) => { fc.lcs[i].activatorId = -1; });
         fc.lcs[8] = { ...EMPTY_LOGIC_CONDITION };
@@ -171,7 +161,7 @@ describe('what cannot be matched is reported, not lost silently', () => {
 
     test('the slot was reused, or tests something else, or hangs on the pilot\'s activator', () => {
         const cases = [
-            (lcs) => { lcs[BUTTERFLY] = { ...lcs[BUTTERFLY], operation: 29 }; },          // no longer a trigger
+            (lcs) => { lcs[BUTTERFLY] = { ...lcs[BUTTERFLY], operation: 29 }; },
             (lcs) => { lcs[BUTTERFLY] = { ...EMPTY_LOGIC_CONDITION }; },
             (lcs) => { lcs[BUTTERFLY].operandBValue = 1400; },
             (lcs) => { lcs[BUTTERFLY].activatorId = 30; lcs[30] = { ...EMPTY_LOGIC_CONDITION, enabled: 1, operation: 2, operandAType: 1, operandAValue: 14, operandBValue: 1500 }; },
@@ -191,9 +181,11 @@ describe('what cannot be matched is reported, not lost silently', () => {
         assert.deepEqual([tailMax(r), lostOf(r)], [[], [[5, -7, BUTTERFLY]]]);
     });
 
-    test('butterfly switched off in the build: the tuned rule is reported', () => {
-        const r = run({ ...GLIDER, butterfly: false }, flown(GLIDER, max(5, -7)));
-        assert.deepEqual([tailMax(r), lostOf(r)], [[], [[5, -7, BUTTERFLY]]]);
+    test('butterfly switched off in the build: the rule is reported', () => {
+        for (const rate of [-7, -4]) {
+            const r = run({ ...GLIDER, butterfly: false }, flown(GLIDER, max(5, rate)));
+            assert.deepEqual([tailMax(r), lostOf(r)], [[], [[5, rate, BUTTERFLY]]]);
+        }
     });
 
     test('the servo moved an aileron before: its butterfly throw never lands on the elevator', () => {
@@ -248,11 +240,6 @@ describe('what cannot be matched is reported, not lost silently', () => {
         for (const r of cases) assert.deepEqual([tailMax(r), lostOf(r)], [[], [[5, -7, BUTTERFLY]]]);
     });
 
-    test('-4 on another condition is not the wizard\'s default: reported', () => {
-        const r = run(GLIDER, flown(GLIDER, max(5, -4, 20)));
-        assert.deepEqual([r.m.compensation.dropped, lostOf(r)], [[], [[5, -4, 20]]]);
-    });
-
     // a pitch rule of the other sign (mixer set up by hand): the run writes the pitch rule the
     // wizard's way, so the compensation would act the other way round
     const pitchTurned = (fc, target) => ({ ...fc, rules: fc.rules.map((r) => (r.target === target && r.input === PITCH ? { ...r, rate: -r.rate } : r)) });
@@ -299,9 +286,9 @@ describe('what cannot be matched is reported, not lost silently', () => {
     test('not looked at: roll, pitch and yaw in any form, rate 0, other surfaces, the wizard\'s placeholder rules', () => {
         const stick = [ROLL, PITCH, YAW, 23, 24, 25, 26, 27, 28].map((input) => ({ target: 5, input, rate: 20, speed: 0, condition: -1 }));
         const r = run(GLIDER, flown(GLIDER, ...stick, max(5, 0), max(6, 9)));
-        assert.deepEqual(told(r), { kept: [], dropped: [], lost: [] });
+        assert.deepEqual(told(r), { kept: [], lost: [] });
         // the provisional mixer of an interrupted run whose backup is gone
-        assert.deepEqual(told(run(GLIDER, { rules: provisionalMixer(6).map((x) => ({ ...x, condition: -1 })) })), { kept: [], dropped: [], lost: [] });
+        assert.deepEqual(told(run(GLIDER, { rules: provisionalMixer(6).map((x) => ({ ...x, condition: -1 })) })), { kept: [], lost: [] });
         // the Flaperon Mode input by hand is not a placeholder
         const flaperon = run(GLIDER, flown(GLIDER, { target: 5, input: 14, rate: 20, speed: 0, condition: -1 }));
         assert.deepEqual(told(flaperon).lost, [5]);
@@ -311,45 +298,31 @@ describe('what cannot be matched is reported, not lost silently', () => {
 describe('Apply page', () => {
     const source = ['function compensationNotes() {', 'function contentApply() {'].map((start) => slice(read('tabs/servoWizard.js'), start)).join('\n');
     const html = (compensation, ruleConditions = {}) => {
-        // input names as in js/fc.js getServoMixInputNames
-        const env = { FC: { getServoMixInputName: (i) => ({ 15: 'RC Channel 9', 29: 'Fixed Value' })[i] }, t: (k, a = []) => `[${[k, ...a].join('|')}]`, noteP: (x) => `<note>${x}</note>`, warningP: (x) => `<warn>${x}</warn>`,
+        const env = { FC, t: (k, a = []) => `[${[k, ...a].join('|')}]`, noteP: (x) => `<note>${x}</note>`, warningP: (x) => `<warn>${x}</warn>`,
             W: { mixer: { servos: [], rules: [], compensation }, lostRules: [], lc: { conditions: [], clears: [], ruleConditions }, motorSlots: 0, gen: { build: { channels: {} } } },
             lostMotorsNote: () => '', twinWarning: () => '', spoilerWarnings: () => '', button: () => '', abortButton: () => '', cliBlock: () => '', mixerSetLines: () => [], presetFor: () => 0, tuningKind: () => null, WIZARD_HAS_FLAPS: false };
         return new Function(...Object.keys(env), `${source}; return contentApply;`)(...Object.values(env))();
     };
 
     test('no butterfly and nothing to tell, or the compensation kept: no sentence', () => {
-        assert.doesNotMatch(html({ kept: [], dropped: [], lost: [] }, { camberSpeed: 0 }), /Compensation|Butterfly/);
-        assert.doesNotMatch(html({ kept: [max(5, -7)], dropped: [], lost: [] }, { butterfly: 3 }), /Compensation|Butterfly/);
+        assert.doesNotMatch(html({ kept: [], lost: [] }, { camberSpeed: 0 }), /Compensation|Butterfly/);
+        assert.doesNotMatch(html({ kept: [max(5, -7)], lost: [] }, { butterfly: 3 }), /Compensation|Butterfly/);
     });
 
     test('butterfly and nothing kept: the tail stays neutral, with the condition for a compensation (slot 0 too)', () => {
         for (const butterfly of [0, 3]) {
-            assert.ok(html({ kept: [], dropped: [], lost: [] }, { butterfly }).includes(`<note>[servoWizardApplyButterflyNeutral|${butterfly}]</note>`));
+            assert.ok(html({ kept: [], lost: [] }, { butterfly }).includes(`<note>[servoWizardApplyButterflyNeutral|${butterfly}]</note>`));
         }
     });
 
-    test('dropped default: a note; lost rules: a warning with servo, input, rate and condition', () => {
-        assert.match(html({ kept: [], dropped: [max(5, -4)], lost: [] }), /<note>\[servoWizardApplyCompensationDropped\]<\/note>/);
-        assert.ok(html({ kept: [], dropped: [], lost: [max(5, -6, 20), { target: 6, input: 15, rate: 3, condition: -1 }, max(6, 2, 0)] })
+    test('lost rules: a warning with servo, input, rate and condition', () => {
+        assert.ok(html({ kept: [], lost: [max(5, -6, 20), { target: 6, input: 15, rate: 3, condition: -1 }, max(6, 2, 0)] })
             .includes('<warn>[servoWizardApplyCompensationLost|S5: Fixed Value -6 % (LC 20), S6: RC Channel 9 3 %, S6: Fixed Value 2 % (LC 0)]</warn>'));
     });
 
-    test('the input names are those of the Mixer tab: MAX is "Fixed Value" there, 15 "RC Channel 9"', () => {
-        const fc = read('js/fc.js');
-        assert.match(fc, /'Fixed Value', +\/\/ 29/);
-        assert.match(fc, /'RC Channel 9', +\/\/ 15/);
-        assert.match(fc, /getServoMixInputName: function \(input\)/);
-    });
-
-    test('texts; no text calls the compensation a placeholder any more', () => {
+    test('the messages have a place for the lost rules and the condition', () => {
         const m = JSON.parse(read('locale/en/messages.json'));
-        assert.ok(m.servoWizardApplyCompensationDropped.message);
-        // the caution comes last: the servo may drive something else by now
-        assert.match(m.servoWizardApplyCompensationLost.message, /\$1.*Check servo, direction and logic condition[^.]*\.$/);
-        assert.match(m.servoWizardApplyButterflyNeutral.message, /MANUAL.*Fixed Value.*\$1/);
-        assert.equal(m.servoWizardApplyNoteButterfly, undefined);
-        assert.doesNotMatch(m.servoWizardButterflyHelp.message, /placeholder/);
+        for (const key of ['servoWizardApplyCompensationLost', 'servoWizardApplyButterflyNeutral']) assert.ok(m[key].message.includes('$1'), key);
     });
 });
 

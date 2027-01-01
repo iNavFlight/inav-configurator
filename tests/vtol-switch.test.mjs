@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cut, emptyLcs, read, slice } from './helpers/cut.mjs';
 import { EMPTY_LOGIC_CONDITION } from '../js/servoWizardGenerator.js';
+import { plainLogicConditions } from '../js/servoWizardLcOwners.js';
 import { VTOL_BOX as BOX, readVtolSwitch, planVtolSwitch, helperChannel, applyVtolSwitch, sameSwitch, differs, changesProfile, isUsedRange } from '../js/vtolSwitch.js';
 
 const emptyFc = () => ({ conditions: emptyLcs(), ranges: [], maxRanges: 40 });
@@ -586,7 +587,7 @@ test('logic conditions are read from the FC with their flags', async () => {
     const condition = (i) => Object.fromEntries(Object.entries({ Enabled: 1, ActivatorId: -1, Operation: 2, OperandAType: 1, OperandAValue: 7,
         OperandBType: 0, OperandBValue: 1600, Flags: i === 40 ? 1 : 0 }).map(([k, v]) => [`get${k}`, () => v]));
     const FC = { LOGIC_CONDITIONS: { get: () => Array.from({ length: 64 }, (_, i) => condition(i)) } };
-    const readLogicConditionsPlain = cut(read('tabs/servoWizard.js'), 'function readLogicConditionsPlain() {', { FC });
+    const readLogicConditionsPlain = cut(read('tabs/servoWizard.js'), 'const readLogicConditionsPlain = ', { FC, plainLogicConditions }, ';\n');
     const list = await cut(read('tabs/vtolSwitch.js'), 'async function readConditions() {', { readLogicConditionsPlain, LC_COUNT: 64, differs, loadLogicConditions: async () => {} })();
     assert.deepEqual([list[39].flags, list[40].flags], [0, 1]);
 });

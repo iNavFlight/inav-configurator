@@ -113,8 +113,8 @@ test('the wizard shows the tilt servos of a check where they are driven, the arr
     const g = generated(BUILDS.tiltY3);
     const W = { page: 'control', ctrl: 'hoverPitchDown', gen: g, assignment: [] };
     const modelState = cutLoose(wizard, 'function modelState() {', { W, surfaceLabels: () => ({}), runChecks: () => vtolChecks(g), runGen: () => g,
-        checkDeflections: (surfaces, expected, amount) => Object.fromEntries(surfaces.map((s) => [s.id, (expected[s.id] ?? 0) * amount])),
-        tiltPositions, SHOW_DEFLECTION: 1, FIRST_SERVO: 1 });
+        checkDeflections: (surfaces, expected) => Object.fromEntries(surfaces.map((s) => [s.id, expected[s.id] ?? 0])),
+        tiltPositions, FIRST_SERVO: 1 });
     const tilts = (st) => [st.deflections.tilt_frontL, st.deflections.tilt_frontR];
     assert.deepEqual(tilts(modelState()), [-0.8, -0.8]);
     W.ctrl = 'rollRight';
