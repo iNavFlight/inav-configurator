@@ -486,7 +486,7 @@ cliTab.initialize = function (callback) {
         }
 
         GUI.content_ready(callback);
-    }));
+    })).catch(err => console.error('Failed to load CLI tab:', err));
 };
 
 cliTab.history = {
