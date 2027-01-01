@@ -95,7 +95,7 @@ function openMenus(platformType, appliedMixerPreset, { mixerProfile = 0, hoverPr
         i18n: { getMessage: (key) => key }, getMotorPositions: () => null, mspHelper: { saveEzTune() {} }, updateMotorDirection() {},
         servoWizard: { previewBuild: () => null, updateVisibility() {} }, servoDeflections: { updateVisibility() {} } };
     const source = [['$motorMixTableBody = $motorMixTable', '$wizardButton = $("#mixer-wizard");'],
-        ['$platformSelect.find("*").remove();', "[0].id).trigger('change');\n        }"]].map(([start, end]) => slice(mixerTab, start, end));
+        ['$platformSelect.find("*").remove();', "if (first) $mixerPreset.val(first.id);\n            $mixerPreset.trigger('change');\n        }"]].map(([start, end]) => slice(mixerTab, start, end));
     cutLoose(`function open() { ${source.join('\n')}\n}`, 'function open(', env)();
     const [platforms, presets] = [elements['#platform-type'], elements['#mixer-preset']];
     return { platforms, presets, mixerConfig: FC.MIXER_CONFIG, direction: () => !elements['#motor_direction_container'].classes['is-hidden'] };
@@ -110,6 +110,21 @@ test('Mixer tab: opening it never changes the platform of a tricopter, whatever 
         assert.equal(mixerConfig.appliedMixerPreset, preset > 0 ? preset : 1, 'without one: the tricopter preset');
     }
     assert.equal(openMenus(0, 1).mixerConfig.platformType, 0, 'nor that of a multirotor with the tricopter preset');
+    assert.doesNotThrow(() => openMenus(2, -1), 'a helicopter: no preset to show, the tab opens all the same');
+});
+
+test('Mixer tab: "Load and apply" gives the platform of the preset it loads, also one the tab kept', () => {
+    for (const [platformType, preset, after] of [[3, 3, 0], [0, 1, 3], [1, 14, 1]]) {
+        const FC = { MIXER_CONFIG: { platformType } };
+        const choosePresetPlatform = cut(mixerTab, 'function choosePresetPlatform(', { vtolView: { locked: false }, FC, isHoverPlatform }, '\n        }');
+        let click;
+        const stub = () => {};
+        const env = { $: () => ({ on: (event, fn) => { click = fn; } }), choosePresetPlatform, FC, currentMixerPreset: mixer.getById(preset),
+            mixer: { loadServoRules: stub, loadMotorRules: stub }, renderServoMixRules: stub, renderMotorMixRules: stub, renderOutputMapping: stub, modal: { close: stub }, saveAndReboot: stub };
+        cutLoose(`function apply() { ${slice(mixerTab, "$('#execute-button').on('click',", '\n        });')}\n}`, 'function apply(', env)();
+        click();
+        assert.equal(FC.MIXER_CONFIG.platformType, after, `platform ${platformType}, preset ${preset}`);
+    }
 });
 
 test('Mixer tab: a preset the user picks under "Multirotor" sets the platform', () => {

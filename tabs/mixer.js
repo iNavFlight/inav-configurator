@@ -1100,7 +1100,9 @@ mixerTab.initialize = function (callback, scrollPosition) {
             $mixerPreset.val(FC.MIXER_CONFIG.appliedMixerPreset).trigger('change');
         } else {
             // the menu lists the multirotor presets first: a tricopter gets its own
-            $mixerPreset.val(mixer.getByPlatform(FC.MIXER_CONFIG.platformType)[0].id).trigger('change');
+            const first = mixer.getByPlatform(FC.MIXER_CONFIG.platformType)[0];
+            if (first) $mixerPreset.val(first.id);
+            $mixerPreset.trigger('change');
         }
 
         // Re-run after settings load, since configureInputs() is async.
@@ -1126,6 +1128,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
         });
 
         $('#execute-button').on('click', function () {
+            choosePresetPlatform(currentMixerPreset); // the preset loaded is chosen, also one the tab kept
             loadedMixerPresetID = currentMixerPreset.id;
             mixer.loadServoRules(FC, currentMixerPreset);
             mixer.loadMotorRules(FC, currentMixerPreset);
