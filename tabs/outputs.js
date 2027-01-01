@@ -13,6 +13,7 @@ import features from './../js/feature_framework';
 import { mixer, PLATFORM } from './../js/model';
 import timeout from './../js/timeouts';
 import interval from './../js/intervals';
+import motorReorderOutputs from './../js/motorReorderOutputs';
 
 /* Phase 0 of the firmware's calibration state machine, which is also how the
  * sequence is called off. Out here because cleanup() needs it too. */
@@ -48,10 +49,12 @@ outputsTab.initialize = function (callback) {
         mspHelper.loadMiscV2,
         mspHelper.loadFeatures,
         mspHelper.load3dConfig,
+        /* Ends a twitch sequence still running, loadMotors would take it for a motor test */
+        motorReorderOutputs.probeFirmware,
         mspHelper.loadMotors,
+        mspHelper.loadMixerConfig, // its counts split the rules of both mixer profiles
         mspHelper.loadMotorMixRules,
         mspHelper.loadServoMixRules,
-        mspHelper.loadMixerConfig,
         mspHelper.loadServoConfiguration,
         mspHelper.loadOutputMappingExt,
         mspHelper.loadRcData,
@@ -939,6 +942,21 @@ outputsTab.initialize = function (callback) {
 
         $motorsEnableTestMode.trigger('change');
 
+        motorReorderOutputs.init({
+            isArmed: () => self.armed,
+            motorDirectionInverted: () => self.motorDirectionInverted,
+            // A motor test value left standing would keep its motor running next to the twitching one
+            onOpen: function () {
+                if ($motorsEnableTestMode.is(':checked')) {
+                    $motorsEnableTestMode.prop('checked', false).trigger('change');
+                }
+                $motorsEnableTestMode.prop('disabled', true);
+            },
+            onClose: function () {
+                $motorsEnableTestMode.prop('disabled', self.armed || !self.allowTestMode);
+            },
+        });
+
         function getPeriodicMotorOutput() {
             MSP.send_message(MSPCodes.MSP_MOTOR, false, false, getPeriodicServoOutput);
         }
@@ -985,15 +1003,14 @@ outputsTab.initialize = function (callback) {
             if (self.armed) {
                 $motorsEnableTestMode.prop('disabled', true);
                 $motorsEnableTestMode.prop('checked', false);
-            } else {
-                if (self.allowTestMode) {
-                    $motorsEnableTestMode.prop('disabled', false);
-                }
+            } else if (!motorReorderOutputs.isOpen()) {
+                $motorsEnableTestMode.prop('disabled', false);
             }
 
             if (previousArmState != self.armed) {
                 console.log('arm state change detected');
                 $motorsEnableTestMode.trigger('change');
+                motorReorderOutputs.refresh();
             }
         }
 
@@ -1041,6 +1058,22 @@ outputsTab.initialize = function (callback) {
 };
 
 outputsTab.cleanup = function (callback) {
+    // Stops a motor the reorder dialog may have running and removes the dialog
+    const saving = motorReorderOutputs.cleanup();
+    const leave = () => {
+        if (!callback) return;
+        if (saving) {
+            // no other tab may save motor rules that are written in part; no second disconnect meanwhile
+            GUI.connect_lock = true;
+            saving.then(() => {
+                GUI.connect_lock = false;
+                callback();
+            });
+        } else {
+            callback();
+        }
+    };
+
     /*
      * Leaving the tab takes the Abort button with it, so the sequence it would
      * have stopped is called off here instead. The firmware is holding full
@@ -1049,12 +1082,13 @@ outputsTab.cleanup = function (callback) {
      */
     if (outputsTab.srxl2Calibrating) {
         outputsTab.srxl2Calibrating = false;
-        MSP.send_message(MSPCodes.MSP2_INAV_ESC_SRXL2_CALIBRATE, [SRXL2_CAL_OFF], false, function () {
-            if (callback) callback();
-        });
+        MSP.send_message(MSPCodes.MSP2_INAV_ESC_SRXL2_CALIBRATE, [SRXL2_CAL_OFF], false, leave);
         return;
     }
-    if (callback) callback();
+    leave();
 };
+
+// While true a disconnect waits for cleanup() and no profile can be changed
+outputsTab.holdsConnection = motorReorderOutputs.isSaving;
 
 export default outputsTab;

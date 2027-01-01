@@ -22,6 +22,7 @@ import mspDeduplicationQueue from './../js/msp/mspDeduplicationQueue';
 import store from './../js/store';
 import dialog from '../js/dialog.js';
 import BackupRestore from './../js/backup_restore';
+import { mustWaitForSaves } from './../js/heldSaves';
 import MigrationHandler from './../js/migration/migration_handler';
 import { FlashRestoreFlow, showMigrationPreview, prepareRestoreData, executeRestore } from './firmware_flasher_restore';
 
@@ -716,6 +717,7 @@ firmwareFlasherTab.initialize = function (callback) {
                                 }
 
                                 if (!options.no_reboot) {
+                                    if (mustWaitForSaves()) return; // the backup would have rules written in part
                                     options.onCliReady = BackupRestore.createOnCliReadyHandler(function(msgKey) {
                                         $('span.progressLabel').text(i18n.getMessage(msgKey));
                                     });
@@ -740,7 +742,7 @@ firmwareFlasherTab.initialize = function (callback) {
         });
 
         $('a.backup_config').on('click', function () {
-            if (GUI.connect_lock) return;
+            if (GUI.connect_lock || mustWaitForSaves()) return;
 
             var port = String($('div#port-picker #port').val());
             if (port === '0' || port === 'DFU') {
@@ -784,7 +786,7 @@ firmwareFlasherTab.initialize = function (callback) {
         });
 
         $('a.restore_config').on('click', async function () {
-            if (GUI.connect_lock) return;
+            if (GUI.connect_lock || mustWaitForSaves()) return;
 
             var port = String($('div#port-picker #port').val());
             if (port === '0' || port === 'DFU') {
@@ -1038,7 +1040,13 @@ firmwareFlasherTab.initialize = function (callback) {
         });
 
         GUI.content_ready(callback);
-    }));
+    })).catch((error) => {
+        // Nothing may be flashed from a page set up in part; callback lets the other tabs open again
+        console.error('Firmware Flasher tab failed to load:', error);
+        $('#content').empty();
+        GUI.log(i18n.getMessage('tabLoadFailed'));
+        callback();
+    });
 };
 
 firmwareFlasherTab.FLASH_MESSAGE_TYPES = {NEUTRAL : 'NEUTRAL',
@@ -1095,7 +1103,7 @@ firmwareFlasherTab.getTarget = function() {
     GUI.log(i18n.getMessage('automaticTargetSelect'));
     
     var selected_baud = parseInt($('#baud').val());
-    var selected_port = $('#port').find('option:selected').data().isManual ? $('#port-override').val() : String($('#port').val());
+    var selected_port = PortHandler.selected_port_name($('#port'), $('#port-override'));
     
     if (selected_port !== 'DFU') {
         if (!selected_port || selected_port == '0') {

@@ -66,6 +66,22 @@ const PID_TYPE = {
     AUTO: 3
 }
 
+// Flying wing with a rudder servo (presets 35, 36): numbers on the preset image and servo rules
+const flyingWingRudderOutputs = () => [
+    {input: INPUT.STABILIZED_ROLL, top: 123, left: 18, colour: "#ff0000"},
+    {input: INPUT.STABILIZED_ROLL, top: 123, left: 134, colour: "#00e000"},
+    {input: INPUT.STABILIZED_YAW, top: 130, left: 76, colour: "#00a6ff"},
+    {input: INPUT.STABILIZED_THROTTLE, top:93, left:71, colour: "#000000"},
+];
+
+const flyingWingRudderServoMixer = () => [
+    new ServoMixRule(SERVO.ELEVON_1, INPUT.STABILIZED_ROLL,  50, 0),
+    new ServoMixRule(SERVO.ELEVON_1, INPUT.STABILIZED_PITCH, 50, 0),
+    new ServoMixRule(SERVO.ELEVON_2, INPUT.STABILIZED_ROLL, -50, 0),
+    new ServoMixRule(SERVO.ELEVON_2, INPUT.STABILIZED_PITCH, 50, 0),
+    new ServoMixRule(3,              INPUT.STABILIZED_YAW,  100, 0),
+];
+
 // generate mixer
 const mixerList = [
     // ** Multirotor
@@ -357,7 +373,7 @@ const mixerList = [
     // ** Fixed Wing ** 
     {
         id: 8,
-        name: 'Flying Wing',
+        name: 'Flying Wing, single engine',
         model: 'flying_wing',
         image: 'flying_wing',
         imageOutputsNumbers: [
@@ -381,7 +397,7 @@ const mixerList = [
     }, // 8
     {
         id: 27,
-        name: 'Flying Wing with differential thrust',
+        name: 'Flying Wing, two engines or more',
         model: 'flying_wing',
         image: 'flying_wing',
         imageOutputsNumbers: [
@@ -405,8 +421,39 @@ const mixerList = [
         ]
     }, // 27
     {
+        id: 35,
+        name: 'Flying Wing with rudder, single engine',
+        model: 'flying_wing',
+        image: 'flying_wing',
+        imageOutputsNumbers: flyingWingRudderOutputs(),
+        enabled: true,
+        legacy: false,
+        platform: PLATFORM.AIRPLANE,
+        motorStopOnLow: true,
+        motorMixer: [
+            new MotorMixRule(1.0, 0.0, 0.0, 0.0),
+        ],
+        servoMixer: flyingWingRudderServoMixer()
+    }, // 35
+    {
+        id: 36,
+        name: 'Flying Wing with rudder, two engines or more',
+        model: 'flying_wing',
+        image: 'flying_wing',
+        imageOutputsNumbers: flyingWingRudderOutputs(),
+        enabled: true,
+        legacy: false,
+        platform: PLATFORM.AIRPLANE,
+        motorStopOnLow: true,
+        motorMixer: [
+            new MotorMixRule(1.0, 0.0, 0.0, 0.1),
+            new MotorMixRule(1.0, 0.0, 0.0, -0.1)
+        ],
+        servoMixer: flyingWingRudderServoMixer()
+    }, // 36
+    {
         id: 14,
-        name: 'Airplane',
+        name: 'Airplane with tail, single engine',
         model: 'twin_plane',
         image: 'airplane',
         imageOutputsNumbers: [
@@ -435,7 +482,7 @@ const mixerList = [
     }, // 14
     {
         id: 26,
-        name: 'Airplane with differential thrust',
+        name: 'Airplane with tail, two engines or more',
         model: 'twin_plane',
         image: 'airplane',
         imageOutputsNumbers: [
@@ -465,7 +512,7 @@ const mixerList = [
     }, // 26
     {
         id: 28,
-        name: 'Airplane V-tail',
+        name: 'Airplane with V-tail, single engine',
         model: 'vtail_plane',
         image: 'airplane_vtail',
         imageOutputsNumbers: [
@@ -496,7 +543,7 @@ const mixerList = [
     }, // 28
     {
         id: 34,
-        name: 'Airplane V-tail with differential thrust',
+        name: 'Airplane with V-tail, two engines or more',
         model: 'vtail_plane',
         image: 'airplane_vtail',
         imageOutputsNumbers: [
@@ -528,7 +575,7 @@ const mixerList = [
     }, // 34
     {
         id: 29,
-        name: 'Airplane V-tail (single aileron servo)',
+        name: 'V-tail, single engine (single aileron servo)',
         model: 'vtail_single_servo_plane',
         image: 'airplane_vtail_single',
         imageOutputsNumbers: [
@@ -554,7 +601,7 @@ const mixerList = [
     }, //29
     {
         id: 30,
-        name: 'Airplane without rudder',
+        name: 'Airplane without rudder, single engine',
         model: 'rudderless_plane',
         image: 'airplane_norudder',
         imageOutputsNumbers: [
@@ -579,6 +626,58 @@ const mixerList = [
             /*new ServoMixRule(SERVO.FLAPPERON_2, INPUT.FEATURE_FLAPS,    100, 0),*/
         ]
     }, // 30
+    {
+        id: 37,
+        name: 'Airplane without rudder, two engines or more',
+        model: 'rudderless_plane',
+        image: 'airplane_norudder',
+        imageOutputsNumbers: [
+            {input: INPUT.STABILIZED_PITCH, top: 151, left: 126, colour: "#ff7f00"},
+            {input: INPUT.STABILIZED_ROLL, top: 96, left: 18, colour: "#ff0000"},
+            {input: INPUT.STABILIZED_ROLL, top: 96, left: 134, colour: "#00e000"},
+            {input: INPUT.STABILIZED_THROTTLE, top:5, left:71, colour: "#000000"},
+        ],
+        enabled: true,
+        legacy: false,
+        platform: PLATFORM.AIRPLANE,
+        hasFlaps: true,
+        motorStopOnLow: true,
+        motorMixer: [
+            new MotorMixRule(1.0, 0.0, 0.0, 0.3),
+            new MotorMixRule(1.0, 0.0, 0.0, -0.3)
+        ],
+        servoMixer: [
+            new ServoMixRule(SERVO.ELEVATOR,    INPUT.STABILIZED_PITCH, 100, 0),
+            new ServoMixRule(SERVO.FLAPPERON_1, INPUT.STABILIZED_ROLL,  100, 0),
+            /*new ServoMixRule(SERVO.FLAPPERON_1, INPUT.FEATURE_FLAPS,    100, 0),*/
+            new ServoMixRule(SERVO.FLAPPERON_2, INPUT.STABILIZED_ROLL,  100, 0),
+            /*new ServoMixRule(SERVO.FLAPPERON_2, INPUT.FEATURE_FLAPS,    100, 0),*/
+        ]
+    }, // 37
+    // VTOL: two mixer profiles, so the servo wizard writes them (js/vtolMixer.js), not "Load and apply"
+    ...[
+        [38, 'tiltY3', 'VTOL tilt rotor, 3 motors (1 rear)'],
+        [39, 'tiltQuad', 'VTOL tilt rotor, 4 motors (2 rear)'],
+        [40, 'tail2', 'VTOL tail sitter, 2 motors'],
+        [41, 'tail3Top', 'VTOL tail sitter, 3 motors (1 top)'],
+        [42, 'tail3Bottom', 'VTOL tail sitter, 3 motors (1 bottom)'],
+        [43, 'tail4', 'VTOL tail sitter, 4 motors'],
+        [44, 'xwing', 'VTOL tail sitter X-wing, 4 motors'],
+        [45, 'quadPusher', 'VTOL quadplane, 4 lift motors and 1 pusher'],
+    ].map(([id, vtol, name]) => ({
+        id,
+        name,
+        vtol,
+        model: /^(tail|xwing)/.test(vtol) ? 'flying_wing' : 'twin_plane', // tail sitters
+        image: /^(tail|xwing)/.test(vtol) ? 'flying_wing' : 'airplane',
+        enabled: true,
+        legacy: false,
+        platform: PLATFORM.AIRPLANE,
+        hasFlaps: false,
+        motorStopOnLow: true,
+        motorMixer: [],
+        servoMixer: [],
+    })), // 38 - 45
     {
         id: 24,
         name: 'Custom Airplane',

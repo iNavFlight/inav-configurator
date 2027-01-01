@@ -39,6 +39,8 @@
  * of process_html()) is replaced here with a plain array parameter,
  * `domRebuiltRanges`, supplied directly by each test case.
  *
+ * The padding with placeholders is padded() in tabs/vtolSwitch.js.
+ *
  * If tabs/auxiliary.js's save handler logic changes, this mirror must be
  * updated to match, or this test stops being meaningful.
  */
@@ -220,7 +222,7 @@ test('preserved entries are dropped (not overflowed) once the budget is exhauste
 
     // Critical invariant: even though there was an unrecognized entry
     // pending preservation, the result must NOT exceed the FC's budget -
-    // sendModeRanges() addresses FC slots positionally, so exceeding the
+    // writeRanges() (tabs/vtolSwitch.js) addresses FC slots positionally, so exceeding the
     // budget would write past what the FC allocated.
     assert.equal(result.length, oldModeRanges.length, 'result must never exceed the FC slot budget, even when the budget is already exhausted by DOM rows');
     assert.deepEqual(result, [domRow1, domRow2], 'the unrecognized entry is correctly dropped (not silently duplicated or overflowed) once no budget remains');

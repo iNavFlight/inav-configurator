@@ -5,6 +5,7 @@ import FC from './fc';
 import CONFIGURATOR from './data_storage';
 import MSP from './msp';
 import MSPCodes from './msp/MSPCodes';
+import { craftNameForDisplay } from './craftName';
 
  var periodicStatusUpdater = (function () {
 
@@ -85,6 +86,14 @@ import MSPCodes from './msp/MSPCodes';
         }
 
         $('#quad-status_wrapper').show();
+        publicScope.updateCraftName();
+    };
+
+    publicScope.updateCraftName = function () {
+        const name = craftNameForDisplay(FC.CONFIG.name);
+        const $box = $('#craft-name_wrapper');
+        $box.find('.craft-name').text(name);
+        $box.toggle(CONFIGURATOR.connectionValid && name.length > 0);
     };
 
     publicScope.run = function () {

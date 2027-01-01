@@ -2,7 +2,7 @@
 /**
  * Regression tests for iNavFlight/inav-configurator#2801: a native window.confirm()
  * leaves the Windows app without keyboard input (electron/electron#31917), so every
- * prompt must go through js/dialog.js, which is async and non-modal.
+ * prompt must go through js/dialog.js, which is async.
  *
  * Also checks that error text, which quotes the user's code, is escaped before GUI.log
  * appends it to the log as HTML.
@@ -34,6 +34,7 @@ globalThis.__jsProgrammingStubs = {
     './../js/gui.js': { log: (message) => logged.push(message) },
     './../js/fc.js': { LOGIC_CONDITIONS: { get: () => [] } },
     './../js/settingsCache.js': { get: () => null },
+    './../js/servoWizardLcOwners.js': { wizardLcOwners: () => new Map(), fcLogicConditionAt() {}, wizardLinkedSlots: () => [] },
 };
 // The module assigns self.MonacoEnvironment at load time.
 globalThis.self = globalThis;

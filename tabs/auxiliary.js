@@ -4,15 +4,16 @@
 import wNumb from 'wnumb/wNumb';
 import noUiSlider from 'nouislider';
 
-import mspHelper from './../js/msp/MSPHelper';
 import MSPCodes from './../js/msp/MSPCodes';
 import MSP from './../js/msp';
 import GUI from './../js/gui';
+import dialog from './../js/dialog';
 import FC from './../js/fc';
 import adjustBoxNameIfPeripheralWithModeID from './../js/peripherals';
 import i18n from './../js/localization';
 import interval from './../js/intervals';
 import store from './../js/store';
+import vtolSwitch from './vtolSwitch.js';
 
 
 var ORIG_AUX_CONFIG_IDS = [];
@@ -42,7 +43,11 @@ auxiliaryTab.initialize = function (callback) {
     }
 
     function get_rc_data() {
-        MSP.send_message(MSPCodes.MSP_RC, false, false, load_html);
+        MSP.send_message(MSPCodes.MSP_RC, false, false, async () => {
+            await vtolSwitch.load();
+            // not after a disconnect meanwhile
+            if (GUI.active_tab === auxiliaryTab) load_html();
+        });
     }
 
     function load_html() {
@@ -237,6 +242,13 @@ auxiliaryTab.initialize = function (callback) {
         let modeSelectionRange = "";
 
         for (var modeIndex = 0; modeIndex < LOCAL_AUX_CONFIG.length; modeIndex++) {
+            var modeId = LOCAL_AUX_CONFIG_IDS[modeIndex];
+            var vtolSwitchHere = LOCAL_AUX_CONFIG[modeIndex] === "MIXER PROFILE 2" && vtolSwitch.shows();
+            var hiddenMode = vtolSwitch.hidesMode(modeId);
+            if (hiddenMode && !vtolSwitchHere) {
+                continue;
+            }
+
             // Get current mode category
             for (modeSelectionRange in modeSections) {
                 if (modeSections[modeSelectionRange].indexOf(LOCAL_AUX_CONFIG[modeIndex]) != -1) {
@@ -251,7 +263,13 @@ auxiliaryTab.initialize = function (callback) {
                 modeTableBodyElement.append(newSection);
             }
 
-            var modeId = LOCAL_AUX_CONFIG_IDS[modeIndex];
+            if (vtolSwitchHere) {
+                vtolSwitch.render(modeTableBodyElement);
+            }
+            if (hiddenMode) {
+                continue;
+            }
+
             var newMode = createMode(modeIndex, modeId);
             modeTableBodyElement.append(newMode);
 
@@ -259,7 +277,7 @@ auxiliaryTab.initialize = function (callback) {
             for (var modeRangeIndex = 0; modeRangeIndex < FC.MODE_RANGES.length; modeRangeIndex++) {
                 var modeRange = FC.MODE_RANGES[modeRangeIndex];
 
-                if (modeRange.id != modeId) {
+                if (modeRange.id != modeId || vtolSwitch.owns(modeRange)) {
                     continue;
                 }
 
@@ -289,7 +307,7 @@ auxiliaryTab.initialize = function (callback) {
             return auxChannelIndexCandidates[0];
         }
 
-        $('a.addRange').on('click', function () {
+        $('.mode:not(.vtol-switch) a.addRange').on('click', function () {
             var modeElement = $(this).data('modeElement');
             addRangeToMode(modeElement, -1);
         });
@@ -299,6 +317,9 @@ auxiliaryTab.initialize = function (callback) {
 
         // UI Hooks
         $('a.save').on('click', function () {
+            if (vtolSwitch.isSaving()) {
+                return;
+            }
 
             // update internal data structures based on current UI elements
 
@@ -311,14 +332,12 @@ auxiliaryTab.initialize = function (callback) {
             // letting the rebuild below silently disable them.
             var recognizedIds = new Set(LOCAL_AUX_CONFIG_IDS);
             var unrecognizedRanges = FC.MODE_RANGES.filter(function (modeRange) {
-                return !recognizedIds.has(modeRange.id);
+                return !recognizedIds.has(modeRange.id) && !vtolSwitch.owns(modeRange);
             });
 
-            FC.MODE_RANGES = [];
+            const ranges = [];
 
-            var uniqueModes = [];
-
-            $('.tab-auxiliary .modes .mode').each(function () {
+            $('.tab-auxiliary .modes .mode:not(.vtol-switch)').each(function () {
                 var modeElement = $(this);
                 var modeId = modeElement.data('id');
                 $(modeElement).find('.range').each(function() {
@@ -333,37 +352,24 @@ auxiliaryTab.initialize = function (callback) {
                         }
                     };
 
-                    uniqueModes.push(modeElement.find('.name').text());
-
-                    FC.MODE_RANGES.push(modeRange);
+                    ranges.push(modeRange);
                 });
             });
 
-            for (var preservedIndex = 0; preservedIndex < unrecognizedRanges.length && FC.MODE_RANGES.length < requiredModesRangeCount; preservedIndex++) {
-                FC.MODE_RANGES.push(unrecognizedRanges[preservedIndex]);
+            for (var preservedIndex = 0; preservedIndex < unrecognizedRanges.length && ranges.length < requiredModesRangeCount; preservedIndex++) {
+                ranges.push(unrecognizedRanges[preservedIndex]);
             }
 
-            for (var modeRangeIndex = FC.MODE_RANGES.length; modeRangeIndex < requiredModesRangeCount; modeRangeIndex++) {
-                var defaultModeRange = {
-                    id: 0,
-                    auxChannelIndex: 0,
-                    range: {
-                        start: 900,
-                        end: 900
-                    }
-                };
-                FC.MODE_RANGES.push(defaultModeRange);
-            }
             //
-            // send data to FC
+            // send data to FC, the ranges of the VTOL switch with them
             //
-            mspHelper.sendModeRanges(save_to_eeprom);
-
-            function save_to_eeprom() {
-                MSP.send_message(MSPCodes.MSP_EEPROM_WRITE, false, false, function () {
+            vtolSwitch.save(ranges).then(function (problem) {
+                if (problem) {
+                    dialog.alert(problem);
+                } else {
                     GUI.log(i18n.getMessage('auxiliaryEepromSaved'));
-                });
-            }
+                }
+            }).catch(console.error);
         });
 
 
@@ -416,7 +422,7 @@ auxiliaryTab.initialize = function (callback) {
         }
 
         function update_ui() {
-            let hasUsedMode = false;
+            let hasUsedMode = vtolSwitch.update();
             let acroEnabled = true;
             const acroFail = new Set(["ANGLE", "HORIZON", "MANUAL", "ANGLE HOLD", "NAV RTH", "NAV POSHOLD", "NAV CRUISE", "NAV COURSE HOLD", "NAV WP", "GCS NAV"]);
 
@@ -432,7 +438,7 @@ auxiliaryTab.initialize = function (callback) {
 
                 // Before the unused-mode skip: the FC forces MANUAL on a fixed wing while sensors calibrate, range or not
                 if (modeActive) {
-                    $('.mode .name').eq(modeElement.data('index')).data('modeElement').addClass('on').removeClass('inRange').removeClass('off');
+                    modeElement.addClass('on').removeClass('inRange').removeClass('off');
 
                     if (acroFail.has(modeElement.data('modeName'))) {
                         acroEnabled = false;
@@ -453,14 +459,14 @@ auxiliaryTab.initialize = function (callback) {
                 }
 
                 if (isRangeSelected(modeElement, auxChannelCount)) {
-                    $('.mode .name').eq(modeElement.data('index')).data('modeElement').removeClass('on').addClass('inRange').removeClass('off');
+                    modeElement.removeClass('on').addClass('inRange').removeClass('off');
 
                     if (acroFail.has(modeElement.data('modeName'))) {
                         acroEnabled = false;
                     }
                 } else {
                     // If not, it is shown as disabled.
-                    $('.mode .name').eq(modeElement.data('index')).data('modeElement').removeClass('on').removeClass('inRange').addClass('off');
+                    modeElement.removeClass('on').removeClass('inRange').addClass('off');
                 }
             }
 
@@ -477,6 +483,7 @@ auxiliaryTab.initialize = function (callback) {
                     modeElement.toggle(!hideUnused);
                 }
             }
+            $('.tab-auxiliary .vtol-switch:not(:has(.range))').toggle(!hideUnused);
 
            auto_select_channel(FC.RC.channels, FC.RC.active_channels, FC.MISC.rssi_channel);
 
@@ -545,6 +552,9 @@ auxiliaryTab.initialize = function (callback) {
         GUI.content_ready(callback);
     }
 };
+
+// keeps the profile selection locked while saving reads both mixer profiles
+auxiliaryTab.holdsConnection = vtolSwitch.isSaving;
 
 auxiliaryTab.cleanup = function (callback) {
     if (callback) callback();

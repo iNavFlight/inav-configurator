@@ -17,6 +17,7 @@ import i18n from './../js/localization';
 import interval from './intervals';
 import periodicStatusUpdater from './periodicStatusUpdater';
 import mspQueue from './serial_queue';
+import { checkHeldSaves } from './heldSaves';
 import timeout from './timeouts';
 import defaultsDialog from './defaults_dialog';
 import { SITLProcess } from './sitl';
@@ -30,6 +31,8 @@ import mspDeduplicationQueue from './msp/mspDeduplicationQueue';
 import store from './store';
 import cliTab from '../tabs/cli';
 import javascriptProgrammingTab from '../tabs/javascript_programming';
+import { servoWizardRunPending, servoHoldRecovery } from '../tabs/servoWizard';
+import { vtolReorderRecovery } from '../tabs/vtolReorder';
 
 var SerialBackend = (function () {
 
@@ -115,41 +118,43 @@ var SerialBackend = (function () {
 
 
         GUI.updateManualPortVisibility = function(){
-            var selected_port = privateScope.$port.find('option:selected');
-            if (selected_port.data().isManual || selected_port.data().isTcp || selected_port.data().isUdp) {
+            // No option may be selected (jQuery .val() with a value that has no <option>
+            // clears the selection); .data() of that empty match is undefined.
+            var portData = privateScope.$port.find('option:selected').data() || {};
+            if (portData.isManual || portData.isTcp || portData.isUdp) {
                 $('#port-override-option').show();
             }
             else {
                 $('#port-override-option').hide();
             }
 
-            if (selected_port.data().isTcp || selected_port.data().isUdp) {
+            if (portData.isTcp || portData.isUdp) {
                 $('#port-override-label').text("IP:Port");
             } else {
                 $('#port-override-label').text("Port");
             }
 
-            if (selected_port.data().isDFU || selected_port.data().isBle || selected_port.data().isTcp || selected_port.data().isUdp || selected_port.data().isSitl) {
+            if (portData.isDFU || portData.isBle || portData.isTcp || portData.isUdp || portData.isSitl) {
                 privateScope.$baud.hide();
             }
             else {
                 privateScope.$baud.show();
             }
 
-            if (selected_port.data().isBle || selected_port.data().isTcp || selected_port.data().isUdp || selected_port.data().isSitl) {
+            if (portData.isBle || portData.isTcp || portData.isUdp || portData.isSitl) {
                 $('.tab_firmware_flasher').hide();
             } else {
                 $('.tab_firmware_flasher').show();
             }
             var type = ConnectionType.Serial;
-            if (selected_port.data().isBle) {
+            if (portData.isBle) {
                 type = ConnectionType.BLE;
-            } else if (selected_port.data().isSitl && globalThis.__INAV_BROWSER_BUILD__) {
+            } else if (portData.isSitl && globalThis.__INAV_BROWSER_BUILD__) {
                 // Browser build talks to WASM SITL in-process via ccall, not TCP.
                 type = ConnectionType.serialEXT;
-            } else if (selected_port.data().isTcp || selected_port.data().isSitl) {
+            } else if (portData.isTcp || portData.isSitl) {
                 type = ConnectionType.TCP;
-            } else if (selected_port.data().isUdp) {
+            } else if (portData.isUdp) {
                 type = ConnectionType.UDP;
             }
             CONFIGURATOR.connection = connectionFactory(type, CONFIGURATOR.connection);
@@ -165,8 +170,8 @@ var SerialBackend = (function () {
         publicScope.$portOverride.val(store.get('portOverride', ''));
 
         privateScope.$port.on('change', function (target) {
-            var selected_port = privateScope.$port.find('option:selected');
-            if (selected_port.data().isDfuPermission) {
+            var portData = privateScope.$port.find('option:selected').data() || {};
+            if (portData.isDfuPermission) {
                 requestDfuPermission().then(() => PortHandler.check_usb_devices());
             }
             if (privateScope.$port.val() === ConnectionWebSerial.CHOOSE_PORT_ID) {
@@ -200,12 +205,14 @@ var SerialBackend = (function () {
                 // async aborts could desync.
                 const isIdle = (GUI.connected_to === false) && (GUI.connecting_to === false);
                 var selected_baud = parseInt(privateScope.$baud.val());
-                var selected_port = privateScope.$port.find('option:selected').data().isManual ?
-                    publicScope.$portOverride.val() :
-                        String(privateScope.$port.val());
+                var selected_port = PortHandler.selected_port_name(privateScope.$port, publicScope.$portOverride);
 
                 if (selected_port === 'DFU') {
                     GUI.log(i18n.getMessage('dfu_connect_message'));
+                }
+                else if (isIdle && selected_port === null) {
+                    // No option selected: nothing to connect to. Disconnecting still works.
+                    console.log('No port selected, not connecting');
                 }
                 else if (selected_port != '0') {
                     if (isIdle) {
@@ -269,7 +276,9 @@ var SerialBackend = (function () {
                         timeout.killAll();
                         interval.killAll(['global_data_refresh', 'msp-load-update']);
 
-                        if (CONFIGURATOR.cliActive) {
+                        // The CLI, and a tab that must undo its changes on the FC first (servo
+                        // wizard: RAM state), keep the connection until their cleanup is done
+                        if (CONFIGURATOR.cliActive || GUI.active_tab?.holdsConnection?.()) {
                             GUI.tab_switch_cleanup(finishDisconnect);
                         } else {
                             GUI.tab_switch_cleanup();
@@ -345,21 +354,35 @@ var SerialBackend = (function () {
                 CONFIGURATOR.connectionValid = true;
                 GUI.allowedTabs = GUI.defaultAllowedTabsWhenConnected.slice();
                 privateScope.onConnect();
-
-                defaultsDialog.init().then( () => {
-
-                    if (privateScope.reopenTab) {
-                        privateScope.reopenTab.trigger('click');
-                    } else {
-                        $(`#tabs ul.mode-connected .tab_setup a`).trigger('click');
-                    }
-
-                    update.firmwareVersion();
-                }).catch(console.error);
+                privateScope.openFirstTab();
             });
         });
     });
 }
+
+    privateScope.openFirstTab = function () {
+        // A MANUAL slot or held servo the servo wizards left in RAM when the connection
+        // was lost is undone before any tab can save it (servoHoldRecovery never rejects)
+        // and a VTOL motor reorder that was cut off goes back to its backup (then the FC reboots)
+        checkHeldSaves().then(() => defaultsDialog.init()).then(() => servoHoldRecovery()).then(() => vtolReorderRecovery()).then( (rebooting) => {
+            if (rebooting) {
+                return;
+            }
+
+            if (servoWizardRunPending()) {
+                // An interrupted servo wizard run may have left the servos without
+                // stick control in RAM; the mixer tab resumes and restores it
+                GUI.log(i18n.getMessage('servoWizardInterruptedOnConnect'));
+                $(`#tabs ul.mode-connected .tab_mixer a`).trigger('click');
+            } else if (privateScope.reopenTab) {
+                privateScope.reopenTab.trigger('click');
+            } else {
+                $(`#tabs ul.mode-connected .tab_setup a`).trigger('click');
+            }
+
+            update.firmwareVersion();
+        }).catch(console.error);
+    };
 
     privateScope.onInvalidFirmwareVariant = function ()
     {
@@ -421,6 +444,7 @@ var SerialBackend = (function () {
             // Reset state BEFORE adding receive listeners to ensure any
             // garbage bytes or boot messages don't corrupt the MSP decoder
             FC.resetState();
+            mspQueue.savesHeld = false; // checkHeldSaves() asks for this FC
             MSP.disconnect_cleanup();
             privateScope.ltmProtocolGate.reset();
 
@@ -561,6 +585,7 @@ var SerialBackend = (function () {
         $('#dataflash_wrapper_global').hide();
         $('#profiles_wrapper_global').hide();
         $('#quad-status_wrapper').hide();
+        $('#craft-name_wrapper').hide();
 
         //updateFirmwareVersion();
     }

@@ -7,14 +7,26 @@ import MSP from './../js/msp';
 import GUI from './../js/gui';
 import FC from './../js/fc';
 import i18n from './../js/localization';
+import store from './../js/store';
 import { mixer, platform, PLATFORM, INPUT, STABILIZED } from './../js/model';
 import Settings from './../js/settings';
+import { getMotorPositions } from './../js/motorPositions';
 import jBox from 'jbox';
 import interval from './../js/intervals';
 import ServoMixRule from './../js/servoMixRule';
 import { getServoTargetWarning } from './../js/servoMixerTargetWarning';
 import MotorMixRule from './../js/motorMixRule';
 import BitHelper from './../js/bitHelper';
+import servoWizard from './servoWizard';
+import { fcVtolSwitch } from './servoWizardVtol.js';
+import { hasHoverProfile } from './vtolSwitch.js';
+import { isHoverPlatform, vtolMixerView } from './../js/vtolSwitch.js';
+import servoDeflections from './servoDeflections';
+import { applyWizardLcOwners } from './../js/servoWizardLcOwners';
+import mixerPreview3d from './../js/mixerPreview3d';
+import { applyFixedWingTuning, fixedWingKind, tuningLog } from './../js/fixedWingTuning.js';
+import periodicStatusUpdater from './../js/periodicStatusUpdater';
+import { presetAirframe } from './../js/servoWizardGenerator';
 
 const mixerTab = {};
 
@@ -38,6 +50,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
     }
 
     loadChainer.setChain([
+        mspHelper.queryFcStatus, // the active mixer profile: unknown right after a connect
         mspHelper.loadMixerConfig,
         mspHelper.loadMotors,
         mspHelper.loadServoMixRules,
@@ -46,6 +59,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
         mspHelper.loadOutputMappingExt,
         mspHelper.loadTimerOutputModes,
         mspHelper.loadLogicConditions,
+        mspHelper.loadModeRanges,
         mspHelper.loadEzTune,
     ]);
     loadChainer.setExitPoint(loadHtml);
@@ -57,12 +71,47 @@ mixerTab.initialize = function (callback, scrollPosition) {
         mspHelper.sendMotorMixer,
         mspHelper.sendTimerOutputModes,
         saveSettings,
+        saveFixedWingTuning,
         mspHelper.saveToEeprom
     ]);
     saveChainer.setExitPoint(reboot);
 
     function saveSettings(onComplete) {
         Settings.saveInputs(onComplete);
+    }
+
+    // The flight values of a tail or a flying wing go with the airplane preset
+    // (js/fixedWingTuning.js). Each profile switch is an EEPROM write on the FC; no wizard is
+    // open while the Mixer tab saves, so it cannot store a MANUAL slot or a servo hold.
+    function saveFixedWingTuning(onComplete) {
+        const airframe = FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE ? presetAirframe(FC.MIXER_CONFIG.appliedMixerPreset) : null;
+        // a VTOL has them in the control profile of the airplane only, set by the servo wizard
+        const kind = airframe?.vtol ? null : fixedWingKind(airframe?.tail);
+        if (!kind) {
+            onComplete();
+            return;
+        }
+        const armed = BitHelper.bit_check(FC.CONFIG.armingFlags, 2);   // ARMED, js/gui.js
+        const helper = {
+            getSetting: (name) => mspHelper.getSetting(name),
+            setSetting: (name, value) => mspHelper.setSetting(name, value),
+            currentProfile: FC.CONFIG.profile,
+        };
+        if (!armed) {
+            // the FC refuses the switch while armed: only the active profile is set then
+            helper.selectProfile = (i) => MSP.promise(MSPCodes.MSP_SELECT_SETTING, [i]).then((r) => r !== false && !r.error);
+        }
+        // a status poll that saw a temporary profile would reload this tab mid-save
+        periodicStatusUpdater.stop();
+        applyFixedWingTuning(helper, kind).then((changes) => {
+            tuningLog(kind, changes, i18n.getMessage).forEach((line) => GUI.log(line));
+        }).catch((e) => {
+            console.error('fixed wing tuning', e);
+            GUI.log(i18n.getMessage('fixedWingTuningFailed', [String(e?.message || e)]));
+        }).finally(() => {
+            periodicStatusUpdater.resume();
+            onComplete();
+        });
     }
 
     function reboot() {
@@ -201,6 +250,15 @@ mixerTab.initialize = function (callback, scrollPosition) {
             $(this).css("background-color", "");
             $(this).css("font-weight", "");
             $(this).css("color", "");
+        });
+
+        mixerPreview3d.update(mixerPreview, {
+            preset: currentMixerPreset,
+            loadedPresetId: loadedMixerPresetID,
+            servoRules: FC.SERVO_RULES.get(),
+            motorRules: FC.MOTOR_RULES.get(),
+            wizard: FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE ? servoWizard.previewBuild() : null,
+            reversed: $('#motor_direction_inverted').is(':checked'),
         });
 
         if (FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE) {
@@ -634,14 +692,46 @@ mixerTab.initialize = function (callback, scrollPosition) {
         $motorMixTable = $('#motor-mix-table');
         $motorMixTableBody = $motorMixTable.find('tbody');
 
+        // A VTOL shows its airplane in both mixer profiles; in hover platform and preset are locked
+        const vtolView = vtolMixerView({ platformType: FC.MIXER_CONFIG.platformType, vtolPreset: !!mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset)?.vtol,
+            mixerProfile: FC.CONFIG.mixer_profile, vtolSwitch: fcVtolSwitch(), ranges: FC.MODE_RANGES,
+            otherUsed: FC.MOTOR_RULES.getInactive().some((r) => r.isUsed()) });
+        const shownPlatform = () => (vtolView.locked ? vtolView.platform : FC.MIXER_CONFIG.platformType);
+
+        // The platform menu: "Multirotor" stands for the tricopter too and keeps it. A locked VTOL keeps its hover platform.
+        function choosePlatform(chosen) {
+            if (vtolView.locked) return;
+            if (!(chosen == PLATFORM.MULTIROTOR && isHoverPlatform(FC.MIXER_CONFIG.platformType))) FC.MIXER_CONFIG.platformType = chosen;
+        }
+
+        // A preset the user picks under "Multirotor" sets the platform: the tricopter presets have their own
+        // (mixer and PIDs). Not for a locked VTOL: its preset is an airplane's.
+        function choosePresetPlatform(preset) {
+            if (vtolView.locked || !isHoverPlatform(FC.MIXER_CONFIG.platformType)) return;
+            FC.MIXER_CONFIG.platformType = preset.platform;
+        }
+
+        // locked: the menus show the airplane while the hover profile is active
+        function vtolModeText({ mode, locked }) {
+            if (!mode) return '';
+            const name = i18n.getMessage(`servoWizardVtolProfile_${mode.hover ? 1 : 0}`);
+            const key = mode.channel ? 'mixerVtolModeSwitch' : mode.offered ? 'mixerVtolMode' : 'mixerVtolModeProfile';
+            const text = i18n.getMessage(key, [name, mode.profile, mode.channel]);
+            return locked ? `${text} ${i18n.getMessage('mixerVtolModeLocked')}` : text;
+        }
+
         function fillMixerPreset() {
-            let mixers = mixer.getByPlatform(FC.MIXER_CONFIG.platformType);
+            let mixers = isHoverPlatform(shownPlatform())
+                ? [...mixer.getByPlatform(PLATFORM.MULTIROTOR), ...mixer.getByPlatform(PLATFORM.TRICOPTER)]
+                : mixer.getByPlatform(shownPlatform());
 
             $mixerPreset.find("*").remove();
             for (let i in mixers) {
                 if (mixers.hasOwnProperty(i)) {
                     let m = mixers[i];
-                    $mixerPreset.append('<option value="' + m.id + '">' + m.name + '</option>');
+                    const unavailable = m.vtol && !hasHoverProfile();
+                    $('<option>').val(m.id).prop('disabled', unavailable).appendTo($mixerPreset)
+                        .text(unavailable ? `${m.name}: ${i18n.getMessage('mixerVtolOneProfile')}` : m.name);
                 }
             }
         }
@@ -661,23 +751,8 @@ mixerTab.initialize = function (callback, scrollPosition) {
             content: $('#mixerWizardContent')
         });
 
-        // SVG arm-tip positions (200×200 viewbox px) keyed by preset image name.
-        // Index i corresponds to motorMixer[i] — the physical arm for that mixer slot.
-        // Coordinates match the motor numbering shown in resources/motor_order/*.svg.
-        // Presets with coaxial stacked motors (octo_x8, y4, y6) are intentionally
-        // omitted — multiple motors share the same physical position, making visual
-        // identification ambiguous.
-        const WIZARD_MOTOR_POSITIONS = {
-            'quad_x':      [{x:160,y:160},{x:160,y:40},{x:40,y:160},{x:40,y:40}],
-            'quad_p':      [{x:100,y:160},{x:160,y:100},{x:40,y:100},{x:100,y:40}],
-            'vtail_quad':  [{x:140,y:160},{x:160,y:40},{x:60,y:160},{x:40,y:40}],
-            'atail_quad':  [{x:60,y:160},{x:160,y:40},{x:140,y:160},{x:40,y:40}],
-            'hex_x':       [{x:130,y:48},{x:160,y:100},{x:130,y:152},{x:70,y:152},{x:40,y:100},{x:70,y:48}],
-            'hex_p':       [{x:100,y:40},{x:152,y:70},{x:152,y:130},{x:100,y:160},{x:48,y:130},{x:48,y:70}],
-            'octo_flat_x': [{x:127,y:35},{x:165,y:73},{x:165,y:127},{x:127,y:165},{x:73,y:165},{x:35,y:127},{x:35,y:73},{x:73,y:35}],
-            'octo_flat_p': [{x:100,y:30},{x:150,y:51},{x:170,y:100},{x:150,y:150},{x:100,y:170},{x:51,y:150},{x:30,y:100},{x:51,y:51}],
-            'tri':         [{x:100,y:160},{x:160,y:40},{x:40,y:40}],
-        };
+        servoWizard.init({ reboot: reboot, refresh: () => { renderServoMixRules(); renderMotorMixRules(); renderOutputMapping(); } });
+        servoDeflections.init({ refresh: () => { renderServoMixRules(); renderOutputMapping(); } });
 
         // Motor Wizard State Machine
         const wizardState = {
@@ -727,12 +802,10 @@ mixerTab.initialize = function (callback, scrollPosition) {
         function buildPositionButtons(positions) {
             const $preview = $('.wizard-motor-preview');
             $preview.find('.wizard-position-btn').remove();
-            // Button is 36×36px; offset by half to center it on the SVG coordinate
-            const HALF = 18;
             positions.forEach((pos, i) => {
                 $preview.append(
                     `<div class="wizard-position-btn" id="wizardPos${i}" data-position="${i}"
-                          style="left:${pos.x - HALF}px;top:${pos.y - HALF}px">
+                          style="left:${pos.x}px;top:${pos.y}px">
                          <span class="position-label"></span>
                      </div>`
                 );
@@ -893,7 +966,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
 
         // Reset wizard when modal opens
         motorWizardModal.options.onOpen = function() {
-            const positions = WIZARD_MOTOR_POSITIONS[currentMixerPreset.image];
+            const positions = getMotorPositions(currentMixerPreset.image);
             if (!positions) {
                 motorWizardModal.close();
                 return;
@@ -924,7 +997,8 @@ mixerTab.initialize = function (callback, scrollPosition) {
 
         const updateMotorDirection = function () {
             let motorDirectionCheckbox = $('input[name=motor_direction_inverted]:checked');
-            const isReversed = motorDirectionCheckbox.val() == 1 && (FC.MIXER_CONFIG.platformType == PLATFORM.MULTIROTOR || FC.MIXER_CONFIG.platformType == PLATFORM.TRICOPTER);
+            // the platform shown: a VTOL locked in hover shows its airplane preset, which has no *_reverse image
+            const isReversed = motorDirectionCheckbox.val() == 1 && isHoverPlatform(shownPlatform());
 
             import(`./../resources/motor_order/${currentMixerPreset.image}${isReversed ? "_reverse" : ""}.svg`).then(({default: path}) => {
                 const $img = $('.mixerPreview img');
@@ -950,12 +1024,13 @@ mixerTab.initialize = function (callback, scrollPosition) {
         for (let i in platforms) {
             if (platforms.hasOwnProperty(i)) {
                 let p = platforms[i];
+                if (p.id == PLATFORM.TRICOPTER) continue;
                 $platformSelect.append('<option value="' + p.id + '">' + p.name + '</option>');
             }
         }
 
         $platformSelect.on('change', function () {
-            FC.MIXER_CONFIG.platformType = parseInt($platformSelect.val(), 10);
+            choosePlatform(Number.parseInt($platformSelect.val(), 10));
             currentPlatform = platform.getById(FC.MIXER_CONFIG.platformType);
 
             var $platformSelectParent = $platformSelect.parent('.select');
@@ -965,24 +1040,38 @@ mixerTab.initialize = function (callback, scrollPosition) {
         });
 
         currentPlatform = platform.getById(FC.MIXER_CONFIG.platformType);
-        $platformSelect.val(FC.MIXER_CONFIG.platformType).trigger('change');
+        $platformSelect.val(isHoverPlatform(shownPlatform()) ? PLATFORM.MULTIROTOR : shownPlatform()).trigger('change');
+        $platformSelect.add($mixerPreset).prop('disabled', vtolView.locked);
 
-        $mixerPreset.on('change', function () {
+        // Which profile of a VTOL is active, above the platform, which is the airplane's in either.
+        // The tab is loaded again when the FC changes the profile (GUI.updateProfileChange)
+        $('#mixerVtolMode').toggleClass('is-hidden', !vtolView.mode).html(vtolModeText(vtolView));
+
+        $mixerPreset.on('change', function (event) {
             const presetId = parseInt($mixerPreset.val(), 10);
             currentMixerPreset = mixer.getById(presetId);
+            // not when the tab fills the menu: that is no choice of the user
+            if (event.originalEvent) choosePresetPlatform(currentMixerPreset);
+            currentPlatform = platform.getById(FC.MIXER_CONFIG.platformType);
 
             FC.MIXER_CONFIG.appliedMixerPreset = presetId;
 
-            const wizardSupported = Object.prototype.hasOwnProperty.call(WIZARD_MOTOR_POSITIONS, currentMixerPreset.image);
+            const wizardSupported = getMotorPositions(currentMixerPreset.image) !== null;
             $("#mixer-wizard-gui_box").toggleClass("is-hidden", !wizardSupported);
 
-            if (FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE && currentMixerPreset.id != loadedMixerPresetID) {
-                $("#needToUpdateMixerMessage").removeClass("is-hidden");
-            } else {
-                $("#needToUpdateMixerMessage").addClass("is-hidden");
-            }
+            // a VTOL preset has rules in both mixer profiles: only the servo wizard writes them
+            const vtol = !!currentMixerPreset.vtol;
+            const loaded = vtol ? !!servoWizard.previewBuild() : currentMixerPreset.id == loadedMixerPresetID;
+            // in the hover profile of a VTOL the mode line says it all (#mixerVtolMode)
+            const airplane = FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE;
+            const message = vtol ? 'mixerVtolUseWizard' : 'mixerNotLoaded';
+            // the key as well: i18n.localize() runs after this and on a change of language
+            $("#needToUpdateMixerMessage").data('i18n', message).html(i18n.getMessage(message))
+                .toggleClass("is-hidden", !airplane || loaded);
+            $('#load-and-apply-mixer-button').parent().toggleClass("is-hidden", vtol);
 
-            if (FC.MIXER_CONFIG.platformType == PLATFORM.MULTIROTOR || FC.MIXER_CONFIG.platformType == PLATFORM.TRICOPTER) {
+            // a locked VTOL shows an airplane: no motor direction, its motor rules carry the spin
+            if (isHoverPlatform(shownPlatform())) {
                 $('#motor_direction_container').removeClass("is-hidden");
                 $('#platform-type').parent('.select').removeClass('no-bottom-border');
             } else {
@@ -990,13 +1079,14 @@ mixerTab.initialize = function (callback, scrollPosition) {
                 $('#platform-type').parent('.select').addClass('no-bottom-border');
             }
 
-            if (FC.MIXER_CONFIG.platformType !== PLATFORM.MULTIROTOR && FC.MIXER_CONFIG.platformType !== PLATFORM.TRICOPTER) {
+            if (!isHoverPlatform(FC.MIXER_CONFIG.platformType)) {
                 FC.EZ_TUNE.enabled = 0;
                 mspHelper.saveEzTune();
             }
 
-            updateRefreshButtonStatus();
             updateMotorDirection();
+            servoWizard.updateVisibility();
+            servoDeflections.updateVisibility();
         });
 
         if (FC.MIXER_CONFIG.appliedMixerPreset > -1) {
@@ -1004,6 +1094,9 @@ mixerTab.initialize = function (callback, scrollPosition) {
             $("#needToUpdateMixerMessage").addClass("is-hidden");
             $mixerPreset.val(FC.MIXER_CONFIG.appliedMixerPreset).trigger('change');
         } else {
+            // the menu lists the multirotor presets first: a tricopter gets its own
+            const first = mixer.getByPlatform(FC.MIXER_CONFIG.platformType)[0];
+            if (first) $mixerPreset.val(first.id);
             $mixerPreset.trigger('change');
         }
 
@@ -1030,6 +1123,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
         });
 
         $('#execute-button').on('click', function () {
+            choosePresetPlatform(currentMixerPreset); // the preset loaded is chosen, also one the tab kept
             loadedMixerPresetID = currentMixerPreset.id;
             mixer.loadServoRules(FC, currentMixerPreset);
             mixer.loadMotorRules(FC, currentMixerPreset);
@@ -1039,32 +1133,6 @@ mixerTab.initialize = function (callback, scrollPosition) {
             renderOutputMapping();
             modal.close();
             saveAndReboot();
-        });
-
-        $('#load-mixer-button').on('click', function () {
-            if (FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE) {
-                $("#needToUpdateMixerMessage").addClass("is-hidden");
-            }
-            loadedMixerPresetID = currentMixerPreset.id;
-            mixer.loadServoRules(FC, currentMixerPreset);
-            mixer.loadMotorRules(FC, currentMixerPreset);
-            FC.MIXER_CONFIG.hasFlaps = (currentMixerPreset.hasFlaps === true) ? true : false;
-            renderServoMixRules();
-            renderMotorMixRules();
-            FC.OUTPUT_MAPPING.invalidateDirectAssignment();
-            renderOutputMapping();
-            updateRefreshButtonStatus();
-        });
-
-        $('#refresh-mixer-button').on('click', function () {
-            currentMixerPreset = mixer.getById(loadedMixerPresetID);
-            FC.MIXER_CONFIG.platformType = currentMixerPreset.platform;
-            currentPlatform = platform.getById(FC.MIXER_CONFIG.platformType);
-            $platformSelect.val(FC.MIXER_CONFIG.platformType).trigger('change');
-            $mixerPreset.val(loadedMixerPresetID).trigger('change');
-            renderServoMixRules();
-            renderMotorMixRules();
-            renderOutputMapping();
         });
 
         $servoMixTableBody.on('click', "[data-role='role-servo-delete']", function (event) {
@@ -1104,6 +1172,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
         });
 
         $("[data-role='role-logic-conditions-open']").on('click', function () {
+            applyWizardLcOwners(FC.LOGIC_CONDITIONS, store, FC, i18n);
             FC.LOGIC_CONDITIONS.open();
         });
 
@@ -1142,17 +1211,8 @@ mixerTab.initialize = function (callback, scrollPosition) {
             .catch((error) => console.error('Settings load failed, motor direction not updated:', error));
 
         GUI.content_ready(callback);
-    }
 
-    function updateRefreshButtonStatus() {
-        if (
-            (currentMixerPreset.id != loadedMixerPresetID && mixer.getById(loadedMixerPresetID).platform == PLATFORM.AIRPLANE) ||
-            (currentMixerPreset.id == loadedMixerPresetID && currentMixerPreset.platform == PLATFORM.AIRPLANE)
-           ) {
-            $("#refresh-mixer-button").parent().removeClass("is-hidden");
-        } else {
-            $("#refresh-mixer-button").parent().addClass("is-hidden");
-        }
+        servoWizard.resume().catch((error) => console.error('servo wizard resume failed:', error));
     }
 
     function getLogicConditionsStatus() {
@@ -1165,11 +1225,18 @@ mixerTab.initialize = function (callback, scrollPosition) {
 
 };
 
+// Leaving the tab and the disconnect wait until the wizards have restored the FC
+mixerTab.holdsConnection = () => servoWizard.holdsConnection() || servoDeflections.holdsConnection();
+
 mixerTab.cleanup = function (callback) {
-    //delete modal;
-    //delete motorWizardModal;
-    $('.jBox-wrapper').remove();
-    if (callback) callback();
+    // the servo wizard's motor step: no motor twitches on while the cleanups below wait
+    servoWizard.stopMotors();
+    mixerPreview3d.dispose();
+    servoDeflections.cleanup(() => servoWizard.cleanup(function () {
+        // the open "Rebooting" dialog of GUI.handleReconnect stays: the cleanup runs again when the connection closes
+        $('.jBox-wrapper').not(':visible:has(#modal-reconnect)').remove();
+        if (callback) callback();
+    }));
 };
 
 export default mixerTab;

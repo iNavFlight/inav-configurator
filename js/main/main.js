@@ -340,7 +340,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('dialog.confirm', async (_event, message) => {
-    const result = await dialog.showMessageBox({ message: message, icon: path.join(__dirname, 'inav_icon_128.png'), buttons: ["Yes", "No"] });
+    const result = await dialog.showMessageBox(mainWindow, { message: message, icon: path.join(__dirname, 'inav_icon_128.png'), buttons: ["Yes", "No"] });
     return result.response === 0;
   });
 
