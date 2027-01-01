@@ -140,8 +140,10 @@ function getYaapuMapName(mapType) {
 function getTilePath({ target, isZipMode, provider, mapType, z, x, y, subtarget }) {
     const displayZoom = z.toString();
 
-    if (target === 'b14ckyy') {
-        const base = isZipMode ? ['ethosmaps', 'maps'] : ['bitmaps', 'ethosmaps', 'maps'];
+    // OmniDeck reads the b14ckyy layout: under /bitmaps/ on ETHOS, under /IMAGES/ on EdgeTX
+    if (target === 'b14ckyy' || target === 'omnideck') {
+        const root = (target === 'omnideck' && subtarget === 'edgetx') ? 'IMAGES' : 'bitmaps';
+        const base = isZipMode ? ['ethosmaps', 'maps'] : [root, 'ethosmaps', 'maps'];
         if (provider === 'ESRI') {
             return [...base, provider, mapType, displayZoom, `${y}`, `${x}.jpg`];
         }
@@ -204,7 +206,7 @@ function createWorkerCanvas() {
 
 function canvasToArrayBuffer(canvas, target) {
     const mimeType = 'image/jpeg';
-    const quality = (target === 'b14ckyy') ? 0.7 : 0.8;
+    const quality = (target === 'b14ckyy' || target === 'omnideck') ? 0.7 : 0.8;
     return new Promise((resolve, reject) => {
         canvas.toBlob(blob => {
             if (!blob) return reject(new Error('Canvas conversion failed'));
@@ -1161,8 +1163,8 @@ TABS.map_generator.initialize = function (callback) {
             const exportBlocked = tileMode && (osmSelected || (provider === 'MAPTILER' && !$('#mapgen_maptiler_key').val().trim()));
             $('#mapgen_sync_btn a, #mapgen_zip_btn a').toggleClass('disabled', exportBlocked);
 
-            // Show/hide Yaapu sub-target selector
-            $('#mapgen_subtarget_wrapper').toggleClass('mapgen-subtarget-hidden', target !== 'yaapu');
+            // Show/hide the ETHOS / EdgeTX sub-target selector (Yaapu and OmniDeck)
+            $('#mapgen_subtarget_wrapper').toggleClass('mapgen-subtarget-hidden', target !== 'yaapu' && target !== 'omnideck');
 
             if (target === 'yaapu' && provider !== 'GOOGLE') {
                 $('#mapgen_yaapu_warning')
@@ -1812,8 +1814,9 @@ TABS.map_generator.initialize = function (callback) {
         }
 
         function buildExamplePath(target, zipMode, provider, mapType, displayMapType, subtarget) {
-            if (target === 'b14ckyy') {
-                const base = zipMode ? 'ethosmaps/maps' : '/bitmaps/ethosmaps/maps';
+            if (target === 'b14ckyy' || target === 'omnideck') {
+                const root = (target === 'omnideck' && subtarget === 'edgetx') ? '/IMAGES' : '/bitmaps';
+                const base = zipMode ? 'ethosmaps/maps' : `${root}/ethosmaps/maps`;
                 return provider === 'ESRI'
                     ? `${base}/${provider}/${mapType}/[Z]/[Y]/[X].jpg`
                     : `${base}/${provider}/${mapType}/[Z]/[X]/[Y].jpg`;
@@ -1827,6 +1830,7 @@ TABS.map_generator.initialize = function (callback) {
 
         function buildTargetLabel(target, subtarget) {
             if (target === 'b14ckyy') return 'b14ckyy ETHOS';
+            if (target === 'omnideck') return `OmniDeck ${subtarget === 'edgetx' ? 'EdgeTX' : 'ETHOS'}`;
             return `Yaapu ${subtarget === 'edgetx' ? 'EdgeTX' : 'ETHOS'}`;
         }
 
@@ -2082,7 +2086,7 @@ TABS.map_generator.initialize = function (callback) {
                 const blob = await zip.generateAsync({ type: 'arraybuffer' });
                 // Name the download after the user's Project Folder Name (sanitized for use as a filename)
                 const projectName = $('#mapgen_project_name').val().trim().replace(/[<>:"\/\\|?*]/g, '_');
-                const zipName = target === 'yaapu' ? `${projectName}_yaapu_${subtarget}.zip` : `${projectName}_${target}.zip`;
+                const zipName = (target === 'yaapu' || target === 'omnideck') ? `${projectName}_${target}_${subtarget}.zip` : `${projectName}_${target}.zip`;
                 const result = await globalThis.electronAPI.showSaveDialog({
                     title: 'Save Map Tiles ZIP',
                     defaultPath: zipName,

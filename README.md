@@ -18,6 +18,7 @@ The Map Generator tab works without a flight controller connection. Select a tar
 |--------|--------|---------|
 | [Terrain](https://github.com/iNavFlight/inav/wiki/Navigation-Terrain-Following) | `.TER` elevation files | Flight controller |
 | [b14ckyy ETHOS Mapping Widget](https://github.com/b14ckyy/ETHOSMappingWidget-Revisited) | Map tiles | Radio |
+| [OmniDeck](https://github.com/erwinquilloy/OmniDeck) (ETHOS / EdgeTX) | Map tiles | Radio |
 | [Yaapu Telemetry Widget](https://github.com/yaapu/EthosMappingWidget) (ETHOS / EdgeTX) | Map tiles | Radio |
 
 ---
@@ -95,7 +96,7 @@ This product is not endorsed by or affiliated with the European Union, ESA, Airb
 
 ---
 
-### Radio Map Tiles — b14ckyy & Yaapu
+### Radio Map Tiles — b14ckyy, OmniDeck & Yaapu
 
 Download offline map tiles for radio mapping widgets to your radio's SD card.
 
@@ -147,12 +148,16 @@ The key is saved automatically and persists across sessions.
 | Target | Sub-target | SD Card Path |
 |--------|-----------|--------------|
 | b14ckyy | — | `/bitmaps/ethosmaps/maps/{Provider}/{MapType}/{Zoom}/...` |
+| OmniDeck | ETHOS | `/bitmaps/ethosmaps/maps/{Provider}/{MapType}/{Zoom}/...` |
+| OmniDeck | EdgeTX | `/IMAGES/ethosmaps/maps/{Provider}/{MapType}/{Zoom}/...` |
 | Yaapu | ETHOS | `/bitmaps/yaapu/maps/{GoogleMapName}/{Zoom}/{Y}/s_{X}.jpg` |
 | Yaapu | EdgeTX | `/IMAGES/yaapu/maps/{GoogleMapName}/{Zoom}/{Y}/s_{X}.jpg` |
 
+OmniDeck uses the b14ckyy layout (ESRI tiles `{Y}/{X}`, other providers `{X}/{Y}`). A ZIP export starts at `ethosmaps/`: copy that folder into `bitmaps/` on an ETHOS radio or `IMAGES/` on an EdgeTX radio.
+
 Yaapu always uses Google-style folder names (`GoogleMap`, `GoogleSatelliteMap`, `GoogleHybridMap`) regardless of the selected provider, and its tiles are JPEG — that is what the Yaapu widgets expect.
 
-1. Select the output target (b14ckyy or Yaapu), map provider, map type, and zoom range
+1. Select the output target (b14ckyy, OmniDeck or Yaapu), map provider, map type, and zoom range
 2. Draw a rectangle over the region you want — side labels show dimensions in real time
 3. Click **Sync to SD Card** or **Export as ZIP**
 
