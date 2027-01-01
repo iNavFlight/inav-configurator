@@ -89,6 +89,8 @@
 .defaults-dialog__craft-name input {
     width: 100%;
     box-sizing: border-box;
+    border: 1px solid silver;
+    border-radius: 3px;
 }
 
 .defaults_btn {
