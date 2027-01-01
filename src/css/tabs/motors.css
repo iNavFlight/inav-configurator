@@ -478,3 +478,10 @@
 .tab-motors .mixer-preview-image-numbers {
     width: fit-content;
 }
+
+/* Motor reorder dialog: on the finished picture a motor can be clicked to check it once more.
+ * Everything else of its look is the Mixer Wizard's (mixer.css). */
+.wizard-position-btn.assigned.testable {
+    cursor: pointer;
+    pointer-events: auto;
+}

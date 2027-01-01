@@ -173,6 +173,7 @@ See `tests/transpiler/TESTING_GUIDE.md` for the transpiler test suite specifical
 docs on this repo — check it before assuming something isn't documented:
 
 - `patterns/msp-async-data-access.md` - Avoiding MSP async data races
+- `patterns/held-saves.md` - Writing settings that must never be saved in part
 
 ## AI Agent Guidelines
 

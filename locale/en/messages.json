@@ -697,6 +697,9 @@
     "tabSwitchUpgradeRequired": {
         "message": "You need to <strong>upgrade</strong> your firmware before you can use the $1 tab."
     },
+    "tabLoadFailed": {
+        "message": "<span style=\"color: red\">This tab could not be loaded.</span> The other tabs still work. Restart the Configurator; if that does not help, install it again."
+    },
     "firmwareVersion": {
         "message": "Firmware Version: <strong>$1</strong>"
     },
@@ -1005,6 +1008,9 @@
     },
     "initialSetupOpflowCalibEnded": {
         "message": "Optic flow calibration <span style=\"color: #37a8db\">finished</span>"
+    },
+    "calibrationRefusedByFc": {
+        "message": "<span style=\"color: red\">Calibration not started.</span> The flight controller refused it. It does not calibrate while armed: disarm and try again."
     },
     "initialSetupSettingsRestored": {
         "message": "Settings restored to <strong>default</strong>"
@@ -2790,6 +2796,108 @@
     },
     "motorsEnableControl": {
         "message": "I understand the risks, propellers are removed - Enable motor control."
+    },
+    "motorReorderOpen": {
+        "message": "Reorder motors"
+    },
+    "motorReorderRiskTitle": {
+        "message": "Safety notice"
+    },
+    "motorReorderRiskNotice": {
+        "message": "Remove all propellers to prevent injury! The motors will twitch, one after the other."
+    },
+    "motorReorderStep1": {
+        "message": "Plug in the battery and set the ESC protocol."
+    },
+    "motorReorderStep2": {
+        "message": "Each motor twitches in short bursts while you look for it."
+    },
+    "motorReorderStep3": {
+        "message": "Click the motor that moves on the picture, then the next one starts."
+    },
+    "motorReorderStep4": {
+        "message": "Saving reorders the motor mix rules of the active mixer profile, then the flight controller saves and reboots."
+    },
+    "motorReorderExplanation": {
+        "message": "It does what the Mixer Wizard in the Mixer tab does, and also tells you which way each motor has to turn."
+    },
+    "motorReorderPropsOff": {
+        "message": "I understand the risks, the propellers are removed."
+    },
+    "motorReorderStart": {
+        "message": "Start"
+    },
+    "motorReorderClickSpinning": {
+        "message": "Motor output $1: click the motor that twitches."
+    },
+    "motorReorderDone": {
+        "message": "Done! Click a motor to check it once more, then save."
+    },
+    "motorReorderDoneRotation": {
+        "message": "Done! Click a motor to check it once more, then check the direction of rotation."
+    },
+    "motorReorderCheckRotation": {
+        "message": "Next: check rotation"
+    },
+    "motorReorderNextMotor": {
+        "message": "Next motor"
+    },
+    "motorReorderRotationCw": {
+        "message": "Motor output $1 has to turn clockwise, seen from above."
+    },
+    "motorReorderRotationCcw": {
+        "message": "Motor output $1 has to turn counter-clockwise, seen from above."
+    },
+    "motorReorderRotationAny": {
+        "message": "Motor output $1: the mixer does not set a direction for this motor."
+    },
+    "motorReorderRotationNote": {
+        "message": "Watch the motor as it starts. If it turns the other way, swap any two of its three motor wires, or reverse its direction in the ESC firmware. Then click the motor to check it again."
+    },
+    "motorReorderSaving": {
+        "message": "Saving and rebooting..."
+    },
+    "motorReorderStartOver": {
+        "message": "Start over"
+    },
+    "motorReorderSave": {
+        "message": "Save"
+    },
+    "motorReorderRerunNote": {
+        "message": "Loading a preset or changing a timer's output mode later changes the order again. Then run this dialog once more."
+    },
+    "motorReorderRefused": {
+        "message": "The flight controller refused to run the motor: it is armed, the motor does not exist, or a Smart ESC is not ready yet. Nothing was saved."
+    },
+    "motorReorderFcChanged": {
+        "message": "The mixer on the flight controller changed while this dialog was open. Nothing was saved. Close the dialog and start again."
+    },
+    "motorReorderSaveFailed": {
+        "message": "Saving failed. Close the dialog, check the mixer and start again."
+    },
+    "motorReorderRestored": {
+        "message": "Saving failed. The old motor rules are back and nothing was saved. Close the dialog and start again."
+    },
+    "motorReorderPowerOff": {
+        "message": "Saving failed, and it is not certain which motor rules the flight controller has now. Take USB and battery off the flight controller before you save anything or fly. Then connect again and run Reorder motors once more."
+    },
+    "motorReorderReasonFirmware": {
+        "message": "This firmware cannot reorder motors (it lacks the motor wizard commands)."
+    },
+    "motorReorderReasonPlatform": {
+        "message": "Only for multirotors and tricopters."
+    },
+    "motorReorderReasonPreset": {
+        "message": "Only for mixer presets with a frame picture. Custom mixers are set up in the Mixer tab."
+    },
+    "motorReorderReasonMotorCount": {
+        "message": "The number of motor mix rules does not match the mixer preset."
+    },
+    "motorReorderReasonRulesDiffer": {
+        "message": "The motor mix rules differ from the mixer preset. Load the preset in the Mixer tab first."
+    },
+    "motorReorderReasonArmed": {
+        "message": "Not available while armed."
     },
     "sensorsInfo": {
         "message": "Keep in mind that using fast update periods and rendering multiple graphs at the same time is resource heavy and will burn your battery quicker if you use a laptop.<br />We recommend to only render graphs for sensors you are interested in while using reasonable update periods."
@@ -6435,6 +6543,12 @@
     },
     "mspWriteBlockedAfterParseFailure": {
         "message": "<span style=\"color: red\">Not saved.</span> These settings come from the flight controller's $1 response, which could not be read this session, so writing them back is refused. Reconnect to try again."
+    },
+    "mspSaveHeld": {
+        "message": "<span style=\"color: red\">Not possible now, nothing saved.</span> The flight controller has only a part of the new settings, and nothing can save until all of them are written. If this message comes again, take USB and battery off the flight controller, plug it in again and click Connect."
+    },
+    "mspWriteRejectedByFc": {
+        "message": "<span style=\"color: red\">Not saved.</span> The flight controller refused $1, so that change was not stored. For a setting, the value is usually outside the range the firmware accepts."
     },
     "motor_direction_inverted": {
         "message": "Normal motor direction / Props-in configuration"
