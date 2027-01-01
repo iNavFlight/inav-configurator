@@ -39,16 +39,20 @@ const state = {
     assignment: [],           // output -> position, filled in the order of the outputs
     testOutput: -1,           // output started by a click on the finished picture
     rotationOutput: -1,       // output whose direction is being checked
-    rotationSeenAll: false,   // the last motor was shown once
+    rotationSeen: -1,         // the rotation check has shown the outputs up to this one
 };
 
 // Motors twitch in these phases, or can be made to
 const motorsMayMove = () => [PHASE.LOCATING, PHASE.DONE, PHASE.ROTATION].includes(state.phase);
 
-// Save comes after the last motor of the rotation check, and stays when the user goes back to an earlier one
+// Save comes with the last motor of the rotation check, and stays when the user goes back to an earlier one
 function canSave() {
-    return state.phase === PHASE.ROTATION ? state.rotationSeenAll : state.phase === PHASE.DONE && !state.source.directions;
+    return state.phase === PHASE.ROTATION ? state.rotationSeen === state.source.positions.length - 1 :
+        state.phase === PHASE.DONE && !state.source.directions;
 }
+
+// A click on the picture runs its motor again. The rotation check allows it for the motors it has shown, so none is skipped
+const canRunAgain = output => state.phase === PHASE.DONE || (state.phase === PHASE.ROTATION && output <= state.rotationSeen);
 
 // Finds out whether the firmware knows the motor wizard commands (js/motorTwitch.js). The Outputs tab runs this
 // before it reads the motor values: a sequence still running from an earlier visit would look like a motor test
@@ -93,7 +97,7 @@ function showScreen(phase) {
     show('#motor-reorder-main', phase !== PHASE.WARNING);
     show('#motor-reorder-save-box', canSave());
     show('#motor-reorder-rotation-box', phase === PHASE.DONE && state.source.directions);
-    show('#motor-reorder-next-box', phase === PHASE.ROTATION && !state.rotationSeenAll);
+    show('#motor-reorder-next-box', phase === PHASE.ROTATION && !canSave());
     show('#motor-reorder-rotation-note', phase === PHASE.ROTATION);
     show('#motor-reorder-rerun-note', phase === PHASE.DONE && state.source.rerunNoteKey);
     show('#motor-reorder-start-over-box', phase !== PHASE.WARNING && phase !== PHASE.SAVING);
@@ -127,14 +131,16 @@ function buildTargets() {
 
 function updateTargets() {
     const output = wantedOutput();
-    const clickable = state.phase === PHASE.DONE || state.phase === PHASE.ROTATION;
     $('#motor-reorder-frame .wizard-position-btn').each(function (position) {
         const assignedOutput = state.assignment.indexOf(position);
         const assigned = assignedOutput !== -1;
+        const clickable = canRunAgain(assignedOutput);
+        // The rotation check leaves the motors it has not shown yet grey
+        const green = state.phase === PHASE.ROTATION ? clickable : assigned;
         // The motor being checked looks like one that is waiting for its click; .assigned would win in mixer.css
-        const checking = clickable && assignedOutput === output && assigned;
+        const checking = clickable && assignedOutput === output;
         $(this)
-            .toggleClass('assigned', assigned && !checking)
+            .toggleClass('assigned', green && !checking)
             .toggleClass('waiting', (state.phase === PHASE.LOCATING && !assigned) || checking)
             .toggleClass('testable', clickable)
             .find('.position-label').text(assigned ? assignedOutput + 1 : '');
@@ -163,7 +169,7 @@ function rotationHint(output) {
 
 function startLocating() {
     state.assignment = [];
-    state.rotationSeenAll = false;
+    state.rotationSeen = -1;
     showScreen(PHASE.LOCATING);
     twitch.run();
 }
@@ -171,7 +177,7 @@ function startLocating() {
 function checkRotation(output) {
     state.testOutput = -1;
     state.rotationOutput = output;
-    state.rotationSeenAll ||= output === state.source.positions.length - 1;
+    state.rotationSeen = Math.max(state.rotationSeen, output);
     showScreen(PHASE.ROTATION);
     twitch.run();
 }
@@ -206,12 +212,11 @@ function testMotor(output) {
 }
 
 function onTargetClicked(position) {
+    const output = state.assignment.indexOf(position);
     if (state.phase === PHASE.LOCATING) {
         locate(position);
-    } else if (state.phase === PHASE.DONE) {
-        testMotor(state.assignment.indexOf(position));
-    } else if (state.phase === PHASE.ROTATION) {
-        checkRotation(state.assignment.indexOf(position));
+    } else if (canRunAgain(output)) {
+        (state.phase === PHASE.DONE ? testMotor : checkRotation)(output);
     }
 }
 
@@ -282,7 +287,8 @@ function onKeyDown(event) {
 function bindDialog() {
     const onClick = (button, allowed, action) => $(button).on('click', function (event) {
         event.preventDefault();
-        if (allowed()) {
+        // The second click of a double click would hit the button that took the place of the first one: Save after "Next motor"
+        if (allowed() && !(event.detail > 1)) {
             action();
         }
     });

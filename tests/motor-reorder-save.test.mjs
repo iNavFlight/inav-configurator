@@ -94,7 +94,9 @@ globalThis.$ = (selector) => new Proxy({}, {
         }
     },
 });
-const fire = (selector, event = 'click', target = selector) => page.handlers[`${selector} ${event}`].call(target, { preventDefault() {} });
+const fire = (selector, event = 'click', target = selector, detail = 1) =>
+    page.handlers[`${selector} ${event}`].call(target, { detail, preventDefault() {} });
+const secondClick = (selector) => fire(selector, 'click', selector, 2);
 // Returns whether the key is kept from the page
 function press(key) {
     let kept = false;
@@ -339,10 +341,14 @@ describe('moving the motors', () => {
         const buttons = () => ['next', 'save'].filter(name => page.toggled[`#motor-reorder-${name}-box`] !== 'is-hidden').join();
         const hints = [page.texts[HINT]];
         for (let i = 1; i < 4; i++) {
-            assert.equal(buttons(), 'next', `motor ${i}`);
+            // back to the first motor and to this one again; the last one is not open yet
+            [0, i - 1, 3].forEach(output => click(CLICKS[output]));
+            assert.deepEqual([buttons(), page.texts[HINT]], ['next', hints.at(-1)], `motor ${i}`);
             fire('#motor-reorder-save');
             fire('#motor-reorder-next');
             hints.push(page.texts[HINT]);
+            ['#motor-reorder-next', '#motor-reorder-save'].forEach(secondClick);
+            assert.equal(page.texts[HINT], hints.at(-1), 'a double click on "Next motor" is one click');
         }
         assert.equal(buttons(), 'save', 'the last motor');
         // front left, rear right, front right, rear left
@@ -351,6 +357,9 @@ describe('moving the motors', () => {
         click(3);
         await wait(50);
         assert.deepEqual([fc.twitches.at(-1), fc.writes, buttons()], [0, 0, 'save'], 'back to the first motor');
+        click(CLICKS[3]);
+        await wait(50);
+        assert.deepEqual([fc.twitches.at(-1), buttons()], [3, 'save'], 'and to the last one again');
     });
 
     for (const [name, leave, open] of [
