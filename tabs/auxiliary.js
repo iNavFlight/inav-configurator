@@ -109,7 +109,7 @@ auxiliaryTab.initialize = function (callback) {
         MSP.send_message(MSPCodes.MSP_RC, false, false, get_craft_name);
     }
 
-    // Into FC.CONFIG.name, for the model name of the radio wizard: the OSD tab may have changed it since the connection
+    // The radio wizard takes FC.CONFIG.name as model name, and the OSD tab may have changed it since the connection.
     function get_craft_name() {
         MSP.send_message(MSPCodes.MSP_NAME, false, false, load_html);
     }
@@ -304,7 +304,7 @@ auxiliaryTab.initialize = function (callback) {
         var modeTableBodyElement = $('.tab-auxiliary .modes tbody');
         let modeSelectionID = "";
         let modeSelectionRange = "";
-        const shownModes = [];   // the rows as they stand here, for the choices of the radio wizard
+        const shownModes = [];   // for the choices of the radio wizard
 
         for (var modeIndex = 0; modeIndex < LOCAL_AUX_CONFIG.length; modeIndex++) {
             // Get current mode category
@@ -373,11 +373,10 @@ auxiliaryTab.initialize = function (callback) {
             saveModes();
         });
 
-        // The tab's one way to the FC, for Save and for "Apply Settings to Flight Controller" of the radio
-        // wizard. done (only the wizard): how it ended, see saveModes() of js/radioWizardApply.js.
+        // For Save and for "Apply Settings to Flight Controller" of the radio wizard. done: only from the wizard
         function saveModes(done) {
 
-            // Camber / Butterfly rows: checked first; a refusal sends nothing at all
+            // Camber and Butterfly are checked first: a refusal sends nothing at all.
             const gliderSave = prepareGliderSave();
             if (gliderSave === null) {
                 if (done) {
@@ -425,7 +424,7 @@ auxiliaryTab.initialize = function (callback) {
             if (gliderSave.writes.length === 0) {
                 mspHelper.sendModeRanges(save_to_eeprom);
             } else {
-                // logic conditions first (written, read back, compared), then the mode ranges, then EEPROM once
+                // Logic conditions first, then the mode ranges, then EEPROM once
                 runGliderSave(gliderSave, modesSave);
             }
 
@@ -506,8 +505,7 @@ auxiliaryTab.initialize = function (callback) {
                 const modeActive = FC.isModeBitSet(modeElement.data('origId'));
 
                 // Before the unused-mode skip: the FC forces MANUAL on a fixed wing while sensors calibrate, range or not
-                // modeElement directly: a lookup by position among all '.mode .name' would be shifted
-                // by the Camber / Air Brakes boxes placed between the sections
+                // modeElement, not a lookup by position: the Camber / Air Brakes boxes stand between the sections.
                 if (modeActive) {
                     modeElement.addClass('on').removeClass('inRange').removeClass('off');
 
@@ -614,7 +612,7 @@ auxiliaryTab.initialize = function (callback) {
             .prop("checked", !!hideUnusedModesStore)
             .trigger('change');
 
-        servoRulesRead = null;   // the servo rules are read again for this opening of the tab
+        servoRulesRead = null;
         initRadioWizard({
             addRangeToMode: addRangeToMode, knownIds: LOCAL_AUX_CONFIG_IDS, auxChannelCount: auxChannelCount, modes: shownModes, saveModes: saveModes,
         });
@@ -632,80 +630,65 @@ auxiliaryTab.initialize = function (callback) {
     }
 };
 
-// Opt-in "Modes & Radio Wizard": the drawn transmitter, a dialog per control, the model row (Model, Name, Save
-// Model, Remove Model, Load Model from Radio) and the two Apply buttons. Nothing is sent or written before its
-// button was pressed and confirmed; "Apply Settings to Flight Controller" puts
-// the ranges into this tab's sliders and takes the tab's own save (saveModes() in process_html()), with a
-// preset then osd_video_system. Otherwise the FC is only read, and only once the wizard is on. Logic
-// without DOM: js/radioWizardEdit.js (dialogs), js/radioWizardApply.js (FC), js/radioWizardCard.js (SD
-// card), js/radioWizardLoad.js (model of the radio), js/radioWizardPanel.js and js/radioWizardKnobs.js.
+// Opt-in "Modes & Radio Wizard". Nothing is sent or written before its button was pressed and confirmed. "Apply Settings to
+// Flight Controller" puts the ranges into this tab's sliders and takes the tab's own save. Otherwise the FC is only read,
+// and only once the wizard is on.
 let radioWizardState = null;
 let radioWizardSetup = null;
-// The model names typed for this aircraft (js/radioWizardCustom.js aircraftNames()). fc: FC.CONFIG, as for the radio link;
-// setup: the setup they were last loaded into or kept from
+// The model names typed for this aircraft. fc: as for radioWizardLink. setup: the setup they were last loaded into or kept from
 let radioWizardNames = { fc: null, setup: null, own: null };
-// Assigned knobs and sliders per template (js/radioWizardKnobs.js)
+// Assigned knobs and sliders per template
 let radioWizardKnobs = null;
-// The radio link of this aircraft (js/radioWizardLink.js). fc: FC.CONFIG, a new object with every
-// connection, so a value that cannot be stored per FC ends with the connection.
+// fc: FC.CONFIG, a new object with every connection, so a value that cannot be stored per FC ends with the connection
 let radioWizardLink = { fc: null, id: null };
-// Mode ranges the FC has stored, as read when the tab opened or after a confirmed save; null = not known
+// Mode ranges the FC has in EEPROM, null = not known
 let radioWizardStoredRanges = null;
-// Newest save of this tab (beginModesSave) until the FC confirmed it
+// Newest save of this tab until the FC confirmed it
 let radioWizardPendingSave = null;
 let radioWizardExpanded = null;
-// 'assignment' (the Custom model) or a preset key (js/radioWizard.js RADIO_WIZARD_MODELS).
+// 'assignment' (the Custom model) or a preset key
 let radioWizardModel = null;
-// Saved Custom models per template (js/radioWizardCustom.js)
+// Saved Custom models per template
 let radioWizardCustoms = null;
-// { addRangeToMode, knownIds (box ids with a row), auxChannelCount, modes (rows of the list: id, name,
-// section), saveModes } from process_html(), a new object with every opening of the tab
+// From process_html(), a new object with every opening of the tab
 let radioWizardTab = null;
-// Live state of the avatar; bound to the drawn model, detached while the panel is hidden or the
-// tab is left, so the 50 ms MSP_RC tick of the tab then touches nothing.
+// Detached while the panel is hidden or the tab is left, so the 50 ms MSP_RC tick then touches nothing
 const radioWizardAvatarLive = createAvatarLive();
 let radioWizardAcroActive = false;
-// false once the tab is left, until initRadioWizard() runs again for the new DOM.
+// false once the tab is left
 let radioWizardShown = false;
-// What the FC said about osd_video_system: { choices, displayPort, fcType, osdFeature, legacyDji, chosen }, null when not
-// read or the FC has no such setting. chosen: the name the pilot picked since it was read, null = none. Only
-// that is ever written; it is not kept, it would be the video system of another aircraft.
+// What the FC said about osd_video_system, null = not read or no such setting. chosen: the name the user picked since it was
+// read. Only that is ever written, and it is not stored: it would be the video system of another aircraft.
 let radioWizardVideo = null;
-// One of the buttons of the wizard is at work. Module-wide, so a run from an earlier opening of the tab blocks a second one.
+// Module-wide, so a run from an earlier opening of the tab blocks a second one
 let radioWizardBusy = false;
 // Open dialog about the assignment of this tab, closed when the tab is left
 let radioWizardTabDialog = null;
-// The progress dialog that is open (it has no button of its own), or null
+// It has no button of its own.
 let radioWizardProgressDialog = null;
 // Called with the live state while the dialog of a control is open, and on every render while a model is chosen
 let radioWizardControlLive = null;
 let radioWizardLoadRefresh = null;
-// Radio SD card (js/main/radioSd.js does the file work in the main process): the folder used last
+// The folder of the radio's SD card used last
 const RADIO_WIZARD_SD_STORE_KEY = 'radio_wizard_sd_path';
-// mode_range_logic_operator of the FC ('OR', 'AND'), null = not read
+// The following are read from the FC with every opening of the tab, null = not read.
+// mode_range_logic_operator ('OR', 'AND')
 let radioWizardRangeLogic = null;
-// platform_type, motorstop_on_low, fixed_wing_auto_arm of the FC for the button chain of the presets
-// (js/radioSetup/presets.js armingOf()), null = not read: the chain then gets no stick commands
+// For the button chain of the presets; not read: the chain gets no stick commands
 let radioWizardArming = null;
-// The FC's adjustment ranges (FC.ADJUSTMENT_RANGES) as read with this opening of the tab, all of them; null = not
-// read. The in-flight tuning of Maiden & Tuning writes five of them (js/radioSetup/adjustments.js).
 let radioWizardAdjustments = null;
-// FC.MISC.rssi_channel as read with this opening of the tab (0 = none), null = not read
+// 0 = none
 let radioWizardRssiChannel = null;
-// [{ name, channel }] of the CHANNEL_SETTINGS in use, read the same way, null = not read
 let radioWizardSettingChannels = null;
-// The FC's OSD layouts as read with this opening of the tab: { layoutCount, itemCount, layouts }, OSD_NONE when it has
-// no OSD, null = not read. A preset fills ALT 1-3 while they are empty (js/radioSetup/osdScreens.js).
+// OSD_NONE = the FC has no OSD
 let radioWizardOsd = null;
-// The pilot's own radios (js/radioSetup/customRadios.js) and their editor (js/radioWizardRadioEditor.js), new with
-// every opening of the tab
+// Custom radios and their editor
 let radioWizardRadios = [];
 let radioWizardRadioEditor = null;
-// The pointer that moves the elements of a radio of the pilot's own on the avatar (js/radioAvatarPositions.js), and the
-// template the mode "Edit Physical Switch Positions" is on for (null = off; it ends with a change of the transmitter and
-// with the tab)
 let radioWizardAvatarDrag = null;
+// The template "Edit Physical Switch Positions" is on for, null = off
 let radioWizardPositionEdit = null;
+
 // Why nothing may be sent to the FC now, null = it may
 function fcWriteBlocker() {
     if (!CONFIGURATOR.connectionValid) {
@@ -714,7 +697,7 @@ function fcWriteBlocker() {
     return isArmed(FC.CONFIG.armingFlags) ? 'armed' : null;
 }
 
-// Module-wide, so a write still running from an earlier opening of the tab blocks a second one.
+// Module-wide for the same reason as radioWizardBusy
 const radioWizardVideoWriter = createVideoSystemWriter({
     blocker: fcWriteBlocker,
     writeValue: function (type) {
@@ -742,7 +725,7 @@ function saveRadioWizardSetup() {
     }
 }
 
-// The setup with the names typed for the connected FC; without its unique ID kept for this connection
+// The names are stored per FC; without its unique ID they are kept for this connection.
 function radioWizardOwnNames(setup) {
     if (!CONFIGURATOR.connectionValid) {
         return setup;
@@ -763,21 +746,19 @@ function loadRadioWizardStoredRanges() {
     radioWizardStoredRanges = radioWizardPendingSave && radioWizardPendingSave.fc === FC.CONFIG ? null : FC.MODE_RANGES;
 }
 
-// The FC took the frame: neither given up by the queue (false) nor answered with an error, as
-// MSP_EEPROM_WRITE while armed (fc_msp.c:3143-3151)
+// false = given up by the queue; unsupported = an error reply, as for MSP_EEPROM_WRITE while armed (fc_msp.c:3143-3151)
 function mspAccepted(response) {
     return Boolean(response) && !response.unsupported;
 }
 
-// MSP refuses these writes for the rest of the connection, without calling back: the FC's answer with the
-// values they hand back could not be read. MSP_EEPROM_WRITE and MSP_SET_REBOOT are never refused.
+// MSP refuses a write for the rest of the connection, without calling back, when the FC's answer with the values it hands
+// back could not be read.
 function radioWizardWriteBlocked(codes) {
     return codes.some(function (code) { return MSP.blockedWriteSource(code) !== false; });
 }
 
-// The tab's save from the moment it changes FC.MODE_RANGES. The stored ranges are not known until the
-// FC confirmed them, also when the tab is opened again: after a refused EEPROM write it reports the
-// new ranges from RAM and loses them with the power.
+// The stored ranges are not known until the FC confirmed them, also when the tab is opened again: after a refused EEPROM
+// write the FC reports the new ranges from RAM and loses them with the power.
 function beginModesSave(done) {
     const save = { fc: FC.CONFIG, previous: FC.MODE_RANGES, stored: radioWizardStoredRanges, ranges: null, done: done };
     radioWizardPendingSave = save;
@@ -785,8 +766,7 @@ function beginModesSave(done) {
     return save;
 }
 
-// The EEPROM write was answered. Only the newest save counts, and only if what it sent is still there:
-// sendModeRanges() reads FC.MODE_RANGES range by range. With the wizard off the log is always the same.
+// Only the newest save counts, and only if what it sent is still there: sendModeRanges() reads FC.MODE_RANGES range by range.
 function finishModesSave(save, accepted) {
     GUI.log(i18n.getMessage(accepted || !radioWizardState.enabled ? 'auxiliaryEepromSaved' : 'auxiliaryRadioWizardSaveRefused'));
     const stored = accepted && save === radioWizardPendingSave && save.ranges === FC.MODE_RANGES;
@@ -803,8 +783,7 @@ function finishModesSave(save, accepted) {
     }
 }
 
-// Stopped before a mode range went out: FC.MODE_RANGES and what is known about the FC as before,
-// unless another connection (another FC) took its place meanwhile.
+// Stopped before a mode range went out. Nothing to restore when another FC is connected by now.
 function cancelModesSave(save) {
     if (save.fc !== FC.CONFIG) {
         return;
@@ -820,8 +799,7 @@ function saveRadioWizardKnobs() {
     store.set(RADIO_WIZARD_KNOBS_STORE_KEY, radioWizardKnobs);
 }
 
-// An element let go in the mode "Edit Physical Switch Positions" (initRadioWizard()): place { face, x, y } 0..1, into the
-// definition of the pilot's own radio (the face / x / y its editor and the model file carry)
+// place: { face, x, y }, x and y 0..1
 function moveRadioWizardElement(name, place) {
     const templateId = radioWizardTemplateId();
     if (!isCustomRadio(templateId) || !positionEditActive(radioWizardPositionEdit, templateId) || radioWizardBusy
@@ -832,7 +810,6 @@ function moveRadioWizardElement(name, place) {
     renderRadioWizard();
 }
 
-// The assignment as js/radioWizardEdit.js and js/radioWizardCustom.js take and return it
 function radioWizardAssignment() {
     return {
         transmitter: radioWizardState.transmitter, model: radioWizardModel, setup: radioWizardSetup, knobs: radioWizardKnobs, customs: radioWizardCustoms,
@@ -858,24 +835,18 @@ function setRadioWizardAssignment(assignment) {
     renderRadioWizard();
 }
 
-// TEMPLATES key of the chosen transmitter; null = a row of the dropdown without a template yet
-// (its avatar is only shown; nothing to apply, save or write). Overrides are kept per template, so
-// rows sharing one (X10 and TX16S) share them.
+// TEMPLATES key of the chosen transmitter, null = no template: its avatar is only shown, nothing to apply or save.
+// Overrides are kept per template, so rows sharing one (X10 and TX16S) share them.
 function radioWizardTemplateId() {
     return radioWizardState ? radioTemplateId(radioWizardState.transmitter) : null;
 }
 
-// An Ethos row (js/radioSetup/radios.js ETHOS_RADIOS) is chosen (beta): the FC and model files work as for every radio,
-// the radio gets its model through the Ethos simulator (applyEthosRadioWizardToRadio()); loading a model from the radio
-// is not there yet (locked in renderRadioWizard(), refused by loadRadioWizardFromRadio()).
+// An Ethos radio gets its model through the Ethos simulator; loading a model from it is not supported.
 function radioWizardEthosShown() {
     return Boolean(radioWizardState) && isEthosRadio(radioWizardState.transmitter);
 }
 
-// Fold-out parts (js/radioWizard.js RADIO_WIZARD_EXPANDABLE): toggle arrow as in the API reference
-// of the JavaScript Programming tab (tabs/javascript_programming.html, .js "API Reference toggle"),
-// the switch table hidden while the transmitter has no template. animate: slide as that toggle does.
-// The tab's own list (.modes-only) comes with its Save bar, "Hide unused modes" and the Acro display.
+// The tab's own list (.modes-only) folds together with its Save bar, "Hide unused modes" and the Acro display.
 function showRadioWizardExpanded(animate) {
     const hasTemplate = radioWizardTemplateId() !== null;
     const listShown = modeListShown(radioWizardState.enabled, radioWizardExpanded);
@@ -909,13 +880,12 @@ function sizeAcroDisplay() {
     }
 }
 
-// RC channels of the FC's servo mixer rules, with those of the other mixer profile (VTOL), null until they are read
-// (nothing is applied or written then), and what the Servo Wizard calls these channels
+// RC channels of the servo mixer rules of both mixer profiles, null until they are read (nothing is applied or written
+// then), and what the Servo Wizard calls these channels
 let radioWizardKnobServoChannels = null;
 let radioWizardKnobFunctions = {};
 
-// The FC's servo mixer rules, read (only read) once per opening of the tab for the radio wizard and the glider boxes;
-// done runs when they are in FC.SERVO_RULES, not when the FC did not answer
+// Read once per opening of the tab, for the radio wizard and the glider boxes. done does not run when the FC did not answer.
 let servoRulesRead = null;
 function readServoMixRules(done) {
     if (!servoRulesRead) {
@@ -944,8 +914,7 @@ function loadRadioWizardServoChannels() {
     });
 }
 
-// Channels of the FC's logic conditions for planKnobs(), whoever wrote them, and those chosen in the
-// Camber and Butterfly boxes but not saved yet; null while the conditions are not read
+// Channels of the FC's logic conditions and those chosen for Camber and Butterfly but not saved yet, null = not read
 function radioWizardConditionChannels() {
     if (glider.loading || !glider.conditions) {
         return null;
@@ -954,9 +923,8 @@ function radioWizardConditionChannels() {
     return [...new Set(logicConditionRcChannels(glider.conditions).concat(chosen))];
 }
 
-// The RC channels something the wizard does not manage uses (js/radioSetup/reserved.js: [{ channel, user, servo?, soft? }]),
-// null while the FC has not told all of it. The models keep off them; a further source is one more entry of this list.
-// Not in it: mode ranges and adjustment ranges the wizard replaces when it saves.
+// The RC channels something the wizard does not manage uses, null while the FC has not told all of it. The models keep off
+// them. Not in it: mode ranges and adjustment ranges the wizard replaces when it saves.
 function radioWizardReservedChannels() {
     if (radioWizardKnobServoChannels === null || glider.loading || !glider.conditions || radioWizardRssiChannel === null || radioWizardSettingChannels === null
         || radioWizardAdjustments === null) {
@@ -967,8 +935,8 @@ function radioWizardReservedChannels() {
     };
     const uses = logicConditionChannelUses(glider.conditions);
     const chosen = ['camber', 'butterfly'].map(function (trigger) { return { channel: gliderChannelNumber(glider.channel[trigger]), user: gliderLabel(trigger) }; });
-    // A condition of Camber or Butterfly holds its channel as well when the boxes cannot show it (changed in the
-    // Programming tab) or show another one that is not saved yet
+    // A condition of Camber or Butterfly also holds its channel when the boxes cannot show it (changed in the Programming
+    // tab) or show another one that is not saved yet.
     const named = chosen.concat(uses.filter(function (use) { return use.override; })).map(function (entry) { return entry.channel; });
     const triggers = triggerRcChannels(glider.conditions, glider.roles).filter(function (channel) { return !named.includes(channel); });
     return [
@@ -980,14 +948,14 @@ function radioWizardReservedChannels() {
         { channel: radioWizardRssiChannel, user: user('rssi') },
         ...radioWizardSettingChannels.map(function ({ name, channel }) { return { channel: channel, user: user('setting', name) }; }),
         ...otherAdjustmentChannels(radioWizardAdjustments).map(function ({ index, channel }) { return { channel: channel, user: user('adjustment', index + 1) }; }),
-        // Modes without a row in this tab: its save keeps their ranges. Soft: the box may only be hidden for now, and the range
-        // may be the preset's own (NAV LAUNCH while the launch mode is on for good)
+        // Modes without a row in this tab: its save keeps their ranges. Soft, because the range may be the preset's own (NAV
+        // LAUNCH while the launch mode is on for good).
         ...FC.MODE_RANGES.filter(function (range) { return dependsOnChannel(range.range) && !radioWizardTab.knownIds.includes(range.id); })
             .map(function (range) { return { channel: range.auxChannelIndex + FIRST_AUX_CHANNEL, user: user('mode', radioWizardModeName(range.id)), soft: true }; }),
     ].filter(function (entry) { return entry.channel; });
 }
 
-// Stored per FC; without its unique ID kept for this connection. Never the value of another FC.
+// Stored per FC; without its unique ID kept for this connection.
 function loadRadioWizardLink() {
     const session = radioWizardLink.fc === FC.CONFIG ? radioWizardLink.id : null;
     radioWizardLink = { fc: FC.CONFIG, id: normalizeLink(readPerFc(store, RADIO_WIZARD_LINK_STORE_KEY, FC) ?? session) };
@@ -998,44 +966,39 @@ function setRadioWizardLink(value) {
     writePerFc(store, RADIO_WIZARD_LINK_STORE_KEY, FC, radioWizardLink.id);
 }
 
-// ---- Radios of the pilot's own: js/radioSetup/customRadios.js, editor js/radioWizardRadio.js and js/radioWizardRadioEditor.js
-
-// The saved radios into the store and the templates of the wizard; then its stores are read again, so the models,
-// knobs and cells of a radio that changed follow its new elements and core, and those of a removed one go.
+// The stores are normalised again, so the models, knobs and cells of a changed radio follow its new elements and core, and
+// those of a removed one go.
 function setRadioWizardRadios(radios) {
     radioWizardRadios = radios;
     store.set(CUSTOM_RADIO_STORE_KEY, customRadioStoreValue(radios, store.get(CUSTOM_RADIO_STORE_KEY, null)));
     registerCustomRadios(radios);
-    radioWizardCustoms = normalizeCustomModels(customStoreValue(radioWizardCustoms, store.get(RADIO_WIZARD_CUSTOM_STORE_KEY, null)));
-    store.set(RADIO_WIZARD_CUSTOM_STORE_KEY, customStoreValue(radioWizardCustoms, store.get(RADIO_WIZARD_CUSTOM_STORE_KEY, null)));
+    const storedCustoms = store.get(RADIO_WIZARD_CUSTOM_STORE_KEY, null);
+    radioWizardCustoms = normalizeCustomModels(customStoreValue(radioWizardCustoms, storedCustoms));
+    store.set(RADIO_WIZARD_CUSTOM_STORE_KEY, customStoreValue(radioWizardCustoms, storedCustoms));
     radioWizardSetup = linkCustoms(normalizeWizardSetup(radioWizardSetup), radioWizardCustoms);
     radioWizardKnobs = normalizeKnobs(radioWizardKnobs);
     saveRadioWizardSetup();
     saveRadioWizardKnobs();
 }
 
-// Platform of the connected FC (js/radioSetup/profiles.js wizardPlatform()), null without FC: the presets are fixed-wing
-// presets, multirotors and the other platforms get Custom models only, with a core proposal of their own.
+// null = no FC
 function radioWizardPlatform() {
     return CONFIGURATOR.connectionValid ? wizardPlatform(FC.MIXER_CONFIG && FC.MIXER_CONFIG.platformType) : null;
 }
 
-// The core proposal of the Custom model for this FC: the boxes it offers (FC.AUX_CONFIG_IDS) on its platform
+// The core proposal of the Custom model for this FC
 function radioWizardProfile(templateId) {
     return platformProfile(PROFILES[templateId], radioWizardPlatform(), radioWizardOfferedIds());
 }
 
-// The boxes the connected FC offers, null without FC
 function radioWizardOfferedIds() {
     return CONFIGURATOR.connectionValid ? FC.AUX_CONFIG_IDS : null;
 }
 
-// No preset in the Model dropdown: a radio of the pilot's own, most of the rows' generated templates, or an FC that is no fixed wing
 function radioWizardWithoutPresets() {
     return templateWithoutPresets(radioWizardTemplateId()) || !presetsOffered(radioWizardPlatform());
 }
 
-// Without presets the model choice goes back to Custom, the setup stays as it is.
 function radioWizardNoPresetOnCustom() {
     if (radioWizardWithoutPresets() && wizardModelPreset(radioWizardModel)) {
         radioWizardModel = RADIO_WIZARD_MODEL_ASSIGNMENT;
@@ -1043,13 +1006,10 @@ function radioWizardNoPresetOnCustom() {
     }
 }
 
-// The Transmitter dropdown: the list of radios.js, the group of its Ethos rows (work in progress), then the group of the
-// pilot's own radios by name with "New custom radio..." at the end. The saved radio being edited with changes carries
-// "(unsaved changes)". Filled again only when the list changed, so it does not close while it is open.
+// Filled again only when the list changed, so it does not close while it is open.
 function fillRadioWizardTransmitters() {
     const edit = radioWizardRadioEditor ? radioWizardRadioEditor.edit() : null;
     const changed = edit && edit.savedId && draftUnsaved(edit, radioWizardRadios) ? edit.savedId : null;
-    // EdgeTX and Ethos rows in one list, by maker, then name
     const byName = function (a, b) { return a.localeCompare(b, 'en', { sensitivity: 'base' }); };
     const listed = RADIOS.concat(ETHOS_RADIOS)
         .sort(function (a, b) { return byName(a.maker, b.maker) || byName(a.label, b.label); })
@@ -1074,7 +1034,7 @@ function fillRadioWizardTransmitters() {
     $transmitter.val(edit ? (edit.savedId || NEW_RADIO_VALUE) : radioWizardState.transmitter);
 }
 
-// A choice of the Transmitter dropdown. An open editor is closed first; changes that are not saved go only on Yes.
+// An open editor is closed first; unsaved changes go only on Yes.
 async function chooseRadioWizardTransmitter(value) {
     if (radioWizardRadioEditor.isOpen() && !(await radioWizardRadioEditor.close())) {
         fillRadioWizardTransmitters();
@@ -1107,13 +1067,13 @@ function endRadioWizardRadioEditor() {
     renderRadioWizard();
 }
 
-// Connect a radio and read its radio.yml (the folder chosen as for "Apply Settings to Radio"); null = cancelled.
+// null = cancelled or not readable
 async function readRadioWizardRadioYml(title) {
     const root = await askRadioWizardCard(title, ANY_BOARD);
     if (!root) {
         return null;
     }
-    const info = await inspectRadioWizardCard(root);
+    const info = await radioWizardMainCall('radioSdInspect', root);
     if (!info.ok) {
         await radioWizardNotice(title, { error: radioWizardCardProblem(info) });
         return null;
@@ -1149,7 +1109,7 @@ function initRadioWizardRadios() {
             endRadioWizardRadioEditor();
         },
         removed: function (radios, id) {
-            // Its saved models go with it
+            // Its saved models go with it.
             const stored = store.get(RADIO_WIZARD_CUSTOM_STORE_KEY, null);
             if (stored && typeof stored === 'object' && Object.hasOwn(stored, id)) {
                 delete stored[id];
@@ -1164,7 +1124,6 @@ function initRadioWizardRadios() {
         },
         closed: endRadioWizardRadioEditor,
         changed: fillRadioWizardTransmitters,
-        // One action of the wizard at a time, as runRadioWizardAction()
         run: async function (action) {
             if (radioWizardBusy || radioWizardTabDialog) {
                 return;
@@ -1194,8 +1153,7 @@ function initRadioWizardRadios() {
     }
 }
 
-// The table to set up a radio of the pilot's own without radio.yml by hand (transcribeRows()), in the columns of the
-// switch table; hidden for every other radio, also for an Ethos row (no model file either, but nothing to apply).
+// The table to set up a custom radio without radio.yml by hand
 function renderRadioWizardTranscribe(computed) {
     const rows = computed && computed.edgetx.noFile && !radioWizardEthosShown() ? transcribeRows(TEMPLATES[radioWizardTemplateId()], computed.view) : null;
     $('.tab-auxiliary .radio-wizard-transcribe').toggle(rows !== null);
@@ -1220,20 +1178,14 @@ function renderRadioWizardTranscribe(computed) {
 function initRadioWizard(tab) {
     radioWizardTab = tab;
     radioWizardShown = true;
-    // The templates of the rows without one of their own and the pilot's own radios first: the stores below keep only
-    // what belongs to a template
+    // Templates first: normalising the stores below keeps only what belongs to a template.
     registerRowTemplates();
     radioWizardRadios = normalizeCustomRadios(store.get(CUSTOM_RADIO_STORE_KEY, null));
     registerCustomRadios(radioWizardRadios);
     radioWizardPositionEdit = null;
     radioWizardState = normalizeWizardState(store.get(RADIO_WIZARD_STORE_KEY, null));
-    const storedSetup = store.get(RADIO_WIZARD_SETUP_STORE_KEY, null);
     radioWizardCustoms = normalizeCustomModels(store.get(RADIO_WIZARD_CUSTOM_STORE_KEY, null));
-    radioWizardSetup = radioWizardOwnNames(linkCustoms(normalizeWizardSetup(storedSetup), radioWizardCustoms));
-    if (storedSetup && typeof storedSetup === 'object' && 'stage' in storedSetup) {
-        // A store from the time of the stages, now folded into the Custom models: kept in the new form
-        saveRadioWizardSetup();
-    }
+    radioWizardSetup = radioWizardOwnNames(linkCustoms(normalizeWizardSetup(store.get(RADIO_WIZARD_SETUP_STORE_KEY, null)), radioWizardCustoms));
     radioWizardKnobs = normalizeKnobs(store.get(RADIO_WIZARD_KNOBS_STORE_KEY, null));
     loadRadioWizardLink();
     loadRadioWizardStoredRanges();
@@ -1256,14 +1208,12 @@ function initRadioWizard(tab) {
         });
     });
 
-    // Filled by renderRadioWizardCustom(): Custom and the saved Custom models of this transmitter, the presets and
-    // the saved preset models
     $('#radio-wizard-model').on('change', function () {
         chooseRadioWizardModel($(this).val()).catch(function (err) {
             radioWizardFailed(err, i18n.getMessage('auxiliaryRadioWizardModel'));
         });
     });
-    // While typing only the Model dropdown follows the name; it is stored when the field is left (change)
+    // While typing only the Model dropdown follows the name; it is stored when the field is left (change).
     $('#radio-wizard-custom-name').on('input', function () {
         radioWizardSetup = setCustomName(radioWizardAssignment(), $(this).val()).setup;
         renderRadioWizardCustom();
@@ -1283,13 +1233,10 @@ function initRadioWizard(tab) {
         set($select.data('sw'), $select.data('pos'), $select.val());
     });
 
-    // Symbol and callout of a control are one target: a click, Enter or Space opens its dialog.
     const controlOf = function (element) {
         return String($(element).attr('data-sw'));
     };
-    // In the mode "Edit Physical Switch Positions" every movable element (js/radioAvatarPositions.js draggable()) is
-    // grabbed on its symbol, knob or slider (not on its callout) and let go where it belongs, on the same face or the
-    // other one; a click opens nothing
+    // While positions are edited an element is dragged by its symbol, and a click opens nothing.
     const editingPositions = function () {
         return positionEditActive(radioWizardPositionEdit, radioWizardTemplateId());
     };
@@ -1332,8 +1279,7 @@ function initRadioWizard(tab) {
             $('.tab-auxiliary .radio-wizard-avatar .editable[data-sw="' + controlOf(this) + '"]').toggleClass('hover', e.type === 'mouseenter');
         });
 
-    // "Edit Physical Switch Positions" / "Done": the mode on and off. The button stands between the
-    // front and the shoulder drawing and is drawn with them (drawRadioWizardAvatar())
+    // Delegated, the button is drawn with the avatar.
     $('.tab-auxiliary .radio-wizard-avatar').on('click', '.radio-wizard-positions-edit', function (e) {
         e.preventDefault();
         if (radioWizardBusy || radioWizardTabDialog) {
@@ -1352,7 +1298,7 @@ function initRadioWizard(tab) {
         showRadioWizardExpanded(true);
     });
 
-    // the browser build (js/browser/platform.js) has no SD card access
+    // The browser build (js/browser/platform.js) has no SD card access.
     const sdAvailable = typeof window.electronAPI.radioSdInspect === 'function';
     [
         ['.radio-wizard-apply-fc', applyRadioWizardToFc], ['.radio-wizard-apply-radio', applyRadioWizardToRadio],
@@ -1400,11 +1346,9 @@ function initRadioWizard(tab) {
         }
         if (radioWizardState.enabled && !fcDataLoaded) {
             fcDataLoaded = true;
-            // The stick order is only read, for the channel order of the EdgeTX model.
             mspHelper.loadRcMap(renderRadioWizard);
-            // Read only: their RC channels are not for mode switches.
             loadRadioWizardServoChannels();
-            // Their channels too; while the tab opens, initGliderTriggers() reads them.
+            // While the tab opens, initGliderTriggers() reads them.
             if (glider.shown && !glider.conditions && !glider.loading) {
                 void loadGliderTriggers();
             }
@@ -1425,12 +1369,11 @@ function initRadioWizard(tab) {
     showOptions();
 }
 
-// A promise nobody waits for ends here when it goes wrong: with the title of what the pilot did as a notice, without one
-// (the tab reading on its own) as a line in the log
+// For a promise nobody waits for. title: what the user did, null = the tab reading on its own, then only a line in the log
 function radioWizardFailed(err, title) {
     console.error(err);
     if (title) {
-        // The progress dialog of the action has no button of its own
+        // The user could not close it.
         if (radioWizardProgressDialog) {
             radioWizardProgressDialog.close();
         }
@@ -1440,7 +1383,6 @@ function radioWizardFailed(err, title) {
     }
 }
 
-// One button at a time. An error on the way is told like any other end, and leaves no progress dialog behind.
 async function runRadioWizardAction($button, action) {
     if (radioWizardBusy || $button.hasClass('disabled')) {
         return;
@@ -1456,7 +1398,7 @@ async function runRadioWizardAction($button, action) {
     }
 }
 
-// A dialog about the assignment of this tab: closed with the tab, then the same as Cancel.
+// A dialog that is closed with the tab, which is the same as Cancel
 async function radioWizardAsk(options, setUp) {
     const dialogHandle = radioWizardDialog(options);
     radioWizardTabDialog = dialogHandle;
@@ -1473,7 +1415,6 @@ async function radioWizardAsk(options, setUp) {
     }
 }
 
-// The buttons of a question: Cancel (null) and the main button with its locale key
 function radioWizardCancelOr(key, value = true) {
     return [
         { label: radioWizardPlainMessage('auxiliaryRadioWizardDialogCancel'), value: null },
@@ -1481,7 +1422,7 @@ function radioWizardCancelOr(key, value = true) {
     ];
 }
 
-// "Discard changes?" before a step that loses unsaved changes (lostChanges() of js/radioWizardCustom.js); true = Yes
+// lost: from lostChanges()
 async function radioWizardAskDiscard(title, lost) {
     const answer = await radioWizardAsk({
         title: title,
@@ -1492,8 +1433,7 @@ async function radioWizardAskDiscard(title, lost) {
     return answer === true;
 }
 
-// "Reset changes": what resetModelChanges() (js/radioWizardCustom.js) takes from the model shown, and the knobs and
-// sliders of the transmitter for all its models. Asks first, and only when there is something to lose.
+// Also resets the knobs and sliders of the transmitter, which all its models share.
 async function resetRadioWizardChanges(title) {
     const before = radioWizardAssignment();
     if (!resetModelChanges(before)) {
@@ -1508,7 +1448,7 @@ async function resetRadioWizardChanges(title) {
     if (answer !== true || !radioWizardShown) {
         return;
     }
-    // Another transmitter or model than the question was about, or other changes: nothing is reset
+    // Not what the question was about: nothing is reset.
     if (editKey(radioWizardAssignment()) !== editKey(before)) {
         await radioWizardNotice(title, { error: radioWizardPlainMessage('auxiliaryRadioWizardControlStale') });
         return;
@@ -1516,7 +1456,7 @@ async function resetRadioWizardChanges(title) {
     setRadioWizardAssignment(resetModelChanges(radioWizardAssignment()));
 }
 
-// How an action ended. error: shown in the error colour; rows, notes, buttons as for radioWizardDialog()
+// How an action ended. options: as for radioWizardDialog()
 function radioWizardNotice(title, { error, ...options }) {
     if (error) {
         GUI.log(error);
@@ -1529,24 +1469,21 @@ function radioWizardNotice(title, { error, ...options }) {
     }).closed;
 }
 
-// After a change of the assignment that put ARM on a slider, pot or 6-position switch (js/radioWizardEdit.js armNoticeDue()):
-// a note to read, the assignment stands. before: armOnSlowElement() ahead of the change, [] for a loaded model file
+// Safety note after a change put ARM on a slider, pot or 6-position switch, which cannot disarm quickly.
+// before: armOnSlowElement() ahead of the change, [] for a loaded model
 async function radioWizardArmNotice(before) {
     if (radioWizardShown && armNoticeDue(before, radioWizardAssignment())) {
         await radioWizardNotice(radioWizardPlainMessage('auxiliaryRadioWizardArmSlowTitle'), { intro: radioWizardPlainMessage('auxiliaryRadioWizardArmSlow') });
     }
 }
 
-// Something is running: no button, ends with close().
 function radioWizardProgress(title, text) {
     radioWizardProgressDialog = radioWizardDialog({ title: title, intro: text, onClose: function () { radioWizardProgressDialog = null; } });
     return radioWizardProgressDialog;
 }
 
-// The video systems come from the FC's own osd_video_system lookup table, so names and indexes
-// match its firmware; which ones are selectable depends on an MSP DisplayPort serial port. Ports,
-// features and the value are read again on every opening of the tab, so a port changed in the
-// Ports tab counts from the next opening on. Only reads; without an answer there is nothing to choose.
+// The video systems come from the FC's own lookup table, so names and indexes match its firmware. Which ones are selectable
+// depends on an MSP DisplayPort serial port.
 function loadRadioWizardVideoSystems() {
     const tab = radioWizardTab;
     mspHelper.loadFeatures(function () {
@@ -1587,7 +1524,7 @@ function fillRadioWizardVideoSystems() {
         choices.forEach(function (choice) {
             $videoSystem.append($('<option>').val(choice.name).text(choice.name).prop('disabled', !choice.enabled));
         });
-        // Always the FC's value, also one that cannot be chosen; empty when it is none of these
+        // Always the FC's value, also one that cannot be chosen
         const held = choices.find(function (choice) { return choice.type === fcType; });
         $videoSystem.val(held ? held.name : []);
         $('.tab-auxiliary .radio-wizard-ports-hint')
@@ -1603,8 +1540,7 @@ function showRadioWizardVideo() {
     $('.tab-auxiliary .radio-wizard-ports-hint').toggle(shown && needsMspDisplayPort(radioWizardVideo.choices));
 }
 
-// Mode ranges as the sliders show them, as the tab's Save takes them. .glider-mode: Camber / Air Brakes
-// boxes (logic conditions, saved by runGliderSave), no modes.
+// .glider-mode: the Camber and Air Brakes boxes are logic conditions, no modes.
 function radioWizardSliderRanges() {
     const ranges = [];
     $('.tab-auxiliary .modes .mode:not(.glider-mode)').each(function () {
@@ -1621,7 +1557,6 @@ function radioWizardSliderRanges() {
     return ranges;
 }
 
-// The FC's video system against the chosen one, and why it could not be written now.
 function radioWizardVideoContext() {
     const video = radioWizardVideo;
     const wizardName = video.chosen;
@@ -1640,7 +1575,6 @@ function radioWizardVideoContext() {
     return { comparison: comparison, locks: locks };
 }
 
-// FC value for display: its name, marked when this configurator does not know it.
 function radioWizardFcVideoLabel(comparison) {
     if (comparison.fcType === null) {
         return radioWizardPlainMessage('auxiliaryRadioWizardVideoFcUnread');
@@ -1652,8 +1586,7 @@ function radioWizardFcVideoLabel(comparison) {
         : radioWizardPlainMessage('auxiliaryRadioWizardVideoUnknownName', [comparison.fcName]);
 }
 
-// osd_video_system after the modes are stored: written, read back, stored in EEPROM (createVideoSystemWriter).
-// Connection, arming, ports and unsaved sliders are checked again first; { status: 'locked', locks } if so.
+// Runs after the modes are stored, so connection, arming, ports and unsaved sliders are checked again first.
 async function writeRadioWizardVideoSystem(comparison, sameTab) {
     if (!CONFIGURATOR.connectionValid) {
         return { status: 'locked', locks: ['disconnected'] };
@@ -1679,7 +1612,6 @@ function radioWizardVideoLockText(locks) {
     return locks.map(function (lock) { return radioWizardPlainMessage('auxiliaryRadioWizardVideoLock_' + lock); }).join(' ');
 }
 
-// What happened to the video system when it was not saved, see createVideoSystemWriter()
 function radioWizardVideoFailureText(result) {
     if (result.status === 'locked') {
         return radioWizardPlainMessage('auxiliaryRadioWizardVideoNotWritten', [radioWizardVideoLockText(result.locks)]);
@@ -1705,8 +1637,7 @@ function radioWizardFindingText(finding) {
     return i18n.getMessage('auxiliaryRadioWizardLevel_' + finding.level) + ': ' + (text || finding.text);
 }
 
-// Texts of the errors (errors = true: they lock a button and stand next to it) or of the warnings and
-// notes, which stand in the dialog of the action they concern; warnings first, each text once.
+// The errors, or the warnings and notes; warnings first, each text once
 function radioWizardFindingTexts(findings, errors) {
     const levels = errors ? ['error'] : ['warn', 'info'];
     return [...new Set(levels.flatMap(function (level) {
@@ -1714,17 +1645,10 @@ function radioWizardFindingTexts(findings, errors) {
     }))];
 }
 
-// Both models the same way. cardFiles: files in MODELS/ of the radio's SD card, so the model gets a free
-// name or slot there. Returns null for a transmitter without a template, else
-//   view:          what the drawing and the table show; edgetx: the radio model; plan: the FC's ranges
-//   fcFindings:    findings for the flight controller; radioFindings: for the radio and the file, also
-//                  against the ranges the FC has stored and what locks them (checkStoredRanges). Those of
-//                  the model are in both.
-//   adjust:        planAdjustments() of the in-flight tuning (js/radioSetup/adjustments.js)
-//   osd:           planOsdLayouts() of the OSD layouts ALT 1-3 (js/radioSetup/osdScreens.js), null = Custom model
-//   outdated:     the FC has stored other mode or adjustment ranges than these
-//   usedSwitches:  switches the model uses; preset: key of the preset, null = Custom model
 // One source for the FC ranges and the radio file, so the two can never come from different models.
+// cardFiles: files in MODELS/ of the radio's SD card, so the model gets a free name or slot there.
+// fcFindings and radioFindings: those of the model are in both. osd: null for a Custom model. outdated: the FC has stored
+// other mode or adjustment ranges than these. null = a transmitter without a template.
 function radioWizardCompute(cardFiles) {
     const tx = radioWizardTemplateId();
     if (!tx) {
@@ -1742,13 +1666,10 @@ function radioWizardCompute(cardFiles) {
         const checked = checkStoredRanges({
             edgetx: edgetx, plan: plan, storedRanges: radioWizardStoredRanges, knownIds: radioWizardTab.knownIds, knobs: view.knobs,
         });
-        // The in-flight tuning of a preset; without it an earlier set of the wizard is set free (its channels now
-        // carry something else)
+        // Without tuning an earlier set of the wizard is set free: its channels now carry something else.
         const adjust = planAdjustments({ current: radioWizardAdjustments, tuning: edgetx.tuning || null });
-        // The screens of the OSD layouts ALT 1-3, only for a preset (the Custom model's pilot sets up his own); here
-        // for the video system chosen, the Apply plans them again for the one it really writes
+        // Here for the video system chosen; Apply plans them again for the one it really writes.
         const osd = preset ? radioWizardOsdPlan(plan, radioWizardVideo && radioWizardVideo.chosen) : null;
-        // An Ethos row: its model for the Ethos simulator instead of the EdgeTX file (radioWizardEthosModel())
         const ethos = radioWizardEthosModel(view, edgetx, customModelName(radioWizardAssignment()) || shared.modelName);
         return {
             view: view,
@@ -1771,20 +1692,16 @@ function radioWizardCompute(cardFiles) {
         });
         return result(view, edgetx, edgetx.findings, planApply({ view: edgetx, ...applyInput }), presetUsedSwitches(tx, edgetx.channels));
     }
-    // The switches take the channels everything else leaves free; not read: locked like a preset
-    // profile: the core proposal for the FC's platform; pins: the pilot's own channels of switches
     const { view, edgetx } = assignmentModel({
         overrides: radioWizardSetup.overrides[tx] || {}, ...shared, modelName: customModelName(radioWizardAssignment()) || shared.modelName,
         reservedChannels: radioWizardReservedChannels(),
-        profile: radioWizardProfile(tx), pins: (radioWizardSetup.channels || {})[tx] || {},
+        profile: radioWizardProfile(tx), pins: radioWizardSetup.channels[tx] || {},
     });
     return result(view, edgetx, view.findings, planApply({ view: view, ...applyInput }),
         view.rows.filter(function (row) { return row.channel; }).map(function (row) { return row.sw; }));
 }
 
-// The Ethos model of an Ethos row (js/radioSetup/ethosModel.js ethosModel(), plus target: the Ethos target whose simulator
-// makes it), null for every other row. target: one of the row's (js/radioSetup/ethosBoards.js ethosRowTargets()); by
-// default the first with a measured source table. The stick order is the FC's, as for the EdgeTX file.
+// null = no Ethos row. target: the Ethos target whose simulator makes the model, by default the first usable one
 function radioWizardEthosModel(view, edgetx, modelName, target) {
     if (!radioWizardEthosShown()) {
         return null;
@@ -1800,20 +1717,16 @@ function radioWizardEthosModel(view, edgetx, modelName, target) {
     return { ...model, findings: findings, target: board, modelName: modelName };
 }
 
-// Findings of a preset that only concern its file. No model has RF module settings; that is said once the
-// model is saved or written, not asked every time before.
+// Findings of a preset that only concern its file. MODULE_NOT_SET is true for every model and is said after writing.
 const RADIO_WIZARD_FILE_FINDINGS = ['MODULE_NOT_SET', 'VOICE_NO_FILE'];
 
-// What every model of a transmitter needs from the FC and the options
 function radioWizardModelInput(templateId) {
     return {
         transmitter: templateId, servoChannels: radioWizardKnobServoChannels, conditionChannels: radioWizardConditionChannels(),
         functions: radioWizardKnobFunctions, linkChannels: radioWizardLink.id, rcMap: FC.RC_MAP,
-        // Model name on the radio = craft name of the FC (MSP_NAME), like the Servo Wizard's start dialog sets it;
-        // a model with a name takes that one (radioWizardCompute()).
+        // Used for a model without a name of its own
         modelName: FC.CONFIG && FC.CONFIG.name,
-        // The file of the chosen row (the T15 rows store their function buttons differently); for another
-        // template (a card being loaded) the template's own
+        // Of the chosen row (the T15 rows store their function buttons differently), null = the template's own
         board: radioWizardTemplateId() === templateId ? radioModelBoard(radioWizardState.transmitter) : null,
     };
 }
@@ -1824,14 +1737,14 @@ function radioWizardPresetModel(preset, input) {
     });
 }
 
-// planOsdLayouts() for the modes of this plan, with the layouts read from the FC (current: another answer of it).
-// written: the video system the Apply writes, null = the one the FC holds; the screens are placed for that one.
+// written: the video system Apply writes, null = the one the FC holds; the screens are placed for that one.
+// current: a newer read of the FC's layouts
 function radioWizardOsdPlan(plan, written, current) {
     return planOsdLayouts({
         modeIds: plan.wanted.map(function (range) { return range.id; }),
         current: current === undefined ? radioWizardOsd : current,
         videoSystem: radioWizardOsdVideo(written),
-        // The same test as the OSD tab's (HARDWARE.capabilities.isMspDisplay), read with the video systems
+        // The same test as the OSD tab's (HARDWARE.capabilities.isMspDisplay)
         displayPort: radioWizardVideo ? radioWizardVideo.displayPort : null,
         osdFeature: radioWizardVideo ? radioWizardVideo.osdFeature : null,
     });
@@ -1861,17 +1774,14 @@ function renderRadioWizard() {
     const lock = function (button, locked) {
         $('.tab-auxiliary ' + button).toggleClass('disabled', locked).attr('aria-disabled', String(locked));
     };
-    // An Ethos row (beta): the model goes to the radio through the Ethos simulator (computed.ethos), loading a model from
-    // the radio is not there yet; the note says so
     const ethos = radioWizardEthosShown();
     $('.tab-auxiliary .radio-wizard-ethos').toggle(ethos);
     lock('.radio-wizard-apply-fc', !computed || !computed.plan.ok || !computed.adjust.ok);
     lock('.radio-wizard-apply-radio', !computed || !(ethos ? computed.ethos && computed.ethos.ok : computed.edgetx.ok));
     lock('.radio-wizard-load', ethos || !computed);
-    // A radio of the pilot's own without radio.yml: no file to load or write, the table to set it up by hand instead
+    // A custom radio without radio.yml has no file to load or write.
     $('.tab-auxiliary .radio-wizard-sd').toggle(typeof window.electronAPI.radioSdInspect === 'function' && (ethos || !(computed && computed.edgetx.noFile)));
     $('.tab-auxiliary .radio-wizard-radio-edit').toggle(isCustomRadio(radioWizardState.transmitter));
-    // The mode "Edit Physical Switch Positions" ends where there is nothing to move (its buttons: drawRadioWizardAvatar())
     const templateId = radioWizardTemplateId();
     if (computed === null || !isCustomRadio(templateId) || !positionEditActive(radioWizardPositionEdit, templateId)) {
         radioWizardPositionEdit = null;
@@ -1879,7 +1789,7 @@ function renderRadioWizard() {
     renderRadioWizardTranscribe(computed);
     renderRadioWizardCustom();
     if (!computed) {
-        // A transmitter without a template: its avatar, if it is drawn, as a picture only
+        // No template: the avatar as a picture only
         $('.tab-auxiliary .radio-wizard-assignment tbody').empty();
         radioWizardAvatarLive.detach();
         drawRadioWizardAvatar(buildRadioAvatarModel(radioWizardState.transmitter));
@@ -1888,7 +1798,6 @@ function renderRadioWizard() {
     const { view, preset } = computed;
     renderRadioWizardTable(view, preset);
     renderRadioWizardAvatar(view, Boolean(preset));
-    // The in-flight tuning of the preset: above the drawing, which shows its knob S1 with the OSD layouts
     if (computed.edgetx.tuning) {
         $('.tab-auxiliary .radio-wizard-avatar .radio-avatar-face').first().append(GUI.helpIcon('auxiliaryRadioWizardTuningHelp'));
     }
@@ -1897,14 +1806,10 @@ function renderRadioWizard() {
     }
 }
 
-// The Model dropdown, in two groups as the Adjustments tab groups its functions (optgroup): Custom with the saved
-// Custom models, the presets with the saved preset models (with the preset they rest on). Then the name of the
-// model shown and the buttons to save and remove it (js/radioWizardCustom.js). Text of the pilot only through
-// text() and val().
+// The Model dropdown and the name of the model shown
 function renderRadioWizardCustom() {
     const assignment = radioWizardAssignment();
     const { choices: all, value } = modelChoices(assignment);
-    // Custom and its saved Custom models only (a saved preset model stays in the store)
     const custom = radioWizardWithoutPresets();
     const choices = all.filter(function (choice) { return !custom || choice.group === 'custom'; });
     const options = choices.map(function (choice) {
@@ -1922,11 +1827,11 @@ function renderRadioWizardCustom() {
         return [choice.value, label, choice.group];
     });
     const $model = $('#radio-wizard-model');
-    // Filled again only when the list changed, so a render does not close it while it is open
+    // Filled again only when the list changed, so a render does not close it while it is open.
     if ($model.data('options') !== JSON.stringify(options)) {
         $model.empty().data('options', JSON.stringify(options));
         (custom ? ['custom'] : ['custom', 'preset']).forEach(function (group) {
-            // without FC the platform is not known: the presets say that they are for fixed wings
+            // Platform not known: the group says that the presets are for fixed wings.
             const key = group === 'preset' && radioWizardPlatform() === null ? 'presetFixedWing' : group;
             const $group = $('<optgroup>').attr('label', i18n.getMessage('auxiliaryRadioWizardModelGroup_' + key)).appendTo($model);
             options.filter(function (option) { return option[2] === group; }).forEach(function ([optionValue, label]) {
@@ -1941,14 +1846,12 @@ function renderRadioWizardCustom() {
         return;
     }
     const $name = $('#radio-wizard-custom-name').attr('maxlength', customNameMax(tx));
-    // Not while the pilot types in it: an emptied field takes the suggestion when it is left
+    // Not while the user types in it: an emptied field takes the suggestion when it is left.
     if (!$name.is(':focus') && $name.val() !== customNameText(assignment)) {
         $name.val(customNameText(assignment));
     }
 }
 
-// A choice of the Model dropdown. Changes that are not saved are only discarded on Yes; on No the dropdown
-// shows what it showed before.
 async function chooseRadioWizardModel(value) {
     const choice = chooseModel(radioWizardAssignment(), value);
     if (choice.discards) {
@@ -1960,17 +1863,14 @@ async function chooseRadioWizardModel(value) {
             renderRadioWizardCustom();
             return;
         }
-        // The state as it is now, the question was about the same choice
+        // Computed again from the state as it is now
         setRadioWizardAssignment(chooseModel(radioWizardAssignment(), value).state);
         return;
     }
     setRadioWizardAssignment(choice.state);
 }
 
-// Saves the model shown (Custom or preset) under the name in its field as a file on the computer (save dialog,
-// js/radioWizardFile.js) and in the Model dropdown; a saved model of that name is only overwritten on Yes. Cancel in
-// the save dialog, a model changed while it was open or a file that cannot be written: nothing is saved. Nothing
-// goes to the radio.
+// Saves the model shown as a file and in the Model dropdown, both or neither.
 async function saveRadioWizardCustom(title) {
     const name = function () {
         return customNameText(radioWizardAssignment());
@@ -1983,7 +1883,7 @@ async function saveRadioWizardCustom(title) {
         await radioWizardNotice(title, { error: radioWizardPlainMessage('auxiliaryRadioWizardName_' + plan.code, plan.params) });
         return;
     }
-    // The saved model being worked on, without changes: the dropdown keeps it as it is, only the file is written
+    // The saved model itself without changes: only the file is written, no question needed.
     const unchanged = linkedModel(radioWizardAssignment()) !== null && !modelUnsaved(radioWizardAssignment());
     if (plan.overwrites !== null && !unchanged) {
         const answer = await radioWizardAsk({
@@ -2003,7 +1903,7 @@ async function saveRadioWizardCustom(title) {
         return radioWizardOsdVideo(radioWizardVideo && radioWizardVideo.chosen);
     };
     const video = shownVideo();
-    // What the file is made of; changed while the save dialog is open (it does not block the window): nothing saved
+    // What the file is made of. The save dialog does not block the window, so it may change meanwhile; then nothing is saved.
     const key = function () {
         return JSON.stringify([editKey(radioWizardAssignment()), name(), radioWizardLink.id, shownVideo()]);
     };
@@ -2039,9 +1939,7 @@ async function saveRadioWizardCustom(title) {
     GUI.log(radioWizardPlainMessage('auxiliaryRadioWizardModelFileSaved', [plan.name, written.filePath.replace(/^browser-download:/, '')]));
 }
 
-// "Load Model from File": a file of Save Model (js/radioWizardFile.js) into the wizard, onto the transmitter it was
-// made on. A radio of the pilot's own that is not here is added on Yes; changes that would be lost go only on Yes.
-// Changes only the wizard (and the link channels of this FC); nothing goes to the FC or the radio.
+// Changes only the wizard, nothing goes to the FC or the radio.
 async function loadRadioWizardFromFile(title) {
     if (radioWizardRadioEditor && radioWizardRadioEditor.isOpen()) {
         return;
@@ -2073,7 +1971,7 @@ async function loadRadioWizardFromFile(title) {
         if (answer !== true || !radioWizardShown) {
             return;
         }
-        // A new radio: nothing of it to lose; the list may have changed meanwhile
+        // The list may have changed meanwhile.
         const now = resolveModelFile(file, radioWizardRadios);
         if (!now.ok || !now.addRadio) {
             return;
@@ -2084,7 +1982,6 @@ async function loadRadioWizardFromFile(title) {
         target.transmitter = now.transmitter;
         target.templateId = now.templateId;
     }
-    // Changes on the file's transmitter that are not saved
     const loaded = function () {
         const before = { ...radioWizardAssignment(), transmitter: target.transmitter };
         return { before: before, ...applyModelFile(before, file, target) };
@@ -2097,13 +1994,13 @@ async function loadRadioWizardFromFile(title) {
             return;
         }
     }
-    // The state as it is now, the question was about the same file
+    // Computed again from the state as it is now
     const result = loaded();
     if (file.linkChannels !== null) {
         setRadioWizardLink(file.linkChannels);
         $('#radio-wizard-link').val(radioWizardLink.id);
     }
-    // Only a video system this FC offers; it is written with the next Apply to FC, as one picked by hand
+    // Only a video system this FC offers; it counts as one picked by hand.
     const video = radioWizardVideo && file.videoSystem
         ? radioWizardVideo.choices.find(function (choice) { return choice.name === file.videoSystem && choice.enabled; }) : null;
     if (video) {
@@ -2121,11 +2018,11 @@ async function loadRadioWizardFromFile(title) {
 function renderRadioWizardTable(view, preset) {
     const maxPositions = Math.max(1, ...view.rows.concat(view.knobs).map(function (row) { return row.cells.length; }));
     $('.tab-auxiliary .radio-wizard-positions').attr('colspan', maxPositions);
-    // Only the table itself: jQuery fills several targets with copies, and a copied select shows its first option
+    // One target only: jQuery fills several with copies, and a copied select shows its first option.
     const $body = $('.tab-auxiliary .radio-wizard-expandable .radio-wizard-assignment tbody').empty();
     view.rows.forEach(function (row) {
         const channels = row.channels || (row.channel ? [row.channel] : []);
-        // a chain button without a channel works on the radio itself: its hint instead of "-"
+        // A chain button without a channel works on the radio itself.
         const $tr = $('<tr>').toggleClass('radio-wizard-unused', !row.channel && !row.chain);
         $tr.append($('<td>').text(channels.length ? channels.map(function (c) { return 'CH' + c; }).join(', ')
             : (row.chain ? i18n.getMessage('auxiliaryRadioWizardAvatarChain') : '-')));
@@ -2134,7 +2031,7 @@ function renderRadioWizardTable(view, preset) {
         row.cells.forEach(function (cell) {
             const $td = $('<td>').addClass('radio-wizard-cell').toggleClass('radio-wizard-user', cell.src === 'user');
             $td.append($('<span>').addClass('radio-wizard-position').text(cell.label));
-            // ARM on a button pair: "ARM (with SG)"
+            // "ARM (with SG)" on a button pair
             const shown = radioWizardCellText(cell.value) + (cell.pair ? ' (' + radioWizardPlainMessage('auxiliaryRadioWizardAvatarWithPair', [cell.pair]) + ')' : '');
             if (preset) {
                 $td.append($('<span>').text(shown));
@@ -2147,7 +2044,6 @@ function renderRadioWizardTable(view, preset) {
             $tr.append($('<td>'));
         }
         $body.append($tr);
-        // The button of the preset's chain of stick commands: what holding and releasing it does on the radio
         if (row.chain) {
             const $chain = $('<td>').attr('colspan', maxPositions).attr('title', radioWizardPlainMessage('auxiliaryRadioWizardChainNote'));
             chainLines(row.chain.commands).forEach(function (line, k) {
@@ -2161,7 +2057,7 @@ function renderRadioWizardTable(view, preset) {
         const $tr = $('<tr>').toggleClass('radio-wizard-unused', !knob.channel);
         $tr.append($('<td>').text((knob.channels || [knob.channel]).map(function (c) { return c ? 'CH' + c : '-'; }).join(', ')));
         $tr.append($('<td>').text(knob.sw));
-        // The knob a preset takes itself (the OSD layouts on S1): its steps like the locked cells of a switch
+        // A knob the preset takes itself (the OSD layouts on S1)
         if (knob.locked) {
             $tr.append($('<td>').text(knob.type));
         } else {
@@ -2187,20 +2083,17 @@ function renderRadioWizardTable(view, preset) {
     $('.tab-auxiliary .radio-wizard-reset').toggleClass('disabled', resetModelChanges(radioWizardAssignment()) === null);
 }
 
-// One hold time of a button chain (js/radioWizardPreset.js chainLines())
 function radioWizardChainLine(line) {
     return radioWizardPlainMessage('auxiliaryRadioWizardChainLine_' + line.key, [String(line.from), line.to === null ? '' : String(line.to)]);
 }
 
-// Name of a mode as the list of this tab shows it (NAV LOITER on an airplane), also for a mode the FC
-// does not offer at the moment.
+// The name as the list of this tab shows it (NAV LOITER on an airplane), also for a mode the FC does not offer
 function radioWizardModeName(id) {
     const shown = radioWizardTab.modes.find(function (mode) { return mode.id === id; });
     const listed = modeById(id)?.name || FLIGHT_MODES.find(function (mode) { return mode.permanentId === id; })?.boxName;
     return shown ? shown.name : adjustBoxNameIfPeripheralWithModeID(id, listed || 'box #' + id);
 }
 
-// Text of a cell value (encodeCell() in js/radioWizardPanel.js)
 function radioWizardCellText(value) {
     const decoded = decodeCell(value);
     if (decoded === null || decoded === undefined) {
@@ -2209,11 +2102,10 @@ function radioWizardCellText(value) {
     return decoded === ACRO ? ACRO : [].concat(decoded).map(radioWizardModeName).join(' + ');
 }
 
-// Modes of a switch position or, with knob, of a step: free, and the modes of this tab's list in its
-// categories. A value that is none of them (several modes, a mode this FC does not offer) stays listed.
+// A value that is not in the list of this tab (several modes, a mode this FC does not offer) stays listed.
+// knob: true for a step of a knob
 function radioWizardModeSelect(value, knob) {
     const $select = $('<select>').append($('<option>').val('').text(i18n.getMessage('auxiliaryRadioWizardCellFree')));
-    // ACRO (no mode, the stabilisation switch's position without ANGLE / HORIZON / MANUAL) on any switch position
     if (knob !== true) {
         $select.append($('<option>').val(ACRO).text(ACRO));
     }
@@ -2236,14 +2128,13 @@ function setRadioWizardCell(sw, pos, encoded) {
         return;
     }
     const armBefore = armOnSlowElement(radioWizardAssignment());
-    radioWizardSetup.overrides[tx] = setCellOverride(TEMPLATES[tx], PROFILES[tx], radioWizardSetup.overrides[tx], sw, pos, encoded);
+    radioWizardSetup.overrides[tx] = setCellOverride(TEMPLATES[tx], radioWizardSetup.overrides[tx], sw, pos, encoded);
     saveRadioWizardSetup();
     renderRadioWizard();
     radioWizardArmNotice(armBefore).catch(radioWizardFailed);
 }
 
-// What a channel of the servo rules moves: "Spoiler (CH9)" while the Servo Wizard's plan fits the FC,
-// else "CH9".
+// "Spoiler (CH9)" while the Servo Wizard's plan fits the FC, else "CH9"
 function radioWizardChannelText(channel) {
     const names = (radioWizardKnobFunctions[channel] || []).map(function (what) {
         return what.name || radioWizardPlainMessage('auxiliaryRadioWizardKnobFunction_' + what.function);
@@ -2251,7 +2142,6 @@ function radioWizardChannelText(channel) {
     return names.length ? names.join(' + ') + ' (CH' + channel + ')' : 'CH' + channel;
 }
 
-// What a knob or slider does; entry: its assignment
 function radioWizardKnobSelect(entry) {
     const $select = $('<select>');
     knobChoices(entry, radioWizardKnobServoChannels).forEach(function (choice) {
@@ -2281,8 +2171,6 @@ function setRadioWizardKnob(name, pos, value) {
     radioWizardArmNotice(armBefore).catch(radioWizardFailed);
 }
 
-// "Edit Physical Switch Positions" (while on "Done", in the same button) between the front and the shoulder drawing; the
-// kind of button of the wizard's other actions
 function radioWizardPositionButton(editing) {
     return $('<div>').addClass('radio-wizard-actions radio-wizard-positions-bar')
         .append($('<div>').addClass('btn default_btn narrow')
@@ -2291,7 +2179,6 @@ function radioWizardPositionButton(editing) {
         .append(GUI.helpIcon('auxiliaryRadioWizardPositionsEditHelp'));
 }
 
-// The texts of an avatar (renderAvatarSvg()): those both avatars share, plus the given ones
 function radioWizardAvatarTexts(own) {
     return {
         title: i18n.getMessage('auxiliaryRadioWizardTransmitter'),
@@ -2302,8 +2189,7 @@ function radioWizardAvatarTexts(own) {
     };
 }
 
-// Replaces the avatar by the given model, front and shoulder; null = no avatar. editing: "Edit Physical
-// Switch Positions" after the first face, true = the mode is on, null = no button.
+// editing: is "Edit Physical Switch Positions" on, null = no button for it
 function drawRadioWizardAvatar(model, editing = null) {
     const $avatar = $('.tab-auxiliary .radio-wizard-avatar').empty();
     if (!model) {
@@ -2333,10 +2219,6 @@ function drawRadioWizardAvatar(model, editing = null) {
     });
 }
 
-// Draws the avatar of the current view anew (front and shoulder) and binds the live state to it;
-// nothing of a previous transmitter or model survives, only the focus of the keyboard. An open dialog has
-// its own copy of everything. presetShown: the switches have no live state (avatarLiveState()).
-// "Edit Physical Switch Positions" only for a radio of the pilot's own (isCustomRadio()).
 function renderRadioWizardAvatar(view, presetShown) {
     const focused = $(document.activeElement).closest('.radio-wizard-avatar .editable').attr('data-sw');
     const focusedButton = $(document.activeElement).is('.radio-wizard-avatar .radio-wizard-positions-edit');
@@ -2354,8 +2236,8 @@ function renderRadioWizardAvatar(view, presetShown) {
     }
 }
 
-// Whether mixer profile 1 is the multirotor of a VTOL, against the usual order; null = not known. From the profile the
-// platform was read with: the active one follows the pilot's switch, the platform is not read again here.
+// Whether mixer profile 1 is the multirotor of a VTOL, against the usual order; null = not known. Judged by the profile the
+// platform was read with, because the active one follows the user's switch.
 function radioWizardMultirotorFirst() {
     const platform = radioWizardPlatform();
     if (platform === null) {
@@ -2369,8 +2251,7 @@ function focusRadioWizardControl(sw) {
     $('.tab-auxiliary .radio-wizard-avatar .editable[tabindex][data-sw="' + sw + '"]')[0]?.focus({ preventScroll: true });
 }
 
-// The dialog of a switch, knob or slider: its callout, larger, with a choice per position. Nothing changes
-// before OK, which takes all positions together (applyControl() in js/radioWizardEdit.js).
+// The dialog of a switch, knob or slider. Nothing changes before OK, which takes all positions together.
 async function openRadioWizardControl(sw) {
     const computed = radioWizardCompute();
     const control = computed ? openControl(radioWizardAssignment(), computed.view, sw) : null;
@@ -2401,15 +2282,13 @@ async function openRadioWizardControl(sw) {
             selects[cell.pos] = $choice;
             addRow(symbols[cell.pos], cell.label, $choice, i === 0 ? GUI.helpIcon('auxiliaryRadioWizardPositionsHelp') : null).attr('data-pos', cell.pos);
         });
-        // The channel, also of a switch without a mode: the pilot's own in a Custom model (automatic by default), read-only
-        // in a preset, whose channel layout is the point of it (the head above says it). Channels something else uses and
-        // those given to another switch are shown but not offered; a switch without a mode may feed the first ones.
+        // The channels of a preset are fixed. Channels something else uses are shown but not offered, except to a switch
+        // without a mode, which may feed them.
         if (!wizardModelPreset(radioWizardModel)) {
             const tx = radioWizardTemplateId();
-            const pins = (radioWizardSetup.channels || {})[tx] || {};
+            const pins = radioWizardSetup.channels[tx] || {};
             const $channel = $('<select>').attr('aria-label', sw + ' ' + i18n.getMessage('auxiliaryRadioWizardControlChannel'));
             const partner = (element.positions || []).map(function (p) { return p.pair; }).find(Boolean);
-            // the channels the switches leave free, as radioWizardKnobs.js assignmentModel() takes them (avoid)
             const reserved = radioWizardReservedChannels() || [];
             const avoid = reserved.map(function (entry) { return entry.channel; });
             channelChoices({ sw: sw, pins: pins, avoid: avoid, lastChannel: linkOf(radioWizardLink.id).channels, pair: partner ? [sw, partner] : null }).forEach(function (choice) {
@@ -2422,7 +2301,7 @@ async function openRadioWizardControl(sw) {
             $('<div class="radio-wizard-control__row">').append($('<span>')).append($('<span>').text(i18n.getMessage('auxiliaryRadioWizardControlChannel')).append(GUI.helpIcon('auxiliaryRadioWizardControlChannelHelp')))
                 .append($channel).insertBefore($rows);
         }
-        // Buttons that fill in the choices of all positions, taken with OK as one change
+        // Buttons that fill in the choices of all positions
         const $actions = $('<div class="radio-wizard-control__actions">');
         const addFill = function (key, choices) {
             $('<div class="btn default_btn narrow">').append($('<a href="#">').text(i18n.getMessage(key)).on('click', function (event) {
@@ -2438,7 +2317,6 @@ async function openRadioWizardControl(sw) {
                 $rows.triggerHandler('change');
             })).appendTo($actions);
         };
-        // What the two modes of a VTOL do, as long as a position has one of them
         const multirotorFirst = radioWizardMultirotorFirst();
         const $vtolNote = $('<p class="note note_spacer">').text(i18n.getMessage(multirotorFirst ? 'auxiliaryRadioWizardVtolNoteSwapped' : 'auxiliaryRadioWizardVtolNote'));
         const showVtolNote = function () {
@@ -2457,8 +2335,7 @@ async function openRadioWizardControl(sw) {
         }
         $vtolNote.appendTo($box);
         showVtolNote();
-        // In a preset: how a position with NAV LAUNCH and a navigation mode changes from one to the other, and that the
-        // navigation mode can start the motor on the ground
+        // Safety: a navigation mode can start the motor on the ground.
         if (wizardModelPreset(radioWizardModel)) {
             const $launchNote = $('<p class="note note_spacer">').appendTo($box);
             const showLaunchNote = function () {
@@ -2534,11 +2411,9 @@ async function openRadioWizardControl(sw) {
     focusRadioWizardControl(sw);
 }
 
-// A switch change of a preset (applyControl()): taken while the preset still fits its channels and its guards
-// (presetEditVerdict()). A change that breaks a safety guard is refused and said why; one that does not fit the channels
-// is not taken either, unless the pilot goes on as a Custom model (presetToCustom(): the preset with this change, the
-// preset itself keeps its changes from before). Never Custom without the pilot's yes, never a preset that is wrong.
-// Judged with every box offered: the changes stay for the next FC, which may offer NAV LAUNCH.
+// A switch change of a preset. One that breaks a safety guard is refused; one that does not fit the channels is only taken
+// when the user goes on as a Custom model, and the preset then keeps its changes from before.
+// Judged with every box offered (knownIds null): the changes stay for the next FC, which may offer NAV LAUNCH.
 async function takeRadioWizardPresetEdit(sw, next) {
     const before = radioWizardAssignment();
     const armBefore = armOnSlowElement(before);
@@ -2582,8 +2457,7 @@ function radioWizardModeActive(id) {
     return index >= 0 && FC.isModeBitSet(index);
 }
 
-// Called from the tab's update_ui() in its 50 ms MSP_RC cycle (no own polling) and after every
-// render. Only switches whose live state changed are touched.
+// Called every 50 ms from update_ui() and after every render, so only switches whose live state changed are touched
 function updateRadioWizardAvatar(acroActive) {
     if (acroActive !== undefined) {
         radioWizardAcroActive = acroActive;
@@ -2636,7 +2510,7 @@ function showRadioWizardAvatarLive($avatar, sw, state) {
     });
 }
 
-// Puts these ranges into the sliders instead of all that are there; nothing goes to the FC.
+// Replaces all sliders, nothing goes to the FC.
 function setRadioWizardSliders(ranges) {
     const $modes = $('.tab-auxiliary .modes .mode:not(.glider-mode)');
     $modes.each(function () {
@@ -2649,22 +2523,19 @@ function setRadioWizardSliders(ranges) {
     });
 }
 
-// "Apply Settings to Flight Controller": one confirmation, then the ranges through the sliders and the
-// tab's own save, with a preset then the video system and the reboot it needs (steps and every way they
-// can end: js/radioWizardApply.js).
 async function applyRadioWizardToFc(title) {
     const computed = radioWizardCompute();
-    if (!computed || !computed.plan.ok || (computed.adjust && !computed.adjust.ok)) {
+    if (!computed || !computed.plan.ok || !computed.adjust.ok) {
         return;
     }
     const tab = radioWizardTab;
-    const adjustWrites = computed.adjust ? computed.adjust.writes : [];
+    const adjustWrites = computed.adjust.writes;
     const fc = FC.CONFIG;
     const video = computed.preset && radioWizardVideo && radioWizardVideo.chosen !== null ? radioWizardVideoContext() : null;
-    // Unsaved changes of the sliders are replaced, not lost with the reboot
+    // Unsaved changes of the sliders are replaced, not lost with the reboot.
     const videoLocks = video ? video.locks.filter(function (lock) { return lock !== 'unsavedModes'; }) : [];
     const writeVideo = video !== null && !video.comparison.inSync && videoLocks.length === 0;
-    // The OSD layouts ALT 1-3 for the video system they will have after this Apply
+    // For the video system the FC will have after this Apply
     const osdVideo = writeVideo ? video.comparison.wizardName : null;
     const osd = computed.osd ? radioWizardOsdPlan(computed.plan, osdVideo) : null;
     const osdWrites = osd ? osd.writes : [];
@@ -2681,7 +2552,7 @@ async function applyRadioWizardToFc(title) {
             if (glider.busy || radioWizardVideoWriter.isBusy()) {
                 return 'busy';
             }
-            // The video system has its own lock and does not stop the modes
+            // The video system has its own lock and does not stop the modes.
             const codes = [MSPCodes.MSP_SET_MODE_RANGE].concat(gliderChanged() ? MSPCodes.MSP2_INAV_SET_LOGIC_CONDITIONS : [],
                 adjustWrites.length ? MSPCodes.MSP_SET_ADJUSTMENT_RANGE : [], osdWrites.length ? MSPCodes.MSP2_INAV_OSD_SET_LAYOUT_ITEM : []);
             return radioWizardWriteBlocked(codes) ? 'unreadable' : null;
@@ -2692,7 +2563,7 @@ async function applyRadioWizardToFc(title) {
         unchanged: function () {
             const now = sameTab() ? radioWizardCompute() : null;
             return Boolean(now) && now.plan.ok && now.preset === computed.preset && JSON.stringify(now.plan.ranges) === JSON.stringify(computed.plan.ranges)
-                && (!now.adjust || (now.adjust.ok && JSON.stringify(now.adjust.writes) === JSON.stringify(adjustWrites)))
+                && now.adjust.ok && JSON.stringify(now.adjust.writes) === JSON.stringify(adjustWrites)
                 && (!osd || JSON.stringify(radioWizardOsdPlan(now.plan, osdVideo).writes) === JSON.stringify(osdWrites))
                 && (!writeVideo || radioWizardVideoContext().comparison.wizardName === video.comparison.wizardName);
         },
@@ -2730,7 +2601,7 @@ async function applyRadioWizardToFc(title) {
     await finishRadioWizardFcApply(title, result, computed.outdated, video, { adjust: computed.adjust, osd: osd });
 }
 
-// After a complete save to the FC, so the radio is not forgotten. title: the text of the radio button
+// title: the text of the radio button
 async function askRadioWizardRadioToo(title) {
     const answer = await radioWizardAsk({
         title: radioWizardPlainMessage('auxiliaryRadioWizardRadioTooTitle'),
@@ -2742,12 +2613,11 @@ async function askRadioWizardRadioToo(title) {
     try {
         await applyRadioWizardToRadio(title);
     } catch (err) {
-        // Told under the radio's title, the save to the FC was complete
+        // Told under the radio's title, the save to the FC was complete.
         radioWizardFailed(err, title);
     }
 }
 
-// The adjustment ranges of the in-flight tuning, after the modes (js/radioWizardApply.js writeAdjustmentRanges())
 function writeRadioWizardAdjustments(tuning, planned) {
     return writeAdjustmentRanges({
         read: readRadioWizardAdjustments,
@@ -2756,17 +2626,12 @@ function writeRadioWizardAdjustments(tuning, planned) {
         send: function (write) { return MSP.promise(MSPCodes.MSP_SET_ADJUSTMENT_RANGE, encodeAdjustmentRangeWrite(write)); },
         save: function () { return MSP.promise(MSPCodes.MSP_EEPROM_WRITE).then(mspAccepted); },
     }).then(function (result) {
-        // What the FC holds now, also after a write that went wrong
         loadRadioWizardAdjustments();
         return result;
     });
 }
 
-// Rows of the confirmation for the adjustment ranges: one per range written or set free, by its number on the FC
 function radioWizardAdjustmentRows(adjust) {
-    if (!adjust || !adjust.writes.length) {
-        return [];
-    }
     return adjust.writes.map(function (write) {
         const label = radioWizardPlainMessage('auxiliaryRadioWizardAdjustRange', [write.index + 1]);
         if (adjust.cleared.includes(write.index)) {
@@ -2783,7 +2648,6 @@ function radioWizardFcConfirmation(title, computed, video, videoLocks, writeVide
     }).length;
     const rows = radioWizardAdjustmentRows(computed.adjust);
     if (osd && osd.writes.length) {
-        // Why they are not filled, if so, stands in the findings (computed.osd)
         rows.push([radioWizardPlainMessage('auxiliaryRadioWizardOsdLayouts'),
             radioWizardPlainMessage('auxiliaryRadioWizardOsdFill', [osd.grid.name, osd.grid.cols, osd.grid.rows])]);
     }
@@ -2801,9 +2665,6 @@ function radioWizardFcConfirmation(title, computed, video, videoLocks, writeVide
     }
     if (computed.outdated) {
         notes.push(radioWizardPlainMessage('auxiliaryRadioWizardApplyRadioToo'));
-        if (computed.preset === 'maidenTuning') {
-            notes.push(radioWizardPlainMessage('auxiliaryRadioWizardApplyRadioPoshold'));
-        }
     }
     if (modeRangesChanged(radioWizardSliderRanges(), FC.MODE_RANGES, radioWizardTab.knownIds)) {
         findings.push(radioWizardPlainMessage('auxiliaryRadioWizardFcUnsaved'));
@@ -2821,8 +2682,7 @@ function radioWizardFcConfirmation(title, computed, video, videoLocks, writeVide
     };
 }
 
-// plans: { adjust, osd } of the Apply (planAdjustments(), planOsdLayouts()), for what the result says about them
-async function finishRadioWizardFcApply(title, result, outdated, video, plans = {}) {
+async function finishRadioWizardFcApply(title, result, outdated, video, plans) {
     if (result.status === 'cancelled' || result.told) {
         return;
     }
@@ -2835,20 +2695,17 @@ async function finishRadioWizardFcApply(title, result, outdated, video, plans = 
     GUI.log(saved);
     const notes = outdated ? [radioWizardPlainMessage('auxiliaryRadioWizardApplyRadioToo')] : [];
     if (result.adjust && result.adjust.status !== 'saved') {
-        // The modes are safe, the adjustment ranges are not; the video system was left as it is
         void radioWizardNotice(title, { intro: saved, error: radioWizardPlainMessage('auxiliaryRadioWizardAdjustFailed_' + result.adjust.status) });
         return;
     }
     const before = [];
     if (result.adjust) {
-        // A model without the tuning only sets the wizard's earlier ranges free
-        const removed = plans.adjust && plans.adjust.cleared.length > 0;
+        const removed = plans.adjust.cleared.length > 0;
         const adjustSaved = radioWizardPlainMessage(removed ? 'auxiliaryRadioWizardAdjustRemoved' : 'auxiliaryRadioWizardAdjustSaved');
         GUI.log(adjustSaved);
         before.push(adjustSaved);
     }
     if (result.osd && result.osd.status !== 'saved') {
-        // The modes and the adjustment ranges are safe, the OSD layouts are not; the video system was left as it is
         void radioWizardNotice(title, { intro: saved, notes: before, error: radioWizardPlainMessage('auxiliaryRadioWizardOsdFailed_' + result.osd.status) });
         return;
     }
@@ -2857,14 +2714,14 @@ async function finishRadioWizardFcApply(title, result, outdated, video, plans = 
         GUI.log(osdSaved);
         before.push(osdSaved);
     } else if (plans.osd) {
-        // Not filled: already set up, no OSD, not read (the note on MULTI FUNCTION stood in the question)
+        // Why the layouts were not filled. The note on MULTI FUNCTION stood in the question already.
         plans.osd.findings.filter(function (finding) { return !finding.code.startsWith('MULTI_FUNCTION'); }).forEach(function (finding) {
             before.push(radioWizardPlainMessage(finding.i18n.key, finding.i18n.params));
         });
     }
     notes.unshift(...before);
     if (!result.video) {
-        // All stored and the tab stays: the question replaces the note, unless the radio button is not usable
+        // The question about the radio replaces the note on it, unless the radio button is not usable.
         const $radio = $('.tab-auxiliary .radio-wizard-apply-radio:not(.disabled):visible');
         await radioWizardNotice(title, { intro: saved, notes: $radio.length > 0 ? before : notes });
         if ($radio.length > 0 && radioWizardShown) {
@@ -2873,7 +2730,6 @@ async function finishRadioWizardFcApply(title, result, outdated, video, plans = 
         return;
     }
     if (result.video.status !== 'saved') {
-        // The modes (and what came after them) are safe, the video system is not: all in one dialog
         void radioWizardNotice(title, { intro: saved, notes: notes, error: radioWizardVideoFailureText(result.video) });
         if (radioWizardShown && CONFIGURATOR.connectionValid) {
             loadRadioWizardVideoSystems(); // the choice starts from what the FC holds now
@@ -2891,41 +2747,23 @@ async function finishRadioWizardFcApply(title, result, outdated, video, plans = 
     });
 }
 
-// ---- Radio SD card: connect, back up, write one model, eject; load a model --------------------------
-// Pure rules: js/radioSetup/radioSd.js (radio.yml, comparison, gate); file work and the OS rules:
-// js/main/radioSd.js and js/main/radioSdPlatform.js in the main process, which check the folder
-// again on every call and refuse a write without a verified backup of the same card.
-
 function radioWizardSdText(code, params) {
     return radioWizardPlainMessage('auxiliaryRadioWizardSdCode_' + code, params)
         || radioWizardPlainMessage('auxiliaryRadioWizardSdCodeUnknown', [code]);
 }
 
-// Joins for display only, with the separator the folder already uses (no path module here).
+// For display only, with the separator the folder already uses
 function radioWizardSdJoin(root, ...parts) {
     const sep = String(root).includes('\\') ? '\\' : '/';
     return String(root).replace(/[\\/]+$/, '') + sep + parts.join(sep);
-}
-
-// The card in this folder as it is now; never throws.
-async function inspectRadioWizardCard(root) {
-    let info;
-    try {
-        info = await window.electronAPI.radioSdInspect(root);
-    } catch (err) {
-        console.error(err);
-        info = { ok: false, code: 'FAILED', root: root };
-    }
-    return info;
 }
 
 function radioWizardCardProblem(info) {
     return radioWizardSdText(info.code) + (info.suggestion ? ' ' + radioWizardPlainMessage('auxiliaryRadioWizardSdSuggestion', [info.suggestion]) : '');
 }
 
-// First step of everything with the radio: connect it. Cards are looked for while the dialog is open; "Next"
-// needs one that fits (cardChoice() in js/radioWizardCard.js). templateId: only radios of that template,
-// null: every radio with one. Returns the folder of the card, null = cancelled.
+// Cards are looked for while the dialog is open. templateId: only radios of that template, null = every radio with one.
+// Resolves to the folder of the card, null = cancelled.
 async function askRadioWizardCard(title, templateId) {
     let folder = store.get(RADIO_WIZARD_SD_STORE_KEY, null);
     folder = typeof folder === 'string' && folder ? folder : null;
@@ -2945,7 +2783,7 @@ async function askRadioWizardCard(title, templateId) {
     };
     const draw = function () {
         choice = cardChoice({ ...seen, byHand: byHand, selected: selected, templateId: templateId });
-        // Only what changed, so an open selection stays open
+        // Drawn only when something changed, so an open selection stays open.
         const state = JSON.stringify([choice, seen.folder && seen.folder.text]);
         if (state === drawn) {
             return;
@@ -2987,7 +2825,7 @@ async function askRadioWizardCard(title, templateId) {
             look: async function () {
                 const looked = folder;
                 const found = await window.electronAPI.radioSdCandidates();
-                const info = looked ? await inspectRadioWizardCard(looked) : null;
+                const info = looked ? await radioWizardMainCall('radioSdInspect', looked) : null;
                 return {
                     found: Array.isArray(found) ? found : [],
                     folder: info && {
@@ -3029,14 +2867,13 @@ async function askRadioWizardCard(title, templateId) {
 
 // The model for this card and whether it may be written; null once the tab is left.
 function radioWizardCardPlan(info) {
-    // An Ethos row has no model to write (radioWizardEthosShown())
     const computed = radioWizardShown && !radioWizardEthosShown() ? radioWizardCompute(info.ok ? info.modelFiles : []) : null;
     if (!computed) {
         return null;
     }
     const template = TEMPLATES[radioWizardTemplateId()];
     const radio = info.ok ? parseRadioYaml(info.radioYml) : null;
-    // The file is made for the board of the chosen row (radioWizardModelInput()); it goes to no other one
+    // The file is made for the board of the chosen row and goes to no other one.
     const modelBoards = modelRadioBoards(template, modelBoard(template, radioModelBoard(radioWizardState.transmitter)));
     const compare = radio ? compareRadioWithTemplate(template, radio, {
         usedSwitches: computed.usedSwitches, latchSwitches: latchingSwitches(computed.view), modelBoards: modelBoards,
@@ -3057,8 +2894,6 @@ function radioWizardSdMismatchText(compare) {
         : radioWizardPlainMessage('auxiliaryRadioWizardSdSwitchesUnknownConfirm');
 }
 
-// "Apply Settings to Radio": connect -> confirmation (target, backup folder, list file, differences) ->
-// backup and write with read-back (runCardWrite() in js/radioWizardCard.js) -> how to select the model.
 async function applyRadioWizardToRadio(title) {
     if (radioWizardEthosShown()) {
         await applyEthosRadioWizardToRadio(title);
@@ -3071,7 +2906,7 @@ async function applyRadioWizardToRadio(title) {
     const backupRoot = await window.electronAPI.getBackupDir();
     let progress = null;
     const result = await runCardWrite({
-        inspect: function () { return inspectRadioWizardCard(root); },
+        inspect: function () { return radioWizardMainCall('radioSdInspect', root); },
         plan: radioWizardCardPlan,
         confirm: function (plan, info) {
             return radioWizardAsk(radioWizardCardConfirmation(title, plan, info, backupRoot));
@@ -3097,12 +2932,6 @@ async function applyRadioWizardToRadio(title) {
     await finishRadioWizardCardWrite(title, result);
 }
 
-// ---- Ethos radio: simulator, the radio's drive, one model ---------------------------------------------------------
-// Pure rules: js/radioSetup/ethosModel.js (model, sweep, judgement), js/radioSetup/ethosBoards.js (targets, pinned
-// simulator assets). In the main process js/main/ethosSim.js downloads, checks and runs the simulator in a process of
-// its own and keeps only a model file that passed; js/main/ethosStorage.js backs up the radio's models and writes that
-// file under a free model number, never over an existing one.
-
 const RADIO_WIZARD_ETHOS_STORE_KEY = 'radio_wizard_ethos_path';
 const RADIO_WIZARD_ETHOS_PROBLEMS_SHOWN = 10;
 
@@ -3110,7 +2939,7 @@ function radioWizardEthosText(code) {
     return radioWizardPlainMessage('auxiliaryRadioWizardEthosCode_' + code) || radioWizardSdText(code);
 }
 
-// The main process by the name of its call; a failure as its answers have it
+// Never rejects: a failed call gives the answer the main process gives for a failure.
 async function radioWizardMainCall(name, ...args) {
     try {
         return await window.electronAPI[name](...args);
@@ -3119,7 +2948,7 @@ async function radioWizardMainCall(name, ...args) {
     }
 }
 
-// The Ethos model of the assignment shown, made for target (null: the row's default); null when it cannot go to the radio
+// The model of the assignment shown, null when it cannot go to the radio. target null = the row's default
 function radioWizardEthosNow(target) {
     const computed = radioWizardShown && radioWizardEthosShown() ? radioWizardCompute() : null;
     if (!computed || !computed.ethos || !computed.ethos.ok) {
@@ -3130,8 +2959,7 @@ function radioWizardEthosNow(target) {
     return ethos.ok ? { computed: computed, ethos: ethos } : null;
 }
 
-// The target whose simulator makes the model: the row's only target with a checked simulator, or the one the pilot
-// picks (a model file is made for exactly one target, ethosRowTargets()). null = none or cancelled.
+// A model file is made for exactly one target. null = none or cancelled
 async function askRadioWizardEthosTarget(title) {
     const targets = ethosRowTargets(radioWizardState.transmitter);
     if (targets.usable.length === 0) {
@@ -3141,7 +2969,6 @@ async function askRadioWizardEthosTarget(title) {
     if (targets.usable.length === 1) {
         return targets.usable[0];
     }
-    // As the model choice of the load dialog (loadRadioWizardFromRadio())
     const $select = $('<select>');
     targets.usable.forEach(function (name) {
         $select.append($('<option>').val(name).text(name));
@@ -3157,7 +2984,7 @@ async function askRadioWizardEthosTarget(title) {
     return answer === 'next' && targets.usable.includes($select.val()) ? $select.val() : null;
 }
 
-// The simulator of the target on this computer: downloaded on Yes when it is not (source and size asked first).
+// Resolves true when the simulator of the target is on this computer; it is downloaded only on Yes.
 async function readyRadioWizardEthosSimulator(title, target) {
     const status = await radioWizardMainCall('ethosSimStatus', target);
     if (!status.ok) {
@@ -3193,7 +3020,7 @@ async function readyRadioWizardEthosSimulator(title, target) {
     return radioWizardShown;
 }
 
-// The radio's drive in USB storage mode, chosen by the pilot; null = cancelled
+// The radio's drive in USB storage mode, null = cancelled
 async function askRadioWizardEthosFolder(title) {
     const go = await radioWizardAsk({
         title: title,
@@ -3226,11 +3053,8 @@ function radioWizardEthosProblems(problems) {
     return shown;
 }
 
-// "Apply Settings to Radio" for an Ethos row: target -> simulator (download on Yes) -> the radio's drive -> model made
-// and checked in the simulator (every switch position against the ranges this wizard sets on the FC) -> confirmation
-// (with the warning when the FC stores other ranges) -> backup of the radio's models and the write of the checked file
-// under a free model number, one operation in the main process -> how to select it. Any failure on the way writes
-// nothing.
+// The model is made and checked in the simulator first: every switch position against the ranges this wizard sets on the FC.
+// Only a checked file goes to the radio, under a free model number, after a backup of its models.
 async function applyEthosRadioWizardToRadio(title) {
     if (typeof window.electronAPI.ethosMakeModel !== 'function' || !radioWizardEthosNow(null)) {
         return;
@@ -3285,8 +3109,7 @@ async function applyEthosRadioWizardToRadio(title) {
             [radioWizardPlainMessage('auxiliaryRadioWizardEthosRowCheck'), radioWizardPlainMessage('auxiliaryRadioWizardEthosChecked', [made.steps])],
         ],
         notes: [radioWizardPlainMessage('auxiliaryRadioWizardEthosNoOverwrite'), radioWizardPlainMessage('auxiliaryRadioWizardEthos')],
-        // As the SD card's confirmation (radioWizardCardConfirmation()): the check compares with the ranges of this
-        // wizard, so a FC that stores other ranges is said, and the button says so too
+        // The check compared with the ranges of this wizard, so a FC that stores other ranges needs a warning.
         warning: computed.outdated ? radioWizardPlainMessage('auxiliaryRadioWizardStoredOutdated') : '',
         findings: radioWizardFindingTexts(computed.radioFindings, false),
         buttons: radioWizardCancelOr(computed.outdated ? 'auxiliaryRadioWizardSdWriteAnyway' : 'auxiliaryRadioWizardSdBackupAndWrite'),
@@ -3294,7 +3117,7 @@ async function applyEthosRadioWizardToRadio(title) {
     if (answer !== true || !radioWizardShown) {
         return;
     }
-    // Changed while the dialog was open: not the model that was checked
+    // Changed while the dialog was open: not the model that was checked.
     const again = radioWizardEthosNow(target);
     if (!again || JSON.stringify(again.ethos.patch) !== JSON.stringify(ethos.patch)) {
         await radioWizardNotice(title, { error: radioWizardPlainMessage('auxiliaryRadioWizardControlStale') });
@@ -3302,7 +3125,7 @@ async function applyEthosRadioWizardToRadio(title) {
     }
     const busy = radioWizardProgress(title, radioWizardPlainMessage('auxiliaryRadioWizardEthosBusy'));
     GUI.log(radioWizardPlainMessage('auxiliaryRadioWizardEthosBackupStart', [info.root]));
-    // Backup and write in one operation of the main process (js/main/ethosSim.js writeCheckedModel())
+    // The main process does the backup and the write in one operation.
     const write = await radioWizardMainCall('ethosRadioWrite', info.root, {
         token: made.token, target: target, file: file, expectedIdentity: info.identity,
     });
@@ -3336,7 +3159,7 @@ async function applyEthosRadioWizardToRadio(title) {
 
 function radioWizardCardConfirmation(title, plan, info, backupRoot) {
     const { radio, compare, computed, placement, needsConfirm, outdated } = plan;
-    // The radio stands in the rows, differences of used switches in the warning
+    // The board stands in the rows, differences of used switches in the warning.
     const others = compare.findings.filter(function (f) { return f.level === 'info' && f.code !== 'BOARD_OK'; });
     return {
         title: title,
@@ -3358,13 +3181,12 @@ function radioWizardCardConfirmation(title, plan, info, backupRoot) {
     };
 }
 
-// Why this card gets no model (sdWritePlan): what the card or the model itself says, else the reason
 function radioWizardCardLockText(plan, info) {
     if (!info.ok) {
         return radioWizardCardProblem(info);
     }
     const errors = radioWizardFindingTexts((plan.compare ? plan.compare.findings : []).concat(plan.computed.radioFindings), true);
-    // The same radio with other switches fitted has a row of its own (radios.js variantOf)
+    // The same radio with other switches fitted has a row of its own.
     const fits = plan.compare && plan.compare.blocked && plan.compare.mismatches.length > 0 ? templateForCard(plan.radio) : null;
     if (fits && fits !== radioWizardTemplateId()
         && !compareRadioWithTemplate(TEMPLATES[fits], plan.radio, { usedSwitches: plan.computed.usedSwitches }).blocked) {
@@ -3439,15 +3261,13 @@ function keepRadioWizardRead(reading, keep) {
     }).catch(radioWizardFailed);
 }
 
-// How the FC combines the ranges of a mode, for planApply() and a model loaded from the radio
 function loadRadioWizardRangeLogic() {
     keepRadioWizardRead(mspHelper.getSetting('mode_range_logic_operator'), function (result) {
         radioWizardRangeLogic = result?.setting?.table?.values?.[result.value] || null;
     });
 }
 
-// Whether INAV can arm from the throttle alone: then the button chain of a preset gets no stick commands.
-// Only read; a setting the FC does not have, or no answer, leaves it not read.
+// Safety: where INAV can arm from the throttle alone, the button chain of a preset gets no stick commands.
 function loadRadioWizardArming() {
     keepRadioWizardRead(Promise.all(['platform_type', 'motorstop_on_low', 'fixed_wing_auto_arm'].map(function (name) {
         return mspHelper.getSetting(name);
@@ -3460,7 +3280,7 @@ function loadRadioWizardArming() {
     });
 }
 
-// The FC's adjustment ranges, for the in-flight tuning of a preset; only read. Taken only when all of them came.
+// null unless all of them came
 function readRadioWizardAdjustments() {
     return new Promise(function (resolve) {
         MSP.send_message(MSPCodes.MSP_ADJUSTMENT_RANGES, false, false, function (response) {
@@ -3474,7 +3294,6 @@ function loadRadioWizardAdjustments() {
     keepRadioWizardRead(readRadioWizardAdjustments(), function (list) { radioWizardAdjustments = list; });
 }
 
-// The channel the receiver's RSSI is on, for radioWizardReservedChannels(); only read
 function loadRadioWizardRssiChannel() {
     const fc = FC.CONFIG;
     mspHelper.loadMiscV2(function (response) {
@@ -3486,11 +3305,11 @@ function loadRadioWizardRssiChannel() {
     });
 }
 
-// Settings with an RC channel, counted from 1 (settings.yaml; navigation_fixedwing.c, gimbal_serial.c): Auto Speed on a stick
-// (the throttle by default) and gimbal channel 0 use none here
+// Settings with an RC channel, counted from 1 (INAV navigation_fixedwing.c, gimbal_serial.c). A stick channel (the default
+// of Auto Speed) and gimbal channel 0 do not count here.
 const CHANNEL_SETTINGS = ['fw_auto_speed_channel', 'gimbal_pan_channel', 'gimbal_tilt_channel', 'gimbal_roll_channel'];
 
-// For radioWizardReservedChannels(); only read. A setting this firmware does not have (getSetting() gives null) uses none
+// getSetting() gives null for a setting this firmware does not have.
 function loadRadioWizardSettingChannels() {
     keepRadioWizardRead(Promise.all(CHANNEL_SETTINGS.map(function (name) { return mspHelper.getSetting(name); })), function (results) {
         radioWizardSettingChannels = results.map(function (result, i) { return { name: CHANNEL_SETTINGS[i], channel: result ? result.value : 0 }; })
@@ -3498,11 +3317,10 @@ function loadRadioWizardSettingChannels() {
     });
 }
 
-// The FC's OSD layouts 0 to ALT 3 (MSP2_INAV_OSD_LAYOUTS, fc_msp.c:4851-4877); only read. OSD_NONE when the FC answers
-// with an error (firmware without OSD), null when an answer is missing or short.
+// Layouts 0 to ALT 3 (fc_msp.c:4851-4877). Firmware without OSD answers with an error; null = an answer is missing or short.
 async function readRadioWizardOsdLayouts() {
     const answer = function (response) {
-        return response && !response.unsupported ? response.data : null;
+        return mspAccepted(response) ? response.data : null;
     };
     const first = await MSP.promise(MSPCodes.MSP2_INAV_OSD_LAYOUTS);
     if (first && first.unsupported) {
@@ -3530,7 +3348,6 @@ function loadRadioWizardOsd() {
     }), function (current) { radioWizardOsd = current; });
 }
 
-// The OSD layouts ALT 1-3, after the adjustment ranges (js/radioWizardApply.js writeOsdLayouts())
 function writeRadioWizardOsd(plan, written, planned) {
     return writeOsdLayouts({
         read: readRadioWizardOsdLayouts,
@@ -3539,15 +3356,12 @@ function writeRadioWizardOsd(plan, written, planned) {
         send: function (write) { return MSP.promise(MSPCodes.MSP2_INAV_OSD_SET_LAYOUT_ITEM, encodeLayoutItem(write.layout, write.item, write.word)); },
         save: function () { return MSP.promise(MSPCodes.MSP_EEPROM_WRITE).then(mspAccepted); },
     }).then(function (result) {
-        // What the FC holds now, also after a write that went wrong
         loadRadioWizardOsd();
         return result;
     });
 }
 
-// "Load Model from Radio": connect -> choose a model, see what it gives -> Load. The model says which
-// switch moves which channel, the FC's stored ranges which mode that is (js/radioWizardLoad.js). Changes
-// only the wizard; nothing goes to the FC or the card.
+// Changes only the wizard, nothing goes to the FC or the card.
 async function loadRadioWizardFromRadio(title) {
     if (radioWizardEthosShown()) {
         return;
@@ -3556,7 +3370,7 @@ async function loadRadioWizardFromRadio(title) {
     if (!root) {
         return;
     }
-    const info = await inspectRadioWizardCard(root);
+    const info = await radioWizardMainCall('radioSdInspect', root);
     const card = { expectedRadioHash: info.radioHash };
     const list = info.ok ? await radioWizardMainCall('radioSdModels', root, card) : info;
     if (!list.ok || list.models.length === 0) {
@@ -3588,7 +3402,7 @@ async function loadRadioWizardFromRadio(title) {
         width: 640,
         buttons: radioWizardCancelOr('auxiliaryRadioLoadLoad'),
     }, function (handle) {
-        // Also with every render: what the FC still had to say may have come in
+        // Also called with every render: more data of the FC may have come in.
         const draw = function () {
             const input = chosen.text === null ? null : radioWizardLoadInput(chosen.text, info.radioYml);
             const key = JSON.stringify([input, chosen.code, radioWizardState.transmitter]);
@@ -3630,7 +3444,7 @@ async function loadRadioWizardFromRadio(title) {
     if (!answer || !radioWizardShown || !result || result.state !== 'done') {
         return;
     }
-    // The setup is still the one the preview was shown against
+    // Only while the setup is still the one the preview was shown against
     const next = editKey(radioWizardAssignment()) === opened ? applyLoaded(radioWizardAssignment(), result, board) : null;
     if (next) {
         setRadioWizardAssignment(next);
@@ -3650,26 +3464,24 @@ function radioWizardLoadInput(modelText, radioText) {
         linkChannels: radioWizardLink.id,
         servoChannels: radioWizardKnobServoChannels,
         reservedChannels: radioWizardReservedChannels(),
-        // The radio of the pilot's own shown first, when the card is of its board (it has no presets, loadRadioModel())
         templateId: isCustomRadio(radioWizardState.transmitter) ? radioWizardState.transmitter : null,
-        // The core proposal of the Custom model for this FC's platform, as the wizard shows it
         profileOf: radioWizardProfile,
-        // The presets as they are first, then with the switch changes the pilot has on them now and in his saved preset
-        // models of that template, so a changed preset loads as one (js/radioWizardLoad.js); each also as for the
-        // other settings of launch mode and servo trim (offeredVariants()): the radio may have been written before a change
+        // The plain presets first, then with the user's switch changes (current and saved), so a changed preset loads as
+        // one. Each also for the other settings of launch mode and servo trim: the radio may have been written before a
+        // change of them.
         presets: function (templateId) {
             const offered = radioWizardOfferedIds();
             const candidates = function (preset, changes, knobs = {}) {
                 return offeredVariants(offered).map(function (knownIds) { return {
                     preset: preset,
                     changes: changes,
-                    // Without knobs: they are the pilot's own and decide nothing about a preset; except where ARM sits on one
+                    // Knobs decide nothing about a preset, except where ARM sits on one.
                     wizard: function (id) {
                         const model = function (ids) {
                             return radioWizardPresetModel(preset, { ...radioWizardModelInput(id), knobs: knobs, existingFiles: [], changes: changes, knownIds: ids }).edgetx;
                         };
                         const edgetx = model(knownIds);
-                        // the preview shows what the wizard shows afterwards: the preset for this FC
+                        // The preview shows what the wizard shows afterwards: the preset for this FC.
                         const { channels, chain } = knownIds === offered ? edgetx : model(offered);
                         return { transmitter: id, yaml: edgetx.yaml, ranges: edgetx.fcRanges, hasErrors: edgetx.hasErrors, channels: channels, chain: chain };
                     },
@@ -3690,7 +3502,6 @@ function radioWizardLoadInput(modelText, radioText) {
     };
 }
 
-// What Load would put into the wizard and what it leaves out
 function showRadioWizardLoadPreview($preview, result, board) {
     const reasonText = function (reason, detail) {
         return radioWizardPlainMessage('auxiliaryRadioCompareReason_' + reason, [String(detail)]);
@@ -3708,7 +3519,7 @@ function showRadioWizardLoadPreview($preview, result, board) {
     if (radio && radio.id !== radioWizardState.transmitter) {
         $('<p class="modal__text">').text(radioWizardPlainMessage('auxiliaryRadioLoadTransmitter', [radio.label])).appendTo($preview);
     }
-    // What Load makes of it, and whether that loses changes of the card's transmitter that are not saved
+    // Would Load lose unsaved changes of the card's transmitter?
     const before = radio ? { ...radioWizardAssignment(), transmitter: radio.id } : null;
     const next = before ? applyLoaded(before, result, board) : null;
     const unsaved = next !== null && lostChanges(before, next) !== null
@@ -3748,36 +3559,29 @@ function showRadioWizardLoadPreview($preview, result, board) {
     }
 }
 
-// ---- Camber and Butterfly: the Servo Wizard's trigger logic conditions as mode boxes ---------------
-// Logic without DOM: js/gliderTriggers.js. Two categories right after "Fixed Wing", cloned from the
-// tab's own templates (same markup and classes as the modes): "Camber" with Speed, Neutral and
-// Thermal on one channel, and "Air Brakes" with Butterfly. They appear only where the store has
-// lcRoles for this FC and the FC holds the expected form, and are written only with the tab's
-// Save. The boxes carry the class glider-mode,
-// which the tab's own mode handling skips (Save, the radio wizard's apply, the slider read-out),
-// so they are never taken for real modes. Each box has exactly the one range of its role
-// condition: Add Range stays disabled and there is no delete, because a role condition is never
-// emptied (the Servo Wizard's mixer hangs on it); removing camber or butterfly is the Servo
-// Wizard's job. The slider positions snap to the 25 us grid, the model keeps the FC's exact values
-// (e.g. 1333) until a handle is moved, so opening and saving never rewrites an untouched threshold.
+// Camber and Butterfly: the Servo Wizard's trigger logic conditions as mode boxes. They appear only where the store has
+// roles for this FC and the FC holds the expected form, and are written only with the tab's Save.
+// The class glider-mode keeps them out of the tab's own mode handling. Each box has exactly one range, no Add Range and no
+// delete: a role condition is never emptied, because the servo mixer depends on it.
+// The sliders snap to the 25 us grid, the model keeps the FC's exact values until a handle is moved, so a save never
+// rewrites an untouched threshold.
 const GLIDER_READ_TIMEOUT_MS = 15000;
 const GLIDER_WRITE_TIMEOUT_MS = 5000;
-// The FC's own state of the role conditions, for the boxes' "active" look as with real modes
 const GLIDER_STATUS_INTERVAL_MS = 250;
 const glider = {
-    shown: false,      // boxes belong to the DOM of the open tab
-    busy: false,       // a save with logic conditions is running (module-wide, survives a tab change)
+    shown: false,
+    busy: false,       // a save with logic conditions is running, survives a tab change
     loading: false,
     seq: 0,            // drops a read overtaken by a newer one or by leaving the tab
-    roles: null,       // lcRoles from the store, null = no boxes at all
+    roles: null,       // from the store, null = no boxes at all
     conditions: null,  // the 64 slots as last read, null = not read
     read: null,        // readTriggers() of those
     model: null,       // { camber: { thermal, speed } | null, butterfly: { low, high } | null }
     channel: { camber: -1, butterfly: -1 },  // AUX index as in the mode rows' channel select
-    sliders: {},       // noUiSlider elements by box (speed, neutral, thermal, butterfly)
+    sliders: {},       // noUiSlider elements by box
     auxChannelCount: 0,
-    rules: null,       // servo rules of both mixer profiles [{ used, input }] while there are no roles, null = not read
-    flapsSeq: 0,       // drops a read of the servo rules overtaken by a newer one
+    rules: null,       // servo rules of both mixer profiles while there are no roles, null = not read
+    flapsSeq: 0,       // as seq, for the servo rules
 };
 const GLIDER_PIPS = { mode: 'values', values: [900, 1000, 1200, 1400, 1500, 1600, 1800, 2000, 2100], density: 4, stepped: true };
 
@@ -3788,7 +3592,7 @@ function initGliderTriggers(auxChannelCount) {
     glider.conditions = null;
     glider.read = null;
     glider.model = null;
-    glider.channel = { camber: -1, butterfly: -1 };   // those of the FC before
+    glider.channel = { camber: -1, butterfly: -1 };
     glider.sliders = {};
     glider.roles = rolesFromBuild(readPerFc(store, SERVO_WIZARD_BUILDS_KEY, FC));
     glider.rules = null;
@@ -3800,14 +3604,14 @@ function initGliderTriggers(auxChannelCount) {
         return;
     }
     if (glider.busy) {
-        // a save from an earlier opening still runs; it reloads the boxes when it is done
+        // A save from an earlier opening still runs; it reloads the boxes when it is done.
         glider.loading = true;
         return;
     }
     void loadGliderTriggers();
 }
 
-// All 64 slots as plain objects, or null (timeout, incomplete read, not connected)
+// null = timeout, incomplete read or not connected
 function readGliderConditions() {
     if (!CONFIGURATOR.connectionValid) {
         return Promise.resolve(null);
@@ -3817,7 +3621,7 @@ function readGliderConditions() {
     });
     return withTimeout(load, GLIDER_READ_TIMEOUT_MS, false).then(function (ok) {
         const list = FC.LOGIC_CONDITIONS.get();
-        // a slot that did not answer is missing from the list and would shift every index after it
+        // A slot that did not answer is missing from the list and would shift every index after it.
         if (!ok || list.length !== MAX_LOGIC_CONDITIONS) {
             return null;
         }
@@ -3831,8 +3635,7 @@ function readGliderConditions() {
     });
 }
 
-// Reads the FC and draws the boxes. Why a category is missing (not readable, role changed in the
-// Programming tab) goes to the log line only, not into the tab.
+// Why a category is missing (not readable, role changed in the Programming tab) goes only to the log.
 function loadGliderTriggers() {
     const seq = ++glider.seq;
     glider.loading = true;
@@ -3877,7 +3680,6 @@ function loadGliderTriggers() {
         if (seq !== glider.seq || !glider.shown) {
             return;
         }
-        // Not read, instead of being read for ever
         glider.loading = false;
         glider.conditions = null;
         glider.read = null;
@@ -3891,14 +3693,11 @@ function gliderText(key, params) {
     return radioWizardPlainMessage(key, (params || []).map(String));
 }
 
-// Name of a trigger in the save dialog and the log
 function gliderLabel(trigger) {
     return gliderText('auxiliaryRadioWizardKnobFunction_' + trigger);
 }
 
-// Where the categories go: right after the Fixed Wing section, i.e. before the next section that
-// follows it; without Fixed Wing before the first section that comes after it in the tab's order;
-// else at the end.
+// The section the categories go in front of: the one after Fixed Wing, also when the FC offers no Fixed Wing mode
 function gliderInsertAnchor($body) {
     const $fixedWing = $body.children('[id="section-Fixed Wing"]').first();
     if ($fixedWing.length) {
@@ -3924,7 +3723,6 @@ function gliderSection(key) {
     return $section;
 }
 
-// A mode box from the tab's template; Add Range shown disabled (see the block comment)
 function gliderBox(key) {
     const $mode = $('#tab-auxiliary-templates .mode').clone();
     $mode.attr('id', 'glider-mode-' + key).addClass('glider-row glider-mode').attr('data-glider', key);
@@ -3936,8 +3734,6 @@ function gliderBox(key) {
     return $mode;
 }
 
-// The range line from the tab's template (channel select, Min/Max, slider with scale and marker),
-// without the delete link
 function gliderRange($mode, auxIndex) {
     const $range = $('#tab-auxiliary-templates .range').clone();
     $range.find('.delete').remove();
@@ -3980,7 +3776,7 @@ function renderGliderTriggers() {
             rows.push(buildGliderCamberBox(box));
         });
     }
-    // Air Brakes comes with any basis; without a butterfly role its box stays empty
+    // Without a butterfly role its box stays empty.
     rows.push(gliderSection('airBrakes'));
     rows.push(buildGliderButterflyBox());
     if (withoutFailsafeGate(glider.read)) {
@@ -3991,8 +3787,7 @@ function renderGliderTriggers() {
     interval.add('glider_lc_status', pollGliderStatus, GLIDER_STATUS_INTERVAL_MS);
 }
 
-// Flaps without the Servo Wizard's roles: the servo rules are read (only read) to say where camber and butterfly come
-// from, in the Camber category and the note look of the tab (.note / .note_spacer as in tabs/auxiliary.html).
+// An aircraft with flaps but without roles gets a hint where camber and butterfly come from.
 function loadGliderFlaps() {
     const seq = ++glider.flapsSeq;
     readServoMixRules(function () {
@@ -4023,7 +3818,7 @@ function buildGliderCamberBox(box) {
     const $mode = gliderBox(box);
     const $range = gliderRange($mode, glider.channel.camber);
     const ranges = camberBoxRanges(glider.model.camber.thermal, glider.model.camber.speed);
-    // Speed and Thermal end at the fixed 2100 / 900: one handle, the bar runs to that end
+    // Speed and Thermal have one handle, their other end is fixed at 2100 / 900.
     const options = {
         speed: { start: [ranges.speed.start], connect: [false, true], behaviour: 'snap' },
         neutral: { start: [ranges.neutral.start, ranges.neutral.end], connect: true, margin: CAMBER_MIN_GAP, behaviour: 'snap' },
@@ -4031,22 +3826,20 @@ function buildGliderCamberBox(box) {
     }[box];
     const slider = gliderSlider($range, options);
     glider.sliders[box] = slider;
-    // Moves of the user only ('slide', 'change'; never fired by create or set)
+    // 'slide' and 'change' come only from the user, never from create or set.
     slider.noUiSlider.on('slide', function (values, handle) {
         moveGliderCamber(box, handle, values[handle], false);
     });
     slider.noUiSlider.on('change', function (values, handle) {
         moveGliderCamber(box, handle, values[handle], true);
     });
-    // The three boxes share one channel
     $range.find('.channel').on('change', function () {
         setGliderCamberChannel(Number.parseInt($(this).val(), 10));
     });
     return $mode;
 }
 
-// A handle moved: the shared limit changes, the neighbour box follows. The box being dragged is
-// set only on release (clamped), the others at once.
+// The neighbour box follows at once, the box being dragged is set (clamped) only on release.
 function moveGliderCamber(box, handle, value, released) {
     const limit = CAMBER_BOX_HANDLES[box][handle];
     glider.model.camber = moveCamberLimit(glider.model.camber, limit, value);
@@ -4088,8 +3881,7 @@ function buildGliderButterflyBox() {
         connect: true,
     });
     glider.sliders.butterfly = slider;
-    // A handle whose slider value changed takes that value, the other keeps its exact one
-    // (dragging the bar moves both)
+    // Only a handle that moved takes the slider's value, the other keeps its exact one.
     let last = slider.noUiSlider.get(true).map(Math.round);
     const onMove = function (values) {
         const now = values.map(function (v) { return Math.round(Number(v)); });
@@ -4111,7 +3903,7 @@ function buildGliderButterflyBox() {
     return $mode;
 }
 
-// Min / Max of every box from the exact model values, not the snapped slider positions
+// From the exact model values, not the snapped slider positions
 function updateGliderLimits() {
     if (!glider.model) {
         return;
@@ -4149,7 +3941,6 @@ function gliderWanted() {
     };
 }
 
-// Channels of the real mode ranges in the sliders, with the mode's name (for the save checks)
 function gliderModeChannels() {
     const modes = [];
     $('.tab-auxiliary .modes .mode:not(.glider-mode)').each(function () {
@@ -4173,7 +3964,7 @@ function gliderFindingText(finding) {
     return finding.trigger ? gliderLabel(finding.trigger) + ': ' + text : text;
 }
 
-// FC state of a role condition: true / false, null when not known (not read yet)
+// null = not known
 function gliderRoleActive(role) {
     const index = glider.roles ? glider.roles[role] : undefined;
     if (index === undefined) {
@@ -4183,10 +3974,8 @@ function gliderRoleActive(role) {
     return value === null ? null : value !== 0;
 }
 
-// From the tab's 50 ms MSP_RC cycle, after its own update_ui(): the boxes take the classes of a mode
-// (on: the FC's role condition is true; inRange: the channel is in the box's range; off), boxes
-// without a range none, and are hidden like unused modes. The marker on the slider is moved by
-// the tab's own update_marker(). A camber box switched by auto detect takes the other two along.
+// The boxes take the classes of a mode: on = the FC's role condition is true, inRange = the channel is in the box's range.
+// A camber box switched by auto detect takes the other two along.
 function updateGliderLive() {
     if (!glider.shown || !glider.model) {
         return;
@@ -4236,7 +4025,6 @@ function updateGliderLive() {
     });
 }
 
-// Camber / Butterfly rows with changes the next save would write
 function gliderChanged() {
     return glider.shown && Boolean(glider.model) && planTriggerWrites(glider.conditions, glider.roles, glider.read, gliderWanted()).writes.length > 0;
 }
@@ -4249,8 +4037,7 @@ function gliderProblemText(problem) {
     return gliderText('auxiliaryGliderProblem_' + problem.code, [problem.needed, problem.free]);
 }
 
-// Checks before the tab's Save. null: refused, message shown, nothing may be sent. Otherwise
-// { writes, wanted }; no writes = the tab's old save path.
+// null = refused and told, nothing may be sent
 function prepareGliderSave() {
     if (glider.busy) {
         GUI.log(gliderText('auxiliaryGliderBusy'));
@@ -4282,14 +4069,14 @@ function prepareGliderSave() {
 
 function runGliderSave(prepared, modesSave) {
     glider.busy = true;
-    // An error reply of the FC ends the save only while the wizard is on; it never counts as stored
+    // An error reply of the FC ends the save only while the wizard is on, but never counts as stored.
     let accepted = true;
     const drawn = glider.read;
     const roles = glider.roles;
     runTriggerSave({
         blocker: fcWriteBlocker,
         readConditions: readGliderConditions,
-        // The FC must still hold what the rows were drawn from; then the same plan on fresh data
+        // The FC must still hold what the rows were drawn from.
         replan: function (fresh) {
             const read = readTriggers(fresh, roles);
             if (!sameReading(read, drawn)) {
@@ -4331,7 +4118,7 @@ function finishGliderSave(result, modesSave, accepted) {
             GUI.log(gliderText('auxiliaryGliderSaved', [result.written]));
         }
     } else {
-        // Before the mode ranges went out, FC.MODE_RANGES must keep what the FC holds
+        // Before the mode ranges went out, FC.MODE_RANGES must keep what the FC holds.
         const modesSent = result.status === 'failed' && (result.step === 'modes' || result.step === 'eeprom');
         if (!modesSent) {
             cancelModesSave(modesSave);
@@ -4351,7 +4138,6 @@ function finishGliderSave(result, modesSave, accepted) {
             modesSave.done({ status: modesSent ? 'notStored' : 'nothingSent', told: true });
         }
     }
-    // The rows show what the FC holds now
     if (glider.shown && CONFIGURATOR.connectionValid) {
         void loadGliderTriggers();
     } else {
@@ -4361,13 +4147,12 @@ function finishGliderSave(result, modesSave, accepted) {
 }
 
 auxiliaryTab.cleanup = function (callback) {
-    // Unbind the wizard from this tab's DOM: late MSP callbacks (stick order, RC data) then render
-    // and update nothing. A name field still in focus is stored first (it stores on change).
+    // Late MSP callbacks must render nothing once the tab is left. A name field still in focus stores on change.
     $(document.activeElement).filter('.tab-auxiliary input[type="text"]').trigger('change');
     radioWizardAvatarLive.detach();
     radioWizardShown = false;
     if (radioWizardRadioEditor) {
-        radioWizardRadioEditor.detach();   // its draft stays in the store
+        radioWizardRadioEditor.detach();
         radioWizardRadioEditor = null;
     }
     if (radioWizardAvatarDrag) {
@@ -4376,7 +4161,6 @@ auxiliaryTab.cleanup = function (callback) {
     }
     glider.shown = false;
     glider.seq++;
-    // A question about this tab's assignment ends with it; notices and confirmations check for themselves.
     if (radioWizardTabDialog) {
         radioWizardTabDialog.close();
     }

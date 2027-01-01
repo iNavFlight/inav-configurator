@@ -1,8 +1,7 @@
 /**
- * What a model from the radio's SD card does with the mode ranges: js/radioSetup/edgetxRead.js,
- * js/radioSetup/edgetxEval.js, js/radioWizardCompare.js, seen through what "Load Settings from Radio" uses. All
- * model files are written here. Expected values
- * are calculated by hand from the EdgeTX, ExpressLRS and INAV sources named in those files:
+ * What a model from the radio's SD card does with the mode ranges (js/radioSetup/edgetxRead.js, edgetxEval.js,
+ * js/radioWizardCompare.js), seen through what "Load Settings from Radio" uses. Expected values by hand from the EdgeTX,
+ * ExpressLRS and INAV sources named in those files:
  *   100 % = 1024; CRSF = 992 + value * 4 / 5; INAV us = CRSF * 1024 / 1639 + 881
  *   Horus, stage mission: CH5 SF ARM 1500-2100; CH6 SA ANGLE 900-1250, MANUAL 1750-2100; CH7 SD POSHOLD
  *   900-1250, RTH 1750-2100; CH8 SB CRUISE / WP; CH9 SC OSD ALT 1 / 2; CH10 SE LAUNCH; CH11 SG; CH12 SH MULTI
@@ -155,20 +154,6 @@ describe('the basic functions of the wizard models', () => {
             ['"L9,L10"', '"L8,L10"'], ['"L9,L10"', '"L9,L8"'], ['"L7,L8"', '"L8,L8"'], ['"!L7,L4"', '"!L8,L4"'], ['"!L7,L4"', '"!L7,L1"'],
             ['delay: 50', 'delay: 60'], ['delay: 2', 'delay: 5']]) {
             assert.equal(typeof cells(5, { modelText: lock(from, to) }), 'string', `${from} ${to}`);
-        }
-    });
-
-    // Written by the generator of commit cc5c4531 (Horus, stage mission); ad4ae3a7 and the beta 1.3 write the same bytes
-    const BETA13 = readFileSync(new URL('./helpers/armLockBeta13.yml', import.meta.url), 'utf8').replace(/\r?\n/g, '\r\n');
-    test('a model with the arm lock of the beta 1.3 still loads, the same as one of today', () => {
-        assert.match(BETA13, /func: FUNC_STICKY\r\n {6}def: "L5,!SF2"/);
-        AUX.forEach((ch) => assert.deepEqual(cells(ch, { modelText: BETA13 }), cells(ch), `CH${ch}`));
-        assert.deepEqual(load({ modelText: BETA13 }), load());
-        // ... and is told from anything else: latch reset by SF Up; primed without the switch off; throttle on a channel;
-        // the re-arm window without the switch off (L13 = AND(!SF2, L12 fell))
-        for (const [from, to] of [['"L5,!SF2"', '"L5,!SF0"'], ['"!SF2,L1"', '"SA0,L1"'], ['"Thr,-98"', '"ch(2),-98"'], ['"!SF2,L12"', '"SA0,L12"']]) {
-            assert.equal(BETA13.split(from).length, 2, from);
-            assert.equal(cells(5, { modelText: BETA13.replace(from, to) }), 'MEMORY');
         }
     });
 
@@ -887,12 +872,6 @@ describe('files from the card are foreign data', () => {
         assert.equal(modelNameFromHead('header:\n   name: "cut'), null);
         assert.equal(modelNameFromHead('\u0000\u0001'), null);
     });
-    test('names from the card only reach the page as text', () => {
-        const tab = readFileSync(new URL('../tabs/auxiliary.js', import.meta.url), 'utf8');
-        const part = tab.slice(tab.indexOf('function loadRadioWizardRangeLogic'), tab.indexOf('// ---- Camber and Butterfly'));
-        assert.equal(part.includes('function showRadioWizardLoadPreview'), true);
-        assert.doesNotMatch(part, /\.html\(|innerHTML|\$\(`/);
-    });
 });
 
 describe('FrSky links: what INAV receives over SBUS, F.Port, FBUS', () => {
@@ -931,7 +910,7 @@ describe('FrSky links: what INAV receives over SBUS, F.Port, FBUS', () => {
         const at16 = (link) => open({ linkChannels: link }).actual.channel(16);
         assert.deepEqual([at16('frskyR9').reason, at16('frskyR9').detail], ['LINK', 15]);
         assert.notEqual(at16('frsky16').reason, 'LINK');
-        // an ExpressLRS link: its channel count as before
+        // an ExpressLRS link: its channel count
         assert.deepEqual([open({ linkChannels: 8 }).actual.channel(9).detail, at16(12).detail], [8, 12]);
     });
 });

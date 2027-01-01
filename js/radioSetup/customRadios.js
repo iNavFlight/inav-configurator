@@ -1,34 +1,18 @@
 'use strict';
 
-// Radios of the pilot's own in the Modes & Radio Wizard: a transmitter that is not in the dropdown (radios.js),
-// made by the pilot on a bare avatar. Pure: no DOM, no store, no file system; the tab (tabs/auxiliary.js) and the
-// editor (js/radioWizardRadio.js) keep the state and ask before anything is overwritten, removed or discarded.
+// Transmitters the pilot adds: a saved one becomes a template and a profile like the built-in ones
+// (registerCustomRadios()), without presets.
 //
-// A saved radio becomes a template like the built-in ones (registerCustomRadios()): its elements are the inventory
-// (templates.js), its places the layout the plain body of js/radioAvatar.js genericDrawing() is drawn with, its core
-// a profile (profiles.js) with the empty stage only. From then on the Custom model, the channels after the Servo
-// Wizard, the arm lock and the basic functions, the ELRS checks and the SD card work on it as on the built-in
-// transmitters. There are no presets for it (their switches are laid out by hand per transmitter).
-//
-// Store (CUSTOM_RADIO_STORE_KEY): [{ formatVersion, id, name, elements, core, edgetx }]
-//   id        CUSTOM_RADIO_ID_PREFIX + letters/digits, never reused; the key of the radio's Custom models, knobs and
-//             cells in the other stores, as a template id is
-//   name      as the pilot named it (shown in the dropdown only)
-//   elements  [{ name, type, face, x, y, source, edgetxType }]
-//               name        as on the radio; for a switch read from radio.yml its EdgeTX name (the model file, the arm
-//                           lock and the SD card check address the switch by it)
-//               type        ELEMENT_TYPES ('latching' = latching push button, a 2-position switch to EdgeTX)
-//               face, x, y  'front' or 'top' (shoulder), x / y 0..1 on that face as templates.js layout
-//               source      EdgeTX name read from radio.yml (switchConfig or potsConfig key), null = placed from the
-//                           element bar without one
-//               edgetxType  the type radio.yml gave it (2POS, 3POS, TOGGLE, with_detent ...), null without
-//   core      { ARM, STAB, RTH }: element names (ARM always set in the store, STAB and RTH may be null; see coreProblems())
-//   edgetx    null = no radio.yml: the wizard writes the flight controller only and shows a table to set the radio
-//             up by hand (transcribeRows()); else { board, semver, family } read from radio.yml, family = the
-//             EDGETX_BOARDS entry the pilot chose for a board whose schema is not checked (boardSchema())
+// Stored per radio:
+//   id        never reused: it is the key of the radio's models in the other stores
+//   elements  name: for a switch read from radio.yml its EdgeTX name, which the model file uses; type 'latching': a
+//             2-position switch to EdgeTX; source: the key in radio.yml, null = placed by hand
+//   core      ARM is always set, STAB and RTH may be null
+//   edgetx    null = no radio.yml: only the flight controller is written. family: the schema the pilot chose for a board
+//             whose own is not checked
 
 import { BOX, LATCH_REQUIRED } from './modes.js';
-import { TEMPLATES, isSwitch, isLatching } from './templates.js';
+import { TEMPLATES, SIX_EDGES, isSwitch, isLatching } from './templates.js';
 import { PROFILES, STAB_MODES } from './profiles.js';
 import { TEMPLATE_RADIO_BOARDS, parseRadioYaml } from './radioSd.js';
 import { EDGETX_BOARDS, modelBoard, invalidNameChars } from './edgetxModel.js';
@@ -41,20 +25,18 @@ import { isObject, clamp01, deepFreeze, normalizeName, nameKey } from './util.js
 export const CUSTOM_RADIO_STORE_KEY = 'radioWizardCustomRadios';
 // The radio being made or edited, so it survives leaving the tab: { draft, savedId } (js/radioWizardRadio.js)
 export const CUSTOM_RADIO_DRAFT_STORE_KEY = 'radioWizardCustomRadioDraft';
-export const CUSTOM_RADIO_ID_PREFIX = 'own-';
-export const CUSTOM_RADIO_FORMAT = 1;
+const CUSTOM_RADIO_ID_PREFIX = 'own-';
+const CUSTOM_RADIO_FORMAT = 1;
 export const RADIO_NAME_MAX = 32;
-// Names stand inside the switch symbol and become channel names (6 on colour radios, EDGETX_BOARDS channelNameMax)
-export const ELEMENT_NAME_MAX = 6;
+// Names become channel names (EDGETX_BOARDS channelNameMax)
+const ELEMENT_NAME_MAX = 6;
 
-// Element bar: 2-position switch, 3-position switch, momentary button, latching button, pot, slider, 6-position
 export const ELEMENT_TYPES = Object.freeze(['2pos', '3pos', 'momentary', 'latching', 'pot', 'slider', '6pos']);
 export const ELEMENT_FACES = Object.freeze(['front', 'top']);
 export const CORE_ROLES = Object.freeze(['ARM', 'STAB', 'RTH']);
-// Schema families for a board whose schema is not checked: colour radios as the X10 / TX16S, 128x64 radios as the
-// Pocket / Boxer (EDGETX_BOARDS keys)
+// EDGETX_BOARDS keys for a board whose schema is not checked: colour radios and 128x64 radios
 export const SCHEMA_FAMILIES = Object.freeze(['x10', 'pocket']);
-// Model name length of a radio without radio.yml: there is no file, the name is only the configurator's
+// Gives the model name length of a radio without radio.yml, which gets no file
 const NO_FILE_BOARD = 'x10';
 
 const POSITIONS = Object.freeze({
@@ -64,9 +46,7 @@ const POSITIONS = Object.freeze({
     momentary: Object.freeze(['Released', 'Pressed']),
     '6pos': Object.freeze(['1', '2', '3', '4', '5', '6']),
 });
-// Values and edges of a 6-position element as the Horus and Boxer 6POS (templates.js)
-const SIX_EDGES = Object.freeze([900, 1100, 1325, 1500, 1675, 1900, 2100]);
-// Element types that fit a radio.yml type (switchConfig and potsConfig; potsConfig spellings lower case)
+// Types of radio.yml, switchConfig in capitals, potsConfig in lower case
 const EDGETX_TYPES = Object.freeze({
     '2POS': Object.freeze(['2pos', 'latching']),
     '3POS': Object.freeze(['3pos']),
@@ -79,7 +59,6 @@ const EDGETX_TYPES = Object.freeze({
     multipos_switch: Object.freeze(['6pos']),
     multipos: Object.freeze(['6pos']),
 });
-// Sticks and trims of the bare avatar (the places of the Horus template's plain layout); names kept from the pilot
 const TRIM_LAYOUT = Object.freeze({
     T1: Object.freeze({ face: 'front', side: 'left', x: 0.24, y: 0.86, orient: 'h' }),
     T2: Object.freeze({ face: 'front', side: 'left', x: 0.08, y: 0.62, orient: 'v' }),
@@ -93,26 +72,18 @@ export function isCustomRadioId(id) {
     return typeof id === 'string' && new RegExp(`^${CUSTOM_RADIO_ID_PREFIX}[a-z0-9]+$`).test(id);
 }
 
-// A registered radio of the pilot's own
 export function isCustomRadio(id) {
     return isCustomRadioId(id) && Boolean(TEMPLATES[id]) && TEMPLATES[id].custom === true;
 }
 
-// ---- elements ---------------------------------------------------------------------------------------
-
-// Types an element may take: those that fit its radio.yml type, every type without one.
 export function allowedTypes(element) {
     return element && element.edgetxType && EDGETX_TYPES[element.edgetxType] ? EDGETX_TYPES[element.edgetxType].slice() : ELEMENT_TYPES.slice();
 }
 
 export const isSwitchType = (type) => Boolean(POSITIONS[type]);
 
-// Why a name (of a model, a radio or an element) cannot be taken, null when it can: { code, params }, text
-// auxiliaryRadioWizardName_<code>. The caller hands it in as it is kept (normalizeName() or trimmed).
-//   EMPTY     nothing
-//   TOO_LONG  longer than max ($1 = max)
-//   CHARS     characters EdgeTX does not keep ($1 = those characters); checked only with edgetxChars, for a name that
-//             goes into a radio file exactly as it is
+// Texts: auxiliaryRadioWizardName_<code>. edgetxChars: the name goes into a radio file as it is, so it may hold only
+// characters EdgeTX keeps.
 export const NAME_PROBLEMS = Object.freeze(['EMPTY', 'TOO_LONG', 'CHARS']);
 export function nameProblem(name, max, edgetxChars = true) {
     if (!name) return { code: 'EMPTY', params: [] };
@@ -122,8 +93,6 @@ export function nameProblem(name, max, edgetxChars = true) {
     return null;
 }
 
-// Why an element name cannot be taken, null when it can: { code, params }, nameProblem() or TAKEN (another element or
-// a trim, text auxiliaryRadioWizardRadioElement_TAKEN). others: names of the other elements.
 export function elementNameProblem(raw, others = []) {
     const name = String(raw ?? '').trim();
     const problem = nameProblem(name, ELEMENT_NAME_MAX);
@@ -143,7 +112,6 @@ function normalizeElement(raw) {
     return element;
 }
 
-// Elements of a store or a draft: broken ones and second ones of a name left out.
 export function normalizeElements(list) {
     const out = [];
     (Array.isArray(list) ? list : []).forEach((raw) => {
@@ -153,8 +121,7 @@ export function normalizeElements(list) {
     return out;
 }
 
-// Template inventory element. withFile: the radio has a radio.yml; a switch the pilot placed without one is then
-// not verified (it is no source the model file may name; js/radioSetup/validate.js, edgetxModel.js).
+// withFile: the radio has a radio.yml. A switch that is not in it is not verified: the model file must not name it.
 function inventoryElement(e, withFile) {
     const out = { name: e.name };
     if (e.type === 'pot' || e.type === 'slider') {
@@ -182,19 +149,13 @@ function layoutElement(e) {
     return out;
 }
 
-// ---- EdgeTX board -------------------------------------------------------------------------------------
-
-// Schema of the model file for a board of radio.yml: { modelBoard, checked, family }.
-//   checked true:  the board has an EDGETX_BOARDS entry or belongs to a built-in template (TEMPLATE_RADIO_BOARDS),
-//                  modelBoard is that entry
-//   checked false: modelBoard null, family: proposal for the pilot's choice (SCHEMA_FAMILIES) from the dropdown row of
-//                  the board (its schema family, else its screen), null = nothing known, the pilot chooses
-// null for no board.
+// checked: the board has an EDGETX_BOARDS entry or belongs to a built-in template. Otherwise family is a proposal the
+// pilot confirms, from the radio list; null = nothing known.
 export function boardSchema(board) {
     const b = String(board ?? '').trim().toLowerCase();
     if (!b) return null;
     if (EDGETX_BOARDS[b]) return { modelBoard: b, checked: true, family: null };
-    // Not the templates made for rows without one (rowTemplates.js): their boards are no more checked than before
+    // The schema of a generated template (rowTemplates.js) is not checked either
     const builtin = Object.keys(TEMPLATE_RADIO_BOARDS).find((id) => !isCustomRadioId(id) && !(TEMPLATES[id] && TEMPLATES[id].generated)
         && TEMPLATE_RADIO_BOARDS[id].includes(b));
     if (builtin) return { modelBoard: modelBoard(TEMPLATES[builtin], b), checked: true, family: null };
@@ -206,8 +167,6 @@ export function boardSchema(board) {
     return { modelBoard: null, checked: false, family };
 }
 
-// EDGETX_BOARDS key the model file of a radio is made for: the checked one of its board, else the family the pilot
-// chose; null = none (no family chosen yet).
 export function edgetxModelBoard(edgetx) {
     if (!edgetx) return null;
     const schema = boardSchema(edgetx.board);
@@ -225,13 +184,8 @@ export function normalizeEdgetx(raw) {
     };
 }
 
-// radio.yml -> { ok: true, board, semver, elements: [{ name, type, source, edgetxType }] } in the order of the file,
-// switches first, or { ok: false, code } (UNREADABLE: no YAML, NO_BOARD: no board named).
-//   switchConfig: every switch that is not NONE, named by its key (the name EdgeTX writes and the radio prints);
-//                 2POS a 2-position switch (the pilot may make it a latching button), 3POS, TOGGLE a momentary button.
-//                 Other types (GX12 GLOBAL) are left out.
-//   potsConfig:   with_detent / without_detent pots, slider, multipos_switch 6-position elements; named by their
-//                 "name" if they have one, else by the key, which stays their source. Other types (none, axis) left out.
+// A switch is named by its key, which EdgeTX writes and the radio prints; a pot by its "name", else by its key. Types
+// that are not in EDGETX_TYPES (GLOBAL of the GX12, none, axis) are left out.
 export function importRadioYaml(text) {
     const radio = parseRadioYaml(text);
     if (!radio.ok) return { ok: false, code: 'UNREADABLE' };
@@ -266,17 +220,10 @@ export function importRadioYaml(text) {
     return { ok: true, board: radio.board.toLowerCase(), semver: radio.semver, elements };
 }
 
-// ---- core ------------------------------------------------------------------------------------------
-
 const ROLE_MODES = Object.freeze({ ARM: [BOX.ARM], STAB: [BOX.ANGLE, BOX.MANUAL], RTH: [BOX.NAV_RTH] });
 
-// May the element (inventory element) carry the role? The rules of the wizard, where they are:
-//   knobs.js KNOB_FORBIDDEN_MODES  RTH, MANUAL, FAILSAFE never on a pot or slider
-//   ARM                             proposed on a latching 2- or 3-position switch only; an element with steps is the
-//                                   pilot's own choice in the assignment
-//   validate.js STAB_NOT_3POS       the stabilisation switch has three positions
-//   modes.js LATCH_REQUIRED         RTH on a switch that holds its position; a 6-position element would hold, but the
-//                                   arm lock and the basic functions have no EdgeTX position for it, so latching only
+// ARM is proposed on a latching switch only; on an element with steps it is the pilot's own choice in the assignment. RTH
+// needs a latching switch too: a 6-position element holds its position, but the arm lock has no EdgeTX position for it.
 export function coreCandidate(role, element) {
     if (!element || !ROLE_MODES[role]) return false;
     if (role === 'ARM') return isLatching(element);
@@ -288,15 +235,11 @@ export function coreCandidate(role, element) {
 
 const byName = (a, b) => a.name.localeCompare(b.name, 'en', { numeric: true, sensitivity: 'base' });
 
-// Elements that may carry a role, by name.
 export function coreCandidates(role, elements) {
     return elements.filter((e) => coreCandidate(role, inventoryElement(e, false))).sort(byName).map((e) => e.name);
 }
 
-// The core of a set of elements: the pilot's choices (chosen) where they still fit, the rest proposed, each element
-// once. Proposal: ARM the first latching 2-position switch, else a 3-position one, else a latching push button;
-// stabilisation and RTH each a 3-position switch, RTH else another latching switch. "First" = by name. A role without
-// a candidate stays null.
+// The pilot's choices where they still fit, the rest proposed, each element once; a role without a candidate stays null
 export function effectiveCore(elements, chosen = {}) {
     const out = { ARM: null, STAB: null, RTH: null };
     const taken = new Set();
@@ -320,16 +263,12 @@ export function effectiveCore(elements, chosen = {}) {
     return out;
 }
 
-// Why the core cannot be saved: [{ code, params }], text auxiliaryRadioWizardRadioCore_<code>; NO_ARM: no latching
-// switch for ARM at all. The core is only a proposal: without an element for stabilisation or RTH that role is null, the
-// pilot puts the modes elsewhere, and validate.js (NO_STAB, NO_RTH) warns.
+// Only a radio without a switch for ARM cannot be saved. Without one for stabilisation or RTH the pilot puts these modes
+// elsewhere, and validate.js warns (NO_STAB, NO_RTH).
 export function coreProblems(elements, chosen = {}) {
     return effectiveCore(elements, chosen).ARM ? [] : [{ code: 'NO_ARM', params: [] }];
 }
 
-// ---- template ----------------------------------------------------------------------------------------
-
-// Template of a radio (store entry or draft with id, name, elements, edgetx); the core is not part of it.
 export function customRadioTemplate(entry) {
     const withFile = Boolean(entry.edgetx);
     const fileBoard = edgetxModelBoard(entry.edgetx);
@@ -337,7 +276,6 @@ export function customRadioTemplate(entry) {
     const layout = { aspect: ASPECT, elements: { ...TRIM_LAYOUT } };
     entry.elements.forEach((e) => { layout.elements[e.name] = layoutElement(e); });
     return deepFreeze({
-        formatVersion: 1,
         id: entry.id,
         name: entry.name,
         custom: true,
@@ -348,13 +286,10 @@ export function customRadioTemplate(entry) {
         inventory: entry.elements.map((e) => inventoryElement(e, withFile))
             .concat(Object.keys(TRIM_LAYOUT).map((name) => ({ name, type: 'trim' }))),
         layout,
-        sources: { inventory: 'The pilot\'s own radio', layout: 'Placed by the pilot' },
     });
 }
 
-// Profile of a radio with ARM in its core (effectiveCore()): ARM and RTH on the last position (Down) as on the built-in
-// transmitters, the stabilisation switch Up ANGLE / Mid ACRO / Down MANUAL; only the empty stage. STAB or RTH null: the
-// proposal leaves it out (coreProblems()).
+// ARM and RTH on the last position (Down) as on the built-in transmitters
 export function customRadioProfile(entry) {
     const core = effectiveCore(entry.elements, entry.core);
     const last = (name) => POSITIONS[entry.elements.find((e) => e.name === name).type].length - 1;
@@ -365,11 +300,8 @@ export function customRadioProfile(entry) {
             STAB: core.STAB ? { sw: core.STAB, modes: STAB_MODES } : null,
         },
         stages: { none: {} },
-        explain: '',
     });
 }
-
-// ---- store -------------------------------------------------------------------------------------------
 
 function normalizeRadio(raw) {
     if (!isObject(raw) || !isCustomRadioId(raw.id) || typeof raw.name !== 'string') return null;
@@ -384,8 +316,6 @@ function normalizeRadio(raw) {
     return { formatVersion: CUSTOM_RADIO_FORMAT, id: raw.id, name, elements, core: effectiveCore(elements, chosen), edgetx };
 }
 
-// Radios of the store, in the stored order. Broken entries, an id or a name that is already there (case, white space)
-// and entries of a newer format are left out (customRadioStoreValue() keeps the latter).
 export function normalizeCustomRadios(stored) {
     const out = [];
     (Array.isArray(stored) ? stored : []).forEach((raw) => {
@@ -395,16 +325,12 @@ export function normalizeCustomRadios(stored) {
     return out;
 }
 
-// What goes into the store: the radios, then what the store holds of a newer format, untouched.
+// Entries of a newer format stay in the store untouched
 export function customRadioStoreValue(radios, stored) {
     const newer = (Array.isArray(stored) ? stored : []).filter((raw) => isObject(raw) && typeof raw.formatVersion === 'number' && raw.formatVersion > CUSTOM_RADIO_FORMAT);
     return radios.map((r) => structuredClone(r)).concat(newer);
 }
 
-// The radios with one element of one of them at another place: place { face, x, y } (x / y 0..1 on that face, kept on
-// it), from the mode "Edit Physical Switch Positions" of the wizard (js/radioAvatarPositions.js dragPlace()). The same
-// face / x / y the editor sets (js/radioWizardRadio.js moveElement()), so the editor and the model file carry it. An
-// unknown radio or element or an invalid place: the list as it is.
 export function moveRadioElement(radios, id, name, place) {
     const radio = radios.find((r) => r.id === id);
     const element = radio && radio.elements.find((e) => e.name === name);
@@ -418,25 +344,20 @@ export function findRadio(radios, name) {
     return radios.find((r) => nameKey(r.name) === nameKey(name)) || null;
 }
 
-// Why a radio name cannot be saved, null when it can (nameProblem()). It stays in the Configurator: any characters.
+// The name stays in the Configurator: any characters
 export function radioNameProblem(raw) {
     return nameProblem(normalizeName(raw), RADIO_NAME_MAX, false);
 }
 
-// A new id: prefix + now in base 36, counted up while it is taken.
 export function newRadioId(radios, now = Date.now()) {
     let n = Math.max(0, Math.trunc(now));
     while (radios.some((r) => r.id === `${CUSTOM_RADIO_ID_PREFIX}${n.toString(36)}`)) n++;
     return `${CUSTOM_RADIO_ID_PREFIX}${n.toString(36)}`;
 }
 
-// ---- registry ----------------------------------------------------------------------------------------
-
 let registered = [];
 
-// Makes the radios templates of the wizard: TEMPLATES, PROFILES, TEMPLATE_RADIO_BOARDS (radio.yml board) and a row
-// of radioById() each; those registered before are removed first. Call before the stores of the wizard are read
-// (they keep only what belongs to a template).
+// Call before the stores of the wizard are read: they keep only what belongs to a template
 export function registerCustomRadios(radios) {
     registered.forEach((id) => {
         delete TEMPLATES[id];
@@ -457,13 +378,7 @@ export function registerCustomRadios(radios) {
     setCustomRadioRows(rows);
 }
 
-// ---- radio without radio.yml -------------------------------------------------------------------------
-
-// What the pilot sets up on the radio by hand when there is no model file: per switch with a channel (by channel) its
-// channel, type and positions, each with the modes on it and the range of the channel that position must send into
-// (positionRanges(), the ranges the flight controller gets).
-//   view: buildWizardView() / assignmentModel().view of that radio
-// Returns [{ sw, channel, type, positions: [{ label, text, start, end }] }].
+// What the pilot sets up by hand on a radio without a model file, with the ranges the flight controller gets
 export function transcribeRows(template, view) {
     return view.rows.filter((row) => row.channel).sort((a, b) => a.channel - b.channel).map((row) => {
         const ranges = positionRanges(template.inventory.find((e) => e.name === row.sw));

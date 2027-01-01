@@ -1,29 +1,10 @@
 'use strict';
 
-// Editor of a radio of the pilot's own in the Modes tab (DOM). Markup only from building blocks of the wizard: the
-// .radio-wizard-options row with its label, text field and .btn default_btn narrow buttons, the .note box, the avatar
-// of js/radioAvatarSvg.js (front and shoulder) and the switch dialog box (.radio-wizard-control) in the wizard's modal
-// (js/radioWizardDialog.js). Elements come from the bar by drag and drop (or a click: placed in the middle of the front)
-// and are moved by dragging them; a click on one opens its dialog. What it does: js/radioWizardRadio.js.
-//
-// createRadioEditor(env) with
-//   $root           the empty .radio-wizard-radio-editor of the panel
-//   text(key, params)  plain text of the locale file
-//   help(key)       a help icon with the text of the key as its tooltip (GUI.helpIcon)
-//   avatarTexts()   texts for renderAvatarSvg()
-//   ask(options)    a dialog of the tab's assignment (radioWizardAsk), resolves with the button's value
-//   notice(title, options)  how an action ended (radioWizardNotice)
-//   readCard(title) async, radio.yml text of a card the pilot connects, null = cancelled (a notice is the tab's)
-//   cardAvailable   the build can read cards
-//   radios()        the saved radios now
-//   modelCount(id)  saved models of a radio
-//   persist(edit)   the editor state to the store, null = closed
-//   saved(radios, id)    the radios after Save; the tab stores and registers them and shows radio id
-//   removed(radios, id)  the same after Remove
-//   closed()        the editor was closed without saving
-//   changed()       anything changed (the tab updates "(unsaved changes)" in the Transmitter dropdown)
-//   run(action)     runs an async action unless another action or dialog of the wizard is running
-// Returns { open(edit), isOpen(), edit(), close() (async: asks before changes are discarded, true = closed) }.
+// Editor of a custom radio in the Modes tab. Elements come from the bar by drag and drop or a click and are moved by
+// dragging them; a click on one opens its dialog.
+// env, where the names do not say it: readCard() resolves to the radio.yml text, null = cancelled. persist(edit) stores the
+// editor state, null = closed. saved() and removed() get the new list, the tab stores and registers it.
+// run(action) runs an async action unless another action or dialog of the wizard is running.
 
 import { renderAvatarSvg } from './radioAvatarSvg.js';
 import { createPointerDrag, svgPoint } from './radioWizardPointerDrag.js';
@@ -42,7 +23,6 @@ export function createRadioEditor(env) {
     let model = null;
     const { $root } = env;
     const t = (key, params) => env.text(key, params);
-    // The buttons of a question: Cancel (null) and the main button (true)
     const cancelOr = (key) => [{ label: t('auxiliaryRadioWizardDialogCancel'), value: null }, { label: t(key), value: true, main: true }];
 
     const $name = $('<input type="text" spellcheck="false">').attr('maxlength', RADIO_NAME_MAX);
@@ -70,8 +50,6 @@ export function createRadioEditor(env) {
         env.changed();
     };
 
-    // ---- drawing --------------------------------------------------------------------------------------
-
     const chip = function (label, data) {
         return $('<div class="btn default_btn narrow" draggable="true">')
             .append($('<a href="#">').text(label))
@@ -80,8 +58,7 @@ export function createRadioEditor(env) {
                 e.originalEvent.dataTransfer.effectAllowed = 'copy';
             })
             .on('click', function (e) {
-                // Without dragging: in a row across the upper front, each next to the last, to be dragged to its
-                // place from there (one spot for all would stack them)
+                // In a row across the upper front; one spot for all would stack them.
                 e.preventDefault();
                 const n = edit ? edit.draft.elements.length : 0;
                 place(data, { face: 'front', x: 0.2 + (n % 7) * 0.1, y: 0.25 + Math.floor(n / 7) % 3 * 0.12 });
@@ -149,7 +126,7 @@ export function createRadioEditor(env) {
         });
         $core.append(env.help('auxiliaryRadioWizardRadioCoreHelp'));
         const problems = draftProblems(draft);
-        // Only a note, the radio can be saved with it
+        // Only a note, the radio can be saved with it.
         if (!problems.length && !core.STAB) problems.push({ code: 'NO_STAB', params: [] });
         $errors.empty().append(problems.map(function (problem) {
             return $('<li>').text(t('auxiliaryRadioWizardRadioCore_' + problem.code, problem.params));
@@ -171,7 +148,7 @@ export function createRadioEditor(env) {
         }
     };
 
-    // Place on the face under a point of the page, null = beside the housing
+    // null = beside the housing
     const placeAt = function (clientX, clientY) {
         const svg = document.elementFromPoint(clientX, clientY)?.closest('.radio-wizard-radio-avatar svg.radio-avatar-svg');
         if (!svg || !model) {
@@ -190,8 +167,6 @@ export function createRadioEditor(env) {
             update(result.draft);
         }
     };
-
-    // ---- element dialog -------------------------------------------------------------------------------
 
     const openElement = async function (name) {
         const element = edit && edit.draft.elements.find(function (e) { return e.name === name; });
@@ -241,10 +216,7 @@ export function createRadioEditor(env) {
         update(result.draft);
     };
 
-    // ---- events ----------------------------------------------------------------------------------------
-
-    // While typing only the buttons and the Transmitter dropdown follow the name, the avatar is not drawn again; the
-    // draft is stored when the field is left (change)
+    // While typing the avatar is not drawn again; the draft is stored when the field is left (change).
     $name.on('input', function () {
         edit = { ...edit, draft: setRadioName(edit.draft, $(this).val()) };
         renderButtons();
@@ -288,8 +260,6 @@ export function createRadioEditor(env) {
                 env.run(function () { return openElement(name); });
             }
         });
-    // Moving: press on an element, drag it to its place (every element). Without moving it is a click and opens its
-    // dialog; let go off the drawing, nothing happens.
     const drag = createPointerDrag({
         $area: $avatar,
         selector: '[data-sw], [data-el]',
@@ -310,8 +280,6 @@ export function createRadioEditor(env) {
             }
         },
     });
-
-    // ---- actions -----------------------------------------------------------------------------------------
 
     const save = async function (title) {
         const plan = planRadioSave(env.radios(), edit.draft);
@@ -334,9 +302,9 @@ export function createRadioEditor(env) {
         if (!now.ok || now.name !== plan.name || now.id !== plan.id && plan.overwrites) {
             return;
         }
-        const result = saveRadio(env.radios(), edit.draft, now);
+        const radios = saveRadio(env.radios(), edit.draft, now);
         hide();
-        env.saved(result.radios, now.id, now.name);
+        env.saved(radios, now.id, now.name);
     };
 
     const remove = async function (title) {
@@ -377,7 +345,7 @@ export function createRadioEditor(env) {
         $root.hide();
     };
 
-    // Closes the editor; changes that are not saved go only on Yes. true = closed.
+    // Resolves true when closed; unsaved changes go only on Yes.
     const close = async function () {
         if (!edit) {
             return true;
@@ -411,7 +379,7 @@ export function createRadioEditor(env) {
             return edit;
         },
         close: close,
-        // The tab is left: its DOM goes, the draft stays in the store
+        // For leaving the tab: the draft stays in the store.
         detach: function () {
             drag.detach();
             edit = null;

@@ -2,7 +2,6 @@
 
 // FrSky Taranis X9E. Format: index.js.
 export default {
-    source: 'Front read by eye from the labelled figure of the maker\'s X9E manual, checked against the maker\'s photo at an angle (frsky-rc.com); names from the same figure. The figure from above shows no switch, pot or slider on the shoulder, so there is only the front view. Width measured over the side grips.',
     front: {
         height: 63,
         behind: [
@@ -43,19 +42,19 @@ export default {
     },
     top: null,
     controls: {
-        SE: { face: 'front', x: 16.8, y: 11.4, basis: 'manual' },
-        SF: { face: 'front', x: 21.3, y: 6.6, sym: [15, -5], basis: 'manual' },
-        SA: { face: 'front', x: 25.7, y: 11.4, basis: 'manual' },
-        SB: { face: 'front', x: 30.2, y: 11.4, sym: [29, -11], basis: 'manual' },
-        SC: { face: 'front', x: 69.8, y: 11.4, sym: [71, -11], basis: 'manual' },
-        SD: { face: 'front', x: 74.3, y: 11.4, basis: 'manual' },
-        SH: { face: 'front', x: 78.7, y: 6.6, sym: [85, -5], basis: 'manual' },
-        SG: { face: 'front', x: 83.2, y: 11.4, basis: 'manual' },
-        P1: { label: 'F1', face: 'front', x: 34.5, y: 6.6, r: 2.2, basis: 'manual' },
-        P2: { label: 'F2', face: 'front', x: 65.5, y: 6.6, r: 2.2, basis: 'manual' },
-        SL1: { label: 'S1', face: 'front', x: 42.1, y: 36.4, orient: 'v', len: 8.6, basis: 'manual' },
-        SL2: { label: 'S2', face: 'front', x: 57.9, y: 36.4, orient: 'v', len: 8.6, basis: 'manual' },
-        SL3: { label: 'LS', face: 'front', x: 10.2, y: 16.5, on: 'side', orient: 'v', len: 6, basis: 'manual' },
-        SL4: { label: 'RS', face: 'front', x: 89.8, y: 16.5, on: 'side', orient: 'v', len: 6, basis: 'manual' },
+        SE: { face: 'front', x: 16.8, y: 11.4 },
+        SF: { face: 'front', x: 21.3, y: 6.6, sym: [15, -5] },
+        SA: { face: 'front', x: 25.7, y: 11.4 },
+        SB: { face: 'front', x: 30.2, y: 11.4, sym: [29, -11] },
+        SC: { face: 'front', x: 69.8, y: 11.4, sym: [71, -11] },
+        SD: { face: 'front', x: 74.3, y: 11.4 },
+        SH: { face: 'front', x: 78.7, y: 6.6, sym: [85, -5] },
+        SG: { face: 'front', x: 83.2, y: 11.4 },
+        P1: { label: 'F1', face: 'front', x: 34.5, y: 6.6, r: 2.2 },
+        P2: { label: 'F2', face: 'front', x: 65.5, y: 6.6, r: 2.2 },
+        SL1: { label: 'S1', face: 'front', x: 42.1, y: 36.4, orient: 'v', len: 8.6 },
+        SL2: { label: 'S2', face: 'front', x: 57.9, y: 36.4, orient: 'v', len: 8.6 },
+        SL3: { label: 'LS', face: 'front', x: 10.2, y: 16.5, on: 'side', orient: 'v', len: 6 },
+        SL4: { label: 'RS', face: 'front', x: 89.8, y: 16.5, on: 'side', orient: 'v', len: 6 },
     },
 };

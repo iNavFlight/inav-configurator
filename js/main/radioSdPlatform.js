@@ -1,33 +1,20 @@
 'use strict';
 
-// OS-dependent rules for the radio SD card of the Modes & Radio Wizard (Linux, Windows, macOS).
-// Pure: no file system, no child process. Every function takes the platform ('linux', 'win32',
-// 'darwin', as process.platform) and works with path.win32 / path.posix, so all three systems are
-// tested on any machine (tests/radio-sd-platform.test.mjs). The main process (js/main/radioSd.js)
-// gathers the facts (stat, /proc/self/mounts, ...) and runs the commands these functions return.
+// The rules for the SD card that depend on the operating system. Every function takes the platform and touches neither files
+// nor processes, so all three systems are tested on any machine.
 //
-// Eject per OS (the SD path is checked here before any command runs):
-//   linux:  udisksctl unmount --block-device <partition>, then power-off --block-device <disk>
-//           (udisksctl(1), udisks2: "unmount: Unmounts a device", "power-off: Arranges for the
-//           drive to be safely removed and powered off"). Only FAT/exFAT mounts below /media,
-//           /run/media or /mnt (where udisks2 and the desktops mount removable media) qualify.
-//   darwin: diskutil eject <mount point> (diskutil(8), DEVICES: "The volume mount point. Any entry
-//           of the form of /Volumes/*"). Only a real mount root /Volumes/<name>, no symlink
-//           (/Volumes/Macintosh HD is a symlink to /).
-//   win32:  Shell.Application Namespace('<X>:\').Self.InvokeVerb('Eject'), the way the Map
-//           Generator ejects (Microsoft Learn: FolderItem.InvokeVerb). The drive goes in through an
-//           environment variable, the script text is a constant. Only a drive root other than the
-//           system drive qualifies.
+// What may be ejected:
+//   linux   FAT/exFAT mounts below /media, /run/media or /mnt, with udisksctl
+//   darwin  a mount root /Volumes/<name>, no symlink: /Volumes/Macintosh HD is one to /
+//   win32   a drive root other than the system drive
 
 import path from 'path';
 
-export const SUPPORTED_PLATFORMS = Object.freeze(['linux', 'win32', 'darwin']);
+const SUPPORTED_PLATFORMS = Object.freeze(['linux', 'win32', 'darwin']);
 
-// Kernel file system names of FAT and exFAT as they appear in /proc/self/mounts. EdgeTX cards
-// are FAT32 (or exFAT); 'fuseblk' (exFAT via FUSE, but also NTFS) is left out on purpose.
-export const LINUX_SD_FS_TYPES = Object.freeze(['vfat', 'msdos', 'exfat']);
-// Mount bases of removable media: udisks2 (/media/<user>, /run/media/<user>) and manual mounts.
-export const LINUX_REMOVABLE_BASES = Object.freeze(['/media/', '/run/media/', '/mnt/']);
+// 'fuseblk' (exFAT via FUSE, but also NTFS) is left out on purpose
+const LINUX_SD_FS_TYPES = Object.freeze(['vfat', 'msdos', 'exfat']);
+const LINUX_REMOVABLE_BASES = Object.freeze(['/media/', '/run/media/', '/mnt/']);
 export const DARWIN_VOLUMES = '/Volumes';
 
 export const WIN_EJECT_ENV = 'INAV_EJECT_DRIVE';
@@ -35,8 +22,7 @@ export const WIN_EJECT_ENV = 'INAV_EJECT_DRIVE';
 export const WIN_EJECT_SCRIPT = `$d = $env:${WIN_EJECT_ENV}; $ns = (New-Object -ComObject Shell.Application).Namespace($d); `
     + `if ($ns) { $ns.Self.InvokeVerb('Eject') } else { throw ('Drive ' + $d + ' not found or already ejected') }`;
 
-// EdgeTX model file names: "model" + digits + ".yml", max 16 characters
-// (storage/modelslist.cpp:1093-1110 only lists such files; LEN_MODEL_FILENAME 16, dataconstants.h).
+// The files EdgeTX lists (storage/modelslist.cpp:1093-1110)
 const MODEL_FILE = /^model[0-9]+\.yml$/i;
 const LEN_MODEL_FILENAME = 16;
 
@@ -48,14 +34,11 @@ export function isModelFileName(name) {
     return typeof name === 'string' && name.length <= LEN_MODEL_FILENAME && MODEL_FILE.test(name);
 }
 
-// Name of the temporary file a model is written to before the rename. It must not start with
-// "model", so neither a colour radio (modelslist.cpp:1095) nor a B&W radio (fixed names
-// model00..59.yml, sdcard_yaml.cpp:398-406) ever takes a half written leftover for a model.
+// Must not start with "model", so no radio takes a half written leftover for a model (modelslist.cpp:1095)
 export function tempModelName(nonce) {
     return `inav-write-${String(nonce).replace(/[^A-Za-z0-9]/g, '')}.tmp`;
 }
 
-// Relative target 'MODELS/<file>' -> file name, or null when it is anything else.
 export function modelTargetName(rel) {
     if (typeof rel !== 'string') return null;
     const parts = rel.split('/');
@@ -65,7 +48,7 @@ export function modelTargetName(rel) {
     return parts[1];
 }
 
-// Path without trailing separator (the root of a drive keeps its separator).
+// The root of a drive keeps its separator
 export function normalizeRoot(platform, p) {
     const P = pathFor(platform);
     let n = P.normalize(p);
@@ -77,10 +60,7 @@ export function normalizeRoot(platform, p) {
     return n;
 }
 
-// Folder chosen by the user -> verdict on the EdgeTX layout. facts: { radioYml, modelsDir }
-// (RADIO/radio.yml and MODELS/ exist in the folder), parentHasLayout (its parent folder has
-// both), baseName of the folder. Codes: OK, NOT_SD_ROOT (a subfolder of an EdgeTX card was
-// chosen, e.g. MODELS/ itself), NOT_EDGETX (no EdgeTX card at all).
+// NOT_SD_ROOT: a subfolder of an EdgeTX card was chosen, MODELS/ for example
 export function classifyLayout({ radioYml, modelsDir, parentHasLayout = false, baseName = '' }) {
     if (radioYml && modelsDir) return 'OK';
     const upper = String(baseName).toUpperCase();
@@ -88,8 +68,7 @@ export function classifyLayout({ radioYml, modelsDir, parentHasLayout = false, b
     return 'NOT_EDGETX';
 }
 
-// /proc/self/mounts (proc(5): source, mount point, type, options, dump, pass; blanks and other
-// special characters octal-escaped as \040) -> [{ source, mountPoint, fsType }].
+// /proc/self/mounts, where special characters are octal: \040
 export function parseProcMounts(text) {
     const unescape = (s) => s.replace(/\\([0-7]{3})/g, (_m, oct) => String.fromCharCode(parseInt(oct, 8)));
     return String(text || '').split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
@@ -98,8 +77,8 @@ export function parseProcMounts(text) {
     }).filter(Boolean);
 }
 
-// Last mount on exactly that path (later mounts hide earlier ones).
-export function linuxMountAt(mounts, mountPoint) {
+// Later mounts hide earlier ones
+function linuxMountAt(mounts, mountPoint) {
     const hits = (mounts || []).filter((m) => m.mountPoint === mountPoint);
     return hits.length ? hits[hits.length - 1] : null;
 }
@@ -108,14 +87,10 @@ function underRemovableBase(p) {
     return LINUX_REMOVABLE_BASES.some((base) => p.startsWith(base) && p.length > base.length);
 }
 
-export function linuxIsSdMount(m) {
+function linuxIsSdMount(m) {
     return Boolean(m) && LINUX_SD_FS_TYPES.includes(m.fsType) && m.source.startsWith('/dev/') && underRemovableBase(m.mountPoint);
 }
 
-// Folders worth probing for an EdgeTX card (the caller checks RADIO/radio.yml and MODELS/ in each).
-//   linux:  FAT/exFAT mounts below the removable bases, from parseProcMounts()
-//   darwin: /Volumes/<name> for every name in volumeNames (readdir of /Volumes)
-//   win32:  drive roots C:\ .. Z:\ except the system drive
 export function candidateRoots(platform, { mounts = [], volumeNames = [], systemDrive = 'C:' } = {}) {
     if (platform === 'linux') {
         return [...new Set(mounts.filter(linuxIsSdMount).map((m) => m.mountPoint))];
@@ -135,11 +110,7 @@ export function candidateRoots(platform, { mounts = [], volumeNames = [], system
     return [];
 }
 
-// Checks that p may be ejected, before any command runs. facts (gathered by the main process):
-//   exists, isDirectory, isSymlink (lstat of p), realPath (fs.realpath of p),
-//   dev, parentDev (stat().dev of p and of its parent: different = p is a mount root),
-//   mounts (linux, parseProcMounts), systemDrive (win32, e.g. 'C:').
-// Returns { ok: true, platform, root, drive | mountPoint, device } or { ok: false, code }.
+// facts: dev and parentDev differ when p is a mount root
 export function checkEjectTarget(platform, p, facts = {}) {
     if (!SUPPORTED_PLATFORMS.includes(platform)) return { ok: false, code: 'UNSUPPORTED_PLATFORM' };
     if (typeof p !== 'string' || p === '') return { ok: false, code: 'NOT_ABSOLUTE' };
@@ -175,19 +146,15 @@ export function checkEjectTarget(platform, p, facts = {}) {
     return { ok: true, platform, root, mountPoint: root, device: mount.source };
 }
 
-// Linux: the whole disk of a block device for power-off. sysPath = fs.realpath of
-// /sys/class/block/<name>, e.g. /sys/devices/.../block/sdb/sdb1; a partition (the file
-// "partition" exists in that folder) sits inside the folder of its disk.
+// The disk of a block device. sysPath: the real path of /sys/class/block/<name>, e.g. /sys/devices/.../block/sdb/sdb1;
+// a partition sits inside the folder of its disk.
 export function linuxWholeDisk(sysPath, isPartition) {
     const P = path.posix;
     return `/dev/${isPartition ? P.basename(P.dirname(sysPath)) : P.basename(sysPath)}`;
 }
 
-// Commands that eject a checked target (checkEjectTarget ok). Each step: { file, args, env?,
-// required }. A step with required false may fail without failing the eject (power-off after a
-// successful unmount: the card is already safe to pull).
-//   tools: { udisksctl (absolute path, linux), wholeDisk (linux, may be null),
-//            systemRoot (win32, default C:\Windows) }
+// Only for a target checkEjectTarget() passed. The power-off is not required: after the unmount the card is already safe to
+// pull.
 export function ejectSteps(target, tools = {}) {
     if (!target || !target.ok) return [];
     if (target.platform === 'win32') {
@@ -209,10 +176,9 @@ export function ejectSteps(target, tools = {}) {
     return steps;
 }
 
-// Where udisksctl may live (absolute, no PATH lookup).
+// Absolute, no PATH lookup
 export const UDISKSCTL_PATHS = Object.freeze(['/usr/bin/udisksctl', '/bin/udisksctl']);
 
-// Name of the backup folder: radio-sd-YYYYMMDD-HHMMSS-<board>, local time.
 export function backupDirName(date, board) {
     const two = (n) => String(n).padStart(2, '0');
     const stamp = `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}-${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
@@ -221,12 +187,10 @@ export function backupDirName(date, board) {
 }
 
 export const BACKUP_DIRS = Object.freeze(['RADIO', 'MODELS']);
-export const BACKUP_MAX_FILES = 2000;
-export const BACKUP_MAX_BYTES = 256 * 1024 * 1024;
+const BACKUP_MAX_FILES = 2000;
+const BACKUP_MAX_BYTES = 256 * 1024 * 1024;
 
-// Backup plan from the listing of RADIO/ and MODELS/: files [{ rel: 'MODELS/model1.yml', size }]
-// with '/' separators. Rejects anything that is not inside one of the two folders or would climb
-// out of the backup folder, and listings over the limits (a wrong folder, not an EdgeTX card).
+// Rejects anything outside RADIO/ and MODELS/ or that would climb out of the backup folder, and listings over the limits
 export function planBackup(files, { maxFiles = BACKUP_MAX_FILES, maxBytes = BACKUP_MAX_BYTES } = {}) {
     if (!Array.isArray(files)) return { ok: false, code: 'BAD_LISTING' };
     let bytes = 0;
@@ -246,7 +210,6 @@ export function planBackup(files, { maxFiles = BACKUP_MAX_FILES, maxBytes = BACK
     return { ok: true, entries, files: entries.length, bytes };
 }
 
-// errno of a failed file operation -> what the pilot needs to know.
 export function classifyFsError(err) {
     const code = err && err.code;
     if (code === 'ENOSPC' || code === 'EDQUOT') return 'NO_SPACE';

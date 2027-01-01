@@ -616,7 +616,7 @@ out.read = fs.readFileSync(${JSON.stringify(path.join(dir, 'glue.js'))}, 'utf8')
     });
 });
 
-// ---- with the real simulator, only on request ----------------------------------------------------------------------
+// With the real simulator, only on request
 
 const SIM_ZIP = process.env.INAV_ETHOS_SIM_ZIP;
 describe('integration with the Ethos simulator X20S (INAV_ETHOS_SIM_ZIP)', { skip: !SIM_ZIP && 'INAV_ETHOS_SIM_ZIP not set' }, () => {

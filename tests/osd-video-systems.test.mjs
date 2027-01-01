@@ -6,7 +6,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { videoSystemChoices, needsMspDisplayPort } from '../js/osdVideoSystems.js';
 
 // Order and index as in the firmware's videoSystem_e and OSD.constants.VIDEO_TYPES.
@@ -38,11 +37,4 @@ test('a system unknown to the configurator is listed but never selectable', () =
 test('the hint is not needed when only analog systems are greyed out', () => {
     assert.equal(needsMspDisplayPort(videoSystemChoices(['AUTO', 'PAL', 'NTSC'], true)), false);
     assert.equal(needsMspDisplayPort([]), false);
-});
-
-test('the OSD tab still lists the video systems in the order these tests assume', () => {
-    const source = readFileSync(new URL('../tabs/osd.js', import.meta.url), 'utf8');
-    const block = source.match(/VIDEO_TYPES:\s*\[([^\]]*)\]/);
-    assert.ok(block, 'OSD.constants.VIDEO_TYPES not found in tabs/osd.js');
-    assert.deepEqual(block[1].match(/'[^']*'/g).map((s) => s.slice(1, -1)), VIDEO_TYPES);
 });

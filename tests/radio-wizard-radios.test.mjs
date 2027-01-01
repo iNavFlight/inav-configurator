@@ -4,16 +4,14 @@
  *   - transmitter dropdown (js/radioSetup/radios.js): 46 EdgeTX radios (45 of v2.12.5, the NexRadio 14 of 3.0), lookups by board and id,
  *     template rows only where the SD card check accepts every board of the row;
  *   - stored state: any dropdown row kept, fold-out parts and model choice normalized;
- *   - avatar: position dots three times, symbols twice their first size, click targets, read-only view;
+ *   - avatar: sizes of dots and symbols, click targets, read-only view;
  *   - preset models: which switch feeds which channel (js/radioWizardPreset.js).
  *
  * Expected values written by hand, never computed with the code under test:
  *   ids and order: maker, then name; the X10 row has the id 'horus';
  *   boards of the template rows from js/radioSetup/radioSd.js TEMPLATE_RADIO_BOARDS
  *   (horus: x10, x10express, tx16s; gx12; pocket).
- *   Dot sizes: old r 2.4 (toggle) and 3 (6POS ring) times 3 = 7.2 and 9.
- *   Symbols twice their first size: body r 17 -> 34, button 32 -> 64 wide, 6POS body
- *   r 12 -> 24, button of a block 20 -> 40 wide. 6POS ring: 24 + 9 = 33 around the middle.
+ *   6POS ring: 24 + 9 = 33 around the middle.
  *   Horus front: 1 unit = 7, housing at x 300, y 0 at 100.5. SA (13.6 | 11.8) -> (395.2 | 183.1),
  *   SB (20.8 | 10.2) -> (445.6 | 171.9): 51.63 apart, two bodies and 3 gap need 71, so both move
  *   9.68 away from each other: SA (385.75 | 185.2), SB (455.05 | 169.8).
@@ -163,7 +161,7 @@ describe('stored wizard state', () => {
             { ...folded, assignment: true });
     });
 
-    test('list of modes with its Save bar: as ever without the wizard, with it only unfolded', () => {
+    test('list of modes with its Save bar: always without the wizard, with it only unfolded', () => {
         assert.equal(modeListShown(false, { assignment: false, modes: false }), true);
         assert.equal(modeListShown(false, { modes: true }), true);
         assert.equal(modeListShown(true, { assignment: true, modes: false }), false);
@@ -182,7 +180,7 @@ describe('stored wizard state', () => {
     });
 });
 
-describe('avatar: position dots three times the old size', () => {
+describe('avatar: position dots', () => {
     test('radii 7.2 (toggle switches, buttons) and 9 (6-position ring)', () => {
         assert.equal(DOT_R, 7.2);
         assert.equal(SIX_DOT_R, 9);
@@ -192,10 +190,9 @@ describe('avatar: position dots three times the old size', () => {
         assert.equal(count(front, 'r="7.2"'), 12);           // SA-SD, 3 each
         assert.equal(count(front, 'r="9"'), 6);              // 6POS
         assert.equal(count(top, 'r="7.2"'), 3 + 2 + 3 + 2);  // SE SF SG SH
-        assert.equal(count(front, 'r="2.4"') + count(front, 'r="3"'), 0);
     });
 
-    test('symbols twice their first size: 34, 64, 24, 40', () => {
+    test('symbols: 34, 64, 24, 40', () => {
         assert.deepEqual([SWITCH_R, 2 * BUTTON_HALF, SIX_BODY_R, 2 * BLOCK_HALF], [34, 64, 24, 40]);
         const front = renderAvatarSvg(model('horus'), 'front', TEXTS);
         const top = renderAvatarSvg(model('horus'), 'top', TEXTS);

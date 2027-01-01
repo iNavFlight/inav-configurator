@@ -19,7 +19,6 @@
  */
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import {
     TEMPLATES, PROFILES, RADIOS, ETHOS_RADIOS, BOX, radioTemplateId, radioModelBoard, radioById, normalizeKnobs, generatePresetModel, boardSchema, radioForBoard, templateForCard,
     registerRowTemplates, unregisterRowTemplates, templateWithoutPresets, isCustomRadio, registerCustomRadios,
@@ -42,7 +41,7 @@ import {
 } from '../js/radioWizardRadio.js';
 import { radioDrawing } from '../js/radioSetup/drawings/index.js';
 import { modelFileData, serializeModelFile, parseModelFile } from '../js/radioWizardFile.js';
-import { tab as tabSource, tabSource as tabFunction, evaluate as evaluateParts } from './helpers/tabSource.mjs';
+import { tabSource, evaluate as evaluateParts } from './helpers/tabSource.mjs';
 
 const CRLF = '\r\n';
 const FC_INPUT = { servoChannels: [], conditionChannels: [], reservedChannels: [], linkChannels: 12 };
@@ -64,7 +63,7 @@ function mine() {
     let d = newDraft();
     [['2pos', 0.1], ['3pos', 0.2], ['3pos', 0.3]].forEach(([type, x]) => { d = addElement(d, { type, face: 'front', x, y: 0.2 }).draft; });
     const plan = planRadioSave([], setRadioName(d, 'Mine'), 100);
-    return { radios: saveRadio([], setRadioName(d, 'Mine'), plan).radios, id: plan.id };
+    return { radios: saveRadio([], setRadioName(d, 'Mine'), plan), id: plan.id };
 }
 
 before(() => { registerRowTemplates(); });
@@ -235,7 +234,7 @@ describe('TX15 with 3-position switches for SE and SF (a row of its own)', () =>
         // a function button by itself on a channel: named, as the wizard cannot give it one
         const button = load(card(BOTH), edgetx.yaml.replace('srcRaw: "SF"', 'srcRaw: "SW6"').replace(/type: 2POS|group: 1/g, (t) => (t === 'group: 1' ? 'group: 0' : 'type: GLOBAL')));
         assert.deepEqual([button.channels, button.skipped.map((e) => [e.code, e.sw, e.channel])], [{}, [['IDLE_CHANNEL', 'SW6', 10]]]);
-        // as delivered: the TX15 row as before
+        // as delivered: the TX15 row
         assert.equal(load(card()).templateId, 'tx15');
     });
 
@@ -243,7 +242,7 @@ describe('TX15 with 3-position switches for SE and SF (a row of its own)', () =>
         const run = (template, change, transmitter = template) => {
             const radio = parseRadioYaml(card(change));
             const compare = compareRadioWithTemplate(TEMPLATES[template], radio, { usedSwitches: ['SE'] });
-            return evaluateParts([tabFunction('radioWizardCardLockText')], {
+            return evaluateParts([tabSource('radioWizardCardLockText')], {
                 plan: { radio, compare, computed: { radioFindings: [], usedSwitches: ['SE'] }, reasons: [] },
                 radioWizardFindingTexts: (findings) => findings.filter((f) => f.level === 'error').map((f) => f.code),
                 radioWizardPlainMessage: (key, params) => `${key} ${params}`, radioWizardSdText: (r) => r,
@@ -268,15 +267,11 @@ describe('the Model dropdown and the model on a generated template', () => {
         const preset = generatePresetModel({ template: TEMPLATES.t12, preset: 'maidenTuning' });
         assert.equal(preset.yaml, null);
         assert.deepEqual(preset.findings.map((f) => f.code), ['NO_PRESET_SUPPORT']);
-        // the tab filters the dropdown and resets a preset choice with templateWithoutPresets()
-        // (radioWizardWithoutPresets(), the Model dropdown and radioWizardNoPresetOnCustom()), here with a fixed-wing FC
-        const tab = readFileSync(new URL('../tabs/auxiliary.js', import.meta.url), 'utf8');
-        const fn = (name) => new RegExp(`^function ${name}\\(\\)[\\s\\S]*?^}`, 'm').exec(tab)[0];
-        assert.match(fn('renderRadioWizardCustom'), /const custom = radioWizardWithoutPresets\(\);/);
-        const run = (templateId, store) => new Function('templateWithoutPresets', 'radioWizardTemplateId', 'presetsOffered', 'radioWizardPlatform', 'wizardModelPreset',
-            'RADIO_WIZARD_MODEL_ASSIGNMENT', 'store', 'RADIO_WIZARD_MODEL_STORE_KEY',
-            `let radioWizardModel = 'flightNav';\n${fn('radioWizardWithoutPresets')}\n${fn('radioWizardNoPresetOnCustom')}\nradioWizardNoPresetOnCustom();\nreturn radioWizardModel;`)(
-            templateWithoutPresets, () => templateId, () => true, () => null, wizardModelPreset, RADIO_WIZARD_MODEL_ASSIGNMENT, store, 'radioWizardModel');
+        // a preset choice left over from another transmitter is set back, here with a fixed-wing FC
+        const run = (templateId, store) => evaluateParts(["let radioWizardModel = 'flightNav';", ...['radioWizardWithoutPresets', 'radioWizardNoPresetOnCustom'].map(tabSource), 'radioWizardNoPresetOnCustom();'], {
+            templateWithoutPresets, radioWizardTemplateId: () => templateId, presetsOffered: () => true, radioWizardPlatform: () => null, wizardModelPreset,
+            RADIO_WIZARD_MODEL_ASSIGNMENT, store, RADIO_WIZARD_MODEL_STORE_KEY: 'radioWizardModel',
+        }, 'radioWizardModel');
         const stored = [];
         assert.equal(run('t12', { set: (k, v) => stored.push([k, v]) }), 'assignment');
         assert.deepEqual(stored, [['radioWizardModel', 'assignment']]);
@@ -453,7 +448,7 @@ describe('Jumper T-Pro and the function buttons of a generated template', () => 
         // CH5 SA (ARM Down), CH6 SB (Up ANGLE, Mid ACRO, Down MANUAL), nothing else
         assert.deepEqual(view.rows.filter((r) => r.channel).map((r) => [r.sw, r.channel, r.cells.map((c) => c.value)]),
             [['SA', 5, ['', '', String(ARM)]], ['SB', 6, [String(ANGLE), 'ACRO', String(MANUAL)]]]);
-        // RTH put on SC by the pilot: no warning any more
+        // RTH put on SC by the pilot: no warning
         const withRth = assignmentModel({ transmitter: 'tpro', overrides: { SC: { 1: BOX.NAV_RTH } }, ...FC_INPUT, modelName: 'X', board: radioModelBoard('tpro') });
         assert.equal(withRth.view.findings.concat(withRth.edgetx.findings).some((f) => f.code === 'NO_RTH'), false);
     });
@@ -478,24 +473,12 @@ describe('Jumper T-Pro and the function buttons of a generated template', () => 
         assert.match(callout.slice(0, 1500), /SHOWN ONLY/);
         assert.match(callout.slice(0, 1500), /<title>NOT ASSIGNABLE HERE<\/title>/);
         assert.doesNotMatch(callout.slice(0, callout.indexOf('>') + 1), /role="button"/);
-        // a built-in template with function buttons assigns them as before (gx12 GR1, no shownOnly)
+        // a built-in template with function buttons assigns them (gx12 GR1, no shownOnly)
         assert.equal(buildAvatarModel(bareView('gx12')).elements.some((e) => e.shownOnly), false);
-    });
-    test('the texts are there', () => {
-        const messages = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
-        assert.ok(messages.auxiliaryRadioWizardAvatarShownOnly.message);
-        assert.ok(messages.auxiliaryRadioWizardAvatarShownOnlyNote.message);
-        const tab = readFileSync(new URL('../tabs/auxiliary.js', import.meta.url), 'utf8');
-        assert.match(tab, /shownOnly: i18n\.getMessage\('auxiliaryRadioWizardAvatarShownOnly'\)/);
-        assert.match(tab, /shownOnlyNote: i18n\.getMessage\('auxiliaryRadioWizardAvatarShownOnlyNote'\)/);
     });
 });
 
-// ---- the button between the drawings ----------------------------------------------------------------
-// tabs/auxiliary.js functions as they are, with stand-ins for jQuery and the rest of the tab.
-
-const tabHtml = readFileSync(new URL('../tabs/auxiliary.html', import.meta.url), 'utf8');
-const evaluate = (names, scope, result) => evaluateParts(names.map(tabFunction), scope, result);
+const evaluate = (names, scope, result) => evaluateParts(names.map(tabSource), scope, result);
 
 // A stand-in for the bit of jQuery drawRadioWizardAvatar() uses: nodes { tag, classes, kids, label, attrs }
 function fakeJquery() {
@@ -579,11 +562,6 @@ describe('Edit Physical Switch Positions: the button only for a radio of the pil
         // a drawing without a shoulder: after the front
         const flat = buildAvatarModel(bareView('pl18ev'), { drawing: { ...radioDrawing('pl18ev'), top: null } });
         assert.deepEqual(draw(flat, false).map((c) => c.classes[0]), ['radio-avatar-view', 'radio-wizard-actions']);
-        // the transmitter row keeps no such button
-        const row = tabHtml.slice(tabHtml.indexOf('<div class="radio-wizard-options">'), tabHtml.indexOf('</div>', tabHtml.indexOf('radio-wizard-load-file')));
-        assert.equal(/radio-wizard-positions-edit/.test(row), false);
-        // the click is bound on the avatar, where the button is drawn
-        assert.match(tabSource, /\$\('\.tab-auxiliary \.radio-wizard-avatar'\)\.on\('click', '\.radio-wizard-positions-edit'/);
     });
 });
 

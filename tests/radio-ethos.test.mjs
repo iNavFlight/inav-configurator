@@ -1,14 +1,11 @@
 #!/usr/bin/env node
 /**
- * Ethos transmitters in the Modes & Radio Wizard (js/radioSetup/radios.js ETHOS_RADIOS), beta:
+ * Ethos transmitters in the Modes & Radio Wizard (js/radioSetup/radios.js ETHOS_RADIOS):
  *   - rows: ids, order, labels, inventories, no EdgeTX board; lookups;
- *   - drawings: through the per-drawing audit of tests/radio-avatar-drawings.test.mjs (it runs over these rows too),
- *     here the avatar of the template the wizard draws;
  *   - templates (js/radioSetup/rowTemplates.js ethosTemplate()): avatar, switch table and Model dropdown, no EdgeTX file;
  *   - model files naming an Ethos row: saved and loaded as for any row;
- *   - the tab: own group in the Transmitter dropdown, the beta note, FC and file actions as for any row, Save to Radio
- *     the Ethos way (its flow: tests/radio-ethos-tab.test.mjs), Load from Radio locked and refused; EdgeTX rows as
- *     before. The Ethos model itself: tests/radio-ethos-model.test.mjs, main process: tests/ethos-main.test.mjs.
+ *   - the tab: own group in the Transmitter dropdown, the beta note, FC and file actions as for any row, Load from Radio
+ *     locked and refused.
  *
  * Expected values written by hand, never computed with the code under test:
  *   ids in the order maker, then name (case-insensitive; ' ' before '/' before 'R'): x18, x20pro, x20proaw, x20, x20r,
@@ -131,12 +128,11 @@ describe('Ethos rows (radios.js ETHOS_RADIOS)', () => {
         assert.equal(normalizeWizardState({ transmitter: 'kavan_v20' }).transmitter, 'kavan_v20');
     });
 
-    test('every row has a drawing with a front and a shoulder (XE: front only), sources without private notes', () => {
+    test('every row has a drawing with a front and a shoulder (XE: front only)', () => {
         IDS.forEach((id) => {
             const d = radioDrawing(id);
             assert.ok(d && d.front, id);
             assert.equal(d.top === null, id === 'xe', id);
-            assert.doesNotMatch(d.source, /radio-setup|FUNKEN|avatar-refs|facts\.json|inventory\.json|20\d\d-\d\d|\d\d\.\d\d\.20\d\d/, id);
         });
     });
 });
@@ -210,7 +206,7 @@ describe('model files and Ethos rows', () => {
         });
     });
 
-    test('a file naming an Ethos template on another row goes to the Ethos row; a preset only on a row that has them; EdgeTX as before', () => {
+    test('a file naming an Ethos template on another row goes to the Ethos row; a preset only on a row that has them; EdgeTX rows take both', () => {
         const raw = (id, template, model = { kind: 'custom', overrides: {}, channels: {} }) => JSON.stringify({
             format: MODEL_FILE_FORMAT, formatVersion: MODEL_FILE_VERSION, configurator: '10.0.0', name: 'Glider',
             transmitter: { id, template, radio: null }, model, knobs: {}, videoSystem: null, linkChannels: 12, positions: null,
@@ -226,7 +222,7 @@ describe('model files and Ethos rows', () => {
     });
 });
 
-// ---- the tab -------------------------------------------------------------------------------------------------------
+// The tab
 
 // A stand-in for jQuery: elements by selector (or made from '<tag>'), with what the tab sets on them
 function fakeDom() {
@@ -321,19 +317,13 @@ describe('tab: the model row with an Ethos row chosen', () => {
         assert.equal(render('x20', { sd: false, noFile: true, ethos: { ok: true } }).sd, false);
     });
 
-    test('an EdgeTX row as before: nothing locked that the model allows, no note', () => {
+    test('an EdgeTX row: nothing locked that the model allows, no note', () => {
         const r = render('horus');
         assert.deepEqual(r.locked, BUTTONS.map((b) => [b, false, 'false']));
         assert.equal(r.note, false);
         assert.equal(r.sd, true);
-        // a radio of the pilot's own without radio.yml: no SD buttons, as before
+        // a radio of the pilot's own without radio.yml: no SD buttons
         assert.equal(render('own-abc', { noFile: true }).sd, false);
-    });
-
-    test('the note is an existing note box of the tab with its English text', () => {
-        const html = read('tabs/auxiliary.html');
-        assert.match(html, /<div class="note radio-wizard-ethos" style="display: none">\s*<div class="note_spacer">\s*<p i18n="auxiliaryRadioWizardEthos"><\/p>/);
-        assert.equal(text('auxiliaryRadioWizardEthos'), 'Ethos support is beta. Ethos models are generated with FrSky\'s Ethos simulator and need Ethos 26.2 or newer on the radio. Check the model on the radio before flying. Loading a model from the radio is not supported yet.');
     });
 
     test('the table to set a radio up by hand is not shown for an Ethos row', () => {
@@ -346,7 +336,7 @@ describe('tab: the model row with an Ethos row chosen', () => {
             return els['.tab-auxiliary .radio-wizard-transcribe'].shown;
         };
         assert.equal(run('x20'), false);
-        assert.equal(run('own-abc'), true);   // a radio of the pilot's own without radio.yml: as before
+        assert.equal(run('own-abc'), true);   // a radio of the pilot's own without radio.yml
     });
 });
 

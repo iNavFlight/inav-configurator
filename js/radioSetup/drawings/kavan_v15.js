@@ -2,7 +2,6 @@
 
 // KAVAN V15. Format: index.js.
 export default {
-    source: 'Front read by eye from a straight product photo (aerobertics.be); SA to SD, S1, S2 and the trims as printed on the radio, SE and SF from the KAVAN quick start guide. Shoulder from the straight figure from above in that guide, the two buttons on the back from its back figure, mirrored to the pilot\'s view. The front keys are printed SG, SH, SJ and SK, but the Ethos 26.2.1 release notes call the two buttons on the back SG and SH; here the back buttons are SG and SH, the front keys SW1 to SW4. Assumed: SG left, SH right and how Ethos names the front keys. Shoulder depth enlarged for the symbols.',
     front: {
         height: 79.1,
         behind: [
@@ -58,21 +57,21 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 7.5, y: 11.7, basis: 'photo' },
-        SB: { face: 'front', x: 17.7, y: 7.9, basis: 'photo' },
-        SC: { face: 'front', x: 82.3, y: 7.9, basis: 'photo' },
-        SD: { face: 'front', x: 92.5, y: 11.7, basis: 'photo' },
-        SE: { face: 'top', x: 11, y: 13.9, basis: 'manual' },
-        SF: { face: 'top', x: 89, y: 13.9, basis: 'manual' },
-        SG: { face: 'top', x: 31.9, y: 34, on: 'rear', verified: false, basis: 'manual' },
-        SH: { face: 'top', x: 68.1, y: 34, on: 'rear', verified: false, basis: 'manual' },
-        SW1: { face: 'front', x: 38.8, y: 57, verified: false, basis: 'photo' },
-        SW2: { face: 'front', x: 46.3, y: 57, basis: 'photo' },
-        SW3: { face: 'front', x: 53.7, y: 57, basis: 'photo' },
-        SW4: { face: 'front', x: 61.2, y: 57, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 41.5, y: 16.5, r: 3, basis: 'photo' },
-        P2: { label: 'S2', face: 'front', x: 58.5, y: 16.5, r: 3, basis: 'photo' },
-        SL1: { face: 'front', x: -0.8, y: 17.3, on: 'side', orient: 'v', len: 9, basis: 'photo' },
-        SL2: { face: 'front', x: 100.8, y: 17.3, on: 'side', orient: 'v', len: 9, basis: 'photo' },
+        SA: { face: 'front', x: 7.5, y: 11.7 },
+        SB: { face: 'front', x: 17.7, y: 7.9 },
+        SC: { face: 'front', x: 82.3, y: 7.9 },
+        SD: { face: 'front', x: 92.5, y: 11.7 },
+        SE: { face: 'top', x: 11, y: 13.9 },
+        SF: { face: 'top', x: 89, y: 13.9 },
+        SG: { face: 'top', x: 31.9, y: 34, on: 'rear', verified: false },
+        SH: { face: 'top', x: 68.1, y: 34, on: 'rear', verified: false },
+        SW1: { face: 'front', x: 38.8, y: 57, verified: false },
+        SW2: { face: 'front', x: 46.3, y: 57 },
+        SW3: { face: 'front', x: 53.7, y: 57 },
+        SW4: { face: 'front', x: 61.2, y: 57 },
+        P1: { label: 'S1', face: 'front', x: 41.5, y: 16.5, r: 3 },
+        P2: { label: 'S2', face: 'front', x: 58.5, y: 16.5, r: 3 },
+        SL1: { face: 'front', x: -0.8, y: 17.3, on: 'side', orient: 'v', len: 9 },
+        SL2: { face: 'front', x: 100.8, y: 17.3, on: 'side', orient: 'v', len: 9 },
     },
 };

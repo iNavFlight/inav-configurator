@@ -1,35 +1,24 @@
 'use strict';
 
-// Transmitter avatar of the Modes & Radio Wizard panel: view model and live state. Pure: no DOM,
-// no FC, no MSP. The avatar is a second view of buildWizardView()'s data (same cells, channels and
-// lock), so it can never show an assignment the table would not show. Live positions use the
-// range edges of js/radioSetup/ranges.js (positionEdges), i.e. the same edges the mode ranges are
-// built from; the markup is drawn by js/radioAvatarSvg.js, the tab only moves CSS classes.
-// Shape and places come from the drawing of the dropdown row (js/radioSetup/drawings).
+// View model and live state of the transmitter avatar. It is built from buildWizardView()'s data and the edges of the
+// mode ranges, so it cannot show an assignment the table would not show.
 
 import { TEMPLATES, ACRO, isSwitch, positionEdges, isRangeActive, cellModes, radioById, CHANNEL_RANGE_MIN, CHANNEL_RANGE_MAX } from './radioSetup/index.js';
 import { radioDrawing } from './radioSetup/drawings/index.js';
 import { decodeCell } from './radioWizardPanel.js';
 import { chainLines } from './radioWizardPreset.js';
 
-export const AVATAR_FACES = Object.freeze(['front', 'top']);
+const AVATAR_FACES = Object.freeze(['front', 'top']);
 
-// Live signal of a switch with a channel:
-//   'ok'          the channel value lies in the range of one position
-//   'outOfRange'  the receiver delivers the channel, but no position owns its value (< 900,
-//                 >= 2100, not a number: no FC data, failsafe value) - no position is active
-//   'noSignal'    the receiver delivers fewer channels than the switch needs
 export const LIVE_OK = 'ok';
-export const LIVE_OUT_OF_RANGE = 'outOfRange';
-export const LIVE_NO_SIGNAL = 'noSignal';
+export const LIVE_OUT_OF_RANGE = 'outOfRange';   // below 900, from 2100 up, or no number (no FC data)
+export const LIVE_NO_SIGNAL = 'noSignal';        // the receiver delivers fewer channels than the switch needs
 
-// Plausible values of a proportional channel, the span of the mode ranges.
 const PROPORTIONAL_EDGES = Object.freeze([CHANNEL_RANGE_MIN, CHANNEL_RANGE_MAX]);
 // The two halves of an ARM channel the arm lock drives: disarmed, armed
 const ARM_EDGES = Object.freeze([CHANNEL_RANGE_MIN, 1500, CHANNEL_RANGE_MAX]);
 
-// Position index whose range [edges[p], edges[p + 1]) holds the value, as INAV tests a mode range
-// (start inclusive, end exclusive, rc_modes.c:249-250). null when no position owns it.
+// Start inclusive, end exclusive, as INAV tests a mode range (rc_modes.c:249-250)
 function positionInEdges(edges, us) {
     if (typeof us !== 'number' || !Number.isFinite(us)) {
         return null;
@@ -42,18 +31,14 @@ function positionInEdges(edges, us) {
     return null;
 }
 
-// ---- places ------------------------------------------------------------------------------------
-
 const FUNCTION_BUTTON = /^SW(\d+)$/;
 
-// Place of a control of the drawing on its face, in drawing units; null = unknown.
 function placement(control) {
     if (!control || !AVATAR_FACES.includes(control.face)) {
         return null;
     }
     const out = { face: control.face, x: control.x, y: control.y };
     if (control.points) {
-        // Anchor of a multi-button element: middle of its buttons.
         out.points = control.points.map((p) => [p[0], p[1]]);
         out.x = out.points.reduce((s, p) => s + p[0], 0) / out.points.length;
         out.y = out.points.reduce((s, p) => s + p[1], 0) / out.points.length;
@@ -63,7 +48,7 @@ function placement(control) {
     return out;
 }
 
-// Function buttons [[number, control]] as one control with a point per button.
+// buttons: [[number, control]]
 function buttonBlock(buttons) {
     if (!buttons.length || buttons.some(([, c]) => !c || !c.face)) return null;
     const first = buttons[0][1];
@@ -78,8 +63,7 @@ const functionButtons = (names, controls) => names.filter((name) => FUNCTION_BUT
     .map((name) => [Number(FUNCTION_BUTTON.exec(name)[1]), controls[name]])
     .sort((a, b) => a[0] - b[0]);
 
-// Place or name of a control is not proven: the drawing or the template's element says so. A drawing
-// cannot clear the doubt of the template, because Apply and the model export are blocked by it.
+// A drawing cannot clear the doubt of the template: Apply and the model export are blocked by it.
 const isUnverified = (control, element) => [control, element].some((c) => Boolean(c) && c.verified === false);
 
 // Control of a template element: by the name printed on the radio (label), else by its EdgeTX name;
@@ -93,9 +77,8 @@ function templateControl(drawing, name) {
 const GENERIC_FRONT = [['M', 5, 10], ['Q', 5, 2, 14, 2], ['L', 86, 2], ['Q', 95, 2, 95, 10], ['L', 99, 80], ['Q', 100, 98, 90, 98], ['L', 82, 98],
     ['Q', 75, 98, 72, 90], ['L', 28, 90], ['Q', 25, 98, 18, 98], ['L', 10, 98], ['Q', 0, 98, 1, 80]];
 
-// Plain body for a template whose row has no drawing: the template's own layout (0..1 per face).
-// Sticks are not part of it; one is drawn per side where a horizontal and a vertical trim exist:
-// the horizontal trim sits below the stick, the vertical one beside it.
+// Plain body for a template without a drawing, from its layout (0..1 per face). The layout has no sticks: one is drawn
+// per side with a horizontal trim (below the stick) and a vertical one (beside it).
 function genericDrawing(template) {
     const layout = template.layout || { aspect: 0.7, elements: {} };
     const height = Math.round(layout.aspect * 100);
@@ -109,7 +92,7 @@ function genericDrawing(template) {
         if (e.points) c.points = e.points.map((p) => [p[0] * 100, p[1] * scale]);
         if (e.orient) c.orient = e.orient;
         if (e.len) c.len = e.len * (e.orient === 'v' ? scale : 100);
-        if (e.form === 'button') c.form = e.form;   // latching push button of a radio of the pilot's own
+        if (e.form === 'button') c.form = e.form;   // latching push button of a custom radio
         const element = template.inventory.find((i) => i.name === name);
         if (element && element.type === 'trim') trims.push({ ...c, name });
         else controls[name] = c;
@@ -127,7 +110,6 @@ function genericDrawing(template) {
     };
 }
 
-// What every avatar has beside its controls.
 function avatarBase(drawing, elements) {
     const trims = drawing.front.trims.map((t) => ({
         name: t.name || '', type: 'trim', kind: 'trim', unverified: false, verifyNote: '',
@@ -142,32 +124,10 @@ function avatarBase(drawing, elements) {
     };
 }
 
-// ---- models ------------------------------------------------------------------------------------
-
-// Avatar of the transmitter of a wizard view (buildWizardView). Per element:
-//   name, type, kind ('switch' | 'pot' | 'slider' | 'trim'), place (null = place unknown),
-//   unverified (+ verifyNote), and for switches: channel (null = not mixed), used (has a channel),
-//   edges, positions [{ pos, label, value, text, modes, src, locked }]; modes are box ids or ACRO;
-//   channels: every channel the switch feeds (a preset model shares switches between channels; a row
-//   may carry them as row.channels), else [channel]. A preset may add positions[].pair (ARM together with that
-//   button) and chain: { commands } (the button runs the chain of stick commands on the radio).
-// editable: a click on the symbol or its callout opens the dialog of the control (openControl() in
-// js/radioWizardEdit.js decides what may be changed there).
-// A knob or slider of a view with knobs (view.knobs, js/radioWizardKnobs.js) also has editable, used,
-// value (its choice), functions and wanted (proportional channel, also when nothing reads it); once it
-// is assigned, positions: its steps, or one position without a range for a proportional one
-// (proportional: true). With positions it gets a callout like a switch.
-// readOnly: a preset model is selected; its switches have no live state (avatarLiveState()).
-// radio: row of the dropdown whose drawing is used, default the row named like the template; a row
-// without a drawing gets a plain body with the places of the template's layout.
-// template: the template itself instead of TEMPLATES[view.transmitter] (a radio of the pilot's own that is still
-// being made and not registered, js/radioWizardRadio.js).
-// movable: the element's place may be moved in the wizard, only on a radio of the pilot's own (its place is part of the
-// radio, customRadios.js elements face / x / y); a drawing shows a real radio, its places are fixed.
-// editPositions: drawn in the mode "Edit Physical Switch Positions" (model.positionEdit, only with a movable element):
-// every movable element is dragged, a click opens no dialog (js/radioAvatarPositions.js draggable(), the tab).
-// A generated template's function buttons (template.shownButtons) come last as blocks with shownOnly: true, drawn only:
-// no channel, not editable, not movable.
+// view: buildWizardView(). Element of the model: place null = unknown, channel null = not mixed, channels = every
+// channel the switch feeds, positions[].modes = box ids or ACRO. Only an element with positions gets a callout.
+// template: for a custom radio that is still being made and not in TEMPLATES yet.
+// movable: only on a custom radio, where the place is part of its definition.
 export function buildAvatarModel(view, {
     readOnly = false, radio = view && view.transmitter, template: given = null, drawing = radioDrawing(radio), editPositions = false,
 } = {}) {
@@ -214,23 +174,21 @@ export function buildAvatarModel(view, {
                 modes: decoded === ACRO ? [ACRO] : cellModes(decoded),
                 src: cell ? cell.src : null,
                 locked: Boolean(cell && cell.locked),
-                // ARM on a button pair: the other button (radioWizardPreset.js presetAvatarView())
+                // ARM needs two buttons pressed together: the other one
                 ...(cell && cell.pair ? { pair: cell.pair } : {}),
             };
         });
-        // The button of a preset's chain of stick commands: what it does on the radio (presetAvatarView())
+        // The button runs a preset's chain of stick commands on the radio
         if (row && row.chain) out.chain = { commands: row.chain.commands, lines: chainLines(row.chain.commands) };
         return out;
     });
-    // The function buttons of a generated template (rowTemplates.js shownButtons): drawn where the drawing has them, not
-    // assignable (no checked model file format for them), not movable; the avatar's text says so (shownOnly)
+    // Drawn but not assignable: no checked model file format for these buttons
     if (drawing && Array.isArray(template.shownButtons) && template.shownButtons.length) {
         buttonBlocks(template.shownButtons, drawing.controls).filter((e) => e.place)
             .forEach((e) => elements.push({ ...e, shownOnly: true, editable: false, movable: false }));
     }
     const row = radioById(radio);
     const base = avatarBase(used, elements);
-    // Trims the template knows but the drawing does not: only without a drawing their place is open.
     const missingTrims = drawing ? [] : template.inventory.filter((e) => e.type === 'trim' && !used.front.trims.some((t) => t.name === e.name));
     return {
         ...base,
@@ -244,8 +202,7 @@ export function buildAvatarModel(view, {
     };
 }
 
-// What the avatar shows of an assignable knob (row of view.knobs); nothing is drawn differently until
-// it is assigned. A locked row (the knob a preset takes itself) shows its steps but opens no dialog.
+// A locked knob is the one a preset takes itself: it shows its steps but opens no dialog.
 function knobState(knob) {
     const out = { editable: !knob.locked, used: knob.channel !== null, value: knob.value, functions: knob.functions, wanted: knob.wanted };
     if (!knob.cells.length) return out;
@@ -260,7 +217,7 @@ function knobState(knob) {
     };
 }
 
-// Switch types of radios.js: wizard type and positions (as templates.js names them).
+// Switch type of radios.js: [type, positions] as templates.js names them
 const ROW_SWITCHES = Object.freeze({
     '3POS': ['3pos', ['Up', 'Mid', 'Down']],
     '2POS': ['2pos', ['Up', 'Down']],
@@ -278,14 +235,12 @@ function shownSwitch(name, type, labels, control) {
     };
 }
 
-// Avatar of a dropdown row without a wizard template, null without a drawing.
+// For a radio without a wizard template; null without a drawing
 export function buildRadioAvatarModel(id, drawing = radioDrawing(id)) {
     const row = radioById(id);
     return row && drawing ? rowAvatarModel(row, drawing) : null;
 }
 
-// The controls of a row { id, label, switches, pots } (radios.js) at the places of the drawing,
-// nothing assigned, nothing to click, no live state.
 export function rowAvatarModel(row, drawing) {
     const { controls } = drawing;
     const elements = [];
@@ -305,8 +260,7 @@ export function rowAvatarModel(row, drawing) {
     return { ...avatarBase(drawing, elements), radio: row.id, transmitter: null, name: row.label, readOnly: true, displayOnly: true };
 }
 
-// Function buttons (EdgeTX names SW1..SWn) as blocks of buttons that lie together on the drawing, one element each
-// ("SW1-SW6"), nothing assigned.
+// One element per group of function buttons that lie together on the drawing ("SW1-SW6")
 function buttonBlocks(names, controls) {
     const blocks = [];
     functionButtons(names, controls).forEach((button) => {
@@ -329,19 +283,10 @@ export function avatarElement(model, name) {
     return (model && model.elements.find((e) => e.name === name)) || null;
 }
 
-// Live state of every switch, knob and slider that has a channel. Switches of a read-only model have
-// none: a preset channel carries several switches, so its value tells no single switch position. Nor have the
-// buttons of an ARM pair (GX12 SA + SG, positions[].pair): their channel carries the arm lock's output (armed or
-// not), not where the buttons are, so armed would show both as pressed.
-//   channels:        FC.RC.channels (index 0 = CH1)
-//   activeChannels:  FC.RC.active_channels
-//   isModeActive(id) true when the FC reports the box as active (FC.isModeBitSet)
-//   acroActive       the tab's own ACRO state (no box exists for ACRO)
-// Per switch: { signal, us, pos, state, modes: [{ mode, state }] }. state of the active position:
-// 'on' when a mode of it is active on the FC, 'inRange' when it holds modes but none is active
-// (the value is inside the wizard's range, as the tab's inRange), 'free' when it holds none;
-// null when no position is active. A proportional knob has no position, only its value; neither has an element with steps
-// that carries only ARM (armOnly) while its channel says disarmed.
+// Two cases have no live state: a switch of a read-only (preset) model, because its channel carries several switches, and
+// the buttons of an ARM pair, because their channel carries the arm lock's output and would show both as pressed.
+// channels: FC.RC.channels (index 0 = CH1). acroActive: there is no box for ACRO, the tab works it out.
+// state: 'on' = a mode of the position is active on the FC, 'inRange' = it holds modes but none is active, 'free' = none.
 export function avatarLiveState(model, { channels = [], activeChannels = 0, isModeActive = () => false, acroActive = false } = {}) {
     const out = {};
     const delivered = Number.isInteger(activeChannels) && activeChannels > 0 ? activeChannels : 0;
@@ -378,10 +323,8 @@ export function avatarLiveState(model, { channels = [], activeChannels = 0, isMo
     return out;
 }
 
-// Binds the live state to one avatar model. attach() on every render (transmitter, model or cell
-// changed), detach() when the panel is hidden or the tab is left; tick() then returns null, so a
-// late timer or MSP callback touches nothing. tick() returns the full state and the names of the
-// switches whose state changed since the last tick (all of them right after attach()).
+// After detach() tick() returns null, so a late timer or MSP callback touches nothing. changed: every switch right after
+// attach(), then only those whose state differs from the last tick.
 export function createAvatarLive() {
     let model = null;
     let last = null;

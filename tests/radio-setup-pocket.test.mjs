@@ -51,13 +51,11 @@ describe('Pocket template', () => {
         assert.equal(T.edgetxBoard, 'pocket');
     });
 
-    test('layout: switches on the shoulder (left SA/SB/SE, right SC/SD), marked as estimate', () => {
+    test('layout: switches on the shoulder (left SA/SB/SE, right SC/SD)', () => {
         const el = T.layout.elements;
         assert.deepEqual(['SA', 'SB', 'SE'].map((sw) => [el[sw].face, el[sw].side]), [['top', 'left'], ['top', 'left'], ['top', 'left']]);
         assert.deepEqual(['SC', 'SD'].map((sw) => [el[sw].face, el[sw].side]), [['top', 'right'], ['top', 'right']]);
         assert.deepEqual([el.S1.face, el.S1.side], ['top', 'right']);       // quick start guide, rear figure "S1-Pot"
-        assert.match(T.sources.layout, /^ESTIMATED/);
-        assert.match(T.sources.inventory, /switch_config\.py:754-762/);
     });
 
     test('output microseconds of every position', () => {

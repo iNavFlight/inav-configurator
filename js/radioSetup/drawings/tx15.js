@@ -2,7 +2,6 @@
 
 // RadioMaster TX15. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo (radiomasterrc.com); names as printed on the radio and in the labelled figures of the quick start guide 1.5. Shoulder buttons SE (latching) and SF (momentary), as delivered, from the maker\'s rear and side photos and a photo from above (oscarliang.com, MAX version, taken to have the same case). Shoulder depth enlarged for the symbols.',
     front: {
         height: 91.3,
         behind: [
@@ -55,19 +54,19 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 10, y: 10.9, basis: 'photo' },
-        SB: { face: 'front', x: 21.2, y: 8.4, basis: 'photo' },
-        SC: { face: 'front', x: 78.8, y: 8.4, basis: 'photo' },
-        SD: { face: 'front', x: 90, y: 10.9, basis: 'photo' },
-        SE: { face: 'top', x: 11.7, y: 15.2, form: 'button', basis: 'photo' },
-        SF: { face: 'top', x: 88.3, y: 15.2, basis: 'photo' },
-        SW1: { face: 'front', x: 32.7, y: 52.7, basis: 'photo' },
-        SW2: { face: 'front', x: 38.5, y: 52.7, basis: 'photo' },
-        SW3: { face: 'front', x: 44.2, y: 52.7, basis: 'photo' },
-        SW4: { face: 'front', x: 55.8, y: 52.7, basis: 'photo' },
-        SW5: { face: 'front', x: 61.5, y: 52.7, basis: 'photo' },
-        SW6: { face: 'front', x: 67.3, y: 52.7, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 35.6, y: 7.7, r: 3.3, basis: 'photo' },
-        P2: { label: 'S2', face: 'front', x: 64.4, y: 7.7, r: 3.3, basis: 'photo' },
+        SA: { face: 'front', x: 10, y: 10.9 },
+        SB: { face: 'front', x: 21.2, y: 8.4 },
+        SC: { face: 'front', x: 78.8, y: 8.4 },
+        SD: { face: 'front', x: 90, y: 10.9 },
+        SE: { face: 'top', x: 11.7, y: 15.2, form: 'button' },
+        SF: { face: 'top', x: 88.3, y: 15.2 },
+        SW1: { face: 'front', x: 32.7, y: 52.7 },
+        SW2: { face: 'front', x: 38.5, y: 52.7 },
+        SW3: { face: 'front', x: 44.2, y: 52.7 },
+        SW4: { face: 'front', x: 55.8, y: 52.7 },
+        SW5: { face: 'front', x: 61.5, y: 52.7 },
+        SW6: { face: 'front', x: 67.3, y: 52.7 },
+        P1: { label: 'S1', face: 'front', x: 35.6, y: 7.7, r: 3.3 },
+        P2: { label: 'S2', face: 'front', x: 64.4, y: 7.7, r: 3.3 },
     },
 };

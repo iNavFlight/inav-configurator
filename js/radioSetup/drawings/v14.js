@@ -2,7 +2,6 @@
 
 // HelloRadioSky V14 / V14LCD. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo of the V14MAXR9 (helloradiosky.com), layout as in the figure of the V14 manual. Shoulder with SE and SF from a photo of the V14 Max from above (oscarliang.com), names printed there. S1 = P1 and S2 = P2 after the EdgeTX labels (util/hw_defs/legacy_names.py). Same housing for the V14LCD assumed. Shoulder depth enlarged for the symbols.',
     front: {
         height: 74.3,
         behind: [
@@ -58,16 +57,16 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 5.1, y: 10.4, basis: 'photo' },
-        SB: { face: 'front', x: 17.8, y: 7, basis: 'photo' },
-        SE: { face: 'top', x: 8.6, y: 14.6, basis: 'photo' },
-        SC: { face: 'front', x: 82.2, y: 7, basis: 'photo' },
-        SD: { face: 'front', x: 94.9, y: 10.4, basis: 'photo' },
-        SF: { face: 'top', x: 91.4, y: 14.6, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 33.5, y: 7.1, r: 3, basis: 'photo' },
-        P2: { label: 'S2', face: 'front', x: 66.5, y: 7.1, r: 3, basis: 'photo' },
+        SA: { face: 'front', x: 5.1, y: 10.4 },
+        SB: { face: 'front', x: 17.8, y: 7 },
+        SE: { face: 'top', x: 8.6, y: 14.6 },
+        SC: { face: 'front', x: 82.2, y: 7 },
+        SD: { face: 'front', x: 94.9, y: 10.4 },
+        SF: { face: 'top', x: 91.4, y: 14.6 },
+        P1: { label: 'S1', face: 'front', x: 33.5, y: 7.1, r: 3 },
+        P2: { label: 'S2', face: 'front', x: 66.5, y: 7.1, r: 3 },
         P3: {
-            label: '6POS', face: 'front', side: 'left', basis: 'photo',
+            label: '6POS', face: 'front', side: 'left',
             points: [[36.7, 44.4], [42, 44.4], [47.3, 44.4], [52.7, 44.4], [58, 44.4], [63.3, 44.4]],
         },
     },

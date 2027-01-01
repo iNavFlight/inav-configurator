@@ -2,7 +2,6 @@
 
 // iFlight Commando 14. Format: index.js.
 export default {
-    source: 'Front read by eye from the labelled figure of the maker\'s manual, checked against the maker\'s photos (shop.iflight.com); names from the same figure. Shoulder from the figures of the manual seen from behind, mirrored to the pilot\'s view: SE and SF are large latching push buttons, LS and RS thumb wheels at the rear. Antennas shortened, shoulder depth slightly enlarged.',
     front: {
         height: 86.5,
         behind: [
@@ -46,15 +45,15 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 16.4, y: 8.5, basis: 'manual' },
-        SB: { face: 'front', x: 25.9, y: 5.9, basis: 'manual' },
-        SC: { face: 'front', x: 74.1, y: 5.9, basis: 'manual' },
-        SD: { face: 'front', x: 83.6, y: 8.5, basis: 'manual' },
-        SE: { face: 'top', x: 11.4, y: 12.4, form: 'button', basis: 'manual' },
-        SF: { face: 'top', x: 88.6, y: 12.4, form: 'button', basis: 'manual' },
-        P1: { label: 'S1', face: 'front', x: 36.1, y: 6, r: 3.1, basis: 'manual' },
-        P2: { label: 'S2', face: 'front', x: 63.9, y: 6, r: 3.1, basis: 'manual' },
-        SL1: { label: 'LS', face: 'top', x: 15.2, y: 24.1, form: 'wheel', size: [11.6, 3.6], basis: 'manual' },
-        SL2: { label: 'RS', face: 'top', x: 84.8, y: 24.1, form: 'wheel', size: [11.6, 3.6], basis: 'manual' },
+        SA: { face: 'front', x: 16.4, y: 8.5 },
+        SB: { face: 'front', x: 25.9, y: 5.9 },
+        SC: { face: 'front', x: 74.1, y: 5.9 },
+        SD: { face: 'front', x: 83.6, y: 8.5 },
+        SE: { face: 'top', x: 11.4, y: 12.4, form: 'button' },
+        SF: { face: 'top', x: 88.6, y: 12.4, form: 'button' },
+        P1: { label: 'S1', face: 'front', x: 36.1, y: 6, r: 3.1 },
+        P2: { label: 'S2', face: 'front', x: 63.9, y: 6, r: 3.1 },
+        SL1: { label: 'LS', face: 'top', x: 15.2, y: 24.1, form: 'wheel', size: [11.6, 3.6] },
+        SL2: { label: 'RS', face: 'top', x: 84.8, y: 24.1, form: 'wheel', size: [11.6, 3.6] },
     },
 };

@@ -1,7 +1,7 @@
 'use strict';
 
 // Which OSD video systems the serial ports allow. An analog OSD chip draws AUTO, PAL and NTSC;
-// the HD systems need a port set to MSP DisplayPort. PAL is offered in both cases, as before.
+// the HD systems need a port set to MSP DisplayPort. PAL is offered in both cases.
 export const ANALOG_VIDEO_SYSTEMS = ['AUTO', 'PAL', 'NTSC'];
 export const MSP_DISPLAYPORT_VIDEO_SYSTEMS = ['PAL', 'HDZERO', 'DJIWTF', 'AVATAR', 'BF43COMPAT', 'BFHDCOMPAT', 'DJI_NATIVE'];
 

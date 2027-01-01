@@ -1,11 +1,7 @@
 #!/usr/bin/env node
 /**
  * The four basic functions of every wizard model (js/radioSetup/edgetxBasics.js): arm lock, trims only in MANUAL,
- * flight timer, switch warning, in both generators (Custom: edgetxModel.js, presets: presets.js).
- * Time behaviour runs in tests/helpers/basics.mjs simulate(), a replica of the EdgeTX rules written from EdgeTX
- * v2.12.6 radio/src/switches.cpp (logical switches every 10 ms in number order, STICKY memory only in the 100 ms
- * tick from the results of the last pass, one set per flight mode, power on with every memory 0) and mixer.cpp, not from
- * the generator.
+ * flight timer, switch warning, in both generators. Time behaviour runs in tests/helpers/basics.mjs simulate().
  * Expected values by hand: CH5 = SF (2-pos) x 100 % -> Up -1024, Down +1024; the lock line sends -100 % = -1024.
  */
 import { test, describe } from 'node:test';
@@ -36,7 +32,6 @@ const ON = { switches: { SF: 'down', SC: 'mid', SG: 'mid' }, Thr: -100 };
 const sw = (env, switches) => ({ ...env, switches: { ...env.switches, ...switches } });
 const thr = (env, Thr) => ({ ...env, Thr });
 
-// the steps of a sequence: [env, passes]; returns the result of the last pass
 const run = (yaml, steps, options) => {
     const sim = simulate(yaml, options);
     let r;
@@ -127,8 +122,7 @@ describe('arm lock: sequences', () => {
     });
 });
 
-// --- restart in flight, flight modes ---------------------------------------------------------------------------------
-// The generated default models of the seven radios with presets, with their ARM control: { yaml, control, env(on, Thr, others) }
+// The default models of the seven radios with presets, with their ARM control: { yaml, control, env(on, Thr, others) }
 const DEFAULTS = Object.keys(TEMPLATE_RADIO_BOARDS).flatMap((tpl) => {
     const template = TEMPLATES[tpl];
     const cells = resolveAssignment(template, PROFILES[tpl], 'none').cells;
@@ -208,7 +202,6 @@ describe('restart in flight and flight modes, every default model', () => {
     });
 });
 
-// --- pulses shorter than the 100 ms tick, at the rate of the mixer ---------------------------------------------------
 // [env, ms] steps with a mixer run every 4 ms (no RF module, mixer_scheduler.h:28) and 10 ms; the tick at every phase
 describe('arm lock: short pulses', () => {
     const UP = thr(OFF, 60);
@@ -248,7 +241,7 @@ describe('arm lock: short pulses', () => {
     });
     test('the window ends with the tick 5.0-5.1 s after the slip', () => {
         // the first pass without ARM starts the delay; the 50th tick after it is 490 + j passes later (j = 0..9 passes to the
-        // first tick), the tick behind that clears flown, the pass after it no longer arms: 501 + j
+        // first tick), the tick behind that clears flown, the pass after it does not arm: 501 + j
         for (let j = 0; j < 10; j++) {
             const at = (off) => run(PROVING, [[OFF, 20], [ON, 20], [ON_UP, 709 - j], [UP, off], [ON_UP, 1]]).ch5;
             assert.deepEqual([at(500 + j), at(501 + j)], [ARMED, DISARMED], `${j} passes to the tick`);
@@ -297,7 +290,6 @@ describe('arm lock: short pulses', () => {
     });
 });
 
-// --- tuning modes beside ARM ----------------------------------------------------------------------------------------
 describe('arm lock: tuning modes on the ARM switch', () => {
     const model = (tpl, overrides) => generateEdgetxModel({ template: TEMPLATES[tpl], stage: 'none', overrides });
     test('AUTO TUNE, AUTO LEVEL TRIM or SERVO AUTOTRIM on the other position of a 2-position switch: it arms, and says what is on until then', () => {
@@ -326,9 +318,8 @@ describe('arm lock: tuning modes on the ARM switch', () => {
     });
 });
 
-// --- re-arm window: disarmed in flight, the switch off and on again inside 5 s arms without throttle and tuning ----
-// INAV allows the same for 5 s after a disarm in flight (fc_core.c:573-594). The window is 50 ticks of 0.1 s from
-// the disarm.
+// INAV arms again without throttle check for 5 s after a disarm in flight (fc_core.c:573-594). The window is 50 ticks of
+// 0.1 s from the disarm.
 describe('arm lock: re-arm window after a disarm in flight', () => {
     // armed, throttle given (the timer runs), then the switch off at pass 341
     const flying = (sim) => {
@@ -479,7 +470,6 @@ describe('switch warning', () => {
     }
 });
 
-// --- per board (every board of TEMPLATE_RADIO_BOARDS) --------------------------------------------------------------
 // Hand table from the schema files, EdgeTX v2.12.6 radio/src/storage/yaml/yaml_datastructs_<file>.cpp:
 // struct_TimerData name, struct_FlightModeData trim count and name. x10 :482 / :585 / :587, gx12 :437 / :540 / :542,
 // 128x64 :413 / :516 / :518, t15 6 trims, t15pro / t15h7 / tx15 / tx16smk3 8 trims, timer 8, name 10.
@@ -544,10 +534,10 @@ describe('basic functions per board', () => {
     }));
 });
 
-// --- mutation probes on the file: every condition of the lock taken out must break one of the sequences ------------
-// Logical switches of PROVING, counted by hand from the design: L1 thrLow, L2-L4 windows (SC Up, SC Down, SG Up),
-// L5-L6 OR, L7 ok, L8 flown, L9 seen, L10 primed, L11 may, L12 hold, L13 armed, L14 throttle above 10 %, L15 airborne
-// (delay 2), L16 ended (delay 50), L17 flying, L18-L19 MANUAL and RTH windows, L20 MANUAL does not fly.
+// Every condition of the lock taken out of the file must break one of the sequences. Logical switches of PROVING by hand:
+// L1 thrLow, L2-L4 windows (SC Up, SC Down, SG Up), L5-L6 OR, L7 ok, L8 flown, L9 seen, L10 primed, L11 may, L12 hold,
+// L13 armed, L14 throttle above 10 %, L15 airborne (delay 2), L16 ended (delay 50), L17 flying, L18-L19 MANUAL and RTH
+// windows, L20 MANUAL does not fly.
 function failedSequences(yaml) {
     const failed = [];
     const expect = (name, got, want) => { if (got !== want) failed.push(name); };

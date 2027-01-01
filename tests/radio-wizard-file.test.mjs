@@ -60,7 +60,7 @@ function ownRadio(radios = [], now = 11, name = 'Trainer') {
     d = setRadioName(d, name);
     const plan = planRadioSave(radios, d, now);
     assert.equal(plan.ok, true, JSON.stringify(plan));
-    return saveRadio(radios, d, plan);
+    return { radios: saveRadio(radios, d, plan) };
 }
 
 describe('the file of each kind of model', () => {
@@ -81,10 +81,10 @@ describe('the file of each kind of model', () => {
         assert.equal(modelFileData({ ...s, transmitter: 'nope' }), null);
     });
 
-    test('the radio link: ExpressLRS in linkChannels as ever, FrSky by its id in link', () => {
+    test('the radio link: ExpressLRS in linkChannels, FrSky by its id in link', () => {
         const s = state({ setup: { names: { horus: 'Glider' } } });
         const written = (linkChannels) => JSON.parse(fileOf(s, { linkChannels }).text);
-        // ExpressLRS: the file as before, no field link
+        // ExpressLRS: no field link
         [8, 12, 16].forEach((id) => {
             const data = written(id);
             assert.deepEqual([data.linkChannels, 'link' in data, Object.keys(data).at(-1)], [id, false, 'linkChannels'], String(id));
@@ -365,7 +365,7 @@ describe('the file dialogs', () => {
     });
 });
 
-// ---- the buttons in the tab, the functions of tabs/auxiliary.js as they are ----------------------------------------
+// The buttons in the tab, the functions of tabs/auxiliary.js as they are
 
 const messages = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
 const text = (key, params = []) => params.reduce((t, p, i) => t.replaceAll(`$${i + 1}`, p), messages[key]?.message ?? `no text ${key}`);
@@ -419,7 +419,7 @@ describe('Save Model in the tab', () => {
         assert.deepEqual(h.notices, [{ error: text('auxiliaryRadioWizardModelFileWriteFailed', ['EACCES']) }]);
     });
 
-    test('overwrite question as before; No: no dialog. A saved model without changes: no question, only the file', async () => {
+    test('overwrite question; No: no dialog. A saved model without changes: no question, only the file', async () => {
         const saved = saveCustom(NEW(), 'Glider');
         const changed = { ...saved, setup: { ...saved.setup, overrides: { horus: { SB: { 0: NAV_POSHOLD } } } } };
         const no = await run({ start: changed, answer: null });
@@ -463,7 +463,7 @@ describe('Load Model from File in the tab', () => {
     test('loaded: the model, the link channels, said in the log', async () => {
         const h = await run({ start: state(), file: FILE() });
         assert.deepEqual([h.set.transmitter, h.set.setup.overrides.horus, h.link, h.asks, h.notices], ['tx16s', { SB: { 0: BEEPER } }, 16, [], []]);
-        assert.deepEqual(h.logs, [text('auxiliaryRadioWizardModelFileLoaded', ['Glider'])]);
+        assert.deepEqual([h.logs, h.armNotice], [[text('auxiliaryRadioWizardModelFileLoaded', ['Glider'])], []]);
     });
 
     test('dialog cancelled: nothing', async () => {
@@ -499,8 +499,6 @@ describe('Load Model from File in the tab', () => {
     });
 });
 
-// ---- own channels and the places of the elements in the file -------------------------------------------
-
 describe('own channels in the file (version 2)', () => {
     const PINNED = () => state({ transmitter: 'tx16s', setup: { overrides: { horus: { SB: { 0: BEEPER } } }, names: { horus: 'Glider' }, channels: { horus: { SB: 11 } } } });
 
@@ -518,7 +516,7 @@ describe('own channels in the file (version 2)', () => {
         assert.equal(linkedCustom(other.state), null);
     });
 
-    test('a version 1 file (no channels) loads as before: every channel automatic', () => {
+    test('a version 1 file (no channels) loads: every channel automatic', () => {
         const v1 = { ...JSON.parse(fileOf(PINNED()).text), formatVersion: 1 };
         delete v1.model.channels;
         const back = load(state({ setup: { channels: { horus: { SC: 9 } } } }), JSON.stringify(v1));

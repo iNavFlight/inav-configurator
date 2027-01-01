@@ -1,13 +1,8 @@
 'use strict';
 
-// What a model from the radio's SD card does with a set of mode ranges: for every position of its switches and
-// knobs the value INAV receives on a channel and the modes that are on there. Pure: no DOM, no FC, no MSP;
-// changes nothing. Carries "Load Model from Radio" (js/radioWizardLoad.js); the wizard's own models run through
-// the same evaluator (radioSetup/edgetxEval.js), with the switch types of their template.
-//
-// Values are what INAV receives over the chosen link (radioWizardLink.js): for ExpressLRS over CRSF, plain and in
-// every switch mode the link can use (elrs.js); for FrSky over SBUS. Only a result that is the same in all of them,
-// and EDGE_US away from a range border, counts; anything else has a reason.
+// What a radio model does with a set of mode ranges: the value INAV receives for every position of its switches and knobs,
+// and the modes that are on there. A result counts only when it is the same in every switch mode the radio link can use
+// and EDGE_US away from a range border; anything else has a reason.
 
 import { TEMPLATES, FIRST_AUX_CHANNEL, RC_CHANNEL_COUNT, isRangeActive, isSwitch } from './radioSetup/index.js';
 import { edgetxToCrsf, crsfToInavMicros, elrsReceivedCrsf, ELRS_SWITCH_LAST_CHANNEL } from './radioSetup/elrs.js';
@@ -24,13 +19,12 @@ const PULSE_MAX = 2115;
 const MAX_COMBINATIONS = 65536;      // per channel
 export const MAX_EVALUATIONS = 400000;      // per question
 
-// A knob that runs over a range border is near it for a moment, whatever is set. It stands there when its channel
-// keeps one value for more than a hundredth of the travel.
+// A knob passes a range border for a moment, whatever is set. It counts as standing there when its channel keeps one
+// value for more than a hundredth of the travel.
 export const PASSAGE_HOLD = Math.ceil(KNOB_STATES / 100);
 
-// Logic condition "Override RC channel" (OPERATION.RC_CHANNEL_OVERRIDE): operand A = channel; type 0 = fixed
-// value. The modes then see the condition's value (inav rx.c:685-692).
-// RC channels the FC's logic conditions replace, null = any (the channel itself is computed).
+// RC channels the FC's logic conditions replace before the modes see them (inav rx.c:685-692). Operand A is the channel;
+// null = any, because the channel itself is computed (operand type not 0).
 export function overriddenChannels(conditions) {
     const list = conditions.filter((c) => c.enabled && c.operation === OPERATION.RC_CHANNEL_OVERRIDE);
     return list.some((c) => c.operandAType !== 0) ? null : list.map((c) => c.operandAValue);
@@ -51,12 +45,11 @@ const idsOn = (ranges, channel) => [...new Set(ranges.filter((r) => channelOf(r)
 export const sizeOf = (control) => (control.type === 'knob' ? KNOB_STATES : control.positions.length);
 const stateOf = (control, i) => (control.type === 'knob' ? i + KNOB_MIN : i);
 
-// radio.yml of a template: its types as EdgeTX names them
+// The radio.yml a radio of this template would have
 function templateRadio(template) {
     const switches = template.inventory.filter((e) => isSwitch(e) && EDGETX_SWITCH_TYPES[e.type])
         .map((e) => [e.name, new Map([['type', EDGETX_SWITCH_TYPES[e.type]]])]);
-    // 6-position elements only: a pot or slider may name its source as well (radios of the pilot's own, the rows'
-    // generated templates), it has no positions
+    // A pot or slider may name its source as well, but it has no positions.
     const detents = template.inventory.filter((e) => e.edgetxSource && e.type === '6pos');
     return new Map([
         ['board', template.edgetxBoard], ['switchConfig', new Map(switches)],
@@ -65,7 +58,7 @@ function templateRadio(template) {
     ]);
 }
 
-// Microseconds INAV can receive for the output of CH5 and up, one per way the link may code it. link: radioWizardLink.js
+// Microseconds INAV can receive for the output of CH5 and up, one per way the link may code it
 function receivedMicros(output, channel, link) {
     if (link.system === 'frsky') return frskyReceivedMicros(output);
     const crsf = edgetxToCrsf(output);
@@ -75,7 +68,6 @@ function receivedMicros(output, channel, link) {
 }
 
 // One model with one set of ranges: what is on, per channel and output value. linkChannels: id of the radio link
-// (radioWizardLink.js), anything else counts as the default.
 function system({ evaluator, start = 0, ranges, linkChannels, blocked = () => null }) {
     const link = linkOf(linkChannels);
     const channels = new Map();
@@ -88,8 +80,7 @@ function system({ evaluator, start = 0, ranges, linkChannels, blocked = () => nu
                 const base = blocked(number) || tryTo(() => evaluator.channel(start + number));
                 channels.set(number, base.reason ? base : {
                     ...base,
-                    // What a state gives: { output, us: [min, max], ids, sets: what may be on, near a border more than
-                    // one }, also with reason; us null: the output itself is not evaluable
+                    // sets: what may be on, more than one near a range border. us null: the output is not evaluable.
                     in(state) {
                         const output = tryTo(() => base.output(state));
                         return output.reason ? { output: null, us: null, ids: [], sets: [], ...output } : this.at(output);
@@ -116,8 +107,7 @@ function system({ evaluator, start = 0, ranges, linkChannels, blocked = () => nu
     };
 }
 
-// Every combination of the controls: visit(index, state), which returns false to stop. false when there are
-// too many.
+// Visits every combination of the controls until visit() returns false. Returns false when there are too many.
 export function eachCombination(controls, budget, visit) {
     const sizes = controls.map(sizeOf);
     const total = sizes.reduce((n, s) => n * s, 1);
@@ -137,7 +127,6 @@ export function eachCombination(controls, budget, visit) {
 
 export const blockedBy = (code, detail = '', reason = null) => ({ state: 'blocked', code, detail, reason });
 
-// The two files of a card: { model, radio, board } or blockedBy()
 export function readCard(modelText, radioText) {
     let model;
     let radio;
@@ -156,8 +145,6 @@ export function readCard(modelText, radioText) {
     return { model, radio, board: String(text(radio, 'board', '') || '').toLowerCase() };
 }
 
-// The card's model (readCard) with a set of ranges on this FC: { actual: system(), evaluator, link, replaced } or
-// blockedBy()
 export function cardSystem({ card: { model, radio, board }, fc, ranges, linkChannels }) {
     const ready = tryTo(() => {
         const found = moduleLink(model);
@@ -182,7 +169,6 @@ export function cardSystem({ card: { model, radio, board }, fc, ranges, linkChan
     return { actual, evaluator, link, replaced };
 }
 
-// A model of the wizard { transmitter, yaml, ranges } as system()
 export function wizardSystem(wizard, linkChannels) {
     const template = TEMPLATES[wizard.transmitter];
     return system({

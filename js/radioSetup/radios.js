@@ -1,33 +1,18 @@
 'use strict';
 
-// Transmitters of the Modes & Radio Wizard's dropdown: every EdgeTX v2.12.5 target with two
-// gimbals, except surface (pistol) radios and the reduced four-switch radios. Pure data plus
-// lookups; no DOM, nothing sent anywhere.
+// The transmitters of the dropdown: every EdgeTX v2.12.5 target with two gimbals, except surface radios (mt12, nb4p), radios
+// with four switches only (commando8, lr3pro, t8, tlite, tlitef4, xlite) and h17, which has no gimbals. Order: maker, name.
 //
-// Source: EdgeTX v2.12.5 (0ebe2e98b2085e2251ad6773b26c8a7ab8dd3e99):
-//   board    FLAVOUR of the target (radio/src/targets/<target>/CMakeLists.txt), written as
-//             "board:" into RADIO/radio.yml (yaml_datastructs_funcs.cpp:64-68, w_board). A row
-//             with several variants accepts each of their boards.
-//   label     trade name (fw.json, else companion/src/firmwares/boards.cpp getBoardName).
-//   family    YAML schema yaml_datastructs_<family>.cpp (radio/src/storage/yaml/CMakeLists.txt).
-//   switches  physical switches with the default type of radio/util/hw_defs/switch_config.py
-//             (TOGGLE = momentary), then the customisable function buttons as SWn:FS; empty
-//             retrofit slots left out. pots: pots, sliders, 6-position elements (MULTIPOS).
-//   color     colour LCD (GUI_DIR colorlcd) or black-and-white.
-//   template  key of TEMPLATES (templates.js) the wizard draws and writes for this row, or null.
-//             A row has a template only when every one of its boards is in
-//             TEMPLATE_RADIO_BOARDS of that template (radioSd.js), so the SD card check accepts
-//             it. The X10 row has the id 'horus', the key of its template.
-//   variantOf id of the row this one is the same radio of, with other switches fitted (same board); only on such a row.
-//             Its template is made from that row's (rowTemplates.js variantTemplate()).
-// Left out: mt12, nb4p (surface radios, SURFACE_RADIO); commando8, lr3pro, t8, tlite, tlitef4,
-// xlite (four switches only); h17 (no hand-held transmitter: cockpit controls without gimbals).
-// x9e also covers the x9e-hall build (same FLAVOUR, other sticks).
-// pl18ev: without SI and SJ of switch_config.py, the firmware has no input for them (targets/pl18/hal.h v2.12.6).
-// n14 (BETAFPV NexRadio 14) is no v2.12.5 target: it comes with EdgeTX 3.0 (v3.0.0-rc2 651ae129, targets/n14/
-// CMakeLists.txt:37 FLAVOUR, boards/hw_defs/n14.json for switches and pots). SF is a momentary lever (maker's manual,
-// "SF Momentary Switch"), so TOGGLE here although n14.json gives 2POS: never a latching role on it.
-// Order: maker, then name.
+//   board     FLAVOUR of the target (radio/src/targets/<target>/CMakeLists.txt), which the radio writes as "board:" into
+//             RADIO/radio.yml
+//   family    YAML schema yaml_datastructs_<family>.cpp
+//   switches  with the default type of radio/util/hw_defs/switch_config.py (TOGGLE = momentary), then the function
+//             buttons as SWn:FS
+//   template  key of TEMPLATES, null = generated (rowTemplates.js)
+//   variantOf the same radio with other switches fitted, same board
+// pl18ev has no SI and SJ although switch_config.py lists them: the firmware has no input for them (targets/pl18/hal.h).
+// n14 comes with EdgeTX 3.0 (v3.0.0-rc2, boards/hw_defs/n14.json). Its SF is a momentary lever by the maker's manual, so
+// TOGGLE here although n14.json gives 2POS: never a latching role on it.
 
 import { deepFreeze } from './util.js';
 
@@ -152,12 +137,10 @@ export const RADIOS = deepFreeze([
         ['SA:TOGGLE', 'SB:3POS', 'SE:3POS', 'SC:3POS', 'SD:TOGGLE', 'SF:3POS'], ['P1:POT_CENTER', 'P2:POT_CENTER']),
     radio('tx15', 'RadioMaster', 'RadioMaster TX15', 'tx15', 'tx15', true, [['tx15', 'RadioMaster TX15']],
         T15_SWITCHES, ['P1:POT', 'P2:POT']),
-    // With the maker's 3-position switches in place of the buttons SE and SF (sold as a pair and one by one; a radio with
-    // only one of them sends a part of the same values)
+    // With the maker's 3-position switches in place of the buttons SE and SF
     { ...radio('tx15-3pos', 'RadioMaster', 'RadioMaster TX15 (SE/SF 3-position)', null, 'tx15', true, [['tx15', 'RadioMaster TX15 (SE/SF 3-position)']],
         T15_SWITCHES.map((s) => (/^S[EF]:/.test(s) ? `${s.slice(0, 2)}:3POS` : s)), ['P1:POT', 'P2:POT']), variantOf: 'tx15' },
-    // TX16S, TX16S MKII and TX16S MAX: one housing, the same switches and pots and one EdgeTX target tx16s (EdgeTX
-    // v2.12.6 fw.json: a single target 'RadioMaster TX16S'; legacy_names.py:5), so one row with all three names.
+    // One EdgeTX target for all three
     radio('tx16s', 'RadioMaster', 'RadioMaster TX16S / TX16S MKII / TX16S MAX', 'horus', 'x10', true, [['tx16s', 'RadioMaster TX16S / TX16S MKII / TX16S MAX']],
         POS3_8, ['P1:POT_CENTER', 'P2:MULTIPOS', 'P3:POT_CENTER', 'SL1:SLIDER', 'SL2:SLIDER']),
     radio('tx16smk3', 'RadioMaster', 'RadioMaster TX16S MK3', 'tx16smk3', 'tx16smk3', true, [['tx16smk3', 'RadioMaster TX16S MK3']],
@@ -167,28 +150,15 @@ export const RADIOS = deepFreeze([
         ['SB:3POS', 'SA:TOGGLE', 'SE:2POS', 'SG:TOGGLE', 'SC:3POS', 'SD:TOGGLE', 'SF:2POS', 'SH:TOGGLE'], ['P1:POT', 'P2:POT']),
 ]);
 
-// Row preselected when nothing valid is stored (the X10/TX16S template, as before the list).
 export const DEFAULT_RADIO_ID = 'horus';
 
-// Ethos transmitters (FrSky, and KAVAN radios running Ethos), in the dropdown as beta: the wizard writes their model
-// through the Ethos simulator (ethosModel.js, ethosBoards.js) and reads none yet. Each row draws its avatar and gets a
-// template without an EdgeTX file (rowTemplates.js ethosTemplate()); loading a model from the radio is refused while
-// one is chosen (isEthosRadio()).
-// Columns as RADIOS, with template, family and color null and no variants (no EdgeTX board, so radioForBoard() never
-// finds them, the SD card check accepts none and radioModelBoard() is null), plus
-//   system    'ethos'
-//   targets   the Ethos firmware targets the row stands for, as the Ethos 26.2.0 release names them (components.json of
+// Ethos transmitters (FrSky, and KAVAN radios running Ethos): the wizard writes their model through the Ethos simulator and
+// reads none yet. Left out: VX10 and VX10-HD (surface radios); Horus X10, X10 Express and X12S are EdgeTX rows above, their
+// last Ethos release is 1.5.
+//   targets   firmware targets as the Ethos 26.2.0 release names them (components.json of
 //             https://github.com/FrSkyRC/ETHOS-Feedback-Community/releases/tag/26.2.0)
-//   switches  physical switches (TOGGLE = momentary button), then the function buttons as SWn:FS; pots: pots and
-//             sliders, POT where no centre detent is documented. Names and types from the radios' manuals and the
-//             labelled figures of the Ethos User Manual; the source of each drawing (drawings/) says what is assumed.
-//             Switch types as the 26.2.1 simulators of the targets configure them (ethosBoards.js): the X20 Pro AW has
-//             SG as a 2-position switch and so a row of its own, the XE SH is a 2-position switch, the KAVAN V15 has
-//             SE as a 2-position switch and SF as a button. SL3 of the X20 family is S3 in the firmware (its drawing
-//             names it so; drawn as the slider the photos show).
-// Left out: VX10 and VX10-HD (surface radios); Horus X10, X10 Express and X12S stay EdgeTX rows above (their last
-// Ethos release is 1.5).
-// Order: maker, then name.
+//   switches, pots  names from the manuals, switch types as the 26.2.1 simulators configure them. SL3 of the X20 family is
+//             S3 in the firmware.
 const X20_SWITCHES = [...POS3_8, 'SI:TOGGLE', 'SJ:TOGGLE'];
 const X14_SWITCHES = ['SA:3POS', 'SB:3POS', 'SC:3POS', 'SD:3POS', 'SE:TOGGLE', 'SF:2POS', 'SG:TOGGLE', 'SH:TOGGLE', 'SW1:FS', 'SW2:FS', 'SW3:FS', 'SW4:FS'];
 const V15_SWITCHES = ['SA:3POS', 'SB:3POS', 'SC:3POS', 'SD:3POS', 'SE:2POS', 'SF:TOGGLE', 'SG:TOGGLE', 'SH:TOGGLE', 'SW1:FS', 'SW2:FS', 'SW3:FS', 'SW4:FS'];
@@ -223,18 +193,14 @@ export const ETHOS_RADIOS = deepFreeze([
         [...X20_SWITCHES, ...FS6], X20_POTS),
 ]);
 
-// A row of ETHOS_RADIOS: shown, nothing loaded, saved or written for it
 export function isEthosRadio(id) {
     return ETHOS_RADIOS.some((r) => r.id === id);
 }
 
-// Rows of the pilot's own radios (customRadios.js registerCustomRadios()): { id, maker: '', label, template (= id),
-// family, color, variants (the board of its radio.yml, or none), switches: [], pots: [], custom: true }. They are no
-// part of RADIOS (the EdgeTX targets above) but are found by id like its rows.
+// The pilot's own radios, found by id like the rows above
 let customRows = Object.freeze([]);
 
-// Rows of RADIOS and ETHOS_RADIOS without a template of their own for which rowTemplates.js registerRowTemplates() made
-// one: its id is the row's id. The column template of RADIOS stays null for them (it names the hand-made templates only).
+// Rows with a generated template, whose id is the row's
 let generatedIds = new Set();
 
 export function setGeneratedTemplateIds(ids) {
@@ -249,9 +215,7 @@ export function radioById(id) {
     return RADIOS.find((r) => r.id === id) || ETHOS_RADIOS.find((r) => r.id === id) || customRows.find((r) => r.id === id) || null;
 }
 
-// Row of a board as RADIO/radio.yml names it (case-insensitive, surrounding blanks ignored), or
-// null for a board not in the dropdown (unknown or left out, see above). Where a board has several rows (variantOf): the
-// one with the template templateId, else the radio as delivered.
+// Where a board has several rows (variantOf): the one with the template templateId, else the radio as delivered
 export function radioForBoard(board, templateId = null) {
     if (typeof board !== 'string') return null;
     const wanted = board.trim().toLowerCase();
@@ -260,16 +224,13 @@ export function radioForBoard(board, templateId = null) {
     return rows.find((r) => templateId && radioTemplateId(r.id) === templateId) || rows.find((r) => !r.variantOf) || null;
 }
 
-// TEMPLATES key of a row: its own template, else the one made for it (rowTemplates.js); null for an unknown row or a
-// row without either.
 export function radioTemplateId(id) {
     const found = radioById(id);
     if (!found) return null;
     return found.template || (generatedIds.has(found.id) ? found.id : null);
 }
 
-// Board the wizard makes the model file for when this row is chosen: its first variant. The variants of one row
-// read the same file (edgetxModel.js modelBoard(); x10 and x10express both the x10 schema). null without a template.
+// The variants of one row read the same model file, so its first one stands for all
 export function radioModelBoard(id) {
     const found = radioById(id);
     return found && radioTemplateId(id) && found.variants.length ? found.variants[0].board : null;

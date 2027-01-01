@@ -2,7 +2,6 @@
 
 // Fatfish F16. Format: index.js.
 export default {
-    source: 'Front read by eye from the labelled figure of the maker\'s quick start guide, checked against shop photos (bestbuyboxes.com, stirlingkit.com); names from the same figure. 6-position element: the six buttons above the screen. Shoulder: places across from the figure, depth from a photo of the left side, about a tenth of the depth uncertain, the right side mirrored. Antenna from the photos, shortened; shoulder depth enlarged for the symbols.',
     front: {
         height: 101.6,
         behind: [
@@ -59,21 +58,21 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 17.9, y: 12.6, basis: 'manual' },
-        SB: { face: 'front', x: 28.2, y: 11.5, basis: 'manual' },
-        SC: { face: 'front', x: 71.8, y: 11.5, basis: 'manual' },
-        SD: { face: 'front', x: 82.1, y: 12.6, basis: 'manual' },
-        SE: { face: 'top', x: 7.5, y: 9.2, basis: 'photo' },
-        SF: { face: 'top', x: 7.5, y: 18.7, basis: 'photo' },
-        SG: { face: 'top', x: 92.5, y: 9.2, basis: 'manual' },
-        SH: { face: 'top', x: 92.5, y: 18.7, basis: 'manual' },
-        P1: { label: 'S1', face: 'front', x: 38.6, y: 7.5, r: 3, basis: 'manual' },
+        SA: { face: 'front', x: 17.9, y: 12.6 },
+        SB: { face: 'front', x: 28.2, y: 11.5 },
+        SC: { face: 'front', x: 71.8, y: 11.5 },
+        SD: { face: 'front', x: 82.1, y: 12.6 },
+        SE: { face: 'top', x: 7.5, y: 9.2 },
+        SF: { face: 'top', x: 7.5, y: 18.7 },
+        SG: { face: 'top', x: 92.5, y: 9.2 },
+        SH: { face: 'top', x: 92.5, y: 18.7 },
+        P1: { label: 'S1', face: 'front', x: 38.6, y: 7.5, r: 3 },
         P2: {
-            label: '6POS', face: 'front', basis: 'manual',
+            label: '6POS', face: 'front',
             points: [[32.8, 57.3], [39.7, 57.3], [46.6, 57.3], [53.4, 57.3], [60.3, 57.3], [67.2, 57.3]],
         },
-        P3: { label: 'S2', face: 'front', x: 61.4, y: 7.5, r: 3, basis: 'manual' },
-        SL1: { label: 'LS', face: 'front', x: 2, y: 24.3, on: 'side', orient: 'v', len: 7, basis: 'photo' },
-        SL2: { label: 'RS', face: 'front', x: 98, y: 24.3, on: 'side', orient: 'v', len: 7, basis: 'manual' },
+        P3: { label: 'S2', face: 'front', x: 61.4, y: 7.5, r: 3 },
+        SL1: { label: 'LS', face: 'front', x: 2, y: 24.3, on: 'side', orient: 'v', len: 7 },
+        SL2: { label: 'RS', face: 'front', x: 98, y: 24.3, on: 'side', orient: 'v', len: 7 },
     },
 };

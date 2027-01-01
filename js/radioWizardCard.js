@@ -1,18 +1,15 @@
 'use strict';
 
-// Radio SD card in the Modes & Radio Wizard: which card the connection dialog offers, watching for it
-// while that dialog is open, and the steps of writing a model. Pure: no DOM, no file system; the file
-// work (js/main/radioSd.js) is handed in. Rules of radio.yml and the write gate: js/radioSetup/radioSd.js.
+// Radio SD card: which card the connection dialog offers, watching for it, and the steps of writing a model.
 
 import { TEMPLATE_RADIO_BOARDS } from './radioSetup/radioSd.js';
 
 export const CARD_POLL_MS = 1500;
 
-// templateId of cardFits() for reading the radio.yml of a radio of the pilot's own: any EdgeTX radio will do.
+// For reading the radio.yml of a custom radio: any EdgeTX radio will do.
 export const ANY_BOARD = '*';
 
-// Can this card be used? templateId: only radios of that template (writing), null: every radio with a
-// template (loading), ANY_BOARD: every radio that names its board.
+// templateId null: every radio with a template (loading); otherwise only radios of that template (writing)
 export function cardFits(board, templateId) {
     const name = String(board || '').toLowerCase();
     if (templateId === ANY_BOARD) return name !== '';
@@ -20,15 +17,9 @@ export function cardFits(board, templateId) {
     return name !== '' && boards.includes(name);
 }
 
-// What the connection dialog shows.
-//   found:      cards found by the search [{ root, board }]
-//   folder:     the folder chosen by hand or remembered, as it is now: { root, board, code }; code = why it
-//               is no card; null = none
-//   byHand:     the folder was chosen in this dialog: only then is its problem worth a word. A remembered
-//               card that is gone counts as no card.
-//   selected:   root the pilot picked from the list, null = none
-// Returns { cards: [{ root, board, usable }], root, usable, problem }: root = the card "Next" would take
-// (null = none or not decided), usable = "Next" is active, problem = code of the folder chosen by hand.
+// found: cards found by the search. folder: the folder chosen by hand or remembered, { root, board, code }, code = why it
+// is no card. byHand: chosen in this dialog, only then is its problem reported; a remembered card that is gone counts as
+// no card. Returned root: the card "Next" would take, null = none or not decided.
 export function cardChoice({ found = [], folder = null, byHand = false, selected = null, templateId = null }) {
     const cards = found.map(({ root, board }) => ({ root, board, usable: cardFits(board, templateId) }));
     const ok = folder !== null && !folder.code;
@@ -46,9 +37,7 @@ export function cardChoice({ found = [], folder = null, byHand = false, selected
     };
 }
 
-// Looks for cards again and again until stop(). look(): async, one round; show(result): its result. One
-// round at a time; a result that comes after stop() or was overtaken by again() is dropped. again(): look
-// right away, after the folder was changed.
+// A result that comes after stop() or was overtaken by again() is dropped.
 export function watchCards({ look, show, intervalMs = CARD_POLL_MS }) {
     let round = 0;
     let timer = null;
@@ -74,15 +63,8 @@ export function watchCards({ look, show, intervalMs = CARD_POLL_MS }) {
     };
 }
 
-// Writing a model: fresh listing -> confirmation -> fresh listing again, which must give what the pilot
-// confirmed (same card, target and model, no new doubt) -> backup with read-back -> write with read-back.
-// Stops at the first failure; the backup stays.
-//   inspect()            the card as it is now (radioSdInspect)
-//   plan(info)           { canWrite, reasons, target, yaml, needsConfirm, outdated, ... } for that card, null = no model
-//   confirm(plan, info)  true = write
-//   backup(info), write(info, plan, backup)   results of the main process, { ok, code }
-// Returns { status, plan, info, backup, write }, status: 'locked', 'cancelled', 'changed', 'backupFailed',
-// 'writeFailed' or 'written'.
+// The card is read again after the confirmation and must still give what the user confirmed (same card, target and
+// model, no new doubt). backup() and write() read back what they wrote; the backup stays after a failure.
 export async function runCardWrite({ inspect, plan, confirm: askUser, backup, write }) {
     const info = await inspect();
     const confirmed = plan(info);

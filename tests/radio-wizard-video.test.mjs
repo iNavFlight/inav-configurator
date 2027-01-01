@@ -54,7 +54,7 @@ test('comparison: same index is in sync, otherwise both sides are named', () => 
         { fcType: null, fcName: null, fcKnown: false, wizardName: 'HDZERO', wizardType: 3, inSync: false });
 });
 
-test('failure 2: a value the configurator does not know is shown as such', async () => {
+test('a value the configurator does not know is shown as such', async () => {
     // Index past the table.
     assert.deepEqual(compareVideoSystem(displayPort, 9, 'HDZERO'),
         { fcType: 9, fcName: null, fcKnown: false, wizardName: 'HDZERO', wizardType: 3, inSync: false });
@@ -84,14 +84,14 @@ test('locks: none when everything is in order, each reason on its own', () => {
         ['disconnected', 'armed', 'unsavedModes']);
 });
 
-test('failure 3: the FC holds HDZERO, but the Ports tab no longer has an MSP DisplayPort port', () => {
+test('the FC holds HDZERO, but the Ports tab has no MSP DisplayPort port', () => {
     assert.deepEqual(videoSystemLocks(ctx({ choices: analog, fcType: 3, wizardName: 'HDZERO' })), ['needsDisplayPort']);
     // AUTO may be written, if the pilot chooses it.
     assert.deepEqual(compareVideoSystem(analog, 3, 'AUTO').inSync, false);
     assert.deepEqual(videoSystemLocks(ctx({ choices: analog, fcType: 3, wizardName: 'AUTO' })), []);
 });
 
-test('failure 5: OSD feature off', () => {
+test('OSD feature off', () => {
     assert.deepEqual(videoSystemLocks(ctx({ osdFeature: false })), ['osdFeatureOff']);
 });
 
@@ -158,7 +158,7 @@ test('write: write, read back, EEPROM, read back', async () => {
     assert.equal(fc.stored, 3);
 });
 
-test('failure 1a: connection gone before writing, nothing is sent', async () => {
+test('connection gone before writing, nothing is sent', async () => {
     const fc = fakeFc({ value: 0 });
     fc.connected = false;
     const result = await createVideoSystemWriter(fc.deps).run({ type: 3, oldType: 0 });
@@ -169,7 +169,7 @@ test('failure 1a: connection gone before writing, nothing is sent', async () => 
     assert.equal(fc.stored, 0);
 });
 
-test('failure 1b: connection lost right after the write, no EEPROM write, no half saved state', async () => {
+test('connection lost right after the write, no EEPROM write, no half saved state', async () => {
     const fc = fakeFc({
         value: 0,
         onWrite: (type, f) => { f.value = type; f.connected = false; return Promise.resolve(true); },
@@ -183,7 +183,7 @@ test('failure 1b: connection lost right after the write, no EEPROM write, no hal
     assert.equal(fc.stored, 0);
 });
 
-test('failure 1c: the write is never answered (callbacks dropped on disconnect), timeout instead of a hang', async () => {
+test('the write is never answered (callbacks dropped on disconnect), timeout instead of a hang', async () => {
     let first = true;
     const fc = fakeFc({
         value: 0,
@@ -274,7 +274,7 @@ test('no valid index: nothing is sent', async () => {
     assert.deepEqual(fc.calls, []);
 });
 
-test('failure 4: double click or repeat, at most one write', async () => {
+test('double click or repeat, at most one write', async () => {
     let answer;
     const fc = fakeFc({ value: 0, onWrite: (type, f) => new Promise((resolve) => { answer = () => { f.value = type; resolve(true); }; }) });
     const writer = createVideoSystemWriter(fc.deps);

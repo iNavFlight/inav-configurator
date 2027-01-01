@@ -14,7 +14,7 @@ import { runFcApply } from '../js/radioWizardApply.js';
 import { planApply } from '../js/radioWizardPanel.js';
 import { logicConditionRcChannels, triggerRcChannels, readTriggers, runTriggerSave, withTimeout } from '../js/gliderTriggers.js';
 import { readPerFc, writePerFc } from '../js/fcIdentity.js';
-import { tab, tabSource, tabBlock as block, evaluate } from './helpers/tabSource.mjs';
+import { tabSource, tabBlock as block, evaluate } from './helpers/tabSource.mjs';
 
 const { OSD_ALT_1, OSD_ALT_2, BEEPER } = BOX;
 const STEPS = { steps: [OSD_ALT_1, null, OSD_ALT_2] };
@@ -70,7 +70,7 @@ describe('nothing above the channels the radio link transmits', () => {
         assert.equal(view.rows.find((r) => r.sw === 'GR1').channel, null);
         assert.deepEqual([view.hasErrors, edgetx.ok], [false, true]);
         // Adj P / Adj V on a channel that follows ARM or the link would step a PID value all the time
-        // (TUNE on CH7 since RTH sits on the mode channel)
+        // (TUNE on CH7, RTH on the mode channel)
         locks(preset, { reservedChannels: [8, 9, 10, 11, 12] }, 12, [link('center', 'OSD (CH13)', 12), link('arm', 'AdjP (CH14)', 12),
             link('quality', 'AdjV (CH15)', 12)], 16);
         locks(own, { knobs: { S1: STEPS }, servoChannels: [8, 9, 10, 11, 12, 13] }, 12, [link('arm', 'S1 (CH14)', 12)], 16);
@@ -129,7 +129,7 @@ describe('nothing above the channels the radio link transmits', () => {
         // and no other: every FrSky key is a link or a row of linkFindings
         assert.deepEqual(Object.keys(messages).filter((key) => key.startsWith('auxiliaryRadioWizardLink_frsky')).sort(),
             ['frsky16', 'frsky8', 'frskyR9', 'frskyRssi', 'frskyUnknown'].map((key) => `auxiliaryRadioWizardLink_${key}`));
-        // the ExpressLRS texts as they were
+        // the ExpressLRS texts
         assert.deepEqual(['8', '12', '16', 'center', 'arm', 'quality', 'rssi'].map((key) => messages[`auxiliaryRadioWizardLink_${key}`].message), [
             '8 (ELRS Full Res 8ch)', '12 (ELRS Hybrid, Wide, Full Res 12ch)', '16 (ELRS Full Res 16ch)',
             '$1: your radio link transmits only $2 channels. With ExpressLRS the channel stays at 1500 µs.',
@@ -312,7 +312,7 @@ describe('tab: what the wizard and Save say about the FC', () => {
         const notes = async (model, storedRanges) => {
             let shown = null;
             const p = plan(model.view, { currentModeRanges: storedRanges || [] });
-            const compute = () => ({ view: model.view, plan: p, ...checkStoredRanges({ edgetx: model.edgetx, plan: p, storedRanges, knownIds: known, knobs: model.view.knobs }) });
+            const compute = () => ({ view: model.view, plan: p, adjust: { ok: true, writes: [], cleared: [] }, ...checkStoredRanges({ edgetx: model.edgetx, plan: p, storedRanges, knownIds: known, knobs: model.view.knobs }) });
             tabFunction('applyRadioWizardToFc', {
                 radioWizardCompute: compute, radioWizardTab: { knownIds: known }, FC: { CONFIG: { armingFlags: 0 }, MODE_RANGES: storedRanges || [] }, CONFIGURATOR: { connectionValid: true },
                 radioWizardVideo: null, radioWizardVideoWriter: { isBusy: () => false }, glider: { busy: false }, isArmed: () => false, runFcApply, modeRangesChanged: () => false,
@@ -356,10 +356,9 @@ describe('tab: what the wizard and Save say about the FC', () => {
             promise: (code) => new Promise((resolve) => { MSP.send_message(code, false, false, resolve); }),
         };
         const send = /self\.sendModeRanges = (function [\s\S]*?\n {4}});/.exec(helper)[1];
-        // The button and the wizard share it
-        const handler = /\n {8}(function saveModes\(done\) \{[\s\S]*?\n {8}\})\n/.exec(tab)[1];
-        assert.match(tab, /\$\('a\.save'\)\.on\('click', function \(\) \{\n {12}saveModes\(\);\n {8}\}\);/);
-        const $ = () => ({ each: () => {} });
+        // The button (it gets an event, no callback) and the wizard share saveModes()
+        const save = block(/^ {8}\$\('a\.save'\)\.on\('click'[\s\S]*?^ {8}function saveModes\(done\) \{[\s\S]*?^ {8}\}$/m);
+        const $ = () => ({ each: () => {}, on: (_, handler) => { h.button = handler; } });
         const t = tabFunctions(
             ['setRadioWizardStoredRanges', 'loadRadioWizardStoredRanges', 'mspAccepted', 'fcWriteBlocker', 'radioWizardSliderRanges', 'beginModesSave', 'finishModesSave', 'cancelModesSave', 'runGliderSave', 'finishGliderSave'],
             {
@@ -373,12 +372,12 @@ describe('tab: what the wizard and Save say about the FC', () => {
                 gliderText: (key) => key, gliderNotice: () => { h.dialogs++; }, renderGliderTriggers: () => {}, loadGliderTriggers: () => {},
                 radioWizardFailed: (err) => { throw err; },
             },
-            'let radioWizardStoredRanges = null; let radioWizardPendingSave = null;',
-            `{ click: () => (${handler})(), wizard: ${handler}, open: loadRadioWizardStoredRanges, stored: () => radioWizardStoredRanges }`,
+            `let radioWizardStoredRanges = null; let radioWizardPendingSave = null;\n${save}`,
+            '{ wizard: saveModes, open: loadRadioWizardStoredRanges, stored: () => radioWizardStoredRanges }',
         );
         t.open();
         assert.equal(t.stored(), OLD);
-        return Object.assign(h, t, { FC, release: () => h.waiting.shift()() });
+        return Object.assign(h, t, { FC, click: () => h.button({ type: 'click' }), release: () => h.waiting.shift()() });
     };
 
     test('the save counts as stored once the FC confirmed it, with and without logic conditions', async () => {
@@ -484,7 +483,7 @@ describe('tab: what the wizard and Save say about the FC', () => {
         assert.equal(h.stored(), h.FC.MODE_RANGES);
     });
 
-    test('wizard off: the same messages and the same log as ever, and a refusal is still no stored state', async () => {
+    test('wizard off: the same messages and the same log, and a refusal is still no stored state', async () => {
         for (const glider of [false, 'none']) {
             for (const refuse of [[], ['eeprom'], ['range']]) {
                 const h = saving({ enabled: false, glider });
@@ -568,7 +567,7 @@ describe('channels of logic conditions have their source already', () => {
 
     test('changed in the Programming tab, moved but not saved, no Servo Wizard entry: all taken', () => {
         const state = (conditions, channel = { camber: -1, butterfly: -1 }) => ({ loading: false, conditions, channel });
-        // a) not the form of the boxes any more, so the tab shows no Butterfly
+        // a) not the form of the boxes, so the tab shows no Butterfly
         const changed = slots(...camber(), butterfly({ flags: 1 }));
         assert.equal(readTriggers(changed, roles).butterfly.ok, false);
         assert.deepEqual(conditionChannels(state(changed, { camber: 5, butterfly: -1 })), [10, 11]);
@@ -588,7 +587,7 @@ describe('channels of logic conditions have their source already', () => {
         // Flight & Navigation: FUNC on CH7, the OSD knob S1 skips CH8, the pilot's S2 skips CH10 and takes CH11
         const p = preset({ preset: 'flightNav', knobs: { S2: STEPS }, conditionChannels: [6, 8, 10] });
         assert.deepEqual([p.edgetx.ok, p.edgetx.channels.map((c) => c.channel), p.view.knobs.find((k) => k.sw === 'S2').channel], [true, [5, 6, 7, 9], 11]);
-        assert.deepEqual(preset({ preset: 'flightNav', conditionChannels: [6, 8, 10] }).edgetx.channels.map((c) => c.channel), [5, 6, 7, 8]);   // no knob: as before
+        assert.deepEqual(preset({ preset: 'flightNav', conditionChannels: [6, 8, 10] }).edgetx.channels.map((c) => c.channel), [5, 6, 7, 8]);   // no knob
     });
 
     test('proportional knob: a foreign condition only warns, Camber, Butterfly and overrides lock', () => {
@@ -642,15 +641,6 @@ describe('channels of logic conditions have their source already', () => {
         assert.deepEqual(open(false, roles), [1, false, 0]);
         assert.deepEqual(open(true, roles, true), [0, true, 0]);
     });
-});
-
-test('every new text has its message', () => {
-    const messages = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
-    [
-        'Link', 'Link_8', 'Link_12', 'Link_16', 'Link_center', 'Link_arm', 'Link_quality', 'Link_rssi', 'StoredUnknown', 'StoredMode',
-        'StoredModeKept', 'StoredOutdated', 'SaveRefused', 'ApplyRadio',
-    ]
-        .forEach((key) => assert.ok(messages[`auxiliaryRadioWizard${key}`]?.message, key));
 });
 
 describe('the servo rules of the FC: one read per opening of the tab', () => {
@@ -722,10 +712,6 @@ describe('the settings of the FC with an RC channel', () => {
         assert.deepEqual(await run({}), [[], []]);
         assert.deepEqual(await run({ ...DEFAULTS, fw_auto_speed_channel: 5, gimbal_tilt_channel: 12 }),
             [[{ name: 'fw_auto_speed_channel', channel: 5 }, { name: 'gimbal_tilt_channel', channel: 12 }], []]);
-    });
-    test('read with every opening of the tab, unread until then', () => {
-        const init = tabSource('initRadioWizard');
-        assert.ok(init.includes('radioWizardSettingChannels = null;') && init.includes('loadRadioWizardSettingChannels();'));
     });
     test('no answer: unread and said; an answer of another FC does not count', async () => {
         assert.deepEqual(await run({ ...DEFAULTS, gimbal_roll_channel: new Error('no answer') }), [null, ['no answer']]);

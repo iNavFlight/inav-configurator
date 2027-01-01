@@ -2,7 +2,6 @@
 
 // Jumper T15. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo, shoulder from the maker\'s overview figure (jumper-rc.com) and a photo of the review on oscarliang.com; all names as printed on the radio. Drawn with the push plates for SE and SF, the radio also exists with metal levers there.',
     front: {
         height: 85.7,
         behind: [
@@ -56,19 +55,19 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 16.7, y: 9.9, basis: 'photo' },
-        SB: { face: 'front', x: 83.3, y: 9.9, basis: 'photo' },
-        SC: { face: 'front', x: 26.4, y: 6.9, basis: 'photo' },
-        SD: { face: 'front', x: 73.6, y: 6.9, basis: 'photo' },
-        SE: { face: 'top', x: 9.6, y: 16.4, form: 'button', basis: 'photo' },
-        SF: { face: 'top', x: 90.4, y: 16.4, basis: 'photo' },
-        SW1: { face: 'front', x: 35.5, y: 48.6, basis: 'photo' },
-        SW2: { face: 'front', x: 43.2, y: 48.6, basis: 'photo' },
-        SW3: { face: 'front', x: 43.2, y: 43.8, basis: 'photo' },
-        SW4: { face: 'front', x: 56.8, y: 43.8, basis: 'photo' },
-        SW5: { face: 'front', x: 56.8, y: 48.6, basis: 'photo' },
-        SW6: { face: 'front', x: 64.5, y: 48.6, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 37.7, y: 12.4, r: 3.1, basis: 'photo' },
-        P2: { label: 'S2', face: 'front', x: 62.3, y: 12.4, r: 3.1, basis: 'photo' },
+        SA: { face: 'front', x: 16.7, y: 9.9 },
+        SB: { face: 'front', x: 83.3, y: 9.9 },
+        SC: { face: 'front', x: 26.4, y: 6.9 },
+        SD: { face: 'front', x: 73.6, y: 6.9 },
+        SE: { face: 'top', x: 9.6, y: 16.4, form: 'button' },
+        SF: { face: 'top', x: 90.4, y: 16.4 },
+        SW1: { face: 'front', x: 35.5, y: 48.6 },
+        SW2: { face: 'front', x: 43.2, y: 48.6 },
+        SW3: { face: 'front', x: 43.2, y: 43.8 },
+        SW4: { face: 'front', x: 56.8, y: 43.8 },
+        SW5: { face: 'front', x: 56.8, y: 48.6 },
+        SW6: { face: 'front', x: 64.5, y: 48.6 },
+        P1: { label: 'S1', face: 'front', x: 37.7, y: 12.4, r: 3.1 },
+        P2: { label: 'S2', face: 'front', x: 62.3, y: 12.4, r: 3.1 },
     },
 };

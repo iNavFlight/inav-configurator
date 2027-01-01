@@ -1,48 +1,22 @@
 'use strict';
 
-// What an EdgeTX model sends: switch positions and knob values -> channel output, exactly as the radio
-// computes it. Pure: no DOM, no file system, no FC.
+// What an EdgeTX model sends for given switch positions and knob values, computed as EdgeTX v2.12.5 does it. Everything
+// that depends on time, a memory, a stick or trim, or an unknown name throws Unevaluable: for the whole channel when it
+// is built, or for a single position when it is computed. The wizard's own arm lock and tuning are the exception: they
+// count as used the way they are meant.
 //
-// Only what follows from the file and the positions alone is computed. Everything with a memory, a time or
-// an unknown name throws Unevaluable with a reason: for the whole channel when it is built, or for single
-// positions when they are computed (a value that keeps what an earlier position left there).
-//
-// EdgeTX v2.12.5, radio/src/...
-//   - Inputs: the first line of an input whose switch is on wins; a line that does not take this sign of
-//     the source gives 0 and the next one is tried (applyExpos, mixer.cpp:178-246). Without an active
-//     line the input keeps its last value (anas[] is never cleared, evalInputs :573-660): not computed.
-//     value = source (limited to +-1024) x weight / 1000 + offset.
-//   - Mixes: lines of a channel in file order; an inactive line is skipped, the first LINE of the channel
-//     ignores its multiplex setting, REPL replaces, MUL multiplies, ADD adds (mixer.cpp:864-1149).
-//     Delay and slow make the value depend on time: not computed (:951-1047).
-//   - A channel as source of a mix is chans >> 8, computed again in up to 5 passes (:918-940, 1135-1138);
-//     as source of an input or logical switch it is ex_chans = chans / 256 of the last run (:494, 1264).
-//   - Trims are added to sticks and to inputs with a trim (getSourceTrimValue :722-745, carryTrim :991-993;
-//     logical switches always, getValueForLogicalSwitch switches.cpp:446-459): not computed.
-//   - Limits: applyLimits :267-335. PPM_LIMITS_SYMETRICAL is set for the colour and the B&W radios
-//     (targets/horus/CMakeLists.txt:21, targets/taranis/CMakeLists.txt:18). min/max/offset are stored
-//     as an 11 bit number relative to -100 % / +100 % / 0, the outer 9 values mean a global variable
-//     (myeeprom.h:120-137, gvars.h:56-62).
-//   - Logical switches: getLogicalSwitch switches.cpp:502-662; compared with a number: calc100toRESX(x)
-//     (:559). They see each other's last run, which is the same once nothing changes, unless they form
-//     a loop. EDGE, STICKY, TIMER and the two differences have a memory.
-//   - Switches: values mixer.cpp:335-345, 430-457; positions getSwitch switches.cpp:664-756.
-//   - Names: r_mixSrcRaw, r_swtchSrc (storage/yaml/yaml_datastructs_funcs.cpp:159-303, 1300-1379), number or
-//     source in weight/offset r_sourceNumVal (:470-489), logical switch definition r_logicSw (:2215-2280).
-//   - Special functions: OVERRIDE_CHANNEL replaces the output before the limits (functions.cpp:202-206,
-//     mixer.cpp:269-274), TRAINER "chans" all outputs (mixer.cpp:277-279), in the model and in radio.yml.
-//   - Flight modes: the first of 1-8 whose switch is on, else 0 (getFlightMode edgetx.cpp:531-540). A fade
-//     mixes two of them for a time (mixer.cpp:1170-1224, 1271-1294): not computed.
-//   - Global variables: see gvar().
+// Sources in radio/src: inputs, mixes and limits mixer.cpp:178-335, 864-1149; logical switches and switch positions
+// switches.cpp:502-756; names storage/yaml/yaml_datastructs_funcs.cpp:159-303, 470-489, 1300-1379, 2215-2280; special
+// functions functions.cpp:172-322; flight modes edgetx.cpp:531-540.
 
-import { roundedQuotient, calc100toRESX } from './elrs.js';
+import { cdiv, roundedQuotient, calc100toRESX } from './elrs.js';
 import { edgetxFunctionGroupValues, edgetxMultiposValues, EDGETX_RESX as RESX } from './ranges.js';
 import { isMap, text, int, indexed, listed } from './edgetxRead.js';
 import { constrain } from '../helpers.js';
 import { ARM_STEP_DELAY, REARM_WINDOW } from './edgetxBasics.js';
+import { MAX_MIXES } from './edgetxModel.js';
 
 const MAX_INT32 = 2 ** 31 - 1;
-const MAX_MIXES = 64;                // x10:918 (YAML_ARRAY mixData), as presets.js
 const MAX_CHANNEL_CHAIN = 5;         // mixer passes, mixer.cpp:1141
 const MAX_FUNCTIONS = 64;            // MAX_SPECIAL_FUNCTIONS, dataconstants.h:50, 69, 83
 const FLIGHT_MODES = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8]);      // dataconstants.h:46, 65, 79
@@ -57,9 +31,8 @@ export const KNOB_MIN = -RESX;
 export const KNOB_MAX = RESX;
 export const KNOB_STATES = KNOB_MAX - KNOB_MIN + 1;
 
-// Boards looked up. knobs: the knobs, sliders and inputs the board has (x10 family targets/horus/hal.h:433-441,
-// 492-503, EXT3/4 share their pins with a stick; gx12, pocket util/hw_defs/pot_config.py), and the names older
-// files use for them (util/hw_defs/legacy_names.py, x10 family :5, :27-61, gx12 :683-710, pocket :1200-1206).
+// knobs: the analog inputs of the board (targets/horus/hal.h:433-441, util/hw_defs/pot_config.py); legacy: the names
+// older files use for them (util/hw_defs/legacy_names.py).
 // color: a mix line without a source is skipped; without a colour display it ends the list (mixer.cpp:867-872).
 const X10 = Object.freeze({
     color: true, knobs: ['P1', 'P2', 'P3', 'SL1', 'SL2', 'EXT1', 'EXT2'],
@@ -71,8 +44,6 @@ const BOARDS = Object.freeze({
         color: false, knobs: ['P1', 'P2', 'SL1', 'SL2'], legacy: Object.freeze({ POT1: 'P1', POT2: 'P2', SLIDER1: 'SL1', SLIDER2: 'SL2' }),
     }),
     pocket: Object.freeze({ color: false, knobs: ['P1'], legacy: Object.freeze({ POT1: 'P1' }) }),
-    // EdgeTX v2.12.6, radio/util/hw_defs: pot_config.py :4-8, 147-150, 174-185, 207-214;
-    // legacy_names.py :93-150 (tx16smk3), :160- (t15, t15pro, tx15), :238- (t15h7), :654- (boxer)
     tx16smk3: Object.freeze({
         color: true, knobs: ['P1', 'P2', 'SL1', 'SL2', 'EXT1', 'EXT2'], legacy: Object.freeze({ S1: 'P1', S2: 'P2', LS: 'SL1', RS: 'SL2' }),
     }),
@@ -83,7 +54,7 @@ const BOARDS = Object.freeze({
     boxer: Object.freeze({ color: false, knobs: ['P1', 'P2', 'P3'], legacy: Object.freeze({ POT1: 'P1', POT2: 'P2', '6POS': 'P3' }) }),
 });
 
-// Custom function switches (edgetxModel.js EDGETX_BOARDS): state on/off, read as switch positions 0 and 2.
+// Custom function switches are on or off, read as switch positions 0 and 2
 const FUNCTION_BUTTONS = Object.freeze(['SW1', 'SW2', 'SW3', 'SW4', 'SW5', 'SW6']);
 const CUSTOM_SWITCHES = Object.freeze({
     gx12: Object.freeze(['SA', 'SD', ...FUNCTION_BUTTONS]),
@@ -95,8 +66,7 @@ const STICKS = Object.freeze(['Rud', 'Ele', 'Thr', 'Ail']);
 // Widgets of the radio itself (gui/colorlcd/widgets/*.cpp); any other name is a Lua script
 const OWN_WIDGETS = Object.freeze(['ModelBmp', 'Outputs', 'Text', 'Timer', 'Value', 'Gauge', 'Radio Info', 'Date Time', 'Internal GPS']);
 
-// Sources every radio knows by name, whether they are computed here or not (r_mixSrcRaw :159-303): inputs 0-31,
-// logical switches 1-64, channels 0-31, trims 1-4 ...
+// Sources every radio knows by name, whether they are computed here or not (r_mixSrcRaw)
 const ALWAYS_KNOWN = /^(MIN|MAX|I([12]?\d|3[01])|ls\(([1-9]|[1-5]\d|6[0-4])\)|ch\(([12]?\d|3[01])\)|T[1-4]|gv\([0-8]\)|tr\(\d\)|tele\([-+]?\d{1,2}\)|lua\(\d,\d\)|CYC[1-3])$/;
 
 // reason: code of the locale keys auxiliaryRadioCompareReason_<code>; detail: what it is about ("L5", "GV1")
@@ -109,9 +79,7 @@ export class Unevaluable extends Error {
 }
 
 const no = (reason, detail) => { throw new Unevaluable(reason, detail); };
-const cdiv = (n, d) => Math.trunc(n / d);
 
-// Weight, offset where only a plain number is taken, no source (global variable or any other)
 function plainNumber(node, key) {
     const raw = text(node, key, '0');
     if (raw !== null && /^(-?GV?\d|!?gv\()/.test(raw)) no('GVAR', raw);
@@ -166,14 +134,10 @@ const TWO = Object.freeze([{ pos: 0, value: -RESX, label: 'Up' }, { pos: 2, valu
 const BUTTON = Object.freeze([{ pos: 0, value: -RESX, label: 'Released' }, { pos: 2, value: RESX, label: 'Pressed' }]);
 const SWITCH_POSITIONS = Object.freeze({ '3POS': THREE, '2POS': TWO, TOGGLE: BUTTON });
 
-// Evaluator of one model on one radio.
-//   model, radio: parseEdgetxYaml() of the model file and of RADIO/radio.yml;  board: "board" of radio.yml
-//   start: first model channel of the RF module (moduleLink)
-// channel(n) (1-based) -> { controls, output(state) }; throws Unevaluable. state: { control id: index in
-//   its positions, or the value of a knob }. output: -1024..1024 and beyond with wider limits; throws Unevaluable
-//   for a single state.
-// control(id) -> { id, type, positions } (type 'knob': no positions, KNOB_MIN..KNOB_MAX).
-// feeds(n): there is a mix line for channel n.
+// model, radio: parseEdgetxYaml() of the model file and of RADIO/radio.yml; start: first model channel of the RF module
+// (moduleLink()).
+// channel(n), n from 1 -> { controls, output(state) }; state: { control id: index in its positions, or the value of a
+// knob }; output: -1024..1024, beyond that with wider limits.
 export function createEvaluator({ model, radio, board, start = 0 }) {
     const boardId = String(board || '').toLowerCase();
     const types = switchTypes(radio);
@@ -190,10 +154,9 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         || !mixes.concat(expos).every(isMap)) {
         no('UNKNOWN', 'file layout');
     }
-    mixes.forEach((line) => field(line, 'destCh', 0, 31));       // MixData, ExpoData x10:490-539
+    mixes.forEach((line) => field(line, 'destCh', 0, 31));
     expos.forEach((line) => { field(line, 'chn', 0, 31); field(line, 'mode', 0, 3); });
 
-    // Entry of a knob in a block of radio.yml
     const ofKnob = (block, name) => {
         const config = radio.get(block);
         const key = isMap(config) ? [...config.keys()].find((k) => k === name || (Object.hasOwn(legacy, k) && legacy[k] === name)) : undefined;
@@ -232,7 +195,6 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
     const trainer = activeFunctions.filter((fn) => fn.func === 'TRAINER').map((fn) => fn.def[0]);
     const pushesCustom = activeFunctions.some((fn) => fn.func === 'PUSH_CUST_SWITCH');
 
-    // Flight modes that can be active: 0, and those with a switch
     const usedModes = FLIGHT_MODES.filter((i) => i === 0 || text(flightModes.get(i), 'swtch', 'NONE') !== 'NONE');
     const onlyMode0 = usedModes.length === 1;
     const fades = usedModes.find((i) => !onlyMode0 && ['fadeIn', 'fadeOut'].some((key) => int(flightModes.get(i), key) !== 0));
@@ -244,8 +206,6 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         const on = usedModes.filter((i) => mask[i] !== '1');      // first character = flight mode 0, r_flightModes :1728-1739
         return on.length === usedModes.length || (on.length > 0 && on);
     }
-
-    // ---- controls ----------------------------------------------------------------------------------
 
     function addControl(id, type, positions) {
         if (!controls.has(id)) controls.set(id, { id, type, positions });
@@ -294,10 +254,8 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return addControl(name, entry.type, positions);
     }
 
-    // Knob with detents: every step has its value (ranges.js edgetxMultiposValues). How many there are is in its
-    // calibration, which shares its bytes with that of a knob: the lowest byte of "mid" is the number of steps - 1
-    // (StepsCalibData datastructs_private.h:953-956, yaml_datastructs_x10.cpp:272-278). Not calibrated
-    // (edgetx.h:122-123) it gives its raw reading; an entry of zeros is not written (yaml_tree_walker.cpp:378-399).
+    // The number of steps of a knob with detents is in its calibration: the lowest byte of "mid" is that number - 1
+    // (StepsCalibData datastructs_private.h:953-956)
     function multiposControl(name) {
         const count = ((int(ofKnob('calib', name), 'mid') || 0) & 0xff) + 1;
         if (count < 2 || count > 6) no('SWITCH_TYPE', name);
@@ -322,8 +280,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return knobControl(id);
     }
 
-    // ---- nodes: built once (a node met again while it is being built is a loop), computed once per run
-
+    // Nodes are built once (one met again while it is being built is a loop) and computed once per run
     function node(key, build) {
         const known = nodes.get(key);
         if (known) {
@@ -358,7 +315,6 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return n.value;
     };
 
-    // The active flight mode
     function flightMode() {
         return node('FM', () => {
             if (fades !== undefined) no('TIME', `FM${fades}`);
@@ -367,7 +323,6 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         });
     }
 
-    // Line -> () => boolean
     function inFlightMode(line) {
         const on = modesOf(line);
         if (typeof on === 'boolean') return () => on;
@@ -375,8 +330,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return () => on.includes(valueOf(mode));
     }
 
-    // Is a tab of special functions switched on? (FEATURE_ENABLED edgetx.cpp:2000, names x10:223-228; the old
-    // noGlobalFunctions storage_common.cpp:205-211)
+    // Is a tab of special functions switched on? (edgetx.cpp:2000, noGlobalFunctions storage_common.cpp:205-211)
     function functionsOn(own) {
         if (!own && flag(model, 'noGlobalFunctions')) return false;
         const key = own ? 'modelSFDisabled' : 'radioGFDisabled';
@@ -385,8 +339,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return choice === 'GLOBAL' ? !flag(radio, key) : choice === 'ON';
     }
 
-    // Name of a Lua script that runs with this model, null = none: mixer scripts, function scripts, telemetry
-    // screens, widgets. Each can call model.setGlobalVariable (lua/api_model.cpp:1638-1648).
+    // Any Lua script of the model can change a global variable (lua/api_model.cpp:1638-1648)
     function luaScript() {
         const within = (tree, key) => (isMap(tree) || Array.isArray(tree) ? [...tree.entries()] : [])
             .flatMap(([k, v]) => (k === key ? [v] : within(v, key)));
@@ -399,20 +352,13 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return names.find((name) => name !== '') || null;
     }
 
-    // Global variable -> node with its whole number; scale: tenths of a percent per unit as weight or offset
-    // (getSourceNumFieldValue mixer.cpp:65-82).
-    //   - One value per flight mode; above GVAR_MAX it is a link to another mode's (getGVarFlightMode gvars.cpp:27-38).
-    //     Missing in the file: 0 in mode 0, a link to mode 0 in the others (sdcard_yaml.cpp:343-363).
-    //   - ADJUST_GVAR "<variable>,Cst,<value>,<on>" (r_customFn :1932-2009) writes its value again every 10 ms while
-    //     its switch is on, unlimited, to the place the active mode reads (functions.cpp:189-286, gvars.cpp:60-71).
-    //     The radio's functions run before the model's, each in the order of their numbers (mixer.cpp:1229-1245), and
-    //     the mixes before both: the last active one counts.
-    //   - No function on: the place keeps what is there. That is the stored value only when nothing ever writes
-    //     there. The flight mode follows a logical switch one run late (mixer.cpp:1170, 1223), so a function on
-    //     a logical switch or a switch can hit the place of every mode; only "FM<n>" names the mode itself.
-    //   - Steps, a source, another variable, a trim (functions.cpp:287-322, edgetx.cpp:969-1019), Lua: not computed.
-    //   - The radio's menu pulls a value outside the variable's limits back in as soon as it is shown
-    //     (validateSFGV edgetx.cpp:2151-2166): not computed.
+    // scale: tenths of a percent per unit as weight or offset (mixer.cpp:65-82).
+    //   - One value per flight mode; above GVAR_MAX it is a link to another mode's (gvars.cpp:27-38). Missing in the
+    //     file: 0 in mode 0, a link to mode 0 in the others (sdcard_yaml.cpp:343-363).
+    //   - ADJUST_GVAR "<variable>,Cst,<value>,<on>" writes its value while its switch is on (functions.cpp:189-286). The
+    //     radio's functions run before the model's (mixer.cpp:1229-1245): the last active one counts.
+    //   - With no function on, the place keeps what is there: the stored value only when nothing ever writes there. The
+    //     flight mode follows a logical switch one run late, so only a function on "FM<n>" is sure which place it hits.
     function gvar(index) {
         return node(`GV${index + 1}`, () => {
             const name = `GV${index + 1}`;
@@ -428,7 +374,6 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
             const adjusting = activeFunctions.filter((fn) => fn.func === 'ADJUST_GVAR' && !['OFF', '!ON'].includes(fn.swtch)
                 && !(fn.def.length > 3 && fn.def[fn.def.length - 1] === '0') && (!/^[0-8]$/.test(fn.def[0]) || Number(fn.def[0]) === index)
                 && functionsOn(fn.own));
-            // The wizard's parameter choice of the in-flight tuning: taken as "none chosen" (see tuningChoice)
             if (min <= 0 && max >= 0 && tuningChoice(adjusting)) return { compute: () => 0, scale: flag(data, 'prec') ? 1 : 10 };
             const writers = adjusting.map((fn) => {
                 if (fn.index >= MAX_FUNCTIONS || !/^[0-8]$/.test(fn.def[0])) no('UNKNOWN', 'ADJUST_GVAR');
@@ -469,14 +414,8 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         });
     }
 
-    // The parameter choice of the wizard's in-flight tuning (presets.js, IFWG stage 2), exactly these three functions of
-    // the model on the variable:
-    //   ADJUST_GVAR "<g>,IncDec,1,1" on L<a>,  L<a> AND <tuning>, TrimThrUp     (either order)
-    //   ADJUST_GVAR "<g>,IncDec,-1,1" on L<b>, L<b> AND <tuning>, TrimThrDown
-    //   ADJUST_GVAR "<g>,Cst,0,1" on "!<tuning>"                               <tuning> a logical switch
-    // none of the two ANDs with an AND switch, delay or duration. Outside tuning the variable is 0; inside, the trim
-    // buttons count it. Like the arm lock (armLockPosition) it is taken as the pilot is taken to use it: no parameter
-    // chosen, the value 0, the channels that follow it at their level of "none". Every other IncDec stays not computed.
+    // Whether these are exactly the three functions of the wizard's in-flight tuning (presets.js): the throttle trim counts
+    // the variable while tuning, outside it is held at 0. Then it counts as 0, no parameter chosen.
     function tuningChoice(list) {
         if (list.length !== 3 || list.some((fn) => !fn.own || fn.def.length !== 4 || fn.def[3] !== '1')) return false;
         const hold = list.filter((fn) => fn.def[1] === 'Cst' && fn.def[2] === '0' && /^!L\d{1,2}$/.test(fn.swtch));
@@ -487,8 +426,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return counts('1', 'TrimThrUp') && counts('-1', 'TrimThrDown');
     }
 
-    // Weight, offset -> () => tenths of a percent, limited to +-max percent: a plain number or a global variable,
-    // "GV3", "-GV3" (older files), "gv(2)", "!gv(2)" (r_sourceNumVal :470-489)
+    // A plain number or a global variable, "GV3", "-GV3" in older files, "gv(2)", "!gv(2)" (r_sourceNumVal)
     function tenths(line, key, max) {
         const m = /^(-?)GV([1-9])$|^(!?)gv\(([0-8])\)$/.exec(text(line, key, '0') || '');
         if (!m) {
@@ -500,7 +438,6 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return () => constrain(valueOf(variable) * scale, -max * 10, max * 10);
     }
 
-    // Switch source -> () => boolean
     function condition(raw) {
         if (raw === null) no('UNKNOWN', 'switch');
         const inverted = raw.startsWith('!');
@@ -548,8 +485,8 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return inverted ? () => !on() : on;
     }
 
-    // Mix source -> { get: () => number, trimmed, depth }. use: 'mix' (chans >> 8 instead of
-    // chans / 256), 'input' or 'logic'.
+    // use: 'mix', 'input' or 'logic'. A channel as source of a mix is chans >> 8 (mixer.cpp:918-940), otherwise
+    // chans / 256 (:494, 1264).
     function source(raw, use) {
         if (!raw) no('UNKNOWN', 'source');
         const inverted = raw.startsWith('!');
@@ -598,14 +535,10 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return { get: inverted ? () => -get() : get, trimmed, depth };
     }
 
-    // Switch position "SF2" when logical switch <number> is the "armed" output of the arm lock earlier versions of the wizard
-    // wrote for a switch (armLockSwitch reads today's), else null:
-    //   armed  AND latch, ARM;  latch STICKY go, !ARM;  go AND ARM, primed  or  AND ARM, (OR primed, rescue);
-    //   primed STICKY ready, !ok;  ready AND !ARM, ok;  ok VNEG <stick>, n  or  AND <that>, !L<n>;
-    //   rescue STICKY (AND !ARM, <window>), <any>   the re-arm window after a disarm in flight: it also needs the
-    //                                                switch seen off before ARM
-    // AND in either order, none of them with an AND switch, delay or duration (a duration would drop the latch,
-    // switches.cpp:636-643). Every other use of STICKY stays a memory that is not computed.
+    // The functions below recognise the arm lock of edgetxBasics.js in a file, switch by switch: "armed" then counts as its
+    // ARM position, as if the pilot had armed the way the lock wants it. Anything that deviates stays a memory that is not
+    // computed.
+
     // The two operands of logical switch <name> ("L5") with this function, null for anything else or one with an AND
     // switch, or a delay or duration (0.1 s) outside [min, max]
     const lockParts = (name, func, delay = [0, 0], duration = [0, 0]) => {
@@ -622,15 +555,13 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         const p = lockParts(name, 'FUNC_VNEG');
         return p && STICKS.includes(p[0]) && /^-\d{1,3}$/.test(p[1]) ? p : null;
     };
-    // [stick, n] of "ok", null = none
     const lockThrottleLow = (name) => {
         const [a, b] = lockParts(name, 'FUNC_AND') || [];
         return lockStickDown(name) || (/^!L\d{1,2}$/.test(b) && lockStickDown(a)) || (/^!L\d{1,2}$/.test(a) && lockStickDown(b)) || null;
     };
     const lockThrottleOk = (name) => lockThrottleLow(name) !== null;
 
-    // Borders of a step of an analog input as edgetxBasics.js writes them (stepWindow(), innerWindow()): { src, lo, hi } in %,
-    // null = none, for logical switch <name>, else null
+    // Borders in % of a step of an analog input as stepWindow() and innerWindow() write them
     function stepBorders(name) {
         const m = /^L(\d{1,2})$/.exec(name || '');
         const ls = m ? logical.get(Number(m[1]) - 1) : undefined;
@@ -652,20 +583,15 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return func === 'FUNC_VPOS' && upper && upper.src === own.src && upper.lo === null ? { ...own, hi: upper.hi } : null;
     }
 
-    // { set, while } of a logical switch that holds itself: AND (OR set, itself), while; null for anything else
+    // A logical switch that holds itself: AND (OR set, itself), while
     function holdOf(name) {
         const kept = lockParts(name, 'FUNC_AND');
         const either = kept && lockParts(kept[0], 'FUNC_OR');
         return either && either[1] === name ? { set: either[0], while: kept[1] } : null;
     }
 
-    // { position: "SC0", armed: "L22" } when logical switch <number> is the memory "position left in flight" of the presets
-    // (presets.js LEFT), else null:
-    //   left OR !<position>, left  with the AND switch AND flying, armed;  armed the output of the wizard's arm lock;
-    //   flying STICKY (AND armed, <throttle above n>), <any>   (edgetxBasics.js, the memory behind the flight timer)
-    // The pilot is taken to have launched: in flight counts as armed.
-    // With NAV LAUNCH and a navigation mode on one position it tells which of them is on. It counts as a control of its own,
-    // positions off and on (leftControl), that only matters armed and in that position.
+    // The memory "position left in flight" of the presets (presets.js LEFT). It tells whether NAV LAUNCH or the navigation mode
+    // of that position is on, and counts as a control of its own that only matters armed and in that position.
     function leftMemory(number) {
         const ls = logical.get(number - 1);
         const m = /^L(\d{1,2})$/.exec(text(ls, 'andsw', 'NONE'));
@@ -682,19 +608,14 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
 
     const leftControl = (position) => addControl(`${position} left`, 'left', [{ pos: 0, value: -RESX, label: 'Off' }, { pos: 1, value: RESX, label: 'On' }]);
 
-    // Whether <name> is "armed <self> and throttle given" beside ok <okName>, its stick and above its value
+    // "<self> armed and throttle up", on the same stick as ok and above its value
     function lockAirborne(name, self, okName) {
         const airborne = lockParts(name, 'FUNC_AND', [0, 2]);
         const [low, run] = [lockThrottleLow(okName), airborne && lockParts(airborne[1], 'FUNC_VPOS')];
         return Boolean(low && run) && airborne[0] === self && run[0] === low[0] && /^-?\d{1,3}$/.test(run[1]) && Number(run[1]) > Number(low[1]);
     }
 
-    // Switch position "SF2" when logical switch <number> is the "armed" output of the wizard's arm lock on a switch
-    // (edgetxBasics.js), else null:
-    //   armed  AND (OR may, armed), ARM;  may OR primed, flown;  primed AND (OR !ARM, primed), ok;  ok as for
-    //   armLockPosition;  flown STICKY (AND armed, <throttle above n>), (OR !armed, primed)
-    //   (delay, at most REARM_WINDOW)
-    // "armed" counts as the switch position, the pilot is taken to arm the way the lock wants it.
+    // ARM on a switch: its position "SF2", null when logical switch <number> is not "armed" of that lock
     function armLockSwitch(number) {
         const self = `L${number}`;
         const armed = holdOf(self);
@@ -707,13 +628,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return lockAirborne(flown[0], self, primed.while) && ended && ended[0] === `!${self}` && ended[1] === may[0] ? armed.while : null;
     }
 
-    // Name of the switch "the element is in its ARM step" when logical switch <number> is the "armed" output of the wizard's
-    // arm lock on a step (edgetxBasics.js, "ARM on a step"), else null:
-    //   armed  AND (OR go, armed), outer;  go OR stands, again;  stands AND inner, (OR primed, <window>) (delay);
-    //   again AND inner, flying;  primed AND (OR away, primed), ok;  away AND !outer, ok (delay);  ok as for
-    //   armLockPosition;  flying STICKY (AND armed, <throttle above n>), (AND !armed, !armed);  <window> AND flying,
-    //   !armed (duration, at most REARM_WINDOW): both end with armed;  inner the same button as outer, or the same input with borders inside those of outer
-    // "armed" counts as the step, the pilot is taken to arm the way the lock wants it.
+    // ARM on a step: the logical switch "the element is in its ARM step" (outer) or the button of the group
     function armLockStep(number) {
         const self = `L${number}`;
         const armed = holdOf(self);
@@ -741,7 +656,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return inside ? outer : null;
     }
 
-    // Whether <name> is the primed memory of a lock that is on with <on>: alone, or OR'ed with the rescue of the re-arm window
+    // The primed memory, alone or OR'ed with the rescue of the re-arm window
     function lockPrimed(name, on) {
         const off = (a) => a === `!${on}`;
         const isRescue = (memory) => {
@@ -755,25 +670,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return lockThrottleOk(ok) && lockEither(lockParts(primed[0], 'FUNC_AND'), (a, b) => off(a) && b === ok);
     }
 
-    function armLockPosition(number) {
-        let found = null;
-        lockEither(lockParts(`L${number}`, 'FUNC_AND'), (latchName, on) => {
-            const latch = /^S([A-Z]|W\d)[0-2]$/.test(on) && lockParts(latchName, 'FUNC_STICKY');
-            if (!latch || latch[1] !== `!${on}` || !lockEither(lockParts(latch[0], 'FUNC_AND'), (arm, primed) => arm === on && lockPrimed(primed, on))) return false;
-            found = on;
-            return true;
-        });
-        return found;
-    }
-
-    // [a, b] (switch names) when logical switch <number> is the "armed" toggle of the wizard's arm lock on a pair of push
-    // buttons (edgetxBasics.js, "ARM on a pair of push buttons"), else null:
-    //   armed  STICKY go, both;  go AND both, primed  or  AND both, (OR primed, rescue);  primed STICKY ready, !ok;
-    //   ready AND !both, ok;  ok as for armLockPosition;  both AND <a>2, <b>2 of two different push buttons (TOGGLE);
-    //   rescue STICKY (AND !both, <window>), <any>
-    // AND and OR in either order, none with an AND switch, delay or duration. Taken as the pilot is taken to use it: the
-    // toggle counts as a control of its own with the positions off and on (pairControl), as "armed" of armLockPosition
-    // counts as the ARM switch position.
+    // ARM on a pair of push buttons: the names of the two, whose toggle counts as a control of its own (pairControl())
     function armPairLock(number) {
         const armed = lockParts(`L${number}`, 'FUNC_STICKY');
         if (!armed) return null;
@@ -785,8 +682,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
             ? members.map((m) => m.slice(0, -1)) : null;
     }
 
-    // The toggle of a button pair as a control: positions off / on. Only for two push buttons (TOGGLE on the radio): on
-    // any other kind the toggle is not what the wizard writes, and stays a memory that is not computed.
+    // Only for two push buttons (TOGGLE in radio.yml): on any other kind the lock is not what the wizard writes
     function pairControl([a, b]) {
         const outer = used;
         used = new Set();
@@ -806,10 +702,9 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         return node(`L${number}`, () => {
             const name = `L${number}`;
             const ls = logical.get(number - 1);
-            if (number < 1 || number > 64) no('UNKNOWN', name);          // x10:923
+            if (number < 1 || number > 64) no('UNKNOWN', name);
             const func = text(ls, 'func', 'FUNC_NONE');
             if (func === 'FUNC_NONE') return { compute: () => false };
-            // The wizard's arm lock on a button pair: "armed" counts as the pair's toggle (armPairLock)
             const pair = func === 'FUNC_STICKY' ? armPairLock(number) : null;
             const toggle = pair ? pairControl(pair) : null;
             if (toggle) return { compute: () => toggle.positions[env[toggle.id]].pos === 1 };
@@ -828,9 +723,7 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
             // find_sep :137-154: the comma inside "lua(0,1)" does not count; such sources are refused anyway
             const m = /^([^,]+),([^,]+)$/.exec(def || '');
             if (!m) no(/lua\(/.test(def || '') ? 'LUA' : 'UNKNOWN', name);
-            // The wizard's arm lock (edgetxBasics.js): "armed" counts as its switch position, the pilot is taken to
-            // arm the way the lock wants it (switch off, throttle down, no tuning mode, then on).
-            const lockOn = func === 'FUNC_AND' ? armLockSwitch(number) || armLockPosition(number) || armLockStep(number) : null;
+            const lockOn = func === 'FUNC_AND' ? armLockSwitch(number) || armLockStep(number) : null;
             if (lockOn) return { compute: condition(lockOn) };
             const combine = { FUNC_AND: (a, b) => a && b, FUNC_OR: (a, b) => a || b, FUNC_XOR: (a, b) => a !== b }[func];
             if (combine) {
@@ -888,7 +781,6 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
                 const swtch = condition(text(line, 'swtch', 'NONE'));
                 const { get } = source(text(line, 'srcRaw', 'NONE'), 'input');
                 noCurve(line);
-                // Only a stick brings its own trim (applyExpos :226-233)
                 const trimmed = trimSource(line) < 0;
                 return { never, active, swtch, get, mode: int(line, 'mode'), weight: tenths(line, 'weight', 100), offset: tenths(line, 'offset', 100), trimmed };
             }).filter((line) => !line.never);
@@ -948,7 +840,8 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         });
     }
 
-    // Output of the limits for a chans[] value
+    // min, max and offset are stored as 11 bit numbers relative to -100 % / +100 % / 0, the outer values mean a global
+    // variable (myeeprom.h:120-137, gvars.h:56-62)
     function limiter(index) {
         const lim = limits.get(index);
         const name = `CH${index + 1}`;
@@ -974,7 +867,8 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
         const low = resx(min);
         const center = constrain(resx(offset), low, high);
         const symmetrical = flag(lim, 'symetrical');
-        if (symmetrical && offset !== 0 && !boardInfo) no('LIMITS', name);   // build option, see above
+        // PPM_LIMITS_SYMETRICAL is a build option of the board
+        if (symmetrical && offset !== 0 && !boardInfo) no('LIMITS', name);
         const revert = flag(lim, 'revert');
         return (chans) => {
             const value = constrain(chans, -RESX * 256, RESX * 256);
@@ -1022,11 +916,10 @@ export function createEvaluator({ model, radio, board, start = 0 }) {
     return { channel, control, feeds };
 }
 
-// First channel and protocol of the RF module(s) (moduleData, x10:721-732): channel k of the link is model
-// channel start + k (pulses/pulses.cpp:570-575). Only Crossfire (CRSF, so ExpressLRS too) is computed; a
-// model without a module counts as one for CRSF, as the wizard writes it.
-//   armSwitch: ExpressLRS takes ARM from a switch set at the module instead of channel 5
-//   (crsfArmingMode x10:696, dataconstants.h:196-200; crossfire.cpp:130-138; ExpressLRS OTA.cpp:130-135, 352)
+// Channel k of the link is model channel start + k (pulses/pulses.cpp:570-575). Only Crossfire (CRSF, so ExpressLRS too) is
+// computed; a model without a module counts as one for CRSF, as the wizard writes it.
+// armSwitch: ExpressLRS takes ARM from a switch set at the module instead of channel 5 (crossfire.cpp:130-138,
+// ExpressLRS OTA.cpp:130-135, 352)
 export function moduleLink(model) {
     const modules = indexed(model, 'moduleData');
     if (!modules) no('UNKNOWN', 'moduleData');

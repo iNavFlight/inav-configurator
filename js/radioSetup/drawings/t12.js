@@ -2,7 +2,6 @@
 
 // Jumper T12. Format: index.js.
 export default {
-    source: 'Front read by eye from the straight photo of the review on oscarliang.com; SA to SD, SG and SH are printed as A, B, C, D, G, H, the wheels as AUX4 and AUX5. SG and SH sit in the dark corner caps, their depth on the shoulder is estimated from an angled photo of the same review. Which of the two side wheels is P1 is assumed. Antenna shortened.',
     front: {
         height: 105.4,
         behind: [
@@ -53,13 +52,13 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 14, y: 20.6, basis: 'photo' },
-        SB: { face: 'front', x: 25.2, y: 16.7, basis: 'photo' },
-        SG: { face: 'top', x: 12.5, y: 16.5, basis: 'photo' },
-        SC: { face: 'front', x: 74.8, y: 16.7, basis: 'photo' },
-        SD: { face: 'front', x: 86, y: 20.6, basis: 'photo' },
-        SH: { face: 'top', x: 87.5, y: 16.5, basis: 'photo' },
-        P1: { label: 'AUX4', face: 'front', x: 0.4, y: 25.4, on: 'side', form: 'wheel', size: [2.4, 8], verified: false, basis: 'photo' },
-        P2: { label: 'AUX5', face: 'front', x: 99.6, y: 25.4, on: 'side', form: 'wheel', size: [2.4, 8], verified: false, basis: 'photo' },
+        SA: { face: 'front', x: 14, y: 20.6 },
+        SB: { face: 'front', x: 25.2, y: 16.7 },
+        SG: { face: 'top', x: 12.5, y: 16.5 },
+        SC: { face: 'front', x: 74.8, y: 16.7 },
+        SD: { face: 'front', x: 86, y: 20.6 },
+        SH: { face: 'top', x: 87.5, y: 16.5 },
+        P1: { label: 'AUX4', face: 'front', x: 0.4, y: 25.4, on: 'side', form: 'wheel', size: [2.4, 8], verified: false },
+        P2: { label: 'AUX5', face: 'front', x: 99.6, y: 25.4, on: 'side', form: 'wheel', size: [2.4, 8], verified: false },
     },
 };

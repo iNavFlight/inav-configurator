@@ -2,7 +2,7 @@
 /**
  * Radio SD card, main process (js/main/radioSd.js) against a fake card in a temp folder: inspect,
  * backup with read-back, writing one model without ever overwriting, eject command flow, and the
- * failure cases of brief etappe-3a (card pulled, wrong folder, target exists / double click,
+ * failure cases (card pulled, wrong folder, target exists / double click,
  * switch types, read-only or full card). Faults are injected by wrapping node:fs/promises.
  */
 
@@ -80,7 +80,7 @@ describe('inspect', () => {
         assert.equal(r.ejectable, false); // a temp folder is no removable mount
     });
 
-    test('failure case 2: MODELS/ itself, a subfolder, or a foreign folder is refused', async () => {
+    test('MODELS/ itself, a subfolder, or a foreign folder is refused', async () => {
         const models = await sd().inspect(path.join(card, 'MODELS'));
         assert.equal(models.ok, false);
         assert.equal(models.code, 'NOT_SD_ROOT');
@@ -134,7 +134,7 @@ describe('backup', () => {
         assert.equal(existsSync(backups), false);
     });
 
-    test('failure case 1 (backup): card pulled while copying -> clear code, nothing written to the card', async () => {
+    test('backup: card pulled while copying -> clear code, nothing written to the card', async () => {
         let reads = 0;
         const api = sd({ fs: faultyFs({
             readFile: async (p, o) => {
@@ -246,7 +246,7 @@ describe('writeModel', () => {
         assert.equal(readFileSync(path.join(card, 'RADIO', 'radio.yml'), 'utf8'), RADIO_YML);
     });
 
-    test('failure case 3: target exists -> no overwrite (also with other case)', async () => {
+    test('target exists -> no overwrite (also with other case)', async () => {
         const api = sd();
         const { info, b } = await backedUp(api);
         const w = await api.writeModel(card, { rel: 'MODELS/MODEL1.yml', text: MODEL, expectedRadioHash: info.radioHash, backupDir: b.dir });
@@ -254,7 +254,7 @@ describe('writeModel', () => {
         assert.equal(readFileSync(path.join(card, 'MODELS', 'model1.yml'), 'utf8'), 'header:\r\n   name: "Old"\r\n');
     });
 
-    test('failure case 3: double click -> one write; a second write needs a new backup', async () => {
+    test('double click -> one write; a second write needs a new backup', async () => {
         const api = sd();
         const { info, b } = await backedUp(api);
         const opts = { rel: 'MODELS/model2.yml', text: MODEL, expectedRadioHash: info.radioHash, backupDir: b.dir };
@@ -280,7 +280,7 @@ describe('writeModel', () => {
         assert.deepEqual(readdirSync(path.join(card, 'MODELS')).sort(), ['UNUSED', 'labels.yml', 'model1.yml', 'model2.yml']);
     });
 
-    test('failure case 1 (write): card pulled mid-write -> no model file, clear code', async () => {
+    test('write: card pulled mid-write -> no model file, clear code', async () => {
         const api = sd({ fs: faultyFs({
             open: async (p, flags) => {
                 const fh = await realFs.open(p, flags);
@@ -302,7 +302,7 @@ describe('writeModel', () => {
         assert.equal(existsSync(path.join(b.dir, 'RADIO', 'radio.yml')), true); // backup stays
     });
 
-    test('failure case 1 (write): rename fails after the temp file -> temp name only, never a model name', async () => {
+    test('write: rename fails after the temp file -> temp name only, never a model name', async () => {
         const api = sd({ fs: faultyFs({
             rename: async () => { throw Object.assign(new Error('ENODEV'), { code: 'ENODEV' }); },
             unlink: async () => { throw Object.assign(new Error('ENODEV'), { code: 'ENODEV' }); },
@@ -315,7 +315,7 @@ describe('writeModel', () => {
         assert.ok(!left.includes('model2.yml'));
     });
 
-    test('failure case 5: full or read-only card -> message, backup stays, nothing half written', async () => {
+    test('full or read-only card -> message, backup stays, nothing half written', async () => {
         for (const [errno, code] of [['ENOSPC', 'NO_SPACE'], ['EROFS', 'READ_ONLY']]) {
             const api = sd({ fs: faultyFs({
                 open: async () => { throw Object.assign(new Error(errno), { code: errno }); },

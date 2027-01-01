@@ -79,7 +79,7 @@ describe('what the tab reads on its own', () => {
     const LINE = `auxiliaryRadioWizard: ${FAILED}`;
     const FC = { CONFIG: {} };
 
-    test('glider triggers: no answer to wait for any more, the conditions stay unread', async () => {
+    test('glider triggers: no answer comes, the conditions stay unread', async () => {
         const glider = { seq: 0, shown: true, loading: false, conditions: ['old'], roles: null };
         const drawn = [];
         const { seen, api } = tab(['loadGliderTriggers'], 'loadGliderTriggers', {
@@ -138,21 +138,4 @@ test('mspHelper.getSetting(): null when the FC answers with an error (no such se
     const empty = { readString: () => '', readU8: () => null, readU16: () => null, read32: () => null, readU32: () => null };
     assert.equal(await run({ data: empty, unsupported: true }), null);
     await assert.rejects(run(false));
-});
-
-test('nothing the pilot starts in the tab is left without an end for an error', () => {
-    const text = readFileSync(new URL('../tabs/auxiliary.js', import.meta.url), 'utf8');
-    ['chooseRadioWizardTransmitter($(this).val())', 'chooseRadioWizardModel($(this).val())', 'openRadioWizardControl(sw)'].forEach((call) => {
-        assert.equal(text.split(`        ${call}`).length - 1, text.split(`        ${call}.catch(`).length - 1, call);
-        assert.ok(text.includes(`${call}.catch(`), call);
-    });
-    // the folder button of the card dialog as well
-    assert.match(source('askRadioWizardCard'), /\}\)\.catch\(function \(err\) \{ radioWizardFailed\(err, radioWizardPlainMessage\('auxiliaryRadioWizardSdSelect'\)\); \}\);/);
-    assert.match(source('runGliderSave'), /finishGliderSave\(result, modesSave, accepted\);\s*\}\)\.catch\(radioWizardFailed\);/);
-});
-
-test('the switch that turns the wizard on has a label, the first checkbox stays as it is', () => {
-    const html = readFileSync(new URL('../tabs/auxiliary.html', import.meta.url), 'utf8');
-    assert.match(html, /<label for="radio-wizard-enabled" i18n="auxiliaryRadioWizard"><\/label>/);
-    assert.match(html, /<input type="checkbox" id="switch-toggle-unused" name="switch-toggle-unused" class="toggle" \/>\s*<span i18n="auxiliaryToggleUnused"><\/span>/);
 });

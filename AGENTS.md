@@ -173,6 +173,7 @@ See `tests/transpiler/TESTING_GUIDE.md` for the transpiler test suite specifical
 docs on this repo — check it before assuming something isn't documented:
 
 - `patterns/msp-async-data-access.md` - Avoiding MSP async data races
+- `radio-wizard.md` - Modes & Radio Wizard: radio models, arm lock, presets, Ethos simulator
 
 ## AI Agent Guidelines
 

@@ -1,25 +1,13 @@
 'use strict';
 
-// "Load Model from Radio": a model from the radio's SD card and the mode ranges of the flight controller ->
-// assignment of the Modes & Radio Wizard. Pure: no DOM, no FC, no MSP; changes nothing.
-//
-// The model file only says which switch puts which channel where, the FC's ranges say which mode that is.
-// Computed is, for every mode, whether it is on in every combination of the positions (js/radioWizardCompare.js).
-// The wizard can only say "this position turns this mode on", whatever the other switches do. So a mode is taken
-// over only when that is the whole truth about it: on every channel it hangs on one switch alone, and it is on exactly
-// while one of its positions is set. A mode that needs, yields to or shares its channel level with a second switch
-// (priority channels) is left out, everywhere, with the reason.
-//
-// The core is only filled in, never locked: ARM, RTH and the
-// stabilisation are taken over wherever the card has them, like any other mode, and other modes on the places of the
-// proposal as well; validate.js then judges the result (ARM twice, ARM on a button, ...) as for a model made by hand. Only a
-// mode of the core whose place is not known (CORE_NONE, CORE_OPEN, CORE_ALWAYS, CORE_COMBINED) stays where the proposal
-// puts it. The proposal is that of the FC's platform (profileOf, profiles.js platformProfile()). A switch that sits on
-// another channel on the card than the automatic one gets it as its own channel (result.channels, radioWizardPanel.js
-// sanitizeChannelPins()), so the Custom model has the card's channel layout.
-//
-// Nothing is taken over on trust: the assignment found is built with the wizard's own generator and computed
-// against the card's model again (assignmentErrors); what does not agree goes out.
+// "Load Model from Radio": the model file says which switch puts which channel where, the FC's mode ranges say which mode
+// that is. For every mode it is computed whether it is on in every combination of the positions.
+// The wizard can only say "this position turns this mode on", whatever the other switches do. A mode that depends on a
+// second switch is therefore left out, with the reason.
+// The core (ARM, RTH, stabilisation) is taken over wherever the card has it; a core mode whose place is not known stays
+// where the wizard's proposal puts it.
+// Nothing is taken over on trust: the assignment found is built with the wizard's own generator and compared with the
+// card's model again (assignmentErrors); what does not agree goes out.
 
 import {
     TEMPLATES, PROFILES, STAGES, PRESET_STAGE, KNOB_SOURCES, KNOB_STEP_COUNTS, BOX, ACRO, FIRST_AUX_CHANNEL, RC_CHANNEL_COUNT,
@@ -38,13 +26,12 @@ import { linkOf } from './radioWizardLink.js';
 import { presetAvatarView } from './radioWizardPreset.js';
 import { logicConditionRcChannels } from './gliderTriggers.js';
 
-// The wizard cuts a knob into equal steps. A model that cuts it a little beside such a border counts as the same: by up
-// to 2.5 % of the travel, the grid of the FC's ranges (25 us). Where the ExpressLRS switch modes put the border at
-// different places, this side or that one, up to 5 %: Hybrid has a centre step of 8 % of the travel.
+// The wizard cuts a knob into equal steps. A border up to 2.5 % of the travel beside (the 25 us grid of the FC's ranges)
+// counts as the same, and up to 5 % where the ExpressLRS switch modes disagree: Hybrid has a centre step of 8 %.
 const BESIDE_STATES = Math.ceil(KNOB_STATES / 40);
 const BORDER_STATES = Math.ceil(KNOB_STATES / 20);
 
-// Modes with a fixed place in the wizard, most important first
+// Most important first
 const CORE_MODES = Object.freeze([BOX.ARM, BOX.NAV_RTH, BOX.ANGLE, BOX.MANUAL]);
 
 const MAX_ROUNDS = 5;
@@ -53,19 +40,19 @@ const OFF = 0;
 const ON = 1;
 const OPEN = null;       // not known
 
-// Something the pilot moves, not a memory of a switch (edgetxEval.js leftMemory), whose switch is a control itself
+// 'left' is the memory of a switch (edgetxEval.js leftMemory); the switch is a control itself.
 const isHandle = (control) => control.type !== 'left';
 const unique = (list) => [...new Set(list)];
 const entry = (code, more) => ({ code, sw: null, pos: null, ids: [], channel: null, reason: null, detail: '', ...more });
 
-// Name of a control of the model -> name in the wizard: "P1" -> "S1", "P2" -> "6POS"
+// Name in the model file -> name in the wizard: "P1" -> "S1", "P2" -> "6POS"
 const labelsOf = (template) => Object.fromEntries(Object.entries(KNOB_SOURCES[template.edgetxBoard] || {})
     .concat(template.inventory.filter((e) => e.edgetxSource).map((e) => [e.name, e.edgetxSource]))
     .map(([label, source]) => [source, label]));
 
-// Place of a mode of the core proposal: { sw, pos }, null for any other mode (and for RTH or a stabilisation mode without a
-// proposal). ARM on a button pair: the pair's toggle "SA+SG" on (edgetxEval.js pairControl), position 1.
-export function coreHome(profile, id) {
+// Place of a mode in the core proposal, null = none. ARM on a button pair: position 1 of the pair's toggle "SA+SG"
+// (edgetxEval.js pairControl).
+function coreHome(profile, id) {
     const { ARM, RTH, STAB } = profile.core;
     const pair = armPair(profile);
     if (id === BOX.ARM) return pair ? { sw: pair.join('+'), pos: 1 } : { sw: ARM.sw, pos: ARM.pos };
@@ -74,10 +61,7 @@ export function coreHome(profile, id) {
     return pos < 0 ? null : { sw: STAB.sw, pos };
 }
 
-// ---- what a system says about one mode ---------------------------------------------------------------
-
-// ON, OFF or OPEN for a mode in a result of system().channel().in(). Near a range border it is only open for
-// the modes that border belongs to.
+// Near a range border only the modes that border belongs to are OPEN.
 function modeIn(result, id) {
     if (!result.us || result.reason === 'PULSE') return OPEN;
     const on = result.sets.filter((set) => set.split(',').includes(String(id))).length;
@@ -90,13 +74,12 @@ const either = (values) => (values.includes(ON) ? ON : (values.includes(OPEN) ? 
 
 const channelsOf = (system, id) => unique(system.ranges.filter((r) => r.id === id).map(channelOf)).sort((a, b) => a - b);
 
-// A mode in one state, over all of its channels in a system
 const modeAt = (system, id, channels, state) => either(channels.map((ch) => {
     const channel = system.channel(ch);
     return channel.reason ? OPEN : modeIn(channel.in(state), id);
 }));
 
-// Every combination of one channel, computed once: { channel, controls, cells } or { channel, reason, detail }
+// cells: one per combination of the controls
 function channelTable(system, channel, budget) {
     const found = system.channel(channel);
     if (found.reason) return { channel, reason: found.reason, detail: found.detail || '' };
@@ -107,10 +90,8 @@ function channelTable(system, channel, budget) {
 
 const onlyKnob = (table) => !table.reason && table.controls.length === 1 && table.controls[0].type === 'knob';
 
-// What one channel says about a mode, for channels with switches:
-//   { problem: 'CHANNEL' | 'ALWAYS' | 'COMBINED', reason, detail }: it cannot be put on single positions
-//   { on: [{ control, pos }], open: [{ control, pos, reason, detail }] }: on exactly in these positions of one switch,
-//     whatever the others do; open: not known there (control null: in combinations of several switches)
+// Where one channel with switches turns a mode on. problem: it cannot be put on single positions. on: exactly these
+// positions of one switch, whatever the others do. open: not known there, control null = in combinations of several.
 function traceSwitches(table, id, nameOf) {
     if (table.reason) return { problem: 'CHANNEL', reason: table.reason, detail: table.detail };
     const { controls, cells } = table;
@@ -141,8 +122,6 @@ function traceSwitches(table, id, nameOf) {
     return { on, open: unknown.length ? open : [] };
 }
 
-// ---- knobs and sliders ---------------------------------------------------------------------------------
-
 // First position between from and to where a knob stands still on a value that leaves the mode open, -1 = none
 function standsOpen(tables, values, from = 0, to = KNOB_STATES - 1) {
     let length = 0;
@@ -155,12 +134,12 @@ function standsOpen(tables, values, from = 0, to = KNOB_STATES - 1) {
     return -1;
 }
 
-// Steps of a knob: modes = [{ id, values (one per position of the knob) }], tables of its channels. Returns the number
-// of steps with what every step does, [{ on: [ids], open: [ids] }, ...], or null when it is not cut into equal steps.
+// What every step of a knob does, [{ on: [ids], open: [ids] }, ...], null when it is not cut into equal steps.
+// modes: [{ id, values (one per position of the knob) }]
 function fitSteps(modes, tables) {
     const size = KNOB_STATES;
     const bordersOf = (count) => stepThresholds(count).map((percent) => calc100toRESX(percent) - KNOB_MIN);      // last position of the lower step
-    // Constant outputs, cut exactly there: how many steps its maker meant, also where neighbours do the same
+    // Outputs cut exactly at these borders tell how many steps were meant, also where neighbours do the same.
     const meant = KNOB_STEP_COUNTS.filter((count) => {
         const borders = [-1, ...bordersOf(count), size - 1];
         return tables.some(({ cells }) => borders.slice(1).every((last, s) => {
@@ -206,12 +185,8 @@ function fitSteps(modes, tables) {
     return null;
 }
 
-// ---- the wizard's side -----------------------------------------------------------------------------------
-
-// Stage and changes that show exactly the wanted modes: { sw: { pos: [ids] } }. The stage that needs the fewest
-// changes; what it or the core proposal would add by itself is set free, the cells of the core included (no
-// lock), except the modes in keep: they stay where the proposal (or the stage) has them. profile: the core
-// proposal, default the template's.
+// The stage that shows exactly the wanted modes ({ sw: { pos: [ids] } }) with the fewest changes. What it or the core
+// proposal would add by itself is set free, except the modes in keep.
 export function stageFor(templateId, wanted, { profile: proposal = null, keep = [] } = {}) {
     const template = TEMPLATES[templateId];
     const profile = proposal || PROFILES[templateId];
@@ -223,8 +198,8 @@ export function stageFor(templateId, wanted, { profile: proposal = null, keep = 
             const target = cells[sw].map((cell) => (cell ? cellModes(cell.value).sort((a, b) => a - b) : []));
             const result = cells[sw].map((cell, pos) => unique(((wanted[sw] && wanted[sw][pos]) || [])
                 .concat(target[pos].filter((id) => keep.includes(id)))).sort((a, b) => a - b));
-            // ACRO of the proposal (no mode, so no card says it) stays only beside a mode of its switch: a stabilisation
-            // switch the card does not use would otherwise keep a channel for nothing
+            // ACRO of the proposal stays only beside a mode of its switch: a stabilisation switch the card does not use
+            // would otherwise keep a channel for nothing.
             const lone = result.every((ids) => ids.length === 0);
             cells[sw].forEach((cell, pos) => {
                 const acro = Boolean(cell) && cell.value === ACRO;
@@ -238,18 +213,17 @@ export function stageFor(templateId, wanted, { profile: proposal = null, keep = 
     }).sort((a, b) => a.changes - b.changes)[0];
 }
 
-// The wizard's own model of an assignment. 16 channels: whether the link carries them is a finding of the wizard, it
-// does not change what a position means. profile: the core proposal (default the template's), pins: own channels.
+// The wizard's own model of an assignment. Always 16 channels: what the link carries does not change what a position means.
 function buildAssignment({ templateId, stage, overrides, knobs, servoChannels, conditionChannels, reservedChannels = [], profile = null, pins = {} }) {
     const { view, edgetx } = assignmentModel({
-        transmitter: templateId, stage, overrides, knobs, servoChannels: servoChannels || [], conditionChannels, reservedChannels, linkChannels: 16,
+        transmitter: templateId, stage, overrides, knobs, servoChannels, conditionChannels, reservedChannels, linkChannels: 16,
         profile, pins,
     });
     return { view, wizard: { transmitter: templateId, yaml: edgetx.yaml, ranges: view.fcRanges } };
 }
 
-// eachCombination() where a knob that has its channels for itself only stops once in every stretch in which nothing changes:
-// key(control, state) says what there is. Two knobs on one mode would be 4 million combinations.
+// eachCombination() where a knob that has its channels to itself stops only once in every stretch in which nothing changes
+// (key). Two knobs on one mode would otherwise be 4 million combinations.
 function eachDifference(controls, alone, key, budget, visit) {
     const stops = controls.map((control) => {
         if (control.type !== 'knob' || !alone(control)) return null;
@@ -271,7 +245,7 @@ function eachDifference(controls, alone, key, budget, visit) {
 const controlsOf = (system, channels) => channels.map((ch) => system.channel(ch)).flatMap((c) => c.controls || []);
 const mergeControls = (list) => [...new Map(list.map((control) => [control.id, control])).values()];
 
-// Does a channel give the same output in both systems, in every combination? other: its number in b
+// other: number of the channel in b
 function sameOutput(a, b, channel, budget, other = channel) {
     const [x, y] = [a.channel(channel), b.channel(other)];
     if (x.reason || y.reason) return false;
@@ -284,12 +258,9 @@ function sameOutput(a, b, channel, budget, other = channel) {
     return done && same;
 }
 
-// Counter-check: the wizard's model of an assignment against the card's, for every mode and every combination.
-//   actual: system() of the card;  setup: { templateId, stage, overrides, knobs, servoChannels, conditionChannels, reservedChannels, profile, pins }
-//   ignored: modes whose fixed place already is known to differ;  reported: modes known to be taken over only partly
-// Returns the spots of the wizard that are not true on the card: [{ id, sw, pos, reason }], sw null = the mode as a whole
-// (on at the card where the wizard has nothing, or too many combinations); id null = a stepless knob that moves its
-// channel another way on the card.
+// Counter-check: the wizard's model of an assignment (setup) against the card's (actual), for every mode and combination.
+// ignored: modes whose place is known to differ. reported: modes known to be taken over only partly.
+// Returned: sw null = the mode as a whole, id null = a stepless knob that moves its channel another way on the card.
 export function assignmentErrors({ actual, setup, linkChannels, ignored = [], reported = [] }) {
     const built = buildAssignment(setup);
     const expected = wizardSystem(built.wizard, linkChannels);
@@ -306,7 +277,7 @@ export function assignmentErrors({ actual, setup, linkChannels, ignored = [], re
         const [now, want] = [channelsOf(actual, id), channelsOf(expected, id)];
         const places = rows.filter((row) => row.cells.some((ids) => ids.includes(id)));
         const posOf = (row, state) => (row.borders ? row.borders.filter((b) => state[row.control] > b).length : state[row.control]);
-        // Beside the border of two steps fitSteps() has allowed either of them
+        // Beside the border of two steps fitSteps() has allowed either of them.
         const passing = (state, reach) => places.some((row) => row.borders && state[row.control] !== undefined && row.borders.some((b, s) => row.cells[s].includes(id) !== row.cells[s + 1].includes(id)
             && state[row.control] > b - reach && state[row.control] <= b + reach));
         const controls = mergeControls(controlsOf(expected, want).concat(controlsOf(actual, now)));
@@ -332,10 +303,8 @@ export function assignmentErrors({ actual, setup, linkChannels, ignored = [], re
     return [...errors.values()];
 }
 
-// The assignment without everything assignmentErrors() objects to: { setup, removed: entries for skipped }, setup null
-// when the two sides do not come together. wanted: { sw: { pos: [ids] } }, the core's modes included where they are known;
-// keep: modes of the core left on the proposal's places (stageFor()); profile: the core proposal (default the template's);
-// pins: own channels of switches; the rest as for assignmentErrors().
+// The assignment without everything assignmentErrors() objects to; setup null when the two sides do not come together.
+// keep: modes of the core left where the proposal has them
 export function confirmAssignment({
     actual, templateId, wanted, knobs, linkChannels, servoChannels, conditionChannels, reservedChannels = [], ignored, reported, profile = null, keep = [], pins = {},
 }) {
@@ -343,7 +312,6 @@ export function confirmAssignment({
     const cells = structuredClone(wanted);
     const left = structuredClone(knobs);
     const removed = [];
-    // One round takes out what does not agree, the next one finds nothing
     for (let round = 0; round < MAX_ROUNDS; round++) {
         const { stage, overrides } = stageFor(templateId, cells, { profile: proposal, keep });
         const setup = { templateId, stage, overrides, knobs: left, servoChannels, conditionChannels, reservedChannels, profile: proposal, pins };
@@ -374,17 +342,14 @@ export function confirmAssignment({
     return { setup: null, removed };
 }
 
-// ---- loading -----------------------------------------------------------------------------------------------
-
-// Cells and steps a view shows: [{ sw, pos, label, ids }]. ids [] = ACRO on a switch, pos null and label "CH8" = a knob
-// that moves that channel, or a switch without a mode that feeds it (pins: the own channels of a Custom model).
+// Cells and steps a view shows. ids [] = ACRO; pos null and label "CH8" = a knob that moves that channel, or a switch
+// without a mode that feeds it.
 function shownBy(view, pins = {}) {
     const switches = view.rows.flatMap((row) => row.cells.filter((c) => c.value !== '')
         .map((c) => ({ sw: row.sw, pos: c.pos, label: c.label, ids: c.value === ACRO ? [] : cellModes(decodeCell(c.value)) })));
     const knobs = view.knobs.flatMap((knob) => (knob.steps
         ? knob.cells.filter((c) => c.modes.length).map((c) => ({ sw: knob.sw, pos: c.pos, label: c.label, ids: c.modes }))
         : (knob.channel ? [{ sw: knob.sw, pos: null, label: `CH${knob.channel}`, ids: [] }] : [])));
-    // a switch without a mode that feeds a channel
     const idle = view.rows.filter((row) => row.channel && row.channel === pins[row.sw] && row.armOnly === undefined && row.cells.every((c) => c.value === ''))
         .map((row) => ({ sw: row.sw, pos: null, label: `CH${row.channel}`, ids: [] }));
     return switches.concat(idle, knobs);
@@ -407,7 +372,7 @@ function sortSkipped(list) {
     return [...merged.values()].sort((a, b) => rank(a) - rank(b) || (a.channel ?? RC_CHANNEL_COUNT + 1) - (b.channel ?? RC_CHANNEL_COUNT + 1));
 }
 
-// channelTable() of the channels of a system, each made once. budget: { left }, shared by what uses it
+// channelTable(), each channel computed once
 function tablesOf(system, budget) {
     const known = new Map();
     return (channel) => {
@@ -416,12 +381,9 @@ function tablesOf(system, budget) {
     };
 }
 
-// Is the card's model this preset? null = no, else the preset's modes the FC does not have, or not in every position:
-// [] = none is missing. Channel numbers do not count, and neither do channels that only a knob moves (knobs are the
-// pilot's own in every model) nor modes the preset does not have. Except the knob the preset takes itself (presets.js
-// presetKnobs(), the OSD layouts on S1): its modes must sit on it step by step as in the preset.
-//   withRanges(ranges): system() of the card with other ranges;  needsAll(id): the FC wants all ranges of this mode at once
-//   nameOf(control id): name of the control in the wizard ("P1" -> "S1")
+// Is the card's model this preset? null = no, else the preset's modes the FC lacks, fully or in some positions. Channel
+// numbers, extra modes and the user's own knobs do not count; the knob the preset takes itself must agree step by step.
+// needsAll(id): the FC wants all ranges of this mode at once
 function missingOfPreset({ actual, tables, withRanges, needsAll, wizard, linkChannels, fits, nameOf }) {
     if (!wizard || !wizard.yaml || wizard.hasErrors) return null;
     const expected = wizardSystem(wizard, linkChannels);
@@ -444,8 +406,8 @@ function missingOfPreset({ actual, tables, withRanges, needsAll, wizard, linkCha
         });
         return done ? result : OPEN;
     };
-    // The preset's own knob: ON as in the preset in every step (a state near a range border, OPEN on either side, aside),
-    // OFF: the card has no such channel for the mode (the FC may lack its ranges), OPEN: it does something else
+    // The preset's own knob. ON: as in the preset in every step; OFF: the card has no such channel for the mode; OPEN: it
+    // does something else
     const owned = presetKnobs(TEMPLATES[wizard.transmitter]);
     const ownedKnob = (table) => onlyKnob(table) && owned.includes(nameOf(table.controls[0].id));
     const knobAgrees = (system, tableOf, id) => {
@@ -473,7 +435,7 @@ function missingOfPreset({ actual, tables, withRanges, needsAll, wizard, linkCha
     // What the FC has of them must do something: a range no position reaches was meant for another model
     const reached = (r) => tables(channelOf(r)).cells.some((cell) => isRangeActive(r.range, cell.us[0]));
     if (!actual.ranges.filter((r) => missing.includes(r.id)).every(reached)) return null;
-    // The FC does not say what the missing ones would do: the preset's own ranges do, on the channel of the card that moves alike
+    // The FC has no ranges for the missing modes: try the preset's own, on the channel of the card that moves alike.
     const all = Array.from({ length: linkOf(linkChannels).channels - FIRST_AUX_CHANNEL + 1 }, (_, i) => i + FIRST_AUX_CHANNEL);
     const alike = new Map(unique(expected.ranges.map(channelOf)).map((ch) => [ch, [ch, ...all].find((own) => sameOutput(actual, expected, own, budget, ch)) || ch]));
     const complete = withRanges(expected.ranges.map((r) => ({ ...r, auxChannelIndex: alike.get(channelOf(r)) - FIRST_AUX_CHANNEL })));
@@ -481,85 +443,40 @@ function missingOfPreset({ actual, tables, withRanges, needsAll, wizard, linkCha
     return modes.every((id) => both(agrees(complete, completeTable, id), knobAgrees(complete, completeTable, id)) === ON) ? missing : null;
 }
 
-// loadRadioModel({ modelText, radioText, fc, linkChannels, servoChannels, presets })
-//   modelText, radioText: MODELS/model<n>.yml and RADIO/radio.yml of the same card
-//   fc, linkChannels:     { ranges: FC.MODE_RANGES as stored, rcmap: "AETR", rangeLogic: "OR" | "AND", conditions: logic
-//                         conditions }, each null while it is not read (the stick order changes nothing here); id of
-//                         the radio link (radioWizardLink.js), anything else counts as the default
-//   servoChannels:        RC channels the FC's servo rules read (servoRuleRcChannels), null = not read (FC_UNREAD)
-//   reservedChannels:     the RC channels something else uses (js/radioSetup/reserved.js) as the wizard's model takes them,
-//                         so its own model comes back on the same channels; null = not read (FC_UNREAD)
-//   presets:              [{ preset, changes?, wizard(templateId) -> { transmitter, yaml, ranges, hasErrors } }], may be empty, or
-//                         a function (templateId) -> that list; the first that matches wins, so the presets as they are
-//                         come first and then those with the pilot's switch changes (changes: radioWizardPanel.js
-//                         presetCellChanges(), the result carries them)
-//   templateId:           template to take when the card's board is one of its own (a radio of the pilot's own),
-//                         null = the first template of the board
-//   profileOf:            (templateId) -> the core proposal of the Custom model for the FC's platform (the tab's
-//                         radioWizardProfile(), profiles.js platformProfile()), null / missing = the template's own
-// Returns { state: 'blocked', code, detail, reason }, texts auxiliaryRadioLoadBlocked_<code>:
-//   FC_UNREAD, NO_MODES, RADIO_UNREADABLE, MODEL_UNREADABLE (detail: line and what), NO_TEMPLATE (detail: board),
-//   MODEL_NOT_EVALUABLE (reason, detail), CHECK_FAILED (counter-check without an end, never seen)
-// or { state: 'done', templateId, model: 'assignment' | preset, overrides, channels, changes, knobs, name, taken, skipped }
-//   changes:          only with a preset: the switch changes of the candidate that matched, {} = the preset as it is
-//   channels:         only with 'assignment': the own channels of switches the card has elsewhere than the automatic ones
-//                     ({ <switch>: channel }, {} = none), as the store keeps them (radioWizardPanel.js sanitizeChannelPins())
-//   overrides:        only with 'assignment' (the Custom model); overrides and knobs in the shape of the stores, for
-//                     templateId. Found on a stage (stageFor()) and folded into the overrides (foldStage()), so the
-//                     Custom model is the same as the one the counter-check built
-//   name:             header.name of the model file, '' when it has none
-//   knobs:            with a preset as well: the knobs of the card, to be taken over together with it
-//   taken:            [{ sw, pos, label, ids }], everything the wizard shows afterwards, see shownBy(). A mode of the core
-//                     whose place on the card is not known is in it where the proposal has it; skipped says so
-//   skipped:          [{ code, sw, pos, ids, channel, reason, detail }], texts auxiliaryRadioLoadSkipped_<code>, parameters
-//                     skippedParams(). reason is a code of auxiliaryRadioCompareReason_, detail its parameter. The core
-//                     first, all of its codes start with CORE_ (the mode stays on the proposal's place):
-//     CORE_NONE      the card has no position for it     CORE_ALWAYS   it is on in every position
-//     CORE_COMBINED  it depends on several switches (detail)          CORE_OPEN     not known where it is (reason)
-//     COMBINED       depends on several switches (detail)             ALWAYS, NEVER on or off in every position
-//     CHANNEL        a channel of the mode is not evaluable (reason); the mode is left out everywhere
-//     POSITION       this position is not evaluable (reason); the others of the switch are taken over
-//     SWITCH_TYPE    the switch has another type on the radio         NOT_IN_WIZARD the wizard has no such switch or knob
-//     MODE_UNKNOWN   the wizard does not know the mode
-//     KNOB_STEPS     not cut into 2 to 6 equal steps (or reason)      KNOB_MODE     a mode the wizard puts on no knob
-//     KNOB_MULTI     several modes in one step                        KNOB_TRAVEL   moves a servo, but not plainly -100..100 %
-//     IDLE_CHANNEL   a switch feeds a channel without a mode, and the wizard cannot give it that channel
-//     IDLE_REVERSED  it can, but the card sends the positions the other way round
-//     SERVO_CHANNEL  feeds a channel of a servo, the wizard's model will not (reason, when it is not evaluable)
-//     LOGIC_CHANNEL  the same for a channel a logic condition reads
-//     CHECK          the counter-check does not agree
-//     PRESET_MISSING modes of the preset the FC has no range for, or not for every position
-//     PRESET_EXTRA   a mode the preset does not have there
+// modelText, radioText: MODELS/model<n>.yml and RADIO/radio.yml of the same card. null in fc, servoChannels or
+// reservedChannels = not read, which blocks loading. presets: candidates, [{ preset, changes, wizard(templateId) }] or a
+// function (templateId) -> that list. templateId: a custom radio, taken when the card has its board.
+// profileOf(templateId): the core proposal for the FC's platform.
+// Result: state 'blocked' (texts auxiliaryRadioLoadBlocked_<code>) or 'done'. taken: what the wizard shows afterwards.
+// skipped: what was left out (texts auxiliaryRadioLoadSkipped_<code>); with a CORE_ code the mode stays where the proposal
+// has it.
 export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoChannels = [], reservedChannels = [], presets = [], templateId: preferred = null, profileOf = null }) {
     if (!fc || !Array.isArray(fc.ranges) || !fc.ranges.length || !fc.rcmap || !fc.rangeLogic || !Array.isArray(fc.conditions) || !servoChannels || !reservedChannels) return blockedBy('FC_UNREAD');
     const ranges = usable(fc.ranges);
     if (!ranges.length) return blockedBy('NO_MODES');
     const card = readCard(modelText, radioText);
     if (card.state) return card;
-    // preferred: the radio of the pilot's own being shown (js/radioSetup/customRadios.js), when its board is the card's;
-    // it may share the board with a built-in template, which would come first
+    // A custom radio may share its board with a built-in template, which would come first.
     const fitsCard = (id) => (TEMPLATE_RADIO_BOARDS[id] || []).includes(card.board);
     const templateId = preferred && TEMPLATES[preferred] && fitsCard(preferred) ? preferred
         : templateForCard(parseRadioYaml(radioText)) || Object.keys(TEMPLATES).find(fitsCard);
     if (!templateId) return blockedBy('NO_TEMPLATE', card.board);
-    // A mode that needs several ranges at once is left out by itself (below), not with its whole channel
+    // 'OR': a mode that needs several ranges at once is left out by itself (needsAll), not with its whole channel.
     const opened = cardSystem({ card, fc: { ...fc, rangeLogic: 'OR' }, ranges, linkChannels });
     if (opened.state) return opened;
     const { actual, evaluator, link, replaced } = opened;
-    // the last channel the radio link carries
     const carried = linkOf(linkChannels).channels;
     const needsAll = (id) => fc.rangeLogic !== 'OR' && ranges.filter((r) => r.id === id).length > 1;
 
     const template = TEMPLATES[templateId];
-    const profile = (typeof profileOf === 'function' && profileOf(templateId)) || PROFILES[templateId];
+    const profile = (profileOf && profileOf(templateId)) || PROFILES[templateId];
     const labels = labelsOf(template);
     const nameOf = (id) => labels[id] || id;
     const elementOf = (control) => template.inventory.find((e) => isSwitch(e) && e.name === nameOf(control.id));
-    // The same kind of switch on the radio as in the template (a type the template accepts as well, acceptedSwitchTypes)
+    // Is the switch on the radio of a kind the template accepts?
     const fits = (control) => {
         const element = elementOf(control);
         if (control.type === 'knob') return Boolean(labels[control.id]) && !element;
-        // The toggle of a button pair (edgetxEval.js pairControl): two push buttons of the template
         if (control.type === 'pair') {
             return control.members.every((name) => template.inventory.some((e) => e.name === name && e.type === 'momentary'));
         }
@@ -575,21 +492,19 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
     const ids = unique(ranges.map((r) => r.id));
 
     const withRanges = (other) => cardSystem({ card, fc: { ...fc, rangeLogic: 'OR' }, ranges: other, linkChannels }).actual;
-    // A radio of the pilot's own has no presets (js/radioSetup/customRadios.js)
     const candidates = typeof presets === 'function' ? presets(templateId) : presets;
     const found = (template.custom ? [] : candidates).map(({ preset: name, changes, wizard }) => ({ name, changes, wizard: wizard(templateId) }))
         .map((p) => ({ ...p, missing: missingOfPreset({ actual, tables, withRanges, needsAll, wizard: p.wizard, linkChannels, fits, nameOf }) }))
-        // the candidate that misses the fewest of its modes; on a tie the earlier one (the plain presets come first), so a
-        // changed preset on the card is not taken as the plain one with its change left over
+        // The candidate that misses the fewest modes, so a changed preset on the card is not taken as the plain one. On a
+        // tie the earlier one: the plain presets come first.
         .filter((p) => p.missing)
         .reduce((best, p) => (!best || p.missing.length < best.missing.length ? p : best), null);
     const preset = found ? found.name : null;
 
-    // ---- modes on switches
     const free = (channel) => !ranges.some((r) => channelOf(r) === channel);
-    const wanted = {};             // { sw: { pos: [ids] } }, the core's modes included where the card has them
-    const coreWrong = new Set();   // modes of the core whose place on the card is not known: they stay on the proposal's
-    const atHome = new Set();      // ARM on the proposal's button pair, which no cell can name: it stays there
+    const wanted = {};             // { sw: { pos: [ids] } }
+    const coreWrong = new Set();   // core modes whose place on the card is not known
+    const atHome = new Set();      // ARM on the proposal's button pair, which no cell can name
     const onKnob = new Map();      // knob control id -> [{ id, channel }]
     const cardChannels = new Map();   // switch -> channels of the card on which its positions turn a mode on
     const want = (sw, pos, id) => {
@@ -635,20 +550,19 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
         on.forEach(({ control, pos, channel }) => {
             const sw = nameOf(control.id);
             const at = { ids: [id], sw, pos, channel };
-            // the toggle of the proposal's ARM pair: no cell names it, the proposal has it there
             if (control.type === 'pair' && home && sw === home.sw && pos === home.pos && fits(control)) {
                 atHome.add(id);
                 return;
             }
             if (elementOf(control) && !fits(control)) skip(home ? 'CORE_OPEN' : 'SWITCH_TYPE', { ...at, pos: null, reason: 'TEMPLATE_TYPE', detail: sw });
             else if (!elementOf(control)) skip('NOT_IN_WIZARD', at);
-            else if (!modeById(id) || !sanitizeOverrides(template, profile, { [sw]: { [pos]: id } })[sw]) skip('MODE_UNKNOWN', at);
+            else if (!modeById(id) || !sanitizeOverrides(template, { [sw]: { [pos]: id } })[sw]) skip('MODE_UNKNOWN', at);
             else if (preset) skip('PRESET_EXTRA', at);
             else {
                 want(sw, pos, id);
-                // a channel of its own on the card (no second control on it): a channel the wizard can give it
+                // The wizard can only give a switch a channel it has to itself.
                 const alone = tables(channel).controls.length === 1;
-                // (ARM on a multi-position switch has the ARM channel, not that switch's)
+                // ARM on a multi-position switch has the ARM channel, not that switch's.
                 if (id === BOX.ARM && elementOf(control).type === '6pos') return;
                 cardChannels.set(sw, unique((cardChannels.get(sw) || []).concat(alone ? channel : null)));
             }
@@ -656,28 +570,26 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
         knobChannels.forEach((channel) => traceKnob(id, channel));
     };
     if (preset) {
-        // Its switches agree, and its own knob (missingOfPreset); what is left sits on the pilot's knobs, or is no mode of
-        // the preset
+        // The switches agree already; what is left sits on the user's knobs or is no mode of the preset.
         const own = usable(found.wizard.ranges).map((r) => r.id);
         const owned = presetKnobs(template);
         const pilots = (channel) => !owned.includes(nameOf(tables(channel).controls[0].id));
         ids.forEach((id) => (own.includes(id) ? knobChannelsOf(id).filter(pilots).forEach((channel) => traceKnob(id, channel)) : traceMode(id)));
         if (found.missing.length) skip('PRESET_MISSING', { ids: found.missing });
     } else {
-        // the modes the proposal has a place for always (CORE_NONE when the card has none), the others where the FC has them
+        // The core modes of the proposal always, so a missing one is reported.
         unique(CORE_MODES.filter((id) => coreHome(profile, id)).concat(ids)).forEach(traceMode);
     }
 
-    // ---- switches the card sends on a channel of their own without a mode: the switch keeps that channel (cardPins()).
-    // Not for a switch that has a mode elsewhere, or that keeps a mode of the core the card does not have. A channel of a
-    // servo rule or logic condition only when it is sent just as the wizard does; SERVO_CHANNEL / LOGIC_CHANNEL say it else
+    // A switch without a mode keeps the channel the card sends it on; a channel of a servo rule or logic condition only when
+    // the card sends it just as the wizard does.
     const idle = new Set();
     if (!preset) {
-        const taken = (servoChannels || []).concat(conditionChannels);
+        const taken = servoChannels.concat(conditionChannels);
         for (let channel = FIRST_AUX_CHANNEL; channel <= Math.min(carried, RC_CHANNEL_COUNT); channel++) {
             if (!free(channel) || !evaluator.feeds(link.start + channel)) continue;
             const found = actual.channel(channel);
-            // one function button by itself: the wizard has only the group of them
+            // One function button by itself: the wizard has only the group of them.
             if (found.reason === 'CUSTOM_SWITCH' && !taken.includes(channel)) skip('IDLE_CHANNEL', { sw: found.detail, channel });
             if (found.reason || found.controls.length !== 1 || found.controls[0].type === 'knob') continue;
             const control = found.controls[0];
@@ -698,7 +610,6 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
         }
     }
 
-    // ---- modes on knobs and sliders
     const knobs = {};
     onKnob.forEach((list, control) => {
         const sw = nameOf(control);
@@ -726,10 +637,10 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
         if (chosen.some((id) => id !== null)) knobs[sw] = { steps: chosen };
     });
 
-    // ---- knobs that move a servo
+    // Knobs that move a servo
     const plain = ({ cells }) => cells.every((cell, i) => cell.output === i + KNOB_MIN);
     const bent = new Set();
-    (servoChannels || []).filter((ch) => isKnobChannel(ch) && ch <= carried && free(ch)).sort((a, b) => a - b).forEach((channel) => {
+    servoChannels.filter((ch) => isKnobChannel(ch) && ch <= carried && free(ch)).sort((a, b) => a - b).forEach((channel) => {
         const table = tables(channel);
         if (!onlyKnob(table) || !fits(table.controls[0])) return;
         const sw = nameOf(table.controls[0].id);
@@ -742,21 +653,17 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
         }
     });
 
-    // ---- counter-check
-    // With a preset only its knobs are new, missingOfPreset() has compared the switches
+    // With a preset only the knobs are checked, missingOfPreset() has compared the switches.
     const confirmPins = (pins) => confirmAssignment({
         actual, templateId, wanted, knobs, linkChannels, servoChannels, conditionChannels, reservedChannels, profile, pins,
         keep: preset ? [] : [...coreWrong, ...atHome],
         ignored: preset ? ids.concat(CORE_MODES).filter((id) => !Object.values(knobs).some((k) => k.steps && k.steps.includes(id))) : [...coreWrong],
         reported: preset ? ids : unique(skipped.flatMap((e) => e.ids)),
     });
-    // ---- the card's channels: a switch the card has on one channel of its own that is not the automatic one keeps it
-    // (pinned); pinning one may move the automatic ones, so again until nothing moves. Pinned before the counter-check, on
-    // the cells as read, since the check compares channels as well (ARM's switch takes CH5 automatically);
-    // once more after it, as what it took out may move the automatic ones. Not onto a channel of a hard user, a
-    // servo rule for one (reserved.js): the switch takes the next free one, SERVO_CHANNEL / LOGIC_CHANNEL below say what
-    // that channel loses (a pin there would be an error, validate.js CHANNEL_RESERVED)
-    const avoid = (servoChannels || []).concat(conditionChannels, reservedEntries(reservedChannels).map((e) => e.channel)).filter((ch) => !softOnly(reservedChannels, ch));
+    // A switch keeps its channel of the card (pin) where that is not the automatic one. Pinned before the counter-check,
+    // which compares channels as well, and once more after it: what it took out may move the automatic channels.
+    // Never onto a channel of a hard user (reserved.js), for example a servo rule.
+    const avoid = servoChannels.concat(conditionChannels, reservedEntries(reservedChannels).map((e) => e.channel)).filter((ch) => !softOnly(reservedChannels, ch));
     const pinsFor = (base) => (preset ? {} : cardPins(base, cardChannels, avoid, idle));
     const read = stageFor(templateId, wanted, { profile, keep: preset ? [] : [...coreWrong, ...atHome] });
     let pins = pinsFor({ templateId, stage: read.stage, overrides: read.overrides, knobs, servoChannels, conditionChannels, reservedChannels, profile });
@@ -770,24 +677,22 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
     }
     skipped.push(...removed);
 
-    // ---- channels the FC needs for something else than modes
+    // Channels the FC needs for something else than modes
     const built = buildAssignment(setup);
     const own = wizardSystem(built.wizard, linkChannels);
     const ofPreset = found ? wizardSystem(found.wizard, linkChannels) : null;
     const knobChannels = built.view.knobs.filter((k) => k.channel).map((k) => k.channel);
-    unique((servoChannels || []).concat(conditionChannels)).filter((ch) => ch >= FIRST_AUX_CHANNEL && ch <= carried).forEach((channel) => {
+    unique(servoChannels.concat(conditionChannels)).filter((ch) => ch >= FIRST_AUX_CHANNEL && ch <= carried).forEach((channel) => {
         if (!evaluator.feeds(link.start + channel) || replaced(channel) || bent.has(channel)) return;
         if (sameOutput(actual, ofPreset && !knobChannels.includes(channel) ? ofPreset : own, channel, { left: MAX_EVALUATIONS })) return;
         const table = tables(channel);
-        const servo = (servoChannels || []).includes(channel);
+        const servo = servoChannels.includes(channel);
         skip(servo ? 'SERVO_CHANNEL' : 'LOGIC_CHANNEL', {
             channel, reason: table.reason || null, detail: table.reason ? table.detail : table.controls.filter(isHandle).map((c) => nameOf(c.id)).join(' + '),
         });
     });
 
     const changes = preset ? found.changes || {} : null;
-    // A preset: what its view shows (radioWizardPreset.js presetAvatarView(), with the channels of its file when the
-    // candidate gives them)
     const stageView = preset ? buildWizardView({ transmitter: templateId, stage: PRESET_STAGE[preset], overrides: changes }) : null;
     const presetView = preset && found.wizard.channels ? presetAvatarView(stageView, found.wizard.channels, found.wizard.chain || null) : stageView;
     const view = preset ? { ...presetView, knobs: built.view.knobs } : built.view;
@@ -798,11 +703,9 @@ export function loadRadioModel({ modelText, radioText, fc, linkChannels, servoCh
     };
 }
 
-// Own channels that give the switches of a setup the channels of the card: { <switch>: channel } for every switch with a
-// channel in the wizard whose modes the card has on exactly one channel that carries it alone (cardChannels: switch ->
-// [channels], null for one shared with other controls), another one than the wizard would give it, and that no other
-// switch claims, and none of avoid (channels something else uses). idle: switches without a mode, which
-// have no channel but this one, and may have one of avoid. Round by round, as a pin moves the automatic switches around it.
+// Pins that give the switches the channels of the card: for a switch on exactly one channel that carries it alone
+// (cardChannels: null = shared with other controls) and that no other switch claims. idle: switches without a mode, which
+// may have a channel of avoid. Round by round, because a pin moves the automatic switches around it.
 function cardPins(setup, cardChannels, avoid = [], idle = new Set()) {
     const claims = [...cardChannels.values()].filter((own) => own.length === 1 && own[0] !== null).map((own) => own[0]);
     const shared = new Set(claims.filter((ch, i) => claims.indexOf(ch) !== i));
@@ -821,23 +724,19 @@ function cardPins(setup, cardChannels, avoid = [], idle = new Set()) {
     return pins;
 }
 
-// header.name of a model as EdgeTX wrote it, without control characters; '' when there is none.
 function modelNameOf(model) {
     const header = model && typeof model.get === 'function' ? model.get('header') : undefined;
     // eslint-disable-next-line no-control-regex
     return String(text(header, 'name', '') || '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
 }
 
-// The text of a skipped entry: auxiliaryRadioLoadSkipped_<key>. KNOB_STEPS speaks of the ExpressLRS switch modes; on a
-// FrSky link (radioWizardLink.js id) it has a text of its own.
+// The text of KNOB_STEPS speaks of the ExpressLRS switch modes, so a FrSky link has its own.
 export function skippedKey(code, linkChannels) {
     return code === 'KNOB_STEPS' && linkOf(linkChannels).system === 'frsky' ? 'KNOB_STEPS_FRSKY' : code;
 }
 
-// Parameters of auxiliaryRadioLoadSkipped_<code>, the same for every code:
-//   $1 modes, $2 place on the radio ("SB Up", "S1 step 2", "SA + SD", "CH9"), $3 channel number, $4 reason, $5 the fixed
-//   place in the wizard
-// namesOf(ids) -> text;  reasonText(reason, detail) -> text
+// Placeholders of auxiliaryRadioLoadSkipped_<code>: $1 modes, $2 place on the radio ("SB Up", "S1 step 2", "CH9"),
+// $3 channel number, $4 reason, $5 place of the core proposal
 export function skippedParams(templateId, { sw, pos, ids, channel, reason, detail }, namesOf, reasonText) {
     const place = (name, p) => {
         const element = TEMPLATES[templateId].inventory.find((e) => e.name === name);

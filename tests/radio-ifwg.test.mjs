@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * IFWG stage 2 of the presets: the button chain with the INAV stick commands, the in-flight tuning and the
+ * The presets like the IFWG models: the button chain with the INAV stick commands, the in-flight tuning and the
  * OSD layouts on S1, run in the time replica of tests/helpers/basics.mjs (written from EdgeTX v2.12.6, not from the
  * generator). Expected values by hand: hold windows of the button chain (presets.js PRESET_BUTTONS), channel values from the level weights
  * (-100 / -44 / -15 / 15 / 44 / 100 % of 1024), stick commands from INAV's stick table.
@@ -273,7 +273,7 @@ describe('mutation probes: each safety condition of the chain is load-bearing', 
         assert.match(fell, /^\d+$/);
     });
     test('without the auto-arm check: the file would have stick commands', () => {
-        // what the generator writes when the check lets it through, against what it writes now
+        // what the generator writes when the check lets it through, against what it writes with it
         assert.match(gen(tpl, 'flightNav').yaml, /OVERRIDE_CHANNEL/);
         assert.doesNotMatch(generatePresetModel({ template: TEMPLATES[tpl], preset: 'flightNav', arming: { airplane: true, motorStop: true, autoArm: true } }).yaml, /OVERRIDE_CHANNEL/);
     });

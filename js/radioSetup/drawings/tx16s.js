@@ -2,7 +2,6 @@
 
 // RadioMaster TX16S / TX16S Mark II. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo of the Mark II (radiomasterrc.com); names as printed on the radio and in the figure "Remote control overview" of the Mark II manual. Shoulder SE/SF and the side slider LS from the maker\'s photo of the left shoulder; the right side with SG/SH mirrored after the manual figure. 6-position element: the six buttons above the speaker ("6 Pos Buttons"). Antenna shortened, shoulder depth enlarged for the symbols.',
     front: {
         height: 101.5,
         behind: [
@@ -63,21 +62,21 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 14.2, y: 11.2, basis: 'photo' },
-        SB: { face: 'front', x: 22.2, y: 9.4, basis: 'photo' },
-        SC: { face: 'front', x: 77.8, y: 9.4, basis: 'photo' },
-        SD: { face: 'front', x: 85.8, y: 11.2, basis: 'photo' },
-        SE: { face: 'top', x: 6, y: 8, basis: 'photo' },
-        SF: { face: 'top', x: 9, y: 25, basis: 'photo' },
-        SG: { face: 'top', x: 94, y: 8, basis: 'manual' },
-        SH: { face: 'top', x: 91, y: 25, basis: 'manual' },
-        P1: { label: 'S1', face: 'front', x: 39, y: 4.4, r: 3, basis: 'photo' },
+        SA: { face: 'front', x: 14.2, y: 11.2 },
+        SB: { face: 'front', x: 22.2, y: 9.4 },
+        SC: { face: 'front', x: 77.8, y: 9.4 },
+        SD: { face: 'front', x: 85.8, y: 11.2 },
+        SE: { face: 'top', x: 6, y: 8 },
+        SF: { face: 'top', x: 9, y: 25 },
+        SG: { face: 'top', x: 94, y: 8 },
+        SH: { face: 'top', x: 91, y: 25 },
+        P1: { label: 'S1', face: 'front', x: 39, y: 4.4, r: 3 },
         P2: {
-            label: '6POS', face: 'front', basis: 'photo',
+            label: '6POS', face: 'front',
             points: [[35.8, 14.4], [41.4, 14.4], [47, 14.4], [53, 14.4], [58.6, 14.4], [64.2, 14.4]],
         },
-        P3: { label: 'S2', face: 'front', x: 61, y: 4.4, r: 3, basis: 'photo' },
-        SL1: { label: 'LS', face: 'front', x: 1.6, y: 17, orient: 'v', len: 6, basis: 'photo' },
-        SL2: { label: 'RS', face: 'front', x: 98.4, y: 17, orient: 'v', len: 6, basis: 'manual' },
+        P3: { label: 'S2', face: 'front', x: 61, y: 4.4, r: 3 },
+        SL1: { label: 'LS', face: 'front', x: 1.6, y: 17, orient: 'v', len: 6 },
+        SL2: { label: 'RS', face: 'front', x: 98.4, y: 17, orient: 'v', len: 6 },
     },
 };

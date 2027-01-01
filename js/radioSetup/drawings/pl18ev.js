@@ -2,7 +2,6 @@
 
 // FlySky PL18EV. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo (flysky-cn.com), housing as the PL18; names from the front figure of the PL18 EV manual. Shoulder levers from the maker\'s photos at an angle, the exact depth is an estimate. VRD and VRE are metal levers on the side faces. The thick joysticks are drawn as normal gimbals; each carries a turning ring and two buttons at its end (VRF, SWI, SWJ left, VRG, SWK, SWL right in the manual). EdgeTX targets/pl18/hal.h v2.12.6: EXT1, EXT2 = left, right stick end pot, EXT3, EXT4 = left, right stick end buttons; VRA to VRE = P1 to P3, SL1, SL2. SI and SJ of switch_config.py have no input there and are not in the firmware.',
     front: {
         height: 105.2,
         behind: [
@@ -55,22 +54,22 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 15.5, y: 36.2, form: 'button', basis: 'photo' },
-        SB: { face: 'front', x: 15.4, y: 26.4, basis: 'photo' },
-        SC: { face: 'front', x: 84.5, y: 36.2, form: 'button', basis: 'photo' },
-        SD: { face: 'front', x: 84.6, y: 26.4, basis: 'photo' },
-        SE: { face: 'top', x: 4.6, y: 8.2, basis: 'photo' },
-        SF: { face: 'top', x: 5, y: 27, basis: 'photo' },
-        SG: { face: 'top', x: 95.4, y: 8.2, basis: 'photo' },
-        SH: { face: 'top', x: 95, y: 27, basis: 'photo' },
-        P1: { label: 'VRA', face: 'front', x: 36.2, y: 83.4, r: 3.4, basis: 'photo' },
-        P2: { label: 'VRB', face: 'front', x: 50, y: 83.4, r: 3.4, basis: 'photo' },
-        P3: { label: 'VRC', face: 'front', x: 63.8, y: 83.4, r: 3.4, basis: 'photo' },
-        SL1: { label: 'VRD', face: 'front', x: 0, y: 35.2, orient: 'v', len: 7, on: 'side', basis: 'photo' },
-        SL2: { label: 'VRE', face: 'front', x: 100, y: 35.2, orient: 'v', len: 7, on: 'side', basis: 'photo' },
-        EXT1: { face: 'front', x: 20.9, y: 63.6, r: 1.9, on: 'stick', basis: 'manual' },
-        EXT2: { face: 'front', x: 79.1, y: 63.6, r: 1.9, on: 'stick', basis: 'manual' },
-        EXT3: { face: 'front', x: 20.9, y: 55.4, on: 'stick', basis: 'manual' },
-        EXT4: { face: 'front', x: 79.1, y: 55.4, on: 'stick', basis: 'manual' },
+        SA: { face: 'front', x: 15.5, y: 36.2, form: 'button' },
+        SB: { face: 'front', x: 15.4, y: 26.4 },
+        SC: { face: 'front', x: 84.5, y: 36.2, form: 'button' },
+        SD: { face: 'front', x: 84.6, y: 26.4 },
+        SE: { face: 'top', x: 4.6, y: 8.2 },
+        SF: { face: 'top', x: 5, y: 27 },
+        SG: { face: 'top', x: 95.4, y: 8.2 },
+        SH: { face: 'top', x: 95, y: 27 },
+        P1: { label: 'VRA', face: 'front', x: 36.2, y: 83.4, r: 3.4 },
+        P2: { label: 'VRB', face: 'front', x: 50, y: 83.4, r: 3.4 },
+        P3: { label: 'VRC', face: 'front', x: 63.8, y: 83.4, r: 3.4 },
+        SL1: { label: 'VRD', face: 'front', x: 0, y: 35.2, orient: 'v', len: 7, on: 'side' },
+        SL2: { label: 'VRE', face: 'front', x: 100, y: 35.2, orient: 'v', len: 7, on: 'side' },
+        EXT1: { face: 'front', x: 20.9, y: 63.6, r: 1.9, on: 'stick' },
+        EXT2: { face: 'front', x: 79.1, y: 63.6, r: 1.9, on: 'stick' },
+        EXT3: { face: 'front', x: 20.9, y: 55.4, on: 'stick' },
+        EXT4: { face: 'front', x: 79.1, y: 55.4, on: 'stick' },
     },
 };

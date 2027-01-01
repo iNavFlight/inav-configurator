@@ -1,26 +1,16 @@
 'use strict';
 
-// Writing the wizard's video system to the FC as osd_video_system. Logic without DOM and without
-// MSP: the Modes tab (tabs/auxiliary.js) passes in the FC's data and the MSP calls.
-//
-// Firmware (inav maintenance-10.x):
-// - osd_video_system is a table setting, uint8_t, default AUTO (src/main/fc/settings.yaml:3596),
-//   values in this order (settings.yaml:77, enum videoSystem_e in src/main/drivers/osd.h:46):
-//   AUTO, PAL, NTSC, HDZERO, DJIWTF, AVATAR, BF43COMPAT, BFHDCOMPAT, DJI_NATIVE. The configurator
-//   reads names and indexes from the FC itself (MSP2_COMMON_SETTING_INFO), never from a copy.
-// - The OSD driver takes the value once at startup (src/main/fc/fc_init.c:641-653 into
-//   mspOsdDisplayPortInit / max7456Init), so a new value needs a reboot to take effect.
-// - MSP2_COMMON_SET_SETTING refuses an index past the table (src/main/fc/fc_msp.c, mspSetSettingCommand,
-//   with settingGetMax in src/main/fc/settings.c:280); MSP_EEPROM_WRITE and MSP_REBOOT are refused
-//   while armed. A refusal comes back as an MSP error frame, which the configurator hands to the
-//   callback like an answer, so only reading the value back tells whether it landed.
+// Writing the wizard's video system to the FC as osd_video_system.
+// The OSD driver takes the value once at startup (INAV fc_init.c:641-653), so a new value needs a reboot.
+// The FC refuses MSP_EEPROM_WRITE and MSP_REBOOT while armed. A refusal is an MSP error frame, which the configurator hands
+// to the callback like an answer, so only reading the value back tells whether it landed.
 
 import { ANALOG_VIDEO_SYSTEMS, MSP_DISPLAYPORT_VIDEO_SYSTEMS } from './osdVideoSystems.js';
 
 export const VIDEO_SYSTEM_SETTING = 'osd_video_system';
-export const VIDEO_WRITE_STEP_TIMEOUT_MS = 10000;
+const VIDEO_WRITE_STEP_TIMEOUT_MS = 10000;
 
-// Bit of FC.CONFIG.armingFlags (firmware ARMED = 1 << 2, src/main/fc/runtime_config.h:22).
+// Bit of FC.CONFIG.armingFlags (INAV runtime_config.h:22)
 const ARMED_FLAG = 1 << 2;
 
 const KNOWN_VIDEO_SYSTEMS = ANALOG_VIDEO_SYSTEMS.concat(MSP_DISPLAYPORT_VIDEO_SYSTEMS);
@@ -29,10 +19,7 @@ export function isArmed(armingFlags) {
     return (Number(armingFlags) & ARMED_FLAG) !== 0;
 }
 
-// The FC's value against the wizard's choice. choices from videoSystemChoices(), fcType the index
-// the FC reported (null when it could not be read), wizardName the dropdown's value.
-// fcName is null when the index is not in the FC's own table; fcKnown is false when this
-// configurator does not know the name (a newer firmware).
+// fcType: the index the FC reported, null = not read. fcKnown false: a name this configurator does not know (newer firmware).
 export function compareVideoSystem(choices, fcType, wizardName) {
     const type = Number.isInteger(fcType) ? fcType : null;
     const fcChoice = type === null ? null : (choices.find(function (c) { return c.type === type; }) || null);
@@ -47,8 +34,7 @@ export function compareVideoSystem(choices, fcType, wizardName) {
     };
 }
 
-// Index to send for the wizard's choice, or null when it must not be sent: not in the FC's table,
-// unknown to this configurator, or not allowed by the serial ports.
+// null = must not be sent: not in the FC's table, unknown to this configurator, or not allowed by the serial ports.
 export function encodeVideoSystem(choices, name) {
     const choice = choices.find(function (c) { return c.name === name; });
     if (!choice || !choice.enabled || !KNOWN_VIDEO_SYSTEMS.includes(choice.name)) {
@@ -57,8 +43,7 @@ export function encodeVideoSystem(choices, name) {
     return choice.type;
 }
 
-// Why the video system cannot be written now, in display order; empty when it can.
-// ctx: { connected, osdFeature, armed, choices, fcType, wizardName, modesDirty, busy, unreadable }
+// Why the video system cannot be written now, in display order
 export function videoSystemLocks(ctx) {
     const locks = [];
     if (!ctx.connected) {
@@ -95,16 +80,15 @@ export function videoSystemLocks(ctx) {
     return locks;
 }
 
-// Mode ranges as "id:channel:start:end", sorted, so two lists compare regardless of order.
+// Sorted, so two lists compare regardless of order.
 function rangeKeys(ranges) {
     return ranges.map(function (r) {
         return r.id + ':' + r.auxChannelIndex + ':' + r.range.start + ':' + r.range.end;
     }).sort();
 }
 
-// True when the sliders differ from what the FC holds, i.e. the tab has unsaved ranges that a
-// reboot would throw away. fcRanges is FC.MODE_RANGES; like the tab when it draws the sliders, it
-// skips ranges of modes without a row (knownIds) and empty ranges (start >= end) on both sides.
+// Does the tab have unsaved ranges that a reboot would throw away? Ranges of modes without a row (knownIds) and empty ranges
+// do not count, the tab draws no slider for them.
 export function modeRangesChanged(sliderRanges, fcRanges, knownIds) {
     const known = new Set(knownIds);
     const used = function (r) { return r.range.start < r.range.end; };
@@ -131,18 +115,11 @@ function withTimeout(promise, ms, stage) {
     });
 }
 
-// Runs write, read back, EEPROM write, read back; at most one run at a time.
-// deps: {
-//   blocker()        -> null, or why nothing may be sent now ('disconnected', 'armed')
-//   writeValue(type) -> Promise, true when the write landed (mspHelper.setSetting)
-//   readValue()      -> Promise of the FC's current index (mspHelper.getSetting)
-//   saveToEeprom()   -> Promise, false when the EEPROM write was refused or dropped
-//   timeoutMs        -> per step; a dropped connection leaves MSP callbacks unanswered
-// }
-// run({ type, oldType }) resolves to { status, outcome, stage, reason, value, rolledBack }:
-//   status 'busy' (another run is going on, nothing done), 'failed' or 'saved';
-//   outcome for 'failed': 'nothingSent', 'notStored' (written, not saved; restored to oldType when
-//   rolledBack) or 'storeUnconfirmed' (EEPROM write sent, result not confirmed).
+// Write, read back, EEPROM write, read back; one run at a time.
+// blocker(): null, or why nothing may be sent now ('disconnected', 'armed'). saveToEeprom() resolves false when refused or
+// dropped. timeoutMs: per step, because a dropped connection leaves MSP callbacks unanswered.
+// outcome of a 'failed' run: 'nothingSent', 'notStored' (written but not saved; rolledBack = oldType is back) or
+// 'storeUnconfirmed' (EEPROM write sent, result not confirmed).
 export function createVideoSystemWriter(deps) {
     const timeoutMs = deps.timeoutMs || VIDEO_WRITE_STEP_TIMEOUT_MS;
     let busy = false;

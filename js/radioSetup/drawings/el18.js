@@ -2,7 +2,6 @@
 
 // FlySky EL18. Format: index.js.
 export default {
-    source: 'Front and the four rear levers from the labelled front and back figures of the EL18 manual, checked against the maker\'s photos (flysky-cn.com). SE to SH sit under the two rear blocks and point towards the grips; shape of the shoulder and their depth from photos of the NV14, which has the same housing. The two trims are mini joysticks. VRA = P1 and VRB = P2 after EdgeTX targets/pl18/hal.h.',
     front: {
         height: 89.5,
         behind: [],
@@ -39,15 +38,15 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 19.2, y: 18.7, basis: 'manual' },
-        SB: { face: 'front', x: 21.9, y: 10.7, basis: 'manual' },
-        SC: { face: 'front', x: 78.1, y: 10.7, basis: 'manual' },
-        SD: { face: 'front', x: 80.8, y: 18.7, basis: 'manual' },
-        SE: { face: 'top', x: 22.2, y: 29.4, on: 'rear', basis: 'manual' },
-        SF: { face: 'top', x: 22.2, y: 33, on: 'rear', basis: 'manual' },
-        SG: { face: 'top', x: 77.8, y: 33, on: 'rear', basis: 'manual' },
-        SH: { face: 'top', x: 77.8, y: 29.4, on: 'rear', basis: 'manual' },
-        P1: { label: 'VRA', face: 'front', x: 29.6, y: 12.1, r: 3.1, basis: 'manual' },
-        P2: { label: 'VRB', face: 'front', x: 70.4, y: 12.1, r: 3.1, basis: 'manual' },
+        SA: { face: 'front', x: 19.2, y: 18.7 },
+        SB: { face: 'front', x: 21.9, y: 10.7 },
+        SC: { face: 'front', x: 78.1, y: 10.7 },
+        SD: { face: 'front', x: 80.8, y: 18.7 },
+        SE: { face: 'top', x: 22.2, y: 29.4, on: 'rear' },
+        SF: { face: 'top', x: 22.2, y: 33, on: 'rear' },
+        SG: { face: 'top', x: 77.8, y: 33, on: 'rear' },
+        SH: { face: 'top', x: 77.8, y: 29.4, on: 'rear' },
+        P1: { label: 'VRA', face: 'front', x: 29.6, y: 12.1, r: 3.1 },
+        P2: { label: 'VRB', face: 'front', x: 70.4, y: 12.1, r: 3.1 },
     },
 };

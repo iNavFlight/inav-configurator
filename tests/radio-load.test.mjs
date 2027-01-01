@@ -15,6 +15,7 @@ import { normalizeWizardSetup } from '../js/radioWizardPanel.js';
 import { cardSystem, readCard } from '../js/radioWizardCompare.js';
 import { loadRadioModel, assignmentErrors, confirmAssignment, stageFor, skippedParams, skippedKey } from '../js/radioWizardLoad.js';
 import { stageCells } from './helpers/stageCells.mjs';
+import { tabSource, evaluate } from './helpers/tabSource.mjs';
 
 const { ARM, ANGLE, HORIZON, MANUAL, NAV_RTH, NAV_POSHOLD, NAV_CRUISE, NAV_WP, NAV_LAUNCH, BEEPER, BLACKBOX, OSD_ALT_1, OSD_ALT_2, OSD_ALT_3, TURN_ASSIST, NAV_ALTHOLD } = BOX;
 const UNKNOWN_BOX = 250;
@@ -40,14 +41,12 @@ const load = ({ fc = {}, ...options }) => loadRadioModel({
     fc: { ranges: null, rcmap: 'AETR', rangeLogic: 'OR', conditions: [], ...fc },
 });
 
-// What the wizard generates for an assignment or preset, loaded again
 function loadGenerated(transmitter, { preset = null, ...options }, more = {}) {
     const input = { ...COMMON, servoChannels: more.servoChannels || [], transmitter, ...options };
     const { view, edgetx } = preset ? presetModel({ ...input, preset }) : assignmentModel(input);
     return load({ modelText: edgetx.yaml, radioText: radioYml(transmitter), fc: { ranges: preset ? edgetx.fcRanges : view.fcRanges }, ...more });
 }
 
-// ---- own models: { channel: source or lines }
 const mix = (channel, src, rest = '', weight = 100) => ` -\n   destCh: ${channel - 1}\n   srcRaw: ${src}\n   weight: ${weight}\n${rest}`;
 const STICKS = ['Ail', 'Ele', 'Thr', 'Rud'].map((src, i) => mix(i + 1, src)).join('');
 const model = (channels, tail = '') => `header:\n   name: Own\nmixData:\n${STICKS}${Object.entries(channels)
@@ -62,7 +61,6 @@ const down = (id, channel) => range(id, channel, 1750, 2100);
 const CORE = { 5: 'SF', 6: 'SA', 7: 'SD' };
 const CORE_RANGES = [down(ARM, 5), up(ANGLE, 6), down(MANUAL, 6), down(NAV_RTH, 7)];
 const CORE_TAKEN = ['SF Down 0', 'SA Up 1', 'SA Mid ', 'SA Down 12', 'SD Down 10'];
-// The same as wanted cells of loadRadioModel() / confirmAssignment()
 const CORE_WANTED = { SF: { 1: [ARM] }, SA: { 0: [ANGLE], 2: [MANUAL] }, SD: { 2: [NAV_RTH] } };
 const own = (channels, ranges, options = {}) => load({
     modelText: model({ ...CORE, ...channels }, options.tail), ...options, fc: { ranges: CORE_RANGES.concat(ranges), ...options.fc },
@@ -447,7 +445,7 @@ describe('a preset only when it is one', () => {
     });
 });
 
-describe('IFWG stage 2: the button chain, the in-flight tuning and the OSD knob of a preset', () => {
+describe('the button chain, the in-flight tuning and the OSD knob of a preset', () => {
     // As the tab writes it once the FC's arming settings are read: with the stick commands
     const ARMING = { airplane: true, motorStop: true, autoArm: false };
     for (const transmitter of Object.keys(TEMPLATES)) {
@@ -793,10 +791,6 @@ describe('own channels and the platform\'s proposal', () => {
         const back = load({ modelText: edgetx.yaml, fc: { ranges: view.fcRanges }, profileOf: () => noRth });
         assert.deepEqual([back.overrides, back.channels, left(back)], [{}, {}, []]);
     });
-    test('the tab hands Load the proposal it shows (radioWizardProfile())', () => {
-        const tab = readFileSync(new URL('../tabs/auxiliary.js', import.meta.url), 'utf8');
-        assert.match(tab, /profileOf: radioWizardProfile,/);
-    });
 });
 
 describe('FrSky links', () => {
@@ -819,13 +813,32 @@ describe('FrSky links', () => {
         assert.deepEqual(['POSITION', 'CORE_OPEN'].map((code) => skippedKey(code, 'frsky8')), ['POSITION', 'CORE_OPEN']);
         const messages = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
         assert.doesNotMatch(messages.auxiliaryRadioLoadSkipped_KNOB_STEPS_FRSKY.message, /ExpressLRS|ELRS/);
-        // the tab takes the text through it, with the link shown
-        const tab = readFileSync(new URL('../tabs/auxiliary.js', import.meta.url), 'utf8');
-        assert.match(tab, /'auxiliaryRadioLoadSkipped_' \+ skippedKey\(entry\.code, radioWizardLink\.id\)/);
     });
 });
 
-// The radio written with one choice of "Permanently enable Launch Mode" and "Continuously trim servos", the FC now with another
+// showRadioWizardLoadPreview() of the tab. An element here takes text only: html() or markup made from the card's texts fails
+test('the preview of the tab: names from the card only as text, the KNOB_STEPS text of the link shown', () => {
+    const EVIL = '<img src=x onerror=alert(1)>';
+    const preview = (link, loaded) => {
+        const texts = [];
+        const element = () => { const el = { text: (t) => { texts.push(t); return el; }, append: () => el, appendTo: () => el }; return el; };
+        const $ = (markup) => { assert.ok(!markup.includes('img'), markup); return element(); };
+        evaluate([tabSource('showRadioWizardLoadPreview')], {
+            $, radioForBoard: () => null, radioWizardState: {}, wizardModelPreset: () => null, skippedParams, skippedKey, radioWizardLink: { id: link },
+            radioWizardPlainMessage: (key, params = []) => [key, ...params].join(' '), radioWizardModeName: String, ACRO: 'ACRO',
+        }, 'showRadioWizardLoadPreview')({}, loaded, 'x10');
+        return texts;
+    };
+    const entry = { code: 'KNOB_STEPS', sw: EVIL, pos: null, ids: [], channel: 8, reason: null, detail: EVIL };
+    const loaded = { state: 'done', templateId: 'horus', model: 'assignment', name: EVIL, taken: [{ sw: EVIL, pos: 0, label: EVIL, ids: [] }], skipped: [entry] };
+    const shown = preview('frsky8', loaded);
+    assert.deepEqual(shown.slice(0, 3), [`auxiliaryRadioLoadCustom ${EVIL}`, EVIL, `${EVIL} ACRO`]);
+    assert.ok(shown.at(-1).startsWith('auxiliaryRadioLoadSkipped_KNOB_STEPS_FRSKY '));
+    assert.ok(preview(12, loaded).at(-1).startsWith('auxiliaryRadioLoadSkipped_KNOB_STEPS '));
+    assert.deepEqual(preview(12, { state: 'blocked', code: 'NO_TEMPLATE', detail: EVIL }), [`auxiliaryRadioLoadBlocked_NO_TEMPLATE ${EVIL}`]);
+});
+
+// The radio written with one choice of "Permanently enable Launch Mode" and "Continuously trim servos", the FC with another
 describe('a preset loads as this preset, whatever launch mode and servo trim were set to when it was written', () => {
     const settings = offeredVariants(MODES.map((m) => m.id));
     for (const transmitter of Object.keys(TEMPLATES)) {

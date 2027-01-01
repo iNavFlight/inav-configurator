@@ -2,7 +2,6 @@
 
 // HelloRadioSky V12. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo of the V12 Standard (helloradiosky.com), which has no external antenna. Shoulder from the labelled top figure of the manual, the order of the names checked on a photo of the V12 Max shoulder (oscarliang.com). S1 = P1 and S2 = P2 assumed from the order, not confirmed.',
     front: {
         height: 73.5,
         behind: [
@@ -56,17 +55,17 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'top', x: 15.1, y: 9.9, form: 'button', basis: 'manual' },
-        SB: { face: 'top', x: 23.2, y: 9.9, basis: 'manual' },
-        SC: { face: 'top', x: 76.8, y: 9.9, basis: 'manual' },
-        SD: { face: 'top', x: 84.9, y: 9.9, basis: 'manual' },
-        SW1: { face: 'front', x: 37, y: 42.1, sym: [50, 55.4], basis: 'photo' },
-        SW2: { face: 'front', x: 40.4, y: 42.1, basis: 'photo' },
-        SW3: { face: 'front', x: 43.8, y: 42.1, basis: 'photo' },
-        SW4: { face: 'front', x: 56.2, y: 42.1, basis: 'photo' },
-        SW5: { face: 'front', x: 59.6, y: 42.1, basis: 'photo' },
-        SW6: { face: 'front', x: 63, y: 42.1, basis: 'photo' },
-        P1: { label: 'S1', face: 'top', x: 19.2, y: 22.2, form: 'wheel', size: [8, 3.4], verified: false, basis: 'manual' },
-        P2: { label: 'S2', face: 'top', x: 80.8, y: 22.2, form: 'wheel', size: [8, 3.4], verified: false, basis: 'manual' },
+        SA: { face: 'top', x: 15.1, y: 9.9, form: 'button' },
+        SB: { face: 'top', x: 23.2, y: 9.9 },
+        SC: { face: 'top', x: 76.8, y: 9.9 },
+        SD: { face: 'top', x: 84.9, y: 9.9 },
+        SW1: { face: 'front', x: 37, y: 42.1, sym: [50, 55.4] },
+        SW2: { face: 'front', x: 40.4, y: 42.1 },
+        SW3: { face: 'front', x: 43.8, y: 42.1 },
+        SW4: { face: 'front', x: 56.2, y: 42.1 },
+        SW5: { face: 'front', x: 59.6, y: 42.1 },
+        SW6: { face: 'front', x: 63, y: 42.1 },
+        P1: { label: 'S1', face: 'top', x: 19.2, y: 22.2, form: 'wheel', size: [8, 3.4], verified: false },
+        P2: { label: 'S2', face: 'top', x: 80.8, y: 22.2, form: 'wheel', size: [8, 3.4], verified: false },
     },
 };

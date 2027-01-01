@@ -2,7 +2,6 @@
 
 // FrSky Horus X10/X10S (Express). Format: index.js.
 export default {
-    source: 'Front read by eye from a straight product photo of the X10S Express (flyingtech.co.uk) and the photos of an X10S review (oscarliang.com/frsky-horus-x10s), names as printed on the radio. Shoulder: SE/SG outside near the front edge, SF/SH inside near the rear edge, checked on a real X10S, kept from templates.js; the photos show SE/SG about 5 and SF/SH about 8 units farther out. Shoulder depth enlarged for the symbols. Middle knob P2: EdgeTX has a 6-position element there, not verified on the radio.',
     front: {
         height: 89,
         behind: [
@@ -51,18 +50,18 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 13.6, y: 11.8, basis: 'photo' },
-        SB: { face: 'front', x: 20.8, y: 10.2, basis: 'photo' },
-        SC: { face: 'front', x: 79.2, y: 10.2, basis: 'photo' },
-        SD: { face: 'front', x: 86.4, y: 11.8, basis: 'photo' },
-        SE: { face: 'top', x: 12, y: 5.25, basis: 'checked' },
-        SF: { face: 'top', x: 22, y: 28, basis: 'checked' },
-        SG: { face: 'top', x: 88, y: 5.25, basis: 'checked' },
-        SH: { face: 'top', x: 78, y: 28, basis: 'checked' },
-        P1: { label: 'S1', face: 'front', x: 40.2, y: 16, r: 3.2, basis: 'photo' },
-        P2: { label: '6POS', face: 'front', x: 50, y: 16, basis: 'photo' },
-        P3: { label: 'S2', face: 'front', x: 59.8, y: 16, r: 3.2, basis: 'photo' },
-        SL1: { label: 'LS', face: 'front', x: 1.6, y: 17.4, orient: 'v', len: 9, basis: 'photo' },
-        SL2: { label: 'RS', face: 'front', x: 98.4, y: 17.4, orient: 'v', len: 9, basis: 'photo' },
+        SA: { face: 'front', x: 13.6, y: 11.8 },
+        SB: { face: 'front', x: 20.8, y: 10.2 },
+        SC: { face: 'front', x: 79.2, y: 10.2 },
+        SD: { face: 'front', x: 86.4, y: 11.8 },
+        SE: { face: 'top', x: 12, y: 5.25 },
+        SF: { face: 'top', x: 22, y: 28 },
+        SG: { face: 'top', x: 88, y: 5.25 },
+        SH: { face: 'top', x: 78, y: 28 },
+        P1: { label: 'S1', face: 'front', x: 40.2, y: 16, r: 3.2 },
+        P2: { label: '6POS', face: 'front', x: 50, y: 16 },
+        P3: { label: 'S2', face: 'front', x: 59.8, y: 16, r: 3.2 },
+        SL1: { label: 'LS', face: 'front', x: 1.6, y: 17.4, orient: 'v', len: 9 },
+        SL2: { label: 'RS', face: 'front', x: 98.4, y: 17.4, orient: 'v', len: 9 },
     },
 };

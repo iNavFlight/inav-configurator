@@ -1,8 +1,6 @@
 'use strict';
 
-// File steps the radio storage modules share (radioSd.js for EdgeTX SD cards, ethosStorage.js for Ethos radios): one
-// operation at a time, a fresh backup folder, and the write of one model file that never leaves a half file under a
-// model name. File system and path module are injected by the caller.
+// File steps shared by radioSd.js and ethosStorage.js. No failure may leave a half file under a model name.
 
 import { createHash } from 'node:crypto';
 import { tempModelName, classifyFsError } from './radioSdPlatform.js';
@@ -15,7 +13,7 @@ export function fail(code, extra = {}) {
     return { ok: false, code, ...extra };
 }
 
-// One operation at a time: a call while another runs gets BUSY (double clicks write once)
+// A call while another runs gets BUSY, so a double click writes once
 export function createExclusive() {
     let busy = false;
     return async function exclusive(fn) {
@@ -29,7 +27,6 @@ export function createExclusive() {
     };
 }
 
-// A new folder name below base (name, name-2, ... name-99), created
 export async function freshBackupDir(fs, P, base, name) {
     await fs.mkdir(base, { recursive: true });
     for (let k = 1; k < 100; k++) {
@@ -44,15 +41,13 @@ export async function freshBackupDir(fs, P, base, name) {
     throw Object.assign(new Error('no free backup folder name'), { code: 'EEXIST' });
 }
 
-// Entry <name> of a folder, whatever its case (FAT ignores it), null = none or no such folder
+// FAT ignores the case of a name
 export async function entryOf(fs, dir, name) {
     const list = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
     return list.find((e) => e.name.toLowerCase() === name.toLowerCase()) || null;
 }
 
-// Copies files [{ rel, abs }] into the new folder dir, reads both sides back and writes manifest.json ({ ...about(), files }).
-// read(path): reads a file of the radio. Returns { files, bytes } or { differs: rel } when the copy does not equal what was
-// read or the radio no longer holds it (no manifest then).
+// Reads both sides back. differs: the copy does not equal what was read, or the radio no longer holds it; no manifest then.
 export async function copyVerified(fs, P, { dir, files, read, about }) {
     const manifest = [];
     for (const f of files) {
@@ -80,10 +75,8 @@ export async function exists(fs, p) {
     }
 }
 
-// Writes data as dir/name: a temp file in dir (exclusive create, flushed), read back, renamed to name only while name
-// is still free, read back. same(buffer) says whether what was read back is what was meant (default: equal bytes).
-// Returns the final path. On any failure the file this call created is removed again (a renamed one goes back to its
-// temp name first) and the error is thrown with its code (EVERIFY: read back differs, ETARGET: name taken meanwhile).
+// Writes a temp file, reads it back, renames it only while name is still free and reads it back again. On any failure the
+// file this call created is removed. EVERIFY: read back differs, ETARGET: name taken meanwhile.
 export async function writeNewFile(fs, P, { dir, name, data, nonce, same = (buffer) => buffer.equals(data) }) {
     let temp = null;
     let renamed = false;
@@ -111,7 +104,7 @@ export async function writeNewFile(fs, P, { dir, name, data, nonce, same = (buff
         }
         return final;
     } catch (err) {
-        // Leave no half model under a model name: a mismatching file goes back to a temp name.
+        // Back to the temp name first: removing it may fail
         if (renamed) {
             await fs.rename(final, temp).catch(() => {});
         }
@@ -122,19 +115,17 @@ export async function writeNewFile(fs, P, { dir, name, data, nonce, same = (buff
     }
 }
 
-// Result code of an error thrown by writeNewFile() or the file system
 export function writeFailCode(err) {
     return { EVERIFY: 'WRITE_VERIFY_FAILED', ETARGET: 'TARGET_EXISTS' }[err && err.code] || classifyFsError(err);
 }
 
-// The bundled announcements [{ voice, file }] (js/radioSetup/voices.js): [{ file, data }]. Read before anything is written, and
-// without the error's code: a problem with the bundled files is none of the radio's
+// The bundled announcements, read before anything is written. The error goes without its code: a problem with the bundled
+// files is none of the radio's.
 export async function readSounds(fs, P, voicesDir, sounds) {
     return Promise.all(sounds.map(async ({ voice, file }) => ({ file, data: await fs.readFile(P.join(voicesDir, voice, file)) })))
         .catch((err) => { throw new Error(err.message); });
 }
 
-// Those of files that dir does not have yet
 export async function writeMissing(fs, P, { dir, files, nonce }) {
     const there = new Set((await fs.readdir(dir)).map((name) => name.toLowerCase()));
     for (const { file, data } of files.filter((f) => !there.has(f.file))) {

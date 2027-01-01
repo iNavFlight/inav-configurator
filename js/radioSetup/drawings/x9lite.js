@@ -2,7 +2,6 @@
 
 // FrSky Taranis X9 Lite. Format: index.js.
 export default {
-    source: 'Front read by eye from the labelled figure of the maker\'s X9 Lite manual, checked against the maker\'s front photo (frsky-rc.com); names from the same figure. Shoulder: SD and SE across from the manual figure, depth from the maker\'s photo of the right side, the left side mirrored. Antenna shortened on the shoulder, shoulder depth enlarged for the symbols.',
     front: {
         height: 94.7,
         behind: [
@@ -58,11 +57,11 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 17, y: 13.1, basis: 'manual' },
-        SB: { face: 'front', x: 26.4, y: 12.6, basis: 'manual' },
-        SC: { face: 'front', x: 83.4, y: 12.7, basis: 'manual' },
-        SD: { face: 'top', x: 8.1, y: 9.9, basis: 'photo' },
-        SE: { face: 'top', x: 91.9, y: 9.9, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 73.2, y: 11.9, r: 3.8, basis: 'manual' },
+        SA: { face: 'front', x: 17, y: 13.1 },
+        SB: { face: 'front', x: 26.4, y: 12.6 },
+        SC: { face: 'front', x: 83.4, y: 12.7 },
+        SD: { face: 'top', x: 8.1, y: 9.9 },
+        SE: { face: 'top', x: 91.9, y: 9.9 },
+        P1: { label: 'S1', face: 'front', x: 73.2, y: 11.9, r: 3.8 },
     },
 };

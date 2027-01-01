@@ -53,7 +53,7 @@ describe('every way it can end', () => {
         for (const yes of [false, null]) assert.deepEqual(await run({ yes }), { result: { status: 'cancelled' }, steps: ['confirm'], sliders: 'old' });
     });
 
-    test('failure 1: armed or disconnected between confirmation and write: nothing sent, sliders untouched', async () => {
+    test('armed or disconnected between confirmation and write: nothing sent, sliders untouched', async () => {
         for (const reason of ['disconnected', 'armed']) {
             assert.deepEqual(await run({ blockers: [null, reason], video: () => assert.fail() }), { result: { status: 'blocked', reason }, steps: ['confirm'], sliders: 'old' });
         }
@@ -63,7 +63,7 @@ describe('every way it can end', () => {
         assert.deepEqual(await run({ unchanged: false }), { result: { status: 'changed' }, steps: ['confirm'], sliders: 'old' });
     });
 
-    test('the save refused before anything went out: sliders as before, no video system', async () => {
+    test('the save refused before anything went out: sliders unchanged, no video system', async () => {
         const end = await run({ save: { status: 'nothingSent', told: true }, video: () => assert.fail() });
         assert.deepEqual([end.result.status, end.result.told, end.sliders], ['nothingSent', true, 'old']);
     });
@@ -73,7 +73,7 @@ describe('every way it can end', () => {
         assert.deepEqual([end.result.status, end.result.reason, end.result.told, end.sliders], ['notStored', 'refused', false, 'wizard']);
     });
 
-    test('failure 1: the connection goes while saving, the FC never answers, or the save throws: not confirmed, no video system', async () => {
+    test('the connection goes while saving, the FC never answers, or the save throws: not confirmed, no video system', async () => {
         let there = true;
         const video = () => assert.fail();
         const gone = await run({ save: never(), connected: () => there, during: () => { there = false; }, video });
@@ -85,7 +85,7 @@ describe('every way it can end', () => {
     });
 });
 
-describe('failure 2: modes stored, video system not', () => {
+describe('modes stored, video system not', () => {
     const messages = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
     const text = (key, params = []) => params.reduce((t, p, i) => t.replaceAll(`$${i + 1}`, p), messages[key].message);
 
@@ -96,7 +96,7 @@ describe('failure 2: modes stored, video system not', () => {
             $: () => ({ length: 0 }), radioWizardPlainMessage: text, GUI: { log() {}, tab_switch_cleanup: () => seen.push('reboot') }, radioWizardNotice: (_, o) => seen.push(o),
             radioWizardShown: false, CONFIGURATOR: { connectionValid: false }, loadRadioWizardVideoSystems: () => {}, ...more,
         };
-        new Function(...Object.keys(scope), `${['radioWizardVideoLockText', 'radioWizardVideoFailureText', 'finishRadioWizardFcApply'].map(source).join('\n')}; return finishRadioWizardFcApply;`)(...Object.values(scope))('title', result, false, { comparison: { wizardName: 'HDZERO' } });
+        new Function(...Object.keys(scope), `${['radioWizardVideoLockText', 'radioWizardVideoFailureText', 'finishRadioWizardFcApply'].map(source).join('\n')}; return finishRadioWizardFcApply;`)(...Object.values(scope))('title', result, false, { comparison: { wizardName: 'HDZERO' } }, { adjust: { cleared: [] }, osd: null });
         return seen;
     };
     const SAVED = 'The modes are saved on the flight controller.';

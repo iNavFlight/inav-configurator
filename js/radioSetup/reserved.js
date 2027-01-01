@@ -1,15 +1,12 @@
 'use strict';
 
-// The RC channels something the wizard does not manage already uses, as one list for every model.
-// An entry: { channel, user, servo?, soft? }
-//   channel  RC channel, 1-based
-//   user     who has it, as the finding names it
-//   servo    a servo mixer rule: a knob or slider may feed the channel, that is what it is for
-//   soft     it may be shared: a logic condition that only reads the channel, a mode without a row in the tab. In a Custom
-//            model the switches outside the core leave it free; the core and the presets stay where they are and only warn
-// Any other entry is hard: no switch, knob or ARM goes on its channel. A plain channel number counts as a servo rule.
+// The RC channels something the wizard does not manage already uses: { channel, user, servo?, soft? }.
+//   servo  a servo mixer rule, which a knob or slider may feed
+//   soft   may be shared: a logic condition that only reads the channel, a mode without a row in the tab. Switches outside
+//          the core of a Custom model leave it free, the core and the presets only warn
+// Any other entry is hard: no switch, knob or ARM goes on its channel.
 
-// Whether a mode or adjustment range depends on its channel at all: one from 900 to 2100 is on wherever the switch stands
+// A range from 900 to 2100 is on wherever the switch stands
 export const dependsOnChannel = ({ start, end }) => start < end && (start > 900 || end < 2100);
 
 export function reservedEntries(list) {
@@ -18,12 +15,11 @@ export function reservedEntries(list) {
 
 export const hardEntries = (list) => reservedEntries(list).filter((entry) => !entry.soft);
 
-// The channels not even the core may take, ascending
+// The channels not even the core may take
 export function blockedChannels(list) {
     return [...new Set(hardEntries(list).map((entry) => entry.channel))].sort((a, b) => a - b);
 }
 
-// Whether the channel may be shared: somebody has it, and only soft users
 export function softOnly(list, channel) {
     const users = reservedEntries(list).filter((entry) => entry.channel === channel);
     return users.length > 0 && users.every((entry) => entry.soft);
@@ -31,14 +27,12 @@ export function softOnly(list, channel) {
 
 const usersOf = (entries) => [...new Set(entries.map((entry) => entry.user))].join(', ');
 
-// Who has the channel, for the text of a finding; the soft ones when there is nobody else. '' = nobody
 export function reservedUsers(list, channel) {
     const users = reservedEntries(list).filter((entry) => entry.channel === channel);
     const hard = users.filter((entry) => !entry.soft);
     return usersOf(hard.length ? hard : users);
 }
 
-// A channel of the fixed core that is taken, the same for the Custom model and the presets. name: its switch or function
 export function coreReservedFinding(list, channel, name) {
     const users = reservedUsers(list, channel);
     return {
@@ -47,12 +41,9 @@ export function coreReservedFinding(list, channel, name) {
     };
 }
 
-// What the model has to say about the list besides its errors: a warning for each channel it shares with a soft user, a
-// note for each channel it passed over.
-//   used: [{ channel, name, from?, feeds?, told? }], one for every switch, knob or function on a channel
-//     from   the first channel it could have had, missing = it does not look for one
-//     feeds  a knob or slider on the channel of a servo rule
-//     told   an error or note of its own names the user already
+// A warning for each channel shared with a soft user, a note for each channel passed over.
+// used: from = the first channel it could have had; feeds = a knob on the channel of a servo rule; told = another finding
+// names the user already
 export function reservedNotes(list, used) {
     const entries = reservedEntries(list);
     return [...new Set(entries.map((entry) => entry.channel))].sort((a, b) => a - b).flatMap((channel) => {

@@ -1,49 +1,28 @@
 'use strict';
 
-// Main-process side of the Ethos WebSimulator (Modes & Radio Wizard, Ethos rows): download and cache one simulator per
-// Ethos target, run it in a separate short-lived process to turn the wizard's model into the radio's model file, judge
-// that run, and keep the model file only when it passed. FrSky's simulator documentation:
-// https://raw.githubusercontent.com/FrSkyRC/ethos-tools/main/simulation/wasm_simulator.md
+// Turns the wizard's model into an Ethos model file with FrSky's simulator
+// (https://raw.githubusercontent.com/FrSkyRC/ethos-tools/main/simulation/wasm_simulator.md) and keeps the file only when the
+// check of the run passed.
 //
-// Download (download()): only the fixed address of js/radioSetup/ethosBoards.js ethosAssetUrl() for the pinned release,
-// at most the pinned size, SHA-256 equal to the table's, else nothing is kept. Unzipped in memory (jszip): exactly the
-// two files <TARGET>_<REGION>.js and .wasm, both with the SHA-256 of the table as well; written to a fresh folder below
-// cacheRoot and renamed into place. Before every run both files are hashed again against the table.
-// Run (makeModel()): js/main/ethosSimChild.js in a child process of its own (fork) with a minimal environment and the
-// Node permission model: reads only of the simulator's folder and the child script, no file writes, no child
-// processes; worker threads allowed (the firmware's pthreads). The permission model does not cover the network: the
-// child refuses network modules and APIs itself (installGuard()). The simulator works in its in-memory file system
-// only; the model file comes back as bytes over IPC. The child is killed (SIGKILL) as soon as the answer is in or after
-// timeoutMs, whichever comes first.
-// Model and sweep: the renderer sends the model (ethosModel() patch and channels); it is taken only when it is
-// exactly the one of its channels on this target (ethosModelMatches()), and the sweep plan is made here from the channels
-// and the target's source table (ethosSweepPlan()). Judging: js/radioSetup/ethosModel.js ethosCheckRun(). The last model
-// file that passed is kept under a token; the radio write (writeCheckedModel(), js/main/ethosStorage.js) takes it only
-// through that token, once, and only after the backup.
+// The simulator is foreign code, so:
+//   - it comes only from the fixed address of the pinned release, with the size and SHA-256 of ethosBoards.js; both of
+//     its files are hashed again before every run
+//   - it runs in a child process with a minimal environment and the Node permission model (no file writes, no child
+//     processes, reads only of its own folder). That model does not cover the network: the child refuses it itself
+//     (installGuard()).
+// The model comes from the renderer and is taken only when it is exactly one ethosModel() makes. A file that passed can be
+// written once, through its token.
 
 import { randomBytes } from 'node:crypto';
 import { sha256, fail, createExclusive } from './radioFiles.js';
 import { ethosBoard, ethosAssetUrl, ethosSimulatorFiles, ETHOS_RELEASE } from '../radioSetup/ethosBoards.js';
 import { ethosCheckRun, ethosSweepPlan, ethosModelMatches, ethosSounds } from '../radioSetup/ethosModel.js';
 
-export const ETHOS_SIM_TIMEOUT_MS = 60000;
+const ETHOS_SIM_TIMEOUT_MS = 60000;
 // A preset has more steps than that is made for: more time for each beyond
 const LONG_SWEEP = { steps: 100, stepMs: 500 };
 
-// deps:
-//   fs:          node:fs/promises
-//   path:        node:path (of the platform)
-//   cacheRoot:   () => absolute folder for the simulators (userData/ethos-simulator)
-//   fetch:       (url) => Promise<Response> (Electron net.fetch)
-//   JSZip:       the jszip class
-//   fork:        node:child_process fork
-//   execPath:    executable of the child (process.execPath; Electron runs it as Node through ELECTRON_RUN_AS_NODE)
-//   childScript: absolute path of ethosSimChild.js as built
-//   env:         environment of the main process; the child gets only SystemRoot from it (Windows)
-//   platform:    process.platform
-//   permission:  start the child with the Node permission model (default true)
-//   timeoutMs, nonce
-//   table:       { board, url, files } lookups of a target, default those of ethosBoards.js (tests give their own)
+// execPath: Electron runs it as Node through ELECTRON_RUN_AS_NODE
 export function createEthosSim(deps) {
     const { fs, path } = deps;
     const table = deps.table || { board: ethosBoard, url: ethosAssetUrl, files: ethosSimulatorFiles };
@@ -57,7 +36,6 @@ export function createEthosSim(deps) {
 
     const folderOf = (files) => path.join(deps.cacheRoot(), ETHOS_RELEASE, files.folder);
 
-    // The cached simulator of a target, hashed again: { ok, dir, glue } or { ok: false, code }
     async function verifyCache(target) {
         const board = table.board(target);
         const files = table.files(target);
@@ -74,7 +52,6 @@ export function createEthosSim(deps) {
         }
     }
 
-    // What the tab tells before a download: { ok, target, url, bytes, cached }
     async function status(target) {
         const board = table.board(target);
         if (!board || !board.sources) return fail('UNKNOWN_TARGET');
@@ -82,7 +59,6 @@ export function createEthosSim(deps) {
         return { ok: true, target, url: table.url(target), bytes: board.zipBytes, release: ETHOS_RELEASE, cached: cache.ok };
     }
 
-    // Body of a response, refused beyond max bytes
     async function readLimited(response, max) {
         const declared = Number(response.headers && response.headers.get ? response.headers.get('content-length') : NaN);
         if (Number.isFinite(declared) && declared > max) throw Object.assign(new Error('too large'), { code: 'TOO_LARGE' });
@@ -135,7 +111,7 @@ export function createEthosSim(deps) {
                 await fs.mkdir(temp, { recursive: true });
                 await fs.writeFile(path.join(temp, files.glue), glue, { flag: 'wx' });
                 await fs.writeFile(path.join(temp, files.wasm), wasm, { flag: 'wx' });
-                // A damaged or older folder of the same target is replaced (it only ever holds this cache)
+                // This folder only ever holds the cache
                 await fs.rm(final, { recursive: true, force: true });
                 await fs.rename(temp, final);
             } catch (err) {
@@ -147,7 +123,6 @@ export function createEthosSim(deps) {
         });
     }
 
-    // One run of the child: resolves with its answer or { type: 'error', message }
     function runChild(cache, request) {
         return new Promise((resolve) => {
             // Nothing of the main process's environment but what Windows needs to start a process
@@ -191,10 +166,7 @@ export function createEthosSim(deps) {
         });
     }
 
-    // Makes, checks and keeps the model file:
-    //   target: ETHOS_BOARDS key; file: modelNN.bin (model01..model99); patch: ethosModel().patch;
-    //   channels: ethosModel().channels; ranges: the FC ranges of the model (view.ranges)
-    // { ok, token, bytes, target, file, steps } or { ok: false, code, problems?, message? }
+    // patch and channels: of ethosModel(); ranges: the FC ranges of the model
     async function makeModel({ target, file, patch, channels, ranges } = {}) {
         return exclusive(async () => {
             const board = table.board(target);
@@ -221,12 +193,11 @@ export function createEthosSim(deps) {
         });
     }
 
-    // Whether token names the kept model file for file and target (nothing used up)
     function hasVerified(token, file, target) {
         return Boolean(verified && typeof token === 'string' && verified.token === token && verified.file === file && verified.target === target);
     }
 
-    // The kept model file of token, once: { bytes, sounds: the announcements it plays (ethosSounds()) }, or null
+    // The kept model file is handed out once
     function takeVerified(token, file, target) {
         if (!hasVerified(token, file, target)) return null;
         const { bin, sounds } = verified;
@@ -237,10 +208,7 @@ export function createEthosSim(deps) {
     return { status, download, makeModel, hasVerified, takeVerified };
 }
 
-// The write the renderer asks for (ipc ethosRadioWrite), one operation of js/main/ethosStorage.js backupAndWrite():
-// only for the model file a checked run kept under token, for the same file and target; the token is used up only once
-// the backup is verified. Anything else: NOT_CHECKED, nothing backed up or written.
-//   options: { token, target, file, expectedIdentity }
+// Only for the model file a checked run kept under token; the token is used up only once the backup is verified
 export function writeCheckedModel(sim, storage, root, options) {
     const { token, target, file, expectedIdentity } = options || {};
     if (!sim.hasVerified(token, file, target)) {

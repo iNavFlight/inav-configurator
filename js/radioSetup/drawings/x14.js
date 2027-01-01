@@ -2,7 +2,6 @@
 
 // FrSky Twin X14/X14S/X14RS, Turnigy T14. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo of the X14 (frsky-rc.com), the other versions compared with it; SA to SD, S1, S2 and the trims as printed on the radio, SE and SF from the X14 and X14RS manuals. Shoulder from the photos of the back at an angle (maker, rc-soar.blogspot.com), depth about a tenth uncertain, the antenna drawn leaning back. The two buttons on the back are SWI and SWJ in the manual but SG and SH in Ethos; their sides changed with Ethos 26.1, SG left is from a user report only. Assumed as well: the numbering of SW1 to SW4. Shoulder depth enlarged for the symbols.',
     front: {
         height: 79.2,
         behind: [
@@ -50,21 +49,21 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 12.1, y: 8.5, basis: 'photo' },
-        SB: { face: 'front', x: 22, y: 5.8, basis: 'photo' },
-        SC: { face: 'front', x: 78, y: 5.8, basis: 'photo' },
-        SD: { face: 'front', x: 87.9, y: 8.5, basis: 'photo' },
-        SE: { face: 'top', x: 16.8, y: 17, basis: 'photo' },
-        SF: { face: 'top', x: 83.2, y: 17, basis: 'photo' },
-        SG: { face: 'top', x: 32.3, y: 34, on: 'rear', verified: false, basis: 'manual' },
-        SH: { face: 'top', x: 67.7, y: 34, on: 'rear', verified: false, basis: 'manual' },
-        SW1: { face: 'front', x: 38.8, y: 46.5, verified: false, basis: 'photo' },
-        SW2: { face: 'front', x: 46.3, y: 46.5, basis: 'photo' },
-        SW3: { face: 'front', x: 53.7, y: 46.5, basis: 'photo' },
-        SW4: { face: 'front', x: 61.2, y: 46.5, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 33.1, y: 11.9, r: 3.1, basis: 'photo' },
-        P2: { label: 'S2', face: 'front', x: 66.9, y: 11.9, r: 3.1, basis: 'photo' },
-        SL1: { face: 'top', x: 3.6, y: 25, on: 'side', orient: 'v', len: 7, rot: 24, basis: 'photo' },
-        SL2: { face: 'top', x: 96.4, y: 25, on: 'side', orient: 'v', len: 7, rot: -24, basis: 'photo' },
+        SA: { face: 'front', x: 12.1, y: 8.5 },
+        SB: { face: 'front', x: 22, y: 5.8 },
+        SC: { face: 'front', x: 78, y: 5.8 },
+        SD: { face: 'front', x: 87.9, y: 8.5 },
+        SE: { face: 'top', x: 16.8, y: 17 },
+        SF: { face: 'top', x: 83.2, y: 17 },
+        SG: { face: 'top', x: 32.3, y: 34, on: 'rear', verified: false },
+        SH: { face: 'top', x: 67.7, y: 34, on: 'rear', verified: false },
+        SW1: { face: 'front', x: 38.8, y: 46.5, verified: false },
+        SW2: { face: 'front', x: 46.3, y: 46.5 },
+        SW3: { face: 'front', x: 53.7, y: 46.5 },
+        SW4: { face: 'front', x: 61.2, y: 46.5 },
+        P1: { label: 'S1', face: 'front', x: 33.1, y: 11.9, r: 3.1 },
+        P2: { label: 'S2', face: 'front', x: 66.9, y: 11.9, r: 3.1 },
+        SL1: { face: 'top', x: 3.6, y: 25, on: 'side', orient: 'v', len: 7, rot: 24 },
+        SL2: { face: 'top', x: 96.4, y: 25, on: 'side', orient: 'v', len: 7, rot: -24 },
     },
 };

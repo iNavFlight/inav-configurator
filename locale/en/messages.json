@@ -3910,9 +3910,6 @@
     "auxiliaryRadioWizardApplyRadioToo": {
         "message": "Put the model on the radio as well: its switches must match the new modes."
     },
-    "auxiliaryRadioWizardApplyRadioPoshold": {
-        "message": "Also write the model to the radio before you fly: with an older Maiden & Tuning model, ANGLE would turn on NAV LOITER."
-    },
     "auxiliaryRadioWizardLaunchNote": {
         "message": "$1 $2: NAV LAUNCH before the launch. After the launch move $1 out of $2 and back for $3."
     },

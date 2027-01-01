@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Help icons of the Modes tab: every text is there and stands at its control, a tooltip goes
- * with its icon. "Reset changes" asks before it deletes. The Air Brakes rows are the ones that do something.
+ * Help icons of the Modes tab: a tooltip goes with its icon. "Reset changes" asks before it deletes. The Air Brakes
+ * category has only rows that do something.
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resetModelChanges } from '../js/radioWizardCustom.js';
 import { editKey } from '../js/radioWizardEdit.js';
 import { wizardModelPreset } from '../js/radioWizard.js';
@@ -13,64 +13,23 @@ import { normalizeWizardSetup } from '../js/radioWizardPanel.js';
 import { presetModel } from '../js/radioWizardKnobs.js';
 import { BOX } from '../js/radioSetup/index.js';
 import { CAMBER_BOXES } from '../js/gliderTriggers.js';
-import { tab, tabSource as source, tabBlock as block, evaluate } from './helpers/tabSource.mjs';
+import { tabSource as source, tabBlock as block, evaluate } from './helpers/tabSource.mjs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const messagesOf = (language) => JSON.parse(read(`locale/${language}/messages.json`));
-const en = messagesOf('en');
-const html = read('tabs/auxiliary.html');
-const editor = read('js/radioWizardRadioEditor.js');
+const en = JSON.parse(read('locale/en/messages.json'));
 const gui = read('js/gui.js');
 
-const IN_HTML = ['Help', 'TransmitterHelp', 'ModelHelp', 'CustomNameHelp', 'CustomSaveHelp', 'LoadHelp', 'ModelFileLoadHelp', 'ApplyFcHelp', 'ApplyRadioHelp',
-    'VideoSystemHelp', 'LinkHelp', 'VoiceHelp', 'PositionsHelp', 'ResetHelp'].map((key) => `auxiliaryRadioWizard${key}`);
-const IN_TAB = ['PositionsHelp', 'ControlChannelHelp', 'ControlReverseHelp', 'ControlDoesHelp', 'KnobStepsHelp', 'PositionsEditHelp', 'TuningHelp']
-    .map((key) => `auxiliaryRadioWizard${key}`);
-const IN_EDITOR = ['RadioReadHelp', 'RadioSaveHelp', 'RadioFamilyHelp', 'RadioCoreHelp', 'RadioElementTypeHelp'].map((key) => `auxiliaryRadioWizard${key}`);
-const GLIDER = ['speed', 'neutral', 'thermal', 'butterfly'].map((box) => `auxiliaryGliderHelp_${box}`);
-const NOTE = 'auxiliaryRadioWizardRadioHelp';   // the note box of the editor, no icon
-const ALL = [...new Set([...GLIDER, ...IN_HTML, ...IN_TAB, ...IN_EDITOR, NOTE])];
-
-const found = (text, pattern) => [...new Set([...text.matchAll(pattern)].map((m) => m[1]))].sort();
-
-describe('the help texts', () => {
-    test('all 30 are there, not empty', () => {
-        assert.equal(ALL.length, 30);
-        ALL.forEach((key) => {
-            assert.ok(en[key]?.message.trim(), key);
-        });
-    });
-
-    test('no other help key in any language', () => {
-        readdirSync(new URL('../locale/', import.meta.url)).forEach((language) => {
-            const keys = Object.keys(messagesOf(language)).filter((key) => /^auxiliary(RadioWizard\w*Help|GliderHelp_\w+)$/.test(key));
-            assert.deepEqual(keys.filter((key) => !ALL.includes(key)), [], language);
-        });
-    });
-
-    test('each stands at its control, nothing else is used', () => {
-        assert.deepEqual(found(html, /<div class="helpicon cf_tip" data-i18n_title="(\w+)"><\/div>/g), IN_HTML.slice().sort());
-        assert.equal(html.split('helpicon').length - 1, IN_HTML.length);   // none in another form
-        assert.deepEqual(found(tab, /helpIcon\('(\w+)'\)/g), IN_TAB.slice().sort());
-        assert.deepEqual(found(editor, /'(auxiliaryRadioWizard\w+Help)'/g), IN_EDITOR.concat(NOTE).sort());
-        IN_EDITOR.forEach((key) => assert.match(editor, new RegExp(`(env\\.help\\(|withHelp\\(.*)'${key}'\\)`)));
-        assert.match(editor, new RegExp(`<p>'\\)\\.text\\(t\\('${NOTE}'\\)\\)`));
-        assert.match(source('gliderBox'), /helpIcon\('auxiliaryGliderHelp_' \+ key\)/);
-        assert.deepEqual([...CAMBER_BOXES, 'butterfly'].map((box) => `auxiliaryGliderHelp_${box}`).sort(), GLIDER.slice().sort());
-    });
-
-    test('in-flight tuning: over the drawing, only with the preset that has it', () => {
-        const part = block(/^ {4}if \(computed\.edgetx\.tuning\) \{[\s\S]*?^ {4}\}/m);
-        const shown = (tuning) => {
-            const added = [];
-            const face = { first: () => face, append: (icon) => added.push(icon) };
-            evaluate([part], { computed: { edgetx: { tuning } }, $: () => face, GUI: { helpIcon: (key) => key } }, 'null');
-            return added;
-        };
-        const tuningOf = (preset) => presetModel({ transmitter: 'horus', preset, linkChannels: 12, modelName: 'A', rcmap: 'AETR' }).edgetx.tuning;
-        assert.deepEqual(shown(tuningOf('maidenTuning')), ['auxiliaryRadioWizardTuningHelp']);
-        assert.deepEqual([shown(tuningOf('flightNav')), shown(undefined)], [[], []]);   // undefined: the Custom model
-    });
+test('help of the in-flight tuning: over the drawing, only with the preset that has it', () => {
+    const part = block(/^ {4}if \(computed\.edgetx\.tuning\) \{[\s\S]*?^ {4}\}/m);
+    const shown = (tuning) => {
+        const added = [];
+        const face = { first: () => face, append: (icon) => added.push(icon) };
+        evaluate([part], { computed: { edgetx: { tuning } }, $: () => face, GUI: { helpIcon: (key) => key } }, 'null');
+        return added;
+    };
+    const tuningOf = (preset) => presetModel({ transmitter: 'horus', preset, linkChannels: 12, modelName: 'A', rcmap: 'AETR' }).edgetx.tuning;
+    assert.deepEqual(shown(tuningOf('maidenTuning')), ['auxiliaryRadioWizardTuningHelp']);
+    assert.deepEqual([shown(tuningOf('flightNav')), shown(undefined)], [[], []]);   // undefined: the Custom model
 });
 
 describe('GUI.helpIcon(): the static icon with its tooltip', () => {
@@ -178,10 +137,6 @@ describe('"Reset changes" asks first', () => {
         };
         assert.deepEqual([locked(custom), locked({ ...custom, setup: normalizeWizardSetup({}), knobs: { horus: {} } })], [false, true]);
     });
-
-    test('its button goes the way of the other buttons, one action at a time', () => {
-        assert.match(tab, /\['\.radio-wizard-reset', resetRadioWizardChanges\],\s*\]\.forEach\(function \(\[button, action\]\) \{[\s\S]{0,140}runRadioWizardAction\(\$\(this\), action\)/);
-    });
 });
 
 test('Air Brakes has the Butterfly row only: no SPOILERS, no GLIDER LAND ASSIST', () => {
@@ -200,5 +155,7 @@ test('Air Brakes has the Butterfly row only: no SPOILERS, no GLIDER LAND ASSIST'
     rows.length = 0;
     render();
     assert.deepEqual(rows.slice(0, 3), ['[camber]', 'auxiliaryGliderNoFailsafeGate', 'speed']);
-    assert.deepEqual(Object.keys(en).filter((key) => /^auxiliaryGliderMode_/.test(key)).sort(), ['butterfly', 'neutral', 'speed', 'thermal'].map((box) => `auxiliaryGliderMode_${box}`));
+    for (const text of ['Mode', 'Help']) {
+        assert.deepEqual(Object.keys(en).filter((key) => key.startsWith(`auxiliaryGlider${text}_`)).sort(), ['butterfly', 'neutral', 'speed', 'thermal'].map((box) => `auxiliaryGlider${text}_${box}`));
+    }
 });

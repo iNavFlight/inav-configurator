@@ -2,7 +2,6 @@
 
 // RadioMaster Zorro. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo (radiomasterrc.com). Shoulder SA to SF, S1 and S2 from a photo from above (oscarliang.com), where the names are moulded into the case; SG and SH sit on the back (rear photo and labelled figure of the quick start guide A1.7). Trims are not numbered on the radio. Antenna drawn folded, shoulder depth enlarged for the symbols.',
     front: {
         height: 94.6,
         behind: [
@@ -55,15 +54,15 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'top', x: 27.2, y: 24.3, basis: 'photo' },
-        SB: { face: 'top', x: 21.7, y: 5.8, basis: 'photo' },
-        SC: { face: 'top', x: 78.3, y: 5.8, basis: 'photo' },
-        SD: { face: 'top', x: 72.8, y: 24.3, basis: 'photo' },
-        SE: { face: 'top', x: 19.9, y: 26.9, basis: 'photo' },
-        SF: { face: 'top', x: 80.1, y: 26.9, basis: 'photo' },
-        SG: { face: 'top', on: 'rear', x: 30.6, y: 34, basis: 'photo' },
-        SH: { face: 'top', on: 'rear', x: 69.4, y: 34, basis: 'photo' },
-        P1: { label: 'S1', face: 'top', x: 26, y: 14.3, form: 'wheel', size: [12, 3.8], rot: -5, basis: 'photo' },
-        P2: { label: 'S2', face: 'top', x: 74, y: 14.3, form: 'wheel', size: [12, 3.8], rot: 5, basis: 'photo' },
+        SA: { face: 'top', x: 27.2, y: 24.3 },
+        SB: { face: 'top', x: 21.7, y: 5.8 },
+        SC: { face: 'top', x: 78.3, y: 5.8 },
+        SD: { face: 'top', x: 72.8, y: 24.3 },
+        SE: { face: 'top', x: 19.9, y: 26.9 },
+        SF: { face: 'top', x: 80.1, y: 26.9 },
+        SG: { face: 'top', on: 'rear', x: 30.6, y: 34 },
+        SH: { face: 'top', on: 'rear', x: 69.4, y: 34 },
+        P1: { label: 'S1', face: 'top', x: 26, y: 14.3, form: 'wheel', size: [12, 3.8], rot: -5 },
+        P2: { label: 'S2', face: 'top', x: 74, y: 14.3, form: 'wheel', size: [12, 3.8], rot: 5 },
     },
 };

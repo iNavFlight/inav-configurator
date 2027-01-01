@@ -1,28 +1,23 @@
 /**
- * Helpers for the basic functions of the wizard's models (js/radioSetup/edgetxBasics.js):
- *   withoutBasics(yaml)  the same model text without them
- *   simulate(yaml, ...)  a small replica of the EdgeTX logical switch semantics, written from
- *                        EdgeTX v2.12.6 radio/src/switches.cpp and mixer.cpp, NOT from
- *                        the generator: memories per flight mode, 10 ms passes, logical switches in number order, STICKY memory changed only
- *                        in the 100 ms tick from the results of the last pass, power on with every memory 0.
+ * Helpers for the basic functions of the wizard's models (js/radioSetup/edgetxBasics.js). simulate() is a replica of the
+ * EdgeTX logical switches and mixer, written from EdgeTX v2.12.6 radio/src/switches.cpp and mixer.cpp, not from the
+ * generator: memories per flight mode, 10 ms passes, logical switches in number order, STICKY memory changed only in the
+ * 100 ms tick from the results of the last pass, power on with every memory 0.
  */
 import { parseEdgetxYaml } from '../../js/radioSetup/edgetxRead.js';
 
 const BASIC_BLOCKS = ['timers', 'flightModeData', 'switchWarning'];
 
-// Removes the blocks above, the basic logical switches (they come last: from the first "Thr,-98", which no other
-// logical switch of the generators uses), the arm announcements (the last special functions, "armed" / "disarm"),
-// and the two "REPL" lines of the arm lock behind the ARM switch line. Empty logicalSw / customFn blocks go as well.
+// The same model text without the basic functions: their logical switches come last, from the first "Thr,-98" on, which no
+// other logical switch of the generators uses; the arm announcements are the last special functions
 export function withoutBasics(yaml) {
     const eol = yaml.includes('\r\n') ? '\r\n' : '\n';
     const lines = yaml.split(eol).slice(0, -1);       // the text ends with eol
-    // top-level blocks: [name, [lines]]
     const blocks = [];
     for (const l of lines) {
         if (/^\S/.test(l)) blocks.push([l.replace(/:.*$/, ''), [l]]);
         else blocks[blocks.length - 1][1].push(l);
     }
-    // entries "   <n>:" of an index map, each with its lines
     const entries = (body) => body.slice(1).reduce((list, l) => {
         if (/^ {3}\d+:$/.test(l)) list.push([l]);
         else list[list.length - 1].push(l);
@@ -64,7 +59,7 @@ const pct = (p) => Math.round((p * RESX) / 100);           // calc100toRESX for 
 // env = { switches: { SF: 'up' | 'mid' | 'down' }, Thr: throttle stick %, knobs: { P1: % }, trims: { TrimThrUp:
 // true } }; a switch not named is Up, a knob not named at -40 % (the step of the default OSD layout of the presets),
 // a trim button not named released.
-// IFWG stage 2, from EdgeTX v2.12.6:
+// From EdgeTX v2.12.6:
 //   EDGE "<sw>,t1,t2|<|-" (yaml_datastructs_funcs.cpp:2240-2256): in the 100 ms tick (switches.cpp:1084-1106) the
 //     memory is false, then with the switch on: true when "<" and the time held == t1, the time + 1; with it off:
 //     true when the time held > t1 and (no t2 or <= t2), the time 0. The AND switch does not touch the memory
@@ -96,8 +91,7 @@ export function simulate(yaml, { restore = [], period = 10 } = {}) {
     //   state:  lsw[].state, results of the last pass
     //   sticky: STICKY lastValue { state, last }; power on 0/0 (logicalSwitchesReset), restored: state = lsState, last 0
     //   edge:   EDGE memory { state, duration } (ls_stay_struct), power on 0
-    // one set per flight mode (lswFm); restored only in that of flight mode 0 (switches.cpp:475-483, mixerCurrentFlightMode
-    // is 0 then)
+    // one set per flight mode (lswFm); restored only in that of flight mode 0 (switches.cpp:475-483)
     const memory = (restored) => ({
         ctx: defs.map(() => ({ timerState: 'START', timer: 0 })),
         state: new Array(count).fill(false),
@@ -116,7 +110,7 @@ export function simulate(yaml, { restore = [], period = 10 } = {}) {
         return { swtch: f.get('swtch'), func: f.get('func'), def: String(f.get('def')).split(',') };
     });
     let fnActive = functions.map(() => false);           // functionsContext.activeSwitches of the last evaluation
-    // global variables: values (flight mode 0 for all, none of the generators writes values per flight mode), min / max
+    // global variables: no generator writes values per flight mode
     const gvarMap = model.get('gvars') || new Map();
     const gvars = new Array(9).fill(0);
     const gvarLimits = Array.from({ length: 9 }, (_, i) => {
@@ -276,7 +270,6 @@ export function simulate(yaml, { restore = [], period = 10 } = {}) {
         memories.ctx.forEach((c) => { if (c.timer) c.timer--; });
     }
 
-    // the special functions in their order; returns { overrides, sounds }
     function evalFunctions(env) {
         const overrides = {};
         const sounds = [];
@@ -319,7 +312,6 @@ export function simulate(yaml, { restore = [], period = 10 } = {}) {
             exChans = ch;            // the next pass sees the values of this run (before the limits and overrides)
             return { ls: state.slice(), ch, out, ch5: ch[4], fm, timer: seconds, gv: gvars.slice(), sounds, overrides };
         },
-        // n passes with the same input, the result of the last one
         hold(env, n) {
             let r;
             for (let i = 0; i < n; i++) r = this.step(env);
@@ -328,10 +320,9 @@ export function simulate(yaml, { restore = [], period = 10 } = {}) {
     };
 }
 
-// --- hand-written expected text of the basic functions, for the golden files ---------------------------------
-// Written from the lock design in the header of edgetxBasics.js, not produced with the generator. For a model
-// without tuning modes: base = index of the first basic logical switch (behind those the model had before),
-// on = the ARM switch position (e.g. 'SF2'), manual / rth = the def of the window test on the MANUAL / RTH channel.
+// Expected text of the basic functions, written by hand from the lock design in the header of edgetxBasics.js, for a model
+// without tuning modes: base = index of the first basic logical switch, on = the ARM switch position (e.g. 'SF2'),
+// manual / rth = the def of the window test on the MANUAL / RTH channel.
 const lsEntry = (i, func, def, duration, delay) => [`   ${i}:`, `      func: ${func}`, `      def: "${def}"`, ...(delay ? [`      delay: ${delay}`] : []), ...(duration ? [`      duration: ${duration}`] : [])];
 export function goldenLogical({ base = 0, on, manual, rth }) {
     const L = (k) => `L${base + k}`;              // L1 = the first basic one

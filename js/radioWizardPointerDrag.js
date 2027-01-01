@@ -1,22 +1,13 @@
 'use strict';
 
-// Pointer dragging on the avatar drawings of the Modes & Radio Wizard (DOM): the avatar of the panel in the mode "Edit
-// Physical Switch Positions" (tabs/auxiliary.js) and the editor of a radio of the pilot's own
-// (js/radioWizardRadioEditor.js). A press on an element that moves more than DRAG_START_PX is a drag, else a click. While
-// it is dragged the symbol follows the pointer, also onto the other drawing.
-//
-// createPointerDrag({ $area, selector, ns, start, end, click }):
-//   $area     the element the drawings are in
-//   selector  what may be grabbed inside it
-//   ns        event namespace ('.name'); the handlers of an earlier drag with it are dropped
-//   start(target)  name of the grabbed element, null = no drag
-//   end(name, from, to)  let go on a drawing after moving; from, to: svgPoint()
-//   click(name)  let go without moving (optional)
-// Returns { consumeClick() (true once right after a drag: the click it ends in opens nothing), detach() }.
+// Dragging elements on the avatar drawings. A press that moves more than DRAG_START_PX is a drag, else a click.
+// ns: event namespace ('.name'); the handlers of an earlier drag with it are dropped.
+// start(target): name of the grabbed element, null = no drag. end(name, from, to): from and to are svgPoint() results.
+// consumeClick(): true once right after a drag, because the click it ends in must open nothing.
 
-export const DRAG_START_PX = 4;
+const DRAG_START_PX = 4;
 
-// Point of the page in the drawing units of an avatar face: { face, x, y }
+// Point of the page in the drawing units of an avatar face
 export function svgPoint(svg, clientX, clientY) {
     const point = svg.createSVGPoint();
     point.x = clientX;
@@ -25,7 +16,7 @@ export function svgPoint(svg, clientX, clientY) {
     return { face: svg.getAttribute('data-face'), x: p.x, y: p.y };
 }
 
-// The symbol of the element in the drawing it was grabbed in; found anew each time, the drawing may be drawn again meanwhile
+// Found anew each time, the drawing may be drawn again during a drag.
 function symbolOf($area, face, name) {
     return $area.find(`svg[data-face="${face}"]`).find('.radio-avatar-switch, .radio-avatar-analog').filter(function () {
         return ($(this).attr('data-sw') || $(this).attr('data-el')) === name;
@@ -38,7 +29,7 @@ export function createPointerDrag({ $area, selector, ns, start, end, click = nul
     $area.off(ns);
     $(document).off(ns);
 
-    // The symbol under the pointer, moved as far as the pointer since the press; null = back on its place
+    // at null = back on its place
     const follow = function (at) {
         const { from, name } = pointer;
         const $symbol = symbolOf($area, from.face, name);
@@ -82,7 +73,7 @@ export function createPointerDrag({ $area, selector, ns, start, end, click = nul
                 if (click) click(done.name);
                 return;
             }
-            // The click this ends in is no click on the element; cleared after it, whether it comes or not
+            // Cleared after the click this ends in, whether it comes or not
             swallow = true;
             setTimeout(function () { swallow = false; }, 0);
             const svg = document.elementFromPoint(e.clientX, e.clientY)?.closest('svg.radio-avatar-svg');

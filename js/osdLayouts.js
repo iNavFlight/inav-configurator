@@ -1,7 +1,6 @@
 'use strict';
 
-// Position word of an OSD element, `00vb yyyy yyxx xxxx` (inav src/main/io/osd.h:35-40, OSD_VISIBLE_FLAG and
-// OSD_POS): the OSD tab and the Modes & Radio Wizard both write it with these.
+// Position word of an OSD element, `00vb yyyy yyxx xxxx` (inav src/main/io/osd.h:35-40)
 export const OSD_VISIBLE_FLAG = 0x2000;
 
 export function packPosition(item) {

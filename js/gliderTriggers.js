@@ -1,30 +1,19 @@
 'use strict';
 
 /*
- * Camber and Butterfly in the Modes tab: the trigger logic conditions the Servo Wizard built
- * (configurator store servoWizardBuilds[<board>-<uid>].result.lcRoles), shown as mode-like rows
- * and written back with the tab's Save. Pure logic without FC, MSP or DOM; tabs/auxiliary.js
- * does the reading, writing and drawing.
+ * Camber and Butterfly in the Modes tab: the trigger logic conditions the Servo Wizard built, shown as mode-like rows and
+ * written back with the tab's Save.
  *
  * Roles (index of a logic condition on the FC, fixed by the Servo Wizard):
- *   camberThermal  RC channel LOWER_THAN x     thermal while the channel is below x
- *   camberSpeed    RC channel GREATER_THAN y   speed while the channel is above y
- *   camberMid      NOR of the two              the Servo Wizard's; never read or written here
- *   butterfly      RC channel GREATER_THAN / LOWER_THAN a threshold when the range touches an
- *                  end of the slider, otherwise AND of two helper conditions of this tab
- *                  (GREATER_THAN low, LOWER_THAN high) in free slots. The role index never moves.
- * Failsafe gate: camberThermal, camberSpeed and butterfly all have this tab's one gate
- * NOT(flight operand IS_FAILSAFE) as activator. With a false activator a condition is 0
- * (logic_condition.c:569-571, :597-598), activator -1 is always on (logic_condition.c:1164-1169).
- * So in RC failsafe butterfly is off, both camber comparisons are 0, the Servo Wizard's NOR
- * camberMid (activator -1, never touched here) is 1, and the flaps go to neutral. The gate gets a
- * free slot once and is never freed; the butterfly helpers have no activator.
- * The flap positions hang on these conditions in the servo mixer (conditionId) and come from
- * the Deflection Wizard; here only the triggers are set.
- *
- * Firmware: inav maintenance-10.x. Comparisons are strict (logic_condition.c:122-128), so the
- * zones are thermal: ch < x, neutral: x <= ch <= y, speed: ch > y; butterfly is on for
- * low < ch < high, an end at 900 or 2100 meaning no bound on that side.
+ *   camberThermal  RC channel LOWER_THAN x
+ *   camberSpeed    RC channel GREATER_THAN y
+ *   camberMid      NOR of the two, never read or written here
+ *   butterfly      RC channel GREATER_THAN / LOWER_THAN when the range touches an end of the slider, otherwise AND of two
+ *                  helper conditions in free slots
+ * Failsafe gate: camberThermal, camberSpeed and butterfly have NOT(IS_FAILSAFE) as activator. With a false activator a
+ * condition is 0 (INAV logic_condition.c:569-571, 597-598), so in RC failsafe butterfly is off, camberMid is 1 and the flaps
+ * go to neutral.
+ * Comparisons are strict (logic_condition.c:122-128). A butterfly end at 900 or 2100 means no bound on that side.
  */
 
 import { LOGIC_OPERATORS } from './logicConditionOperators.js';
@@ -36,28 +25,26 @@ export const MAX_LOGIC_CONDITIONS = 64;
 // The RC operand is the 1-based channel number, 1..34 (logic_condition.c:1117-1121, rx.h:88)
 const MAX_RC_CHANNEL = 34;
 
-// Same scale and step as the mode ranges (tabs/auxiliary.js addRangeToMode)
+// Same scale and step as the mode ranges
 export const TRIGGER_MIN = 900;
 export const TRIGGER_MAX = 2100;
 export const TRIGGER_STEP = 25;
-// Smallest neutral zone: four slider steps. A switch centre has to land in it with receiver
-// jitter and the coarse steps of some links (ELRS hybrid AUX channels) to spare.
+// Smallest neutral zone: a switch centre has to land in it despite jitter and the coarse steps of some links (ELRS Hybrid).
 export const CAMBER_MIN_GAP = 100;
 // As the mode ranges' slider margin
 export const BUTTERFLY_MIN_WIDTH = 50;
-// CH5 ARM, CH6 stabilisation, CH7 RTH stay reserved for the core of the radio wizard
-export const CORE_CHANNELS = Object.freeze([5, 6, 7]);
+// ARM, stabilisation and RTH in the Modes & Radio Wizard
+const CORE_CHANNELS = Object.freeze([5, 6, 7]);
 export const SERVO_WIZARD_BUILDS_KEY = 'servoWizardBuilds';
 // Reset values of a slot, logic_condition.c:71-88
-export const EMPTY_LOGIC_CONDITION = Object.freeze({
+const EMPTY_LOGIC_CONDITION = Object.freeze({
     enabled: 0, activatorId: -1, operation: 0, operandAType: OPERAND_TYPE.VALUE, operandAValue: 0,
     operandBType: OPERAND_TYPE.VALUE, operandBValue: 0, flags: 0,
 });
 
 const ROLE_NAMES = ['camberSpeed', 'camberThermal', 'camberMid', 'butterfly'];
 
-// lcRoles of the connected FC, or null. build: its servoWizardBuilds entry (readPerFc() in
-// js/fcIdentity.js; null without a unique ID). Values are kept as they are; readTriggers() judges them.
+// build: the servoWizardBuilds entry of the connected FC or null. Values are kept as they are, readTriggers() judges them.
 export function rolesFromBuild(build) {
     const roles = build && build.result ? build.result.lcRoles : null;
     if (!roles || typeof roles !== 'object') {
@@ -72,19 +59,15 @@ export function rolesFromBuild(build) {
     return Object.keys(out).length > 0 ? out : null;
 }
 
-// INPUT_FEATURE_FLAPS (inav maintenance-10.x src/main/flight/servos.h:41): the input of a servo mixer rule that moves a
-// flap or a flaperon; the FC feeds it flaperon_throw_offset while the FLAPERON mode is on (servos.c:692).
+// INPUT_FEATURE_FLAPS (INAV servos.h:41), the servo mixer input of a flap or flaperon
 export const SERVO_INPUT_FLAPS = 14;
 
-// Whether the aircraft has flaps: a used servo rule of either mixer profile reads the flap input. rules: [{ used, input }]
-// (the shape of radioWizardPreset.js servoRuleRcChannels()), null = not read.
+// rules: [{ used, input }] of both mixer profiles, null = not read
 export function hasFlapRules(rules) {
     return Array.isArray(rules) && rules.some((r) => Boolean(r) && r.used && Number(r.input) === SERVO_INPUT_FLAPS);
 }
 
-// What the Modes tab shows for camber: 'boxes' with the Servo Wizard's roles (readTriggers()),
-// 'hint' for an aircraft with flaps but no roles (camber and butterfly come with the Servo Wizard), 'none' otherwise,
-// also while the servo rules are not read.
+// 'hint': the aircraft has flaps but no roles, camber and butterfly come with the Servo Wizard.
 export function camberDisplay(roles, rules) {
     if (roles) return 'boxes';
     return hasFlapRules(rules) ? 'hint' : 'none';
@@ -98,22 +81,20 @@ function usedOperands(c) {
 
 const overridesChannel = (c) => c.operation === OPERATION.RC_CHANNEL_OVERRIDE && c.operandAType === OPERAND_TYPE.VALUE;
 
-// RC channels the enabled conditions depend on or take over (override), whoever wrote them: [{ index, channel, override }].
-// conditions: all slots as for readTriggers(). An operand the operation does not use is ignored: the
-// Programming tab does not show it, so a leftover there could not be found.
+// RC channels the enabled conditions depend on or take over (override), whoever wrote them. An operand the operation does not
+// use is ignored: the Programming tab does not show it, so a leftover there could not be found.
 export function logicConditionChannelUses(conditions) {
     return conditions.flatMap((c, index) => (c.enabled ? usedOperands(c).filter(([type]) => type === OPERAND_TYPE.RC_CHANNEL)
         .map(([, channel]) => ({ index, channel, override: false }))
         .concat(overridesChannel(c) ? { index, channel: c.operandAValue, override: true } : []) : []));
 }
 
-// Those channels, ascending
 export function logicConditionRcChannels(conditions) {
     return [...new Set(logicConditionChannelUses(conditions).map((use) => use.channel))].sort((a, b) => a - b);
 }
 
-// Those of them that belong to Camber and Butterfly (the role conditions and those they are made of, also when
-// changed in the Programming tab; not their activator, which only switches them on) or are taken over by an override.
+// Channels of Camber and Butterfly (the role conditions and those they are made of, not their activator) and channels taken
+// over by an override
 export function triggerRcChannels(conditions, roles) {
     const triggers = new Set();
     const add = (i) => {
@@ -130,19 +111,18 @@ export function triggerRcChannels(conditions, roles) {
 const isIndex = (i) => Number.isInteger(i) && i >= 0 && i < MAX_LOGIC_CONDITIONS;
 const isAuxChannel = (ch) => Number.isInteger(ch) && ch >= FIRST_AUX_CHANNEL && ch <= MAX_RC_CHANNEL;
 
-export function sameLogicCondition(a, b) {
+function sameLogicCondition(a, b) {
     return !!a && !!b && !!a.enabled === !!b.enabled && a.activatorId === b.activatorId && a.operation === b.operation
         && a.operandAType === b.operandAType && a.operandAValue === b.operandAValue
         && a.operandBType === b.operandBType && a.operandBValue === b.operandBValue && a.flags === b.flags;
 }
 
-// Free slot as the Servo Wizard counts it (isFreeLogicCondition, js/servoWizardGenerator.js:817)
+// Free slot as the Servo Wizard counts it
 function isFree(c) {
     return !!c && !c.enabled && !c.operation && !c.operandAValue && !c.operandBValue;
 }
 
-// An enabled comparison "RC channel <op> value" without flags and (unless anyActivator, for the
-// butterfly role, whose activator readButterfly judges) without activator
+// An enabled comparison "RC channel <op> value" without flags and, unless anyActivator, without activator
 function isChannelCompare(c, op, anyActivator = false) {
     return !!c && !!c.enabled && (anyActivator || c.activatorId === -1) && c.flags === 0 && c.operation === op
         && c.operandAType === OPERAND_TYPE.RC_CHANNEL && isAuxChannel(c.operandAValue)
@@ -161,8 +141,8 @@ function and(a, b) {
         operandBType: OPERAND_TYPE.LC, operandBValue: b, flags: 0 };
 }
 
-// The failsafe gate: NOT(is failsafe), 1 while there is no failsafe
-export const FAILSAFE_GATE = Object.freeze({
+// NOT(is failsafe): 1 while there is no failsafe
+const FAILSAFE_GATE = Object.freeze({
     enabled: 1, activatorId: -1, operation: OPERATION.NOT, operandAType: OPERAND_TYPE.FLIGHT, operandAValue: FLIGHT_PARAM.IS_FAILSAFE,
     operandBType: OPERAND_TYPE.VALUE, operandBValue: 0, flags: 0,
 });
@@ -178,8 +158,7 @@ function distinctRoles(roles) {
     return new Set(used).size === used.length;
 }
 
-// Activator of a role: -1 (built before the gate existed, null) or this tab's failsafe gate
-// (its index); anything else undefined (= not this tab's form)
+// Index of the failsafe gate a role has as activator, null = no activator, undefined = not this tab's form
 function roleGate(conditions, roles, c) {
     if (c.activatorId === -1) {
         return null;
@@ -209,8 +188,8 @@ function readCamber(conditions, roles) {
     if (!isChannelCompare(conditions[s], OPERATION.GREATER_THAN, true)) {
         return { ok: false, code: 'FORM', index: s };
     }
-    // Both on the failsafe gate, both without (as built), or one of each (a save cut short);
-    // two different gates are not this tab's form
+    // Both on the gate, both without (as built) or one of each (a save cut short); two different gates are not this tab's
+    // form.
     const gt = roleGate(conditions, roles, conditions[t]);
     const gs = roleGate(conditions, roles, conditions[s]);
     if (gt === undefined) {
@@ -245,7 +224,6 @@ function readButterfly(conditions, roles) {
     if (!c || !c.enabled) {
         return { ok: false, code: 'ROLE_EMPTY', index: r };
     }
-    // Activator: -1 (built before the gate existed) or this tab's failsafe gate, nothing else
     const roleIndexes = new Set(ROLE_NAMES.filter((n) => roles[n] !== undefined).map((n) => roles[n]));
     const gate = roleGate(conditions, roles, c);
     if (gate === undefined) {
@@ -263,7 +241,6 @@ function readButterfly(conditions, roles) {
             ? { ok: true, channel: c.operandAValue, low: TRIGGER_MIN, high, helpers: null, gate }
             : { ok: false, code: 'THRESHOLDS' };
     }
-    // AND of two comparisons of this tab on the same channel
     const isHelper = (i) => isIndex(i) && !roleIndexes.has(i);
     if (c.operation === OPERATION.AND && c.flags === 0
         && c.operandAType === OPERAND_TYPE.LC && c.operandBType === OPERAND_TYPE.LC
@@ -291,18 +268,9 @@ function readButterfly(conditions, roles) {
     return { ok: false, code: 'FORM', index: r };
 }
 
-/*
- * What the FC's conditions say about the roles.
- * conditions: all 64 slots by index ({ enabled, activatorId, operation, operandAType,
- * operandAValue, operandBType, operandBValue, flags }), roles from rolesFromBuild().
- * Returns { camber, butterfly }, each null (no such role), { ok: false, code, index? } (the
- * FC does not hold the expected form: show nothing, write nothing) or
- *   camber:    { ok: true, channel, thermal: x, speed: y, gate: index | null, ungated }
- *   butterfly: { ok: true, channel, low, high, helpers: null | { gt, lt }, gate: index | null }
- * gate: the failsafe gate the roles have as activator, null when none has one yet; ungated:
- * at least one camber role has none yet. Save adds what is missing. All three roles share one
- * gate: camber on another gate than butterfly is not this tab's form (camber FORM).
- */
+// What the FC's conditions say about the roles: null = no such role, ok false = the FC does not hold the expected form, so
+// nothing may be shown or written. gate: slot of the failsafe gate, null = none yet. ungated: at least one camber role has
+// none yet. All roles share one gate; camber on another gate than butterfly is not this tab's form.
 export function readTriggers(conditions, roles) {
     if (!roles || !Array.isArray(conditions) || conditions.length !== MAX_LOGIC_CONDITIONS) {
         return { camber: null, butterfly: null };
@@ -316,12 +284,11 @@ export function readTriggers(conditions, roles) {
     return { camber, butterfly };
 }
 
-// Does a trigger stay on in failsafe? Until the first Save of a build an older Servo Wizard wrote
+// Would a trigger stay on in failsafe? Possible until the first Save here.
 export function withoutFailsafeGate({ camber, butterfly }) {
     return Boolean((camber?.ok && camber.ungated) || (butterfly?.ok && butterfly.gate === null));
 }
 
-// 'gt' (range up to 2100), 'lt' (range from 900), 'and' (in between) or 'all' (both ends)
 export function butterflyForm(low, high) {
     if (low <= TRIGGER_MIN && high >= TRIGGER_MAX) {
         return 'all';
@@ -332,7 +299,6 @@ export function butterflyForm(low, high) {
     return low <= TRIGGER_MIN ? 'lt' : 'and';
 }
 
-// Live zone of the camber switch for a channel value: 'thermal', 'neutral', 'speed' or null
 export function camberZone(value, thermal, speed) {
     if (!Number.isFinite(value) || value <= 0) {
         return null;
@@ -343,13 +309,10 @@ export function camberZone(value, thermal, speed) {
     return value > speed ? 'speed' : 'neutral';
 }
 
-/*
- * Camber as three mode boxes on one channel (Modes tab, category "Camber"): Speed [y .. 2100],
- * Neutral [x .. y], Thermal [900 .. x]. The ends 900 / 2100 are fixed; the two inner limits are
- * shared, so moving one box's limit moves its neighbour's.
- */
+// Camber as three mode boxes on one channel. The two inner limits are shared, so moving one box's limit moves its
+// neighbour's.
 export const CAMBER_BOXES = Object.freeze(['speed', 'neutral', 'thermal']);
-// Which camber limit each slider handle of a box moves, by handle index
+// Which limit each slider handle of a box moves, by handle index
 export const CAMBER_BOX_HANDLES = Object.freeze({ speed: ['speed'], neutral: ['thermal', 'speed'], thermal: ['thermal'] });
 
 export function camberBoxRanges(thermal, speed) {
@@ -360,9 +323,7 @@ export function camberBoxRanges(thermal, speed) {
     };
 }
 
-// Moves one limit ('thermal' = x, 'speed' = y) to value, kept on the scale and at least
-// CAMBER_MIN_GAP from the other limit (the neighbour stops, as a mode slider's margin does).
-// Returns the new { thermal, speed }; the other limit keeps its exact value.
+// The moved limit stays on the scale and at least CAMBER_MIN_GAP from the other one, which keeps its exact value.
 export function moveCamberLimit(camber, limit, value) {
     const v = Math.round(Number(value));
     if (limit === 'thermal') {
@@ -374,8 +335,6 @@ export function moveCamberLimit(camber, limit, value) {
     return { ...camber };
 }
 
-// Live state of a box as the tab shows a mode's (update_ui): 'on' when the FC reports it true,
-// else 'inRange' when the channel is inside the box's range, else 'off'
 export function liveState(fcActive, inRange) {
     if (fcActive === true) {
         return 'on';
@@ -391,17 +350,11 @@ export function butterflyActive(value, low, high) {
 }
 
 /*
- * Checks of the rows before saving.
- * camber: { channel, thermal, speed } or null, butterfly: { channel, low, high } or null;
- * channel null = not chosen (auto detect). modes: [{ name, channel }] of the mode ranges in the
- * sliders (channel 1-based). auxChannelCount: AUX channels the receiver delivers.
- * Returns findings [{ level: 'error' | 'warn', code, trigger, params }]; an error blocks Save.
- *   ARM on a trigger channel blocks: a flap or butterfly switch must never arm or disarm.
- *   Camber and Butterfly on one channel block: the contract gives Butterfly its own channel and
- *   the Servo Wizard lets Butterfly override Camber, so a shared switch would lose a zone.
- *   Another mode on the channel, a core channel (CH5-7) or a channel the receiver does not
- *   deliver only warn: they can be meant (e.g. SOARING on the thermal position), and a build
- *   with a core channel must stay editable so it can be moved.
+ * Checks before saving; an error blocks Save. channel null = not chosen (auto detect), modes[].channel is 1-based.
+ *   ARM on a trigger channel is an error: a flap or butterfly switch must never arm or disarm.
+ *   Camber and Butterfly on one channel are an error: Butterfly overrides Camber, so a zone would be lost.
+ *   Another mode on the channel, a core channel or one the receiver does not deliver only warn: they can be meant (e.g.
+ *   SOARING on the thermal position), and the row must stay editable so it can be moved.
  */
 export function validateTriggers({ camber, butterfly, modes, auxChannelCount }) {
     const findings = [];
@@ -452,14 +405,13 @@ export function validateTriggers({ camber, butterfly, modes, auxChannelCount }) 
     return findings;
 }
 
-// Does any slot other than those in exclude refer to index (activator or LC operand)?
 function referencedElsewhere(conditions, index, exclude) {
     return conditions.some((c, i) => !exclude.has(i) && !!c && !isFree(c) && (c.activatorId === index
         || (c.operandAType === OPERAND_TYPE.LC && c.operandAValue === index)
         || (c.operandBType === OPERAND_TYPE.LC && c.operandBValue === index)));
 }
 
-// The first count free slots no other condition refers to, lowest first
+// Free slots no other condition refers to
 export function findFreeSlots(conditions, count, reserved = new Set()) {
     const out = [];
     for (let i = 0; i < MAX_LOGIC_CONDITIONS && out.length < count; i++) {
@@ -470,18 +422,9 @@ export function findFreeSlots(conditions, count, reserved = new Set()) {
     return out;
 }
 
-/*
- * Write list for the rows' state.
- * conditions: the FC's 64 slots, roles, read: readTriggers(conditions, roles) (only triggers
- * with ok: true are planned), wanted: { camber: { channel, thermal, speed } | null,
- * butterfly: { channel, low, high } | null }.
- * Returns { writes: [{ index, condition }], problems: [{ code, ... }], notes: [{ code, ... }] }.
- * Only slots whose content changes are written. Order matters on a live FC: the failsafe gate
- * and the helpers are written before the roles that point at them, helpers are freed only
- * after the role no longer does. camberSpeed, camberThermal and butterfly share one gate; a
- * role without it gets it even when nothing else changed.
- * With a problem nothing is written (writes empty).
- */
+// Only slots whose content changes are written, and with a problem none. The order matters on a live FC: the failsafe gate
+// and the helpers come before the roles that point at them, helpers are freed only after the role no longer does. A role
+// without the gate gets it even when nothing else changed.
 export function planTriggerWrites(conditions, roles, read, wanted) {
     const writes = [];
     const problems = [];
@@ -501,7 +444,6 @@ export function planTriggerWrites(conditions, roles, read, wanted) {
     if (form === 'all') {
         return { writes: [], problems: [{ code: 'BUTTERFLY_ALL' }], notes };
     }
-    // One failsafe gate for all three roles: the one camber or butterfly already has, else a new one
     let gate = [doCamber ? read.camber.gate : null, doButterfly ? read.butterfly.gate : null]
         .find((g) => g !== null && g !== undefined);
     if (gate === undefined) {
@@ -514,14 +456,12 @@ export function planTriggerWrites(conditions, roles, read, wanted) {
     if (free.length < needed) {
         return { writes: [], problems: [{ code: 'NO_FREE_SLOTS', needed, free: free.length }], notes };
     }
-    // The gate goes first, so no role ever points at an empty slot; it is never freed
+    // The gate is never freed.
     if (gate === null) {
         gate = free.shift();
         put(gate, FAILSAFE_GATE);
     }
     if (doCamber) {
-        // camberMid (the Servo Wizard's NOR) is never touched: with both gated to 0 in failsafe it is
-        // true, and the flaps go to neutral
         const { channel, thermal, speed } = wanted.camber;
         put(roles.camberThermal, gated(compare(OPERATION.LOWER_THAN, channel, thermal), gate));
         put(roles.camberSpeed, gated(compare(OPERATION.GREATER_THAN, channel, speed), gate));
@@ -532,7 +472,6 @@ export function planTriggerWrites(conditions, roles, read, wanted) {
         if (form === 'gt' || form === 'lt') {
             put(role, gated(form === 'gt' ? compare(OPERATION.GREATER_THAN, channel, low) : compare(OPERATION.LOWER_THAN, channel, high), gate));
             if (helpers) {
-                // freed only when nothing else uses them; the role's new content no longer does
                 const mine = new Set([role, helpers.gt, helpers.lt]);
                 for (const h of [helpers.gt, helpers.lt]) {
                     if (referencedElsewhere(conditions, h, mine)) {
@@ -545,7 +484,7 @@ export function planTriggerWrites(conditions, roles, read, wanted) {
         } else if (helpers) {
             put(helpers.gt, compare(OPERATION.GREATER_THAN, channel, low));
             put(helpers.lt, compare(OPERATION.LOWER_THAN, channel, high));
-            // the AND stays as it is (operand order included); only the gate may be new
+            // The AND stays as it is, only the gate may be new.
             put(role, gated(conditions[role], gate));
         } else {
             const [gt, lt] = free;
@@ -557,14 +496,11 @@ export function planTriggerWrites(conditions, roles, read, wanted) {
     return { writes, problems, notes };
 }
 
-// Same reading on the FC as when the rows were drawn (channel, thresholds, helper slots)?
 export function sameReading(a, b) {
     return JSON.stringify(a || null) === JSON.stringify(b || null);
 }
 
-// Payload of MSP2_INAV_SET_LOGIC_CONDITIONS: index, enabled, activatorId, operation,
-// operand A type, value (u32 LE), operand B type, value (u32 LE), flags; 15 bytes
-// (inav src/main/fc/fc_msp.c:2643-2653)
+// Payload of MSP2_INAV_SET_LOGIC_CONDITIONS (INAV fc_msp.c:2643-2653)
 export function encodeLogicConditionWrite(index, c) {
     const u32 = (v) => [v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF];
     return [index & 0xFF, c.enabled ? 1 : 0, c.activatorId & 0xFF, c.operation & 0xFF, c.operandAType & 0xFF,
@@ -576,8 +512,7 @@ export function verifyWrites(writes, after) {
     return writes.filter((w) => !Array.isArray(after) || !sameLogicCondition(after[w.index], w.condition)).map((w) => w.index);
 }
 
-// Resolves with the promise's value, or with fallback after ms (an MSP request the queue gave
-// up on never calls back, js/serial_queue.js:145-166). A rejection also gives the fallback.
+// An MSP request the queue gave up on never calls back (js/serial_queue.js). A rejection gives the fallback as well.
 export function withTimeout(promise, ms, fallback) {
     return new Promise((resolve) => {
         const timer = setTimeout(() => resolve(fallback), ms);
@@ -588,22 +523,9 @@ export function withTimeout(promise, ms, fallback) {
     });
 }
 
-/*
- * Save with logic conditions: fresh read -> same reading as drawn? -> write each changed slot
- * -> read back and compare -> mode ranges -> EEPROM once. Every step stops on the first
- * failure, and EEPROM is written only when everything before landed, so a failed run leaves
- * the stored configuration as it was (a reboot discards what reached RAM).
- * deps (all I/O injected, each async step resolves false/null on failure):
- *   blocker()              -> null or a reason ('armed', 'disconnected')
- *   readConditions()       -> the 64 slots or null
- *   replan(conditions)     -> { writes } or { changed: true } when the FC no longer holds what
- *                             the rows were drawn from
- *   writeCondition(write)  -> true when the FC answered
- *   sendModeRanges()       -> true when sent
- *   saveToEeprom()         -> true when the FC answered
- * Returns { status: 'saved' | 'blocked' | 'changed' | 'failed', reason?, step?, written, writes }.
- * step names the step that failed: 'read', 'write', 'readback', 'verify', 'modes', 'eeprom'.
- */
+// EEPROM is written only when everything before landed, so a failed run leaves the stored configuration as it was: a reboot
+// discards what reached RAM. Each async step of deps resolves false or null on failure. blocker(): null or a reason ('armed',
+// 'disconnected'). replan(): changed = the FC no longer holds what the rows were drawn from.
 export async function runTriggerSave(deps) {
     let written = 0;
     let writes = [];

@@ -7,9 +7,8 @@
  * Channel order (hand-derived from profiles.js + channelMap rule "core first, then used
  * switches in inventory order"):
  *   horus: CH5 SF ARM, CH6 SA STAB, CH7 SD RTH, CH8 SB, CH9 SC, CH10 SE, CH11 SG, CH12 SH
- *   gx12:  CH5 ARM (the lock of the push buttons SA + SG,; SF before), CH6 SB STAB, CH7 SE RTH,
- *          CH8 SC, CH9 SD, CH10 SH, CH11 GR1 (6 front buttons; SD: MISSION CHANGE of stage mission, SG
- *          before)
+ *   gx12:  CH5 ARM (lock on the push buttons SA + SG), CH6 SB STAB, CH7 SE RTH,
+ *          CH8 SC, CH9 SD, CH10 SH, CH11 GR1 (6 front buttons; SD: MISSION CHANGE of stage mission)
  *   pocket: CH5 SA ARM, CH6 SB STAB, CH7 SC RTH, CH8 SD, CH9 SE (schema 128x64, no custom switches)
  */
 
@@ -32,27 +31,23 @@ const codes = (findings) => findings.map((f) => f.code).sort();
 // tuning modes, MANUAL on CH6 Down and RTH on CH7 Down (both 1750-2100 us: (1750 - 1500) / 5.12 = 48.8 -> 49 %).
 // on: the ARM position; disarm: weight of the switch position the lock sends instead (-100 Up, 0 Mid).
 const LOCK = (on) => ['logicalSw:', ...goldenLogical({ on, manual: ['FUNC_VPOS', 'ch(5),49'], rth: ['FUNC_VPOS', 'ch(6),49'] })];
-const lockLines = goldenLockLines;
-const timer = (name) => goldenTimer(name);
-const FLIGHT_MODES = (name) => goldenFlightModes(name);
-const warn = goldenWarnings;
 
 // horus, stage mission: SB CRUISE / - / WP, SC OSD 1 / - / OSD 2, SD POSHOLD / - / RTH, SE LAUNCH / - / -: Mid;
 // SF ARM Down: Up; SA all three taken, SG no mode in this stage, SH a push button: none
 const GOLDEN_HORUS_MISSION = crlf([
     'header:',
     '   name: "INAV"',
-    ...timer('Flight'),
+    ...goldenTimer('Flight'),
     'mixData:',
     ...mix(0, 'Ail'), ...mix(1, 'Ele'), ...mix(2, 'Thr'), ...mix(3, 'Rud'),
-    ...mix(4, 'SF'), ...lockLines('SF2', -100), ...mix(5, 'SA'), ...mix(6, 'SD'), ...mix(7, 'SB'),
+    ...mix(4, 'SF'), ...goldenLockLines('SF2', -100), ...mix(5, 'SA'), ...mix(6, 'SD'), ...mix(7, 'SB'),
     ...mix(8, 'SC'), ...mix(9, 'SE'), ...mix(10, 'SG'), ...mix(11, 'SH'),
     'limitData:',
     ...lim(0, 'Ail'), ...lim(1, 'Ele'), ...lim(2, 'Thr'), ...lim(3, 'Rud'),
     ...lim(4, 'ARM'), ...lim(5, 'STAB'), ...lim(6, 'RTH'), ...lim(7, 'SB'),
     ...lim(8, 'SC'), ...lim(9, 'SE'), ...lim(10, 'SG'), ...lim(11, 'SH'),
-    ...LOCK('SF2'), ...FLIGHT_MODES('Stabilized'),
-    ...warn([['SB', 'mid'], ['SC', 'mid'], ['SD', 'mid'], ['SE', 'mid'], ['SF', 'up']]),
+    ...LOCK('SF2'), ...goldenFlightModes('Stabilized'),
+    ...goldenWarnings([['SB', 'mid'], ['SC', 'mid'], ['SD', 'mid'], ['SE', 'mid'], ['SF', 'up']]),
 ]);
 
 // gx12, stage none: ARM on the push buttons SA + SG, CH5 the arm lock's (MAX -100, MAX REPL +100 on
@@ -71,7 +66,7 @@ const GOLDEN_GX12_NONE = crlf([
     ...lim(4, 'ARM'), ...lim(5, 'STAB'), ...lim(6, 'RTH'), ...lim(7, 'SC'),
     ...lim(8, 'SD'), ...lim(9, 'SF'), ...lim(10, 'SH'), ...lim(11, 'GR1'),
     'logicalSw:', ...goldenPairLogical({ pressed: ['SA2', 'SG2'], manual: ['FUNC_VPOS', 'ch(5),49'], rth: ['FUNC_VPOS', 'ch(6),49'] }),
-    ...goldenPairFlightModes('Stab'), ...warn([['SE', 'mid']]),
+    ...goldenPairFlightModes('Stab'), ...goldenWarnings([['SE', 'mid']]),
     // EdgeTX default of a new GX12 model (model_init.cpp:105-131), schema gx12:824-836, 909-910.
     'customSwitches:',
     ...cfs('SW1', '2POS', 1, 'START_ON'), ...cfs('SW2', '2POS', 1, 'START_OFF'),
@@ -90,59 +85,40 @@ const GOLDEN_GX12_NONE = crlf([
 const GOLDEN_POCKET = (warnings) => crlf([
     'header:',
     '   name: "INAV"',
-    ...timer('Flt'),
+    ...goldenTimer('Flt'),
     'mixData:',
     ...mix(0, 'Ail'), ...mix(1, 'Ele'), ...mix(2, 'Thr'), ...mix(3, 'Rud'),
-    ...mix(4, 'SA'), ...lockLines('SA2', -100), ...mix(5, 'SB'), ...mix(6, 'SC'), ...mix(7, 'SD'), ...mix(8, 'SE'),
+    ...mix(4, 'SA'), ...goldenLockLines('SA2', -100), ...mix(5, 'SB'), ...mix(6, 'SC'), ...mix(7, 'SD'), ...mix(8, 'SE'),
     'limitData:',
     ...lim(0, 'Ail'), ...lim(1, 'Ele'), ...lim(2, 'Thr'), ...lim(3, 'Rud'),
     ...lim(4, 'ARM'), ...lim(5, 'STAB'), ...lim(6, 'RTH'), ...lim(7, 'SD'), ...lim(8, 'SE'),
-    ...LOCK('SA2'), ...FLIGHT_MODES('Stab'), ...warn(warnings),
+    ...LOCK('SA2'), ...goldenFlightModes('Stab'), ...goldenWarnings(warnings),
 ]);
 const POCKET_WARNINGS = { none: [['SA', 'up'], ['SC', 'mid']], mission: [['SA', 'up'], ['SC', 'mid'], ['SD', 'up']] };
 
-// Keys per struct, hand-copied from the schema (x10 / gx12 identical for these structs except
-// header bitmap/labels, which exist only on x10). Anything emitted must be in here.
+// Keys per struct, hand-copied from the schemas (yaml_datastructs_x10 / _gx12 / _128x64.cpp line numbers). Anything
+// emitted must be in here.
+const SHARED_KEYS = {
+    header: ['name', 'modelId'],                                               // 462-468 / 419-423 / 395-399
+    mixData: ['destCh', 'srcRaw', 'carryTrim', 'mixWarn', 'mltpx', 'delayPrec', 'speedPrec',
+        'flightModes', 'weight', 'offset', 'swtch', 'curve', 'delayUp', 'delayDown',
+        'speedUp', 'speedDown', 'name'],                                        // 490-510 / 445-465 / 421-441
+    limitData: ['min', 'max', 'ppmCenter', 'offset', 'symetrical', 'revert', 'curve', 'name'], // 511-523 / 466-478 / 442-454
+    // EdgeTX v2.12.6, basic functions (edgetxBasics.js)
+    timers: ['start', 'swtch', 'value', 'mode', 'countdownBeep', 'minuteBeep', 'persistent', 'countdownStart',
+        'showElapsed', 'extraHaptic', 'name'],                                 // 469-484 / 424-438 / 400-414
+    logicalSw: ['func', 'def', 'andsw', 'lsPersist', 'lsState', 'delay', 'duration'], // 553-565 / 508-520 / 484-496
+    flightModeData: ['trim', 'name', 'swtch', 'fadeIn', 'fadeOut', 'gvars'],   // 584-594 / 539-548 / 515-524
+};
 const SCHEMA_KEYS = {
-    x10: {
-        header: ['name', 'modelId', 'bitmap', 'labels'],                     // x10:462-468
-        mixData: ['destCh', 'srcRaw', 'carryTrim', 'mixWarn', 'mltpx', 'delayPrec', 'speedPrec',
-            'flightModes', 'weight', 'offset', 'swtch', 'curve', 'delayUp', 'delayDown',
-            'speedUp', 'speedDown', 'name'],                                    // x10:490-510
-        limitData: ['min', 'max', 'ppmCenter', 'offset', 'symetrical', 'revert', 'curve', 'name'], // x10:511-523
-        // EdgeTX v2.12.6, basic functions (edgetxBasics.js)
-        timers: ['start', 'swtch', 'value', 'mode', 'countdownBeep', 'minuteBeep', 'persistent', 'countdownStart',
-            'showElapsed', 'extraHaptic', 'name'],                             // x10:469-484
-        logicalSw: ['func', 'def', 'andsw', 'lsPersist', 'lsState', 'delay', 'duration'], // x10:553-565
-        flightModeData: ['trim', 'name', 'swtch', 'fadeIn', 'fadeOut', 'gvars'], // x10:584-594
-    },
+    x10: { ...SHARED_KEYS, header: ['name', 'modelId', 'bitmap', 'labels'] },
     gx12: {
-        header: ['name', 'modelId'],                                           // gx12:419-423
-        mixData: ['destCh', 'srcRaw', 'carryTrim', 'mixWarn', 'mltpx', 'delayPrec', 'speedPrec',
-            'flightModes', 'weight', 'offset', 'swtch', 'curve', 'delayUp', 'delayDown',
-            'speedUp', 'speedDown', 'name'],                                    // gx12:445-465
-        limitData: ['min', 'max', 'ppmCenter', 'offset', 'symetrical', 'revert', 'curve', 'name'], // gx12:466-478
-        // EdgeTX v2.12.6, basic functions (edgetxBasics.js)
-        timers: ['start', 'swtch', 'value', 'mode', 'countdownBeep', 'minuteBeep', 'persistent', 'countdownStart',
-            'showElapsed', 'extraHaptic', 'name'],                             // gx12:424-438
-        logicalSw: ['func', 'def', 'andsw', 'lsPersist', 'lsState', 'delay', 'duration'], // gx12:508-520
-        flightModeData: ['trim', 'name', 'swtch', 'fadeIn', 'fadeOut', 'gvars'], // gx12:539-548
+        ...SHARED_KEYS,
         customSwitches: ['name', 'type', 'group', 'start', 'state', 'onColorLuaOverride',
             'offColorLuaOverride', 'onColor', 'offColor'],                     // gx12:824-836
         cfsGroupOn: ['v'],                                                     // funcs.cpp:2743-2747
     },
-    pocket: {
-        header: ['name', 'modelId'],                                           // 128x64:395-399
-        mixData: ['destCh', 'srcRaw', 'carryTrim', 'mixWarn', 'mltpx', 'delayPrec', 'speedPrec',
-            'flightModes', 'weight', 'offset', 'swtch', 'curve', 'delayUp', 'delayDown',
-            'speedUp', 'speedDown', 'name'],                                    // 128x64:421-441
-        limitData: ['min', 'max', 'ppmCenter', 'offset', 'symetrical', 'revert', 'curve', 'name'], // 128x64:442-454
-        // EdgeTX v2.12.6, basic functions (edgetxBasics.js)
-        timers: ['start', 'swtch', 'value', 'mode', 'countdownBeep', 'minuteBeep', 'persistent', 'countdownStart',
-            'showElapsed', 'extraHaptic', 'name'],                             // 128x64:400-414
-        logicalSw: ['func', 'def', 'andsw', 'lsPersist', 'lsState', 'delay', 'duration'], // 128x64:484-496
-        flightModeData: ['trim', 'name', 'swtch', 'fadeIn', 'fadeOut', 'gvars'], // 128x64:515-524
-    },
+    pocket: SHARED_KEYS,
 };
 
 // Minimal parser for exactly the subset EdgeTX's writer produces (and this generator emits):

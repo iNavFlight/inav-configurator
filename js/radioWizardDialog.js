@@ -2,14 +2,9 @@
 
 import jBox from 'jbox';
 
-// Dialogs of the radio wizard in the Configurator's own modal style (jBox plus the modal__* classes of
-// the calibration dialogs), instead of the OS message box. Text goes in via jQuery text(), never as HTML.
-// Options: title, intro, rows ([label, value] pairs, [label, path, 'path'] for a wrapping file path),
-// body (jQuery element between the rows and the notes), notes (paragraphs), warning (paragraph in the
-// Configurator's .note box), findings (texts, one list in a .note box), buttons, width, onClose (called first).
-//   buttons: [{ label, value, main }], left to right.
-// Returns { closed, $content, enable(value, on), close() }: closed resolves with the value of the button,
-// null for Esc, a click beside the dialog and close().
+// Dialog in the style of the calibration dialogs. Text goes in via jQuery text(), never as HTML: names of models and
+// files come from outside. closed resolves with the value of the button, null for Esc, a click beside the dialog and
+// close().
 export function radioWizardDialog(options) {
     let result = null;
     const $content = $('<div class="radio-wizard-dialog">');

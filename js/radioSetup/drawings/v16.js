@@ -2,7 +2,6 @@
 
 // HelloRadioSky V16. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo of the V16R CNCR9 (helloradiosky.com), layout and names as in the front figure of the V16 manual. Shoulder levers and the side sliders LS/RS from the maker\'s two photos at an angle: which lever stands in front is visible, the exact depth is an estimate. S1 = P1, S2 = P3, LS = SL1 and RS = SL2 after the EdgeTX labels (util/hw_defs/legacy_names.py). Antenna shortened.',
     front: {
         height: 105.5,
         behind: [
@@ -63,21 +62,21 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 13.5, y: 13.5, basis: 'photo' },
-        SB: { face: 'front', x: 21.9, y: 11.9, basis: 'photo' },
-        SC: { face: 'front', x: 78.1, y: 11.9, basis: 'photo' },
-        SD: { face: 'front', x: 86.5, y: 13.5, basis: 'photo' },
-        SE: { face: 'top', x: 6, y: 10.2, basis: 'photo' },
-        SF: { face: 'top', x: 7, y: 25.4, basis: 'photo' },
-        SG: { face: 'top', x: 94, y: 10.2, basis: 'photo' },
-        SH: { face: 'top', x: 93, y: 25.4, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 38.9, y: 5.6, r: 3, basis: 'photo' },
+        SA: { face: 'front', x: 13.5, y: 13.5 },
+        SB: { face: 'front', x: 21.9, y: 11.9 },
+        SC: { face: 'front', x: 78.1, y: 11.9 },
+        SD: { face: 'front', x: 86.5, y: 13.5 },
+        SE: { face: 'top', x: 6, y: 10.2 },
+        SF: { face: 'top', x: 7, y: 25.4 },
+        SG: { face: 'top', x: 94, y: 10.2 },
+        SH: { face: 'top', x: 93, y: 25.4 },
+        P1: { label: 'S1', face: 'front', x: 38.9, y: 5.6, r: 3 },
         P2: {
-            label: '6POS', face: 'front', basis: 'photo',
+            label: '6POS', face: 'front',
             points: [[34.6, 16.3], [40.8, 16.7], [46.9, 17], [53.1, 17], [59.2, 16.7], [65.4, 16.3]],
         },
-        P3: { label: 'S2', face: 'front', x: 61.1, y: 5.6, r: 3, basis: 'photo' },
-        SL1: { label: 'LS', face: 'front', x: 0, y: 21, orient: 'v', len: 6, on: 'side', basis: 'photo' },
-        SL2: { label: 'RS', face: 'front', x: 100, y: 21, orient: 'v', len: 6, on: 'side', basis: 'photo' },
+        P3: { label: 'S2', face: 'front', x: 61.1, y: 5.6, r: 3 },
+        SL1: { label: 'LS', face: 'front', x: 0, y: 21, orient: 'v', len: 6, on: 'side' },
+        SL2: { label: 'RS', face: 'front', x: 100, y: 21, orient: 'v', len: 6, on: 'side' },
     },
 };

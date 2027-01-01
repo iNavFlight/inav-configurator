@@ -2,7 +2,6 @@
 
 // Jumper Bumblebee. Format: index.js.
 export default {
-    source: 'Front and shoulder read by eye from the overview figure of the manual and the maker\'s front photo (jumper-rc.com); S1 and S2 from the manual, SG and SH = pressing the trims from the EdgeTX hardware definition. Which EdgeTX letter belongs to the left and which to the right is assumed (nothing printed on the radio, no letters in the manual), also the count of the six buttons.',
     front: {
         height: 73.8,
         behind: [
@@ -51,21 +50,21 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'top', x: 23.7, y: 10.5, verified: false, basis: 'photo' },
-        SC: { face: 'top', x: 14, y: 10.7, verified: false, basis: 'photo' },
-        SE: { face: 'top', x: 18, y: 21.7, form: 'button', verified: false, basis: 'photo' },
-        SG: { face: 'front', x: 41.6, y: 31.4, on: 'trim', basis: 'photo' },
-        SB: { face: 'top', x: 76.3, y: 10.5, verified: false, basis: 'photo' },
-        SD: { face: 'top', x: 86, y: 10.7, verified: false, basis: 'photo' },
-        SF: { face: 'top', x: 82, y: 21.7, form: 'button', verified: false, basis: 'photo' },
-        SH: { face: 'front', x: 58.4, y: 31.4, on: 'trim', basis: 'photo' },
-        SW1: { face: 'front', x: 17.1, y: 44.3, verified: false, basis: 'photo' },
-        SW2: { face: 'front', x: 22.3, y: 46, basis: 'photo' },
-        SW3: { face: 'front', x: 27.6, y: 47.7, basis: 'photo' },
-        SW4: { face: 'front', x: 72.4, y: 47.7, verified: false, basis: 'photo' },
-        SW5: { face: 'front', x: 77.7, y: 46, basis: 'photo' },
-        SW6: { face: 'front', x: 82.9, y: 44.3, basis: 'photo' },
-        P1: { label: 'S1', face: 'top', x: 18.6, y: 28.6, form: 'wheel', size: [10.5, 3.6], basis: 'manual' },
-        P2: { label: 'S2', face: 'top', x: 81.4, y: 28.6, form: 'wheel', size: [10.5, 3.6], basis: 'manual' },
+        SA: { face: 'top', x: 23.7, y: 10.5, verified: false },
+        SC: { face: 'top', x: 14, y: 10.7, verified: false },
+        SE: { face: 'top', x: 18, y: 21.7, form: 'button', verified: false },
+        SG: { face: 'front', x: 41.6, y: 31.4, on: 'trim' },
+        SB: { face: 'top', x: 76.3, y: 10.5, verified: false },
+        SD: { face: 'top', x: 86, y: 10.7, verified: false },
+        SF: { face: 'top', x: 82, y: 21.7, form: 'button', verified: false },
+        SH: { face: 'front', x: 58.4, y: 31.4, on: 'trim' },
+        SW1: { face: 'front', x: 17.1, y: 44.3, verified: false },
+        SW2: { face: 'front', x: 22.3, y: 46 },
+        SW3: { face: 'front', x: 27.6, y: 47.7 },
+        SW4: { face: 'front', x: 72.4, y: 47.7, verified: false },
+        SW5: { face: 'front', x: 77.7, y: 46 },
+        SW6: { face: 'front', x: 82.9, y: 44.3 },
+        P1: { label: 'S1', face: 'top', x: 18.6, y: 28.6, form: 'wheel', size: [10.5, 3.6] },
+        P2: { label: 'S2', face: 'top', x: 81.4, y: 28.6, form: 'wheel', size: [10.5, 3.6] },
     },
 };

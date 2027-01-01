@@ -1,10 +1,7 @@
 /**
- * ARM on the push buttons SA + SG of the GX12 presets (js/radioSetup/edgetxBasics.js "ARM on a pair
- * of push buttons", presets.js ARM_PAIRS). Expected values by hand:
- *   - the timing from the simulation of tests/helpers/basics.mjs (written from EdgeTX v2.12.6 switches.cpp, not from the
- *     generator): 10 ms passes, STICKY memories change only in the 100 ms tick, power on with every memory 0;
- *   - CH5 = 1024 armed, -1024 disarmed (MAX -100 %, MAX REPL +100 % on "armed");
- *   - the logical switches of the lock written from the design in edgetxBasics.js, numbers counted by hand.
+ * ARM on the push buttons SA + SG of the GX12 (js/radioSetup/edgetxBasics.js "ARM on a pair of push buttons"). Expected
+ * values by hand: the timing from tests/helpers/basics.mjs simulate(), CH5 = 1024 armed, -1024 disarmed, the logical
+ * switches of the lock from the design in edgetxBasics.js, numbers counted by hand.
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,14 +22,12 @@ const gen = (preset, extra = {}) => generatePresetModel({ template: TEMPLATES.gx
 const ARMED = 1024;
 const OFF = -1024;
 
-// --- the toggle in time ----------------------------------------------------------------------------------------------
 // env: throttle down, the 3-position switches at Mid (no tuning mode on SC in Maiden & Tuning), the buttons released
 const REST = { switches: { SB: 'mid', SC: 'mid', SE: 'mid', SF: 'mid' }, Thr: -100 };
 const press = (env, ...buttons) => ({ ...env, switches: { ...env.switches, ...Object.fromEntries(buttons.map((b) => [b, 'down'])) } });
 const BOTH = (env) => press(env, 'SA', 'SG');
 const UP = { ...REST, Thr: 0 };
 
-// Runs [env, passes] steps; returns the CH5 value of every pass
 function run(sim, steps) {
     const ch5 = [];
     for (const [env, n] of steps) for (let i = 0; i < n; i++) ch5.push(sim.step(env).ch5);
@@ -40,7 +35,6 @@ function run(sim, steps) {
 }
 const last = (list) => list[list.length - 1];
 const everArmed = (list) => list.includes(ARMED);
-// The number of times CH5 changes between disarmed and armed
 const flips = (list) => list.filter((v, i) => i > 0 && v !== list[i - 1]).length;
 
 // The checks of the ARM pair, each a function of a model text; returns the names of the failed ones (the mutation probes
@@ -80,7 +74,7 @@ const CHECKS = {
         // the same with the pair held while the throttle comes down
         const sim2 = simulate(yaml);
         const held = run(sim2, [[REST, 20], [UP, 20], [BOTH(UP), 30], [BOTH(REST), 200], [REST, 100]]);
-        // positive control: a press now arms
+        // positive control: a press arms
         return !everArmed(up) && !everArmed(held) && last(run(sim, [[BOTH(REST), 20]])) === ARMED;
     },
     'arms within one tick of the press': (yaml) => {
@@ -157,7 +151,6 @@ describe('GX12 presets: ARM on SA + SG pressed together', () => {
     }
 });
 
-// --- the files by hand -----------------------------------------------------------------------------------------------
 const block = (yaml, key) => yaml.split(`${key}:\r\n`)[1].split(/\r\n(?=\S)/)[0];
 const lsOf = (yaml, from, to) => {
     const lines = block(yaml, 'logicalSw').split('\r\n');
@@ -247,7 +240,6 @@ describe('GX12 preset files: the lock by hand', () => {
     });
 });
 
-// --- the core rule: ARM on a single button stays forbidden ------------------------------------------------------------
 describe('ARM only on the pair', () => {
     test('a mode on a released position of SA or SG of a GX12 preset does not fit (ARM_PAIR); ARM left on one button is on its way (ARM_COUNT), nothing goes out', () => {
         for (const preset of PRESETS) {
@@ -279,7 +271,6 @@ describe('ARM only on the pair', () => {
     });
 });
 
-// --- evaluation, compare, load ------------------------------------------------------------------------------------------
 const TYPES = { '2pos': '2POS', '3pos': '3POS', momentary: 'TOGGLE' };
 const radioYml = () => 'board: gx12\nswitchConfig: \n' + TEMPLATES.gx12.inventory.filter((e) => TYPES[e.type]).map((e) => `   ${e.name}:\n      type: ${TYPES[e.type]}\n`).join('');
 const COMMON = { servoChannels: [], conditionChannels: [], linkChannels: 12 };
@@ -320,7 +311,6 @@ describe('the pair in the evaluator and the loader', () => {
     }
 });
 
-// --- the cards: ARM (with SG) / (with SA), the chain button ----------------------------------------------------------------
 describe('the avatar of a GX12 preset', () => {
     const TEXTS = { notMixed: 'no channel', chainHint: 'on the radio', withPair: (sw) => `with ${sw}`, chainLine: (l) => `${l.key} ${l.from}-${l.to}` };
     test('SA and SG: ARM with the other one, on CH5; SH: the chain by hold time', () => {
@@ -361,7 +351,6 @@ describe('the avatar of a GX12 preset', () => {
     });
 });
 
-// --- the GX12 core: Custom, "continue as Custom" and a new Custom model arm with the pair as well ------------
 describe('the GX12 Custom model: ARM on SA + SG, SF free', () => {
     const custom = (stage, overrides = {}) => assignmentModel({ ...COMMON, transmitter: 'gx12', stage, overrides });
 
@@ -387,8 +376,8 @@ describe('the GX12 Custom model: ARM on SA + SG, SF free', () => {
     });
 
     test('SF: all three positions editable; SA and SG too (no lock, checks instead)', () => {
-        assert.deepEqual([0, 1, 2].map((pos) => isEditableCell(TEMPLATES.gx12, PROFILES.gx12, 'SF', pos)), [true, true, true]);
-        ['SA', 'SG'].forEach((sw) => assert.deepEqual([0, 1].map((pos) => isEditableCell(TEMPLATES.gx12, PROFILES.gx12, sw, pos)), [true, true], sw));
+        assert.deepEqual([0, 1, 2].map((pos) => isEditableCell(TEMPLATES.gx12, 'SF', pos)), [true, true, true]);
+        ['SA', 'SG'].forEach((sw) => assert.deepEqual([0, 1].map((pos) => isEditableCell(TEMPLATES.gx12, sw, pos)), [true, true], sw));
         // three modes on SF: three ranges on its own channel (CH8, behind the core), no error
         const { view } = custom('none', { SF: { 0: BOX.BEEPER, 1: BOX.NAV_ALTHOLD, 2: BOX.TURN_ASSIST } });
         assert.equal(view.hasErrors, false);
@@ -396,7 +385,7 @@ describe('the GX12 Custom model: ARM on SA + SG, SF free', () => {
             [[BOX.BEEPER, 900, 1250], [BOX.NAV_ALTHOLD, 1250, 1750], [BOX.TURN_ASSIST, 1750, 2100]]);
     });
 
-    test('an old store with modes on SF and on SA (the free button before): kept, the checks flag the pair', () => {
+    test('an old store with modes on SF and on SA (the free button): kept, the checks flag the pair', () => {
         const stored = { overrides: { gx12: { SF: { 0: BOX.BEEPER, 2: BOX.NAV_ALTHOLD }, SA: { 1: BOX.BEEPER }, SG: { 0: BOX.BEEPER } } } };
         const overrides = normalizeWizardSetup(stored).overrides.gx12;
         assert.deepEqual(overrides, { SF: { 0: BOX.BEEPER, 2: BOX.NAV_ALTHOLD }, SA: { 1: BOX.BEEPER }, SG: { 0: BOX.BEEPER } });
@@ -404,7 +393,7 @@ describe('the GX12 Custom model: ARM on SA + SG, SF free', () => {
         const { view, edgetx } = custom(undefined, overrides);
         assert.ok(view.findings.some((f) => f.level === 'error' && f.code === 'ARM_NOT_LATCHING'));
         assert.equal(edgetx.ok, false);
-        // without the SA / SG cells: as before, no error
+        // without the SA / SG cells: no error
         assert.equal(custom(undefined, { SF: overrides.SF }).view.hasErrors, false);
     });
 

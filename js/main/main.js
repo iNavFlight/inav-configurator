@@ -502,8 +502,7 @@ app.whenReady().then(() => {
     });
   });
 
-  // Radio SD card of the Modes & Radio Wizard (js/main/radioSd.js): narrow channels instead of the
-  // general file ones, the card path is checked here in the main process on every call.
+  // The renderer names a card and a model; every path is checked in the main process on every call
   const voicesDir = app.isPackaged ? path.join(process.resourcesPath, 'radio_voices') : path.join(app.getAppPath(), 'resources', 'radio_voices');
   const radioSd = createRadioSd({
     fs: fsPromises,
@@ -527,9 +526,7 @@ app.whenReady().then(() => {
   ipcMain.handle('radioSdWriteModel', (_event, root, options) => radioSd.writeModel(root, options || {}));
   ipcMain.handle('radioSdEject', (_event, root) => radioSd.eject(root));
 
-  // Ethos radios of the Modes & Radio Wizard: the simulator that makes their model file (js/main/ethosSim.js, a child
-  // process of its own per run) and the radio's storage folder (js/main/ethosStorage.js). The model file the renderer
-  // asks to write is only the one a checked run kept (token); backup and write are one call.
+  // The renderer can only have the model file written that a checked simulator run kept (token)
   const ethosSim = createEthosSim({
     fs: fsPromises,
     path,

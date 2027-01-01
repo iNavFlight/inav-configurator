@@ -2,7 +2,6 @@
 
 // FrSky Horus X12S. Format: index.js.
 export default {
-    source: 'Front read by eye from the labelled figure of the maker\'s X12S-ISRM manual, checked against the maker\'s front photos (frsky-rc.com); trim and slider names as in that figure and on the ISRM, early units are printed differently (sliders S3/S4). y 0 is the top of the housing, the screen tower stands above it. Shoulder: SG and SH from a photo of the right side with the printed names, SE and SF mirrored, depth about a tenth uncertain; the wheels LS and RS at the rear edge from the rear figure of the manual, their names from EdgeTX. Shoulder depth enlarged for the symbols.',
     front: {
         height: 74.5,
         behind: [
@@ -48,20 +47,20 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 12.7, y: 12.2, basis: 'manual' },
-        SB: { face: 'front', x: 17.6, y: 9.1, basis: 'manual' },
-        SC: { face: 'front', x: 82.4, y: 9.1, basis: 'manual' },
-        SD: { face: 'front', x: 87.3, y: 12.2, basis: 'manual' },
-        SE: { face: 'top', x: 5.5, y: 15.3, basis: 'manual' },
-        SF: { face: 'top', x: 11.3, y: 20.4, basis: 'manual' },
-        SG: { face: 'top', x: 94.5, y: 15.3, basis: 'photo' },
-        SH: { face: 'top', x: 88.7, y: 20.4, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 37.1, y: 19.4, r: 3, basis: 'manual' },
-        P2: { label: '6POS', face: 'front', x: 50, y: 19.4, basis: 'manual' },
-        P3: { label: 'S2', face: 'front', x: 62.9, y: 19.4, r: 3, basis: 'manual' },
-        SL1: { label: 'LS', face: 'top', x: 10.6, y: 34, on: 'rear', form: 'wheel', size: [9.4, 3.4], basis: 'manual' },
-        SL2: { label: 'RS', face: 'top', x: 89.4, y: 34, on: 'rear', form: 'wheel', size: [9.4, 3.4], basis: 'manual' },
-        SL3: { label: 'L1', face: 'front', x: 40.4, y: 44.4, orient: 'v', len: 18, basis: 'manual' },
-        SL4: { label: 'L2', face: 'front', x: 59.6, y: 44.4, orient: 'v', len: 18, basis: 'manual' },
+        SA: { face: 'front', x: 12.7, y: 12.2 },
+        SB: { face: 'front', x: 17.6, y: 9.1 },
+        SC: { face: 'front', x: 82.4, y: 9.1 },
+        SD: { face: 'front', x: 87.3, y: 12.2 },
+        SE: { face: 'top', x: 5.5, y: 15.3 },
+        SF: { face: 'top', x: 11.3, y: 20.4 },
+        SG: { face: 'top', x: 94.5, y: 15.3 },
+        SH: { face: 'top', x: 88.7, y: 20.4 },
+        P1: { label: 'S1', face: 'front', x: 37.1, y: 19.4, r: 3 },
+        P2: { label: '6POS', face: 'front', x: 50, y: 19.4 },
+        P3: { label: 'S2', face: 'front', x: 62.9, y: 19.4, r: 3 },
+        SL1: { label: 'LS', face: 'top', x: 10.6, y: 34, on: 'rear', form: 'wheel', size: [9.4, 3.4] },
+        SL2: { label: 'RS', face: 'top', x: 89.4, y: 34, on: 'rear', form: 'wheel', size: [9.4, 3.4] },
+        SL3: { label: 'L1', face: 'front', x: 40.4, y: 44.4, orient: 'v', len: 18 },
+        SL4: { label: 'L2', face: 'front', x: 59.6, y: 44.4, orient: 'v', len: 18 },
     },
 };

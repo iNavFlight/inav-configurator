@@ -25,7 +25,7 @@ import { runFcApply, writeOsdLayouts } from '../js/radioWizardApply.js';
 
 const osdSource = readFileSync(new URL('../tabs/osd.js', import.meta.url), 'utf8');
 
-// --- the OSD tab's own definitions -----------------------------------------------------------------------------------
+// The OSD tab's own definitions
 const between = (a, b) => {
     const i = osdSource.indexOf(a);
     const j = osdSource.indexOf(b, i);
@@ -256,7 +256,7 @@ describe('when the layouts are written', () => {
             const p = plan({ current, videoSystem: 'HDZERO' });
             assert.deepEqual([p.action, p.writes, codes(p)], ['configured', [], [['CONFIGURED', 'info']]]);
         }
-        // the video system not known: nothing written, as before
+        // the video system not known: nothing written
         assert.equal(plan({ current: filled, videoSystem: null }).action, 'configured');
     });
     test('the grid of the video system: AUTO as NTSC, the HD systems their own', () => {
@@ -274,10 +274,10 @@ describe('when the layouts are written', () => {
         assert.deepEqual(plan({ displayPort: true, videoSystem: 'AUTO' }).findings[0].i18n, { key: 'auxiliaryRadioWizardOsd_VIDEO_NEEDS_HD', params: ['AUTO'] });
         assert.deepEqual(grid({ displayPort: true, videoSystem: 'HDZERO' }), ['write', { name: 'HDZERO', cols: 50, rows: 18 }, 39, []]);
         assert.deepEqual(grid({ displayPort: true, videoSystem: 'PAL' }), ['write', { name: 'PAL', cols: 30, rows: 16 }, 39, []]);   // PAL stays there
-        // analog OSD chip: AUTO as before, an HD system becomes AUTO in the OSD tab
+        // analog OSD chip: AUTO, an HD system becomes AUTO in the OSD tab
         assert.deepEqual(grid({ displayPort: false, videoSystem: 'AUTO' }), ['write', { name: 'AUTO', cols: 30, rows: 13 }, 39, []]);
         assert.deepEqual(grid({ displayPort: false, videoSystem: 'HDZERO' }), ['none', null, 0, [['VIDEO_NEEDS_ANALOG', 'info']]]);
-        // ports not read: as before
+        // ports not read: nothing changes
         assert.equal(plan({ displayPort: null, videoSystem: 'AUTO' }).action, 'write');
         // ALT 1-3 holding the screens for AUTO on a DisplayPort FC are not called the wizard's
         const filled = fcOsd();

@@ -2,7 +2,6 @@
 
 // FlySky PL18U. Format: index.js.
 export default {
-    source: 'Front read by eye from the labelled front figure of the PL18 Ultra manual, checked against a retailer\'s straight photo (rcdrone.top). Shoulder levers SE to SH from the top figure of the manual; VRD and VRE are dials on the back (back figure). VRA to VRE = P1 to P3, SL1, SL2 after EdgeTX targets/pl18/hal.h.',
     front: {
         height: 111.4,
         behind: [
@@ -58,18 +57,18 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 10.7, y: 34.6, basis: 'manual' },
-        SB: { face: 'front', x: 18.4, y: 31.2, basis: 'manual' },
-        SC: { face: 'front', x: 81.6, y: 31.2, basis: 'manual' },
-        SD: { face: 'front', x: 89.3, y: 34.6, basis: 'manual' },
-        SE: { face: 'top', x: 3.9, y: 12.4, basis: 'manual' },
-        SF: { face: 'top', x: 9.3, y: 28.2, basis: 'manual' },
-        SG: { face: 'top', x: 96.1, y: 12.4, basis: 'manual' },
-        SH: { face: 'top', x: 90.7, y: 28.2, basis: 'manual' },
-        P1: { label: 'VRA', face: 'front', x: 39.6, y: 43.3, r: 3.4, basis: 'manual' },
-        P2: { label: 'VRB', face: 'front', x: 60.4, y: 43.3, r: 3.4, basis: 'manual' },
-        P3: { label: 'VRC', face: 'front', x: 50, y: 86.7, r: 5.6, basis: 'manual' },
-        SL1: { label: 'VRD', face: 'top', x: 9.8, y: 35, form: 'wheel', size: [9.6, 3], on: 'rear', basis: 'manual' },
-        SL2: { label: 'VRE', face: 'top', x: 90.2, y: 35, form: 'wheel', size: [9.6, 3], on: 'rear', basis: 'manual' },
+        SA: { face: 'front', x: 10.7, y: 34.6 },
+        SB: { face: 'front', x: 18.4, y: 31.2 },
+        SC: { face: 'front', x: 81.6, y: 31.2 },
+        SD: { face: 'front', x: 89.3, y: 34.6 },
+        SE: { face: 'top', x: 3.9, y: 12.4 },
+        SF: { face: 'top', x: 9.3, y: 28.2 },
+        SG: { face: 'top', x: 96.1, y: 12.4 },
+        SH: { face: 'top', x: 90.7, y: 28.2 },
+        P1: { label: 'VRA', face: 'front', x: 39.6, y: 43.3, r: 3.4 },
+        P2: { label: 'VRB', face: 'front', x: 60.4, y: 43.3, r: 3.4 },
+        P3: { label: 'VRC', face: 'front', x: 50, y: 86.7, r: 5.6 },
+        SL1: { label: 'VRD', face: 'top', x: 9.8, y: 35, form: 'wheel', size: [9.6, 3], on: 'rear' },
+        SL2: { label: 'VRE', face: 'top', x: 90.2, y: 35, form: 'wheel', size: [9.6, 3], on: 'rear' },
     },
 };

@@ -1,23 +1,10 @@
 'use strict';
 
-// Child process of js/main/ethosSim.js: runs one FrSky Ethos WebSimulator (the radio firmware built as WebAssembly, one
-// per radio target, https://raw.githubusercontent.com/FrSkyRC/ethos-tools/main/simulation/wasm_simulator.md) for one
-// model and ends. The parent starts it with a minimal environment and the Node permission model (no file writes, reads
-// only of the simulator's own folder and this script, no child processes) and kills it as soon as the answer is in or
-// the time is up; the firmware's own stop() is never called (it aborts in the simulator). The permission model does
-// not block the network; installGuard() does that here.
+// Child process of js/main/ethosSim.js: runs one Ethos simulator for one model. The parent kills it as soon as the answer is
+// in; the firmware's own stop() is never called, it aborts in the simulator.
 //
-// Run (one message { type: 'run', glue, board, file, patch, steps } from the parent):
-//   1. the simulator's module factory (glue: absolute path of its .js; options are only print callbacks, no
-//      locateFile, wasmBinary, instantiateWasm or mainScriptUrlOrBlob), its in-memory file system only (MEMFS, no
-//      host folder), /persist/<board>/models created as the firmware expects it
-//   2. default settings and model, start(); base = the model JSON of that default model
-//   3. target = base with the keys of patch (name, mixes, logicSwitches, vars, functions); jsonToBin(target, /models/<file>), binToJson back
-//   4. loadModel(<file>): the .bin itself becomes the running model; its JSON
-//   5. steps: switch and analog positions set, trim buttons pressed shortly (taps) or held (trims), the channel outputs read once they hold still
-// Answer: { type: 'result', base, target, readback, running, loaded, bin, outputs, errors, log } (strings and numbers only, bin
-// as bytes) or { type: 'error', message }. Judging happens in the parent (js/radioSetup/ethosModel.js).
-// Everything the firmware hands back (log lines, JSON) is data only: parsed, never run.
+// The simulator's default model with the wizard's keys becomes the model file (jsonToBin), which is read back (binToJson),
+// loaded as the running model and then swept through the steps of the plan. The parent judges the answer.
 
 import { createRequire } from 'node:module';
 
@@ -32,10 +19,9 @@ const TAP_MS = 60;         // shorter than the time after which a held trim repe
 const READ_GAP_MS = 40;
 const READS_MAX = 25;
 
-// No network and no new processes from here on: the modules for it refuse to resolve, for require() and import() alike
-// (module.registerHooks(); without it the guard refuses to start), process.getBuiltinModule() is gone, the global
-// network APIs are gone, and every worker thread (the simulator runs its firmware tasks as pthreads) starts with the
-// same guard first. self: this function's own source, handed to the workers.
+// No network and no new processes from here on, which the Node permission model does not cover: the modules for it refuse to
+// resolve, the global network APIs are gone, and every worker thread of the simulator starts with the same guard (self:
+// this function's own source)
 export function installGuard(req, self) {
     const Module = req('node:module');
     if (typeof Module.registerHooks !== 'function') {
@@ -107,7 +93,7 @@ async function waitFor(check, timeoutMs) {
     return undefined;
 }
 
-export async function runSimulator(message) {
+async function runSimulator(message) {
     const { glue, board, file, patch, steps = [] } = message;
     if (typeof glue !== 'string' || !/^[A-Z0-9]+$/.test(String(board)) || !/^model\d{2}\.bin$/.test(String(file))) {
         throw new Error('bad run request');
@@ -192,7 +178,6 @@ export async function runSimulator(message) {
     return { base, target, readback, running, loaded: loaded || null, bin, outputs: observed, errors: [], log };
 }
 
-// Started as a child process: guard first, then one run, the answer to the parent, which ends this process.
 if (typeof process.send === 'function' && process.env.INAV_ETHOS_SIM_CHILD === '1') {
     installGuard(requireHere, installGuard.toString());
     process.once('message', (message) => {

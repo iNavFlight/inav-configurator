@@ -2,7 +2,6 @@
 
 // RadioMaster Boxer. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo (radiomasterrc.com); names as printed on the radio and in the labelled figure of the quick start guide A1.9. Shoulder buttons SE (latching) and SF (momentary) from a photo from above (oscarliang.com) and the maker\'s side photo. P3 is the row of six buttons above the screen. Shoulder depth enlarged for the symbols.',
     front: {
         height: 89.4,
         behind: [
@@ -59,16 +58,16 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 10, y: 9.5, basis: 'photo' },
-        SB: { face: 'front', x: 21.3, y: 6.2, basis: 'photo' },
-        SC: { face: 'front', x: 78.7, y: 6.2, basis: 'photo' },
-        SD: { face: 'front', x: 90, y: 9.5, basis: 'photo' },
-        SE: { face: 'top', x: 11, y: 15.4, form: 'button', basis: 'photo' },
-        SF: { face: 'top', x: 89, y: 15.4, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 34.8, y: 4.9, r: 3.2, basis: 'photo' },
-        P2: { label: 'S2', face: 'front', x: 65.2, y: 4.9, r: 3.2, basis: 'photo' },
+        SA: { face: 'front', x: 10, y: 9.5 },
+        SB: { face: 'front', x: 21.3, y: 6.2 },
+        SC: { face: 'front', x: 78.7, y: 6.2 },
+        SD: { face: 'front', x: 90, y: 9.5 },
+        SE: { face: 'top', x: 11, y: 15.4, form: 'button' },
+        SF: { face: 'top', x: 89, y: 15.4 },
+        P1: { label: 'S1', face: 'front', x: 34.8, y: 4.9, r: 3.2 },
+        P2: { label: 'S2', face: 'front', x: 65.2, y: 4.9, r: 3.2 },
         P3: {
-            label: '6POS', face: 'front', basis: 'photo',
+            label: '6POS', face: 'front',
             points: [[31.3, 56.6], [38.8, 56.6], [46.3, 56.6], [53.7, 56.6], [61.2, 56.6], [68.7, 56.6]],
         },
     },

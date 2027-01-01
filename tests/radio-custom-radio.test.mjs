@@ -55,7 +55,7 @@ function sampleDraft(name = 'Trainer') {
 function savedRadio(draft, radios = [], now = 1000) {
     const plan = planRadioSave(radios, draft, now);
     assert.equal(plan.ok, true, JSON.stringify(plan));
-    return saveRadio(radios, draft, plan);
+    return { radios: saveRadio(radios, draft, plan) };
 }
 
 const FC_INPUT = { servoChannels: [], conditionChannels: [], reservedChannels: [], linkChannels: 12 };
@@ -102,8 +102,8 @@ describe('making, editing, saving and removing a radio', () => {
         assert.equal(again.id, radios[0].id);
         assert.equal(again.overwrites, radios[0]);              // the tab asks before it overwrites
         const after = saveRadio(radios, changed.draft, again);
-        assert.equal(after.radios.length, 1);
-        assert.equal(after.radios[0].elements[0].x, 0.15);
+        assert.equal(after.length, 1);
+        assert.equal(after[0].elements[0].x, 0.15);
     });
 
     test('saved under a new name it is a new radio and the old one stays; remove takes one', () => {
@@ -116,7 +116,8 @@ describe('making, editing, saving and removing a radio', () => {
     });
 
     test('the editor survives leaving the tab; a radio removed meanwhile makes it a new one', () => {
-        const { radios, edit } = savedRadio(sampleDraft('A'), [], 5);
+        const { radios } = savedRadio(sampleDraft('A'), [], 5);
+        const edit = { draft: draftOf(radios[0]), savedId: radios[0].id };
         const stored = JSON.parse(JSON.stringify({ ...edit, draft: { ...edit.draft, elements: edit.draft.elements.concat({ name: 'SA', type: 'pot', face: 'front', x: 0, y: 0 }) } }));
         const back = normalizeEdit(stored, radios);
         assert.equal(back.savedId, 'own-5');
@@ -211,7 +212,7 @@ describe('core', () => {
 
         const plain = model({});
         assert.deepEqual([ranges(plain), warned(plain)], [[[BOX.ARM, 5, 'SA', 1500, 2100], [BOX.NAV_RTH, 6, 'SB', 1500, 2100]], true]);
-        // ANGLE on SC Up: SC is the stabilisation switch now, CH6, and RTH moves to CH7 on the radio and the FC alike
+        // ANGLE on SC Up: SC is then the stabilisation switch, CH6, and RTH moves to CH7 on the radio and the FC alike
         const angle = model({ SC: { 0: BOX.ANGLE } });
         assert.deepEqual([ranges(angle), warned(angle)], [[[BOX.ARM, 5, 'SA', 1500, 2100], [BOX.ANGLE, 6, 'SC', 900, 1500], [BOX.NAV_RTH, 7, 'SB', 1500, 2100]], false]);
         [plain, angle].forEach((m) => {
@@ -405,12 +406,12 @@ describe('stores', () => {
         const stored = [...JSON.parse(JSON.stringify(radios)), { id: 'horus', name: 'B', elements: [] }, { ...radios[0], id: 'own-x1' }, newer];
         assert.deepEqual(normalizeCustomRadios(stored).map((r) => r.id), ['own-u']);   // the copy of the name A left out
         assert.deepEqual(customRadioStoreValue(normalizeCustomRadios(stored), stored).map((r) => r.id), ['own-u', 'own-zz']);
-        // An entry whose core is no longer possible is left out (it would be no template)
+        // An entry whose core is not possible is left out (it would be no template)
         const broken = { ...radios[0], elements: radios[0].elements.filter((e) => e.type !== '2pos' && e.type !== '3pos') };
         assert.deepEqual(normalizeCustomRadios([broken]), []);
     });
 
-    test('old store entries load as before, those of a radio of the pilot\'s own load with it', () => {
+    test('stored entries load, those of a radio of the pilot\'s own with it', () => {
         const oldModels = { horus: [{ name: 'Old', overrides: { SC: { 0: BOX.NAV_POSHOLD } }, knobs: {} }] };
         const oldKnobs = { horus: { S1: { steps: [BOX.BEEPER, null] } } };
         const oldSetup = { overrides: { horus: { SC: { 0: BOX.NAV_POSHOLD } } }, names: { horus: 'Old' }, saved: { horus: 'Old' } };

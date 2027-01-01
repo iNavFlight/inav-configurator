@@ -1,40 +1,12 @@
 'use strict';
 
-// Ethos model of the Modes & Radio Wizard for the Ethos rows (radios.js ETHOS_RADIOS): the model JSON part the wizard
-// sets (name, mixes, logic switches, variables, special functions), the plan to check it in the Ethos WebSimulator, and the judgement of that run. Pure: no DOM,
-// no file system, no simulator; js/main/ethosSim.js runs the simulator, the tab shows and writes the result.
+// The JSON keys of an Ethos model the wizard sets, the plan to check them in the Ethos simulator and the judgement of that
+// run. How the model file is made: docs/development/radio-wizard.md.
 //
 // Format: FrSky's model schema for Ethos 26.2,
-// https://raw.githubusercontent.com/FrSkyRC/ethos-tools/main/model-schema/ethos-model.schema.json. The radio reads no
-// JSON: the simulator of the radio's target turns base model + these keys into the model file (jsonToBin), every other
-// key comes from the simulator's own default model. Its converter checks little, so the file is read back (binToJson)
-// and compared, loaded as the running model and swept switch position by switch position (ethosCheckRun()).
-//
-// The channels are those of the Custom model the tab shows (radioWizardKnobs.js assignmentModel(), the same channels as
-// the FC's ranges):
-//   CH1-4    the sticks in the FC's stick order (rcmap), one free mix each: input = the stick (category analog), weight
-//            100 %, no trim
-//   switches one free mix per channel without input and one action per switch position: offset = the value the
-//            EdgeTX model sends in that position (ranges.js positionMicros(): -100 / 0 / +100 %) while that position
-//            (category switch_position) is active. One position is always active, so the channel always carries the
-//            value of the position the switch is in.
-//   knobs    a proportional knob or slider: one free mix, input = its analog source, weight 100 %
-//   ARM on a step of a knob or slider: one free mix without input, offset +100 % while the last of these logic switches is
-//            on, else -100 % (armLogic()): on once the knob stood 0.5 s outside the step since power on and
-//            then 0.5 s inside it, STEP_MARGIN % clear of its borders; off as soon as it leaves the step
-//   presets  the channels of generatePresetModel() (presets.js), several switches on one: one free mix with the input
-//            "max" and one weight per line of the channel as a rate, the highest priority first, because Ethos takes the first
-//            rate whose condition is on; without any the weight is that of the base level. A line with several conditions
-//            goes through an "and" logic switch, the steps of the OSD knob through "gt" ones.
-//            In-flight tuning (S1 at the top for 0.5 s, not in MANUAL): the throttle trim counts the variable "Parameter" 0..5, the
-//            rudder trim puts the variable "Adjust" to -100 / +100 % while it is pressed ("repurpose trim": by the stick the
-//            trim belongs to, so in every stick mode) and back to 0
-//            once no trim at all is pressed (trim_position goes by place, not by stick). No other mix uses a trim.
-// Not in an Ethos model (findings say so): the arm lock, flight timer, trims only in MANUAL and switch warning of the
-// EdgeTX models (edgetxBasics.js), other modes on knob steps than the OSD layouts of a preset, ARM on a pair of buttons, RF module settings.
-// Output scale: 100 % = 1024 in the simulator's channel outputs (getChannelsOutputs). On the RC link it is assumed to be
-// the scale of EdgeTX, 1500 us + value / 2 (988..2012 us), which the wizard's ranges use (ranges.js
-// edgetxValueToMicros()); not measured on an Ethos radio.
+// https://raw.githubusercontent.com/FrSkyRC/ethos-tools/main/model-schema/ethos-model.schema.json.
+// 100 % = 1024 in the simulator's channel outputs. On the RC link the scale of EdgeTX is assumed, 1500 us + value / 2
+// (ranges.js edgetxValueToMicros()); not measured on an Ethos radio.
 
 import { findElement, isSwitch } from './templates.js';
 import { positionMicros, isRangeActive, NON_AUX_CHANNEL_COUNT, RC_CHANNEL_COUNT, edgetxValueToMicros } from './ranges.js';
@@ -49,12 +21,12 @@ import { isVoice, soundFiles } from './voices.js';
 import { ethosBoard } from './ethosBoards.js';
 import { same } from './util.js';
 
-export const ETHOS_MODEL_NAME_MAX = 15;       // schema: name maxLength 15
-export const ETHOS_MIX_NAME_MAX = 15;         // schema: Mix.name maxLength 15
-export const ETHOS_FLIGHT_MODES = 20;         // activeFlightModes of a mix active in every flight mode, as binToJson writes it
-export const ETHOS_FULL_SCALE = 1024;         // channel output at 100 % (simulator getChannelsOutputs)
-export const ETHOS_SWEEP_TOLERANCE = 8;       // output units (4 us) a channel may differ from the value of its position
-export const ETHOS_STICKS = Object.freeze({ A: 'Aileron', E: 'Elevator', T: 'Throttle', R: 'Rudder' });
+const ETHOS_MODEL_NAME_MAX = 15;       // schema: maxLength
+const ETHOS_MIX_NAME_MAX = 15;
+const ETHOS_FLIGHT_MODES = 20;         // a mix active in every flight mode lists all of them
+const ETHOS_FULL_SCALE = 1024;
+const ETHOS_SWEEP_TOLERANCE = 8;       // output units (4 us) a channel may differ from the value of its position
+const ETHOS_STICKS = Object.freeze({ A: 'Aileron', E: 'Elevator', T: 'Throttle', R: 'Rudder' });
 // Ethos stores the variables with the model: at power on this delay (0.1 s) lets "not tuning" put them back to 0
 const TUNING_DELAY = ARM_STEP_DELAY;
 const RATES_MAX = 9;                          // rates of one weight; with more the converter gives no model back (measured, 26.2.1)
@@ -88,29 +60,27 @@ function freeMix(name, channel, input, actions) {
 
 const weightAction = () => ({ activeCondition: { ...ALWAYS }, key: 'weight', weight: { defaultValue: 100, rates: [] } });
 
-// Percent of a channel value in output units (1024 = 100 %), one decimal as the schema documents it
+// One decimal, as the schema documents it
 const percent = (value) => Math.round((value * 1000) / ETHOS_FULL_SCALE) / 10;
 
-// Output value (1024 = 100 %) of every position of a switch element, the EdgeTX values the ranges are made for
-export function ethosPositionValues(element) {
+// The EdgeTX values the ranges are made for
+function ethosPositionValues(element) {
     return positionMicros(element).map((us) => (us - 1500) * 2);
 }
 
-// Member of the category switch_position for position pos of a switch with the member member
+// The category switch_position counts three positions per switch, a 2-position one uses the first and the last
 export function ethosSwitchPosition(member, kind, pos) {
     return 3 * member + (kind === '3POS' ? pos : (pos === 0 ? 0 : 2));
 }
 
-// setSwitchPosition() value of a position
-export function ethosSimulatorPosition(kind, pos) {
+function ethosSimulatorPosition(kind, pos) {
     if (kind === '3POS') return [-100, 0, 100][pos];
     return pos === 0 ? -100 : 100;
 }
 
-// Box ids of a cell value ('0', '1+28', '' = none; a non-numeric value such as 'ACRO' names no box)
+// Cell values: '0', '1+28', '' = none; a non-numeric one such as 'ACRO' names no box
 const modeIds = (encoded) => String(encoded || '').split('+').filter((part) => /^\d+$/.test(part)).map(Number);
 
-// Analog member of a knob or slider of the template: its row key (edgetxSource) through the table's keys
 function knobAnalog(element, sources) {
     const key = element.edgetxSource || element.name;
     const [firmware, status] = (sources.keys && sources.keys[key]) || [null, 'unclear'];
@@ -118,17 +88,9 @@ function knobAnalog(element, sources) {
     return { firmware, status: member === null ? 'unclear' : status, member };
 }
 
-// ethosModel({ template, view, board, rcmap, modelName, preset, voice })
-//   template:  TEMPLATES entry of the Ethos row; view: assignmentModel().view (rows, knobs, ranges) of the same model
-//   board:     ETHOS_BOARDS target whose simulator makes the file (ethosBoards.js), with a source table
-//   rcmap:     INAV stick order (letter k = stick of CH(k+1)), default AETR; modelName: as the EdgeTX file's
-//   preset:    the channels of a preset (generatePresetModel()), which then stand for those of the switches of view and of its
-//             OSD knob; null = Custom model
-//   voice:     id of the voice (voices.js) that announces the modes of a preset, false = none
-// Returns { ok, patch: { name, ...ethosParts() }, channels, findings }. channels: [{ channel, kind 'stick' | 'switch' | 'knob' | 'levels',
-// name, member, simKind?, values? (per position), modes? (box ids per position), says? (announcement
-// per position, <voice id><sound> or null), source? (firmware name of a knob) }].
-// ok = no error finding: only then may it go to the simulator.
+// view: assignmentModel().view of the same model. preset: the channels of generatePresetModel(), which then stand for those
+// of the switches and the OSD knob of view; null = Custom model. rcmap: letter k = stick of CH(k+1).
+// Only a model with ok (no error finding) may go to the simulator.
 export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, modelName = DEFAULT_MODEL_NAME, preset = null, voice = false }) {
     const findings = [];
     const entry = ethosBoard(board);
@@ -138,7 +100,6 @@ export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, model
         return { ok: false, patch: null, channels: [], findings };
     }
     const channels = [];
-    // Announcements per level: what the voice says there, where it says anything on the channel
     const saysOf = (levels) => {
         const says = levels.map(({ say }) => (voice && say ? `${voice}${say}` : null));
         return says.some(Boolean) ? { says } : {};
@@ -146,7 +107,6 @@ export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, model
     parseRcmap(rcmap || DEFAULT_RCMAP).forEach((letter, k) => {
         channels.push({ channel: k + 1, kind: 'stick', name: EDGETX_STICK_SOURCES[letter], stick: letter, member: sources.analogs[ETHOS_STICKS[letter]] });
     });
-    // The channel of one switch
     const addSwitch = (name, channel, modes, says = {}) => {
         const element = findElement(template, name);
         const entryOf = Object.hasOwn(sources.switches, name) ? sources.switches[name] : null;
@@ -228,10 +188,8 @@ export function ethosModel({ template, view, board, rcmap = DEFAULT_RCMAP, model
     return { ok, patch: ok ? { name, ...ethosParts(channels) } : null, channels: ok ? channels : [], findings };
 }
 
-// The channels of a preset for ethosModel(): the one of a switch as addSwitch() makes it, every other one of kind 'levels':
-// { channel, kind, name, base, values, modes (both per level), lines: [{ when, level }], knob? (its name; member and source
-// come with the knob) }. when: positions as [switch, member of switch_position], the names of the generator as text ('@armed').
-// ARM on a step of a knob is the knob's own channel.
+// A channel of several switches gets the kind 'levels'. Its conditions are [switch, member of switch_position] or the names
+// of the generator ('@armed'). ARM on a step of a knob is the knob's own channel.
 function presetChannels({ template, sources, board, preset, findings, addSwitch, saysOf }) {
     const out = [];
     preset.filter((c) => !c.step).forEach((c) => {
@@ -268,7 +226,8 @@ function presetChannels({ template, sources, board, preset, findings, addSwitch,
     return out;
 }
 
-// The arm lock of a channel of kind 'arm': the logic switches of the model, in this order (member = index)
+// The arm lock on a step: the knob must stand ARM_STEP_DELAY outside the step since power on and then as long inside it,
+// STEP_MARGIN clear of its borders; leaving the step disarms at once. Values: index of the logic switch in the model.
 const ARM_LOGIC = Object.freeze({ outer: 0, inner: 1, away: 2, seen: 3, go: 4, hold: 5, armed: 6 });
 
 const logicSwitch = (name, [key, values], options = {}) => ({
@@ -298,8 +257,6 @@ function armLogic({ member, lo, hi }) {
     ];
 }
 
-// The keys of the model the channels make: mixes, logicSwitches with ARM on a step or a preset, vars with in-flight
-// tuning, functions with announcements
 export function ethosParts(channels) {
     const arm = channels.find((c) => c.kind === 'arm');
     const logicSwitches = arm ? armLogic(arm) : [];
@@ -310,8 +267,8 @@ export function ethosParts(channels) {
 }
 
 // One special function per run of neighbouring levels with the same announcement: it plays once when the channel comes into
-// the window of these levels (whole %: Ethos stores no others for a channel), not when the model is loaded. voice 0 = the main voice of the radio; its user files lie in
-// audio/<language>/<voice>/, names without folder and extension (js/main/ethosStorage.js puts them there)
+// their window (whole %, Ethos stores no others for a channel), not when the model is loaded. voice 0 = the main voice of
+// the radio.
 function announcements(channels, logicSwitches) {
     return channels.filter((c) => c.says).flatMap((c) => c.says.flatMap((say, lo) => {
         if (!say || c.says[lo - 1] === say) return [];
@@ -326,11 +283,10 @@ function announcements(channels, logicSwitches) {
     }));
 }
 
-// The announcements a patch of ethosModel() plays (soundFiles()), each once
 export const ethosSounds = ({ functions = [] }) => soundFiles([...new Set(functions.flatMap((f) => f.elements.map((e) => e.filename)))]);
 
-// The lines of a channel of kind 'levels' for its rates, the highest priority first: one each, with more than RATES_MAX
-// those of the same level next to each other together
+// The highest priority first, because Ethos takes the first rate whose condition is on. With more than RATES_MAX, lines
+// of the same level next to each other share a rate.
 function rateLines({ lines }) {
     const each = lines.map((l) => [l]).reverse();
     if (each.length <= RATES_MAX) return each;
@@ -347,8 +303,9 @@ const holds = (c, name) => c.lines.some((l) => l.when.includes(name));
 // Levels lo..hi of a channel as [from, to] in %, half way to the neighbours
 const levelWindow = ({ values }, lo, hi) => [lo > 0 ? percent((values[lo - 1] + values[lo]) / 2) : -110, hi < values.length - 1 ? percent((values[hi] + values[hi + 1]) / 2) : 110];
 
-// The conditions of the lines of the channels of kind 'levels': adds their logic switches to logicSwitches; rateOf(lines)
-// = the source that is on while one of these lines is. vars: the variables of the in-flight tuning, null without
+// Adds the logic switches the lines need to logicSwitches. In-flight tuning: the throttle trim counts the variable
+// "Parameter", the rudder trim holds "Adjust" at -100 / +100 % while it is pressed. "Adjust" goes back to 0 once no trim at
+// all is pressed: trim_position goes by place, not by stick.
 function levelLogic(channels, logicSwitches) {
     const levels = channels.filter((c) => c.kind === 'levels');
     const add = (name, test, options) => source('logic_switch', logicSwitches.push(logicSwitch(name, test, options)) - 1);
@@ -390,7 +347,6 @@ function levelLogic(channels, logicSwitches) {
     return { rateOf, vars };
 }
 
-// The mixes of channels (ethosModel().channels), one per channel in their order. rateOf: levelLogic()
 export function ethosMixes(channels, rateOf = null) {
     return channels.map((c) => {
         if (c.kind === 'levels') {
@@ -416,11 +372,8 @@ export function ethosMixes(channels, rateOf = null) {
 
 const isInt = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 
-// Whether a model that came from elsewhere (the renderer) is one ethosModel() makes for the target with these sources:
-// channels in ascending order, each once, CH1-4 the four sticks, a switch with its member and kind of the table and one
-// value per position, a knob with the member of its source in the table that the sweep can move, at most one with ARM on
-// one of its equal steps; and patch exactly the parts of these channels (ethosParts()), so the sweep
-// plan made from the channels covers every mix.
+// The check in the main process of a model from the renderer: channels as ethosModel() makes them for these sources, and
+// patch exactly their parts, so the sweep plan made from the channels covers every mix
 export function ethosModelMatches({ patch, channels, sources }) {
     if (!patch || typeof patch.name !== 'string' || patch.name.length === 0 || patch.name.length > ETHOS_MODEL_NAME_MAX) return false;
     if (!Array.isArray(patch.mixes) || !Array.isArray(channels) || channels.includes(undefined) || channels.length < NON_AUX_CHANNEL_COUNT || !sources || !sources.analogs) return false;
@@ -472,15 +425,13 @@ export function ethosModelMatches({ patch, channels, sources }) {
     return ['mixes', 'logicSwitches', 'vars', 'functions'].every((key) => JSON.stringify(patch[key]) === JSON.stringify(parts[key]));
 }
 
-// The announcements of a channel: null, or the sound of a mode of that level, or the one for none
 const saysMatch = ({ says, modes, kind }) => kind !== 'arm' && Array.isArray(says) && says.length === modes.length
     && says.every((say, i) => say === null || (typeof say === 'string' && isVoice(say.slice(0, 2))
         && (modes[i].length ? modes[i].some((id) => SOUND_FILES[id] === say.slice(2)) : say.slice(2) === ACRO_SOUND)));
 
 const NAMED_CONDITION = /^(@armed|@tuning|@chosen|@sel[1-5]|@step[1-5]|TrimRudLeft|TrimRudRight)$/;
 
-// A channel of kind 'levels' as presetChannels() makes it: never with ARM, every condition a position of a switch of the
-// table or one of the names above
+// As presetChannels() makes it: never with ARM
 function levelsMatch(c, sources) {
     const count = Array.isArray(c.values) ? c.values.length : 0;
     const position = ([sw, member]) => {
@@ -496,12 +447,10 @@ function levelsMatch(c, sources) {
             && Boolean(sources.analogIndex) && Object.hasOwn(sources.analogIndex, c.member)));
 }
 
-// Position of a switch as the category switch_position counts it: 0 up, 1 middle, 2 down
 const positionIn = (kind, pos) => ethosSwitchPosition(0, kind, pos);
 
-// What each channel must send in a state: { channel: value }, sticks and knobs at value (0 = centre unless moved).
-// positions: { switch: 0 up | 1 middle | 2 down }.
-// at: the state for the channels of kind 'levels': knob (% of the OSD knob), parameter (0..5), adjust (-1, 0, 1)
+// positions: { switch: 0 up | 1 middle | 2 down }; moved: the one stick or knob at its end;
+// at: knob (% of the OSD knob), parameter (0..5), adjust (-1, 0, 1)
 function expectedOutputs(channels, positions, moved, armed = false, at = {}) {
     const { knob = 0, parameter = 0, adjust = 0 } = at;
     const out = {};
@@ -533,11 +482,9 @@ function expectedOutputs(channels, positions, moved, armed = false, at = {}) {
     return out;
 }
 
-// Steps of the sweep: { switches: [[index, value]], analogs: [[index, value]], expect: { channel: value }, label }.
-// First every switch up and every stick and knob centred, then each position of each switch on its own (the others
-// up), then each stick and knob to its end on its own. Last a knob with ARM on a step: until then it stands centred, not
-// armed even when that is the ARM step (it stood there from the start); then every other step, the ARM step after a
-// wait (wait: ms before the outputs are read), and every other step again. A preset: levelSteps() before that. sources: the target's table (setAnalogPosition() indexes).
+// Each position of each switch on its own with the others up, then each stick and knob to its end, then the steps of a
+// preset. A knob with ARM on a step comes last: until then it stands centred and must not arm even when that is the ARM
+// step, because it stood there from the start. wait: ms before the outputs are read.
 export function ethosSweepPlan(channels, sources) {
     const switches = channels.filter((c) => c.kind === 'switch');
     const analogs = channels.filter((c) => c.kind === 'stick' || c.kind === 'knob');
@@ -556,7 +503,6 @@ export function ethosSweepPlan(channels, sources) {
         expect: expectedOutputs(channels, positions, null),
     }];
     switches.forEach((c) => {
-        // through every position and back to the first
         [...c.values.keys()].slice(1).concat(0).forEach((pos) => {
             positions[c.sw] = positionIn(c.simKind, pos);
             steps.push({ label: `${c.sw} ${pos}`, sw: c.sw, pos, switches: [[c.member, ethosSimulatorPosition(c.simKind, pos)]], analogs: [], expect: expectedOutputs(channels, positions, null) });
@@ -578,7 +524,7 @@ export function ethosSweepPlan(channels, sources) {
         const others = centres.filter((c) => !c.on);
         others.forEach((c, i) => step(c, i === others.length - 1));
         step(centres.find((c) => c.on), true);
-        // the lines of a preset that need ARM (MULTI FUNCTION), armed
+        // the lines of a preset that need ARM (MULTI FUNCTION)
         levels.flatMap((c) => c.lines).filter((l) => l.when.includes('@armed')).forEach((l) => {
             const at = l.when.filter(Array.isArray);
             [2, 0].forEach((back) => {
@@ -591,10 +537,9 @@ export function ethosSweepPlan(channels, sources) {
     return steps;
 }
 
-// The steps for the channels of kind 'levels': the switches of each channel in every combination (in every combination of two
-// of them where that is more than SWEEP_COMBINATIONS), the steps of the OSD knob, and at its top the in-flight tuning
-// (taps: trim buttons pressed shortly, trims: held or released before the outputs are read): the parameters up and
-// down, the values, both in MANUAL, and none left after the knob was turned back
+// The switches of each channel in every combination, in every combination of two of them where that is more than
+// SWEEP_COMBINATIONS, then the OSD knob and at its top the in-flight tuning. taps: trim buttons pressed shortly, trims: held
+// or released before the outputs are read.
 const SWEEP_COMBINATIONS = 100;
 function levelSteps({ channels, levels, osd, kinds, positions, switchesNow, knobIndex }) {
     const steps = [];
@@ -665,17 +610,9 @@ function levelSteps({ channels, levels, osd, kinds, positions, switchesNow, knob
 
 const activeIds = (ranges, channel, us) => ranges.filter((r) => r.channel === channel && isRangeActive({ start: r.start, end: r.end }, us)).map((r) => r.id).sort((a, b) => a - b);
 
-// The run of js/main/ethosSim.js against the model: { ok, problems: [{ code, text, params }] }.
-//   run:      { target, readback, running, loaded, outputs, errors } of the simulator (JSON as text)
-//   steps:    ethosSweepPlan(); channels: ethosModel().channels; ranges: the FC ranges of the same model (view.ranges,
-//             { id, channel, start, end })
-// Checks, any failure stops the write:
-//   - the converter took the model (errors empty, a model file came back)
-//   - read back (binToJson) the model equals the JSON sent, key by key; the model file loaded as the running model
-//     (loadModel status 0) equals it as well
-//   - every step: each channel within ETHOS_SWEEP_TOLERANCE of the value of its position; on every channel of a switch
-//     exactly the FC ranges active that are active at the value of its position, so ARM only where the switch's cell
-//     has ARM; every other channel above CH4 at 0
+// run: the answer of js/main/ethosSim.js; ranges: the FC ranges of the same model. Any problem stops the write: the
+// simulator's converter checks little, so the model file is compared read back and loaded, and in every step of the sweep
+// each channel must send its value and switch on exactly the modes meant there, ARM above all.
 export function ethosCheckRun({ run, steps, channels, ranges }) {
     const problems = [];
     const problem = (code, text, params = []) => problems.push({ code, text, params: params.map(String) });
@@ -700,7 +637,7 @@ export function ethosCheckRun({ run, steps, channels, ranges }) {
     if (!run.loaded || run.loaded.status !== 0) problem('LOAD', 'The simulator did not load the model file');
     const runDiff = differing(readback, running);
     if (runDiff.length) problem('RUNNING', `Loaded, the model differs in ${runDiff.join(', ')}`, [runDiff.join(', ')]);
-    // Every step must report every channel of the model; a channel beyond what a step reports is never taken as 0
+    // A channel of the model that a step does not report is never taken as 0
     const highest = Math.max(0, ...channels.map((c) => c.channel));
     const complete = Array.isArray(run.outputs) && run.outputs.length === steps.length && run.outputs.every((outputs) => (
         Array.isArray(outputs) && outputs.length >= highest && outputs.every((v) => Number.isFinite(v))
@@ -732,7 +669,6 @@ export function ethosCheckRun({ run, steps, channels, ranges }) {
             if (!valueOff && JSON.stringify(gotIds) !== JSON.stringify(wantIds)) {
                 problem('RANGES', `${step.label}: CH${channel} switches modes ${gotIds.join('+') || '-'} instead of ${wantIds.join('+') || '-'}`, [step.label, channel]);
             }
-            // the levels of a preset: the ranges must be those of the modes the wizard shows
             if (c.kind === 'levels' && JSON.stringify(wantIds) !== JSON.stringify([...(c.modes[pos] || [])].sort((a, b) => a - b))) {
                 problem('RANGES', `${step.label}: CH${channel} has ranges for ${wantIds.join('+') || '-'}, the wizard shows ${(c.modes[pos] || []).join('+') || '-'}`, [step.label, channel]);
             }
@@ -743,9 +679,8 @@ export function ethosCheckRun({ run, steps, channels, ranges }) {
     return { ok: problems.length === 0, problems };
 }
 
-// Free model file of the radio: model01.bin .. model99.bin, the smallest number not in existing (names, any case).
-// model00.bin is left out: it is the default model the simulator makes at its start (writeDefaultSettingsAndModel()),
-// so the model checked there never shares its name with the model that runs before it.
+// model00.bin is left out: the simulator makes its default model under that name, so the model checked there never shares
+// its name with the one that runs before it
 export function nextEthosModelFile(existing = []) {
     const taken = new Set(existing.map((name) => String(name).toLowerCase()));
     for (let n = 1; n < 100; n++) {

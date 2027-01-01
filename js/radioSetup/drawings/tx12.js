@@ -2,7 +2,6 @@
 
 // RadioMaster TX12 / TX12 Mark II. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo of the Mark II (radiomasterrc.com); names as printed on the radio and in the labelled figure of the quick start guide A2.0. Shoulder from a photo from above (oscarliang.com) and the maker\'s side photo. The first TX12 has all controls in the same places (photos rc-soar.blogspot.com, its own quick start guide). Trims are not numbered on the radio. Antenna shortened, shoulder depth enlarged for the symbols.',
     front: {
         height: 103.3,
         behind: [
@@ -60,13 +59,13 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 13.1, y: 15.8, basis: 'photo' },
-        SB: { face: 'front', x: 24.1, y: 11.4, basis: 'photo' },
-        SC: { face: 'front', x: 75.9, y: 11.4, basis: 'photo' },
-        SD: { face: 'front', x: 86.9, y: 15.8, basis: 'photo' },
-        SE: { face: 'top', x: 15.5, y: 15.1, basis: 'photo' },
-        SF: { face: 'top', x: 84.5, y: 15.1, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', on: 'side', x: -1.2, y: 21.7, form: 'wheel', size: [2.8, 8], basis: 'photo' },
-        P2: { label: 'S2', face: 'front', on: 'side', x: 101.2, y: 21.7, form: 'wheel', size: [2.8, 8], basis: 'photo' },
+        SA: { face: 'front', x: 13.1, y: 15.8 },
+        SB: { face: 'front', x: 24.1, y: 11.4 },
+        SC: { face: 'front', x: 75.9, y: 11.4 },
+        SD: { face: 'front', x: 86.9, y: 15.8 },
+        SE: { face: 'top', x: 15.5, y: 15.1 },
+        SF: { face: 'top', x: 84.5, y: 15.1 },
+        P1: { label: 'S1', face: 'front', on: 'side', x: -1.2, y: 21.7, form: 'wheel', size: [2.8, 8] },
+        P2: { label: 'S2', face: 'front', on: 'side', x: 101.2, y: 21.7, form: 'wheel', size: [2.8, 8] },
     },
 };

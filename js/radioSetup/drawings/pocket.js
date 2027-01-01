@@ -2,7 +2,6 @@
 
 // RadioMaster Pocket. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo (radiomasterrc.com). Names SA, SB, SE from the maker\'s photo of the left shoulder, where they are moulded into the housing; SC, SD and the pot S1 (wheel at the rear of the right shoulder) from the front and rear figures of the quick start guide. Trims are two four-way pads, not labelled on the radio.',
     front: {
         height: 74.4,
         behind: [
@@ -51,11 +50,11 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'top', x: 15.4, y: 7.8, form: 'button', basis: 'photo' },
-        SB: { face: 'top', x: 28.4, y: 9.4, basis: 'photo' },
-        SE: { face: 'top', x: 15.6, y: 23, basis: 'photo' },
-        SC: { face: 'top', x: 71.6, y: 9.4, basis: 'manual' },
-        SD: { face: 'top', x: 84.6, y: 7.8, form: 'button', basis: 'manual' },
-        P1: { label: 'S1', face: 'top', x: 84.4, y: 23, form: 'wheel', size: [10, 6], basis: 'manual' },
+        SA: { face: 'top', x: 15.4, y: 7.8, form: 'button' },
+        SB: { face: 'top', x: 28.4, y: 9.4 },
+        SE: { face: 'top', x: 15.6, y: 23 },
+        SC: { face: 'top', x: 71.6, y: 9.4 },
+        SD: { face: 'top', x: 84.6, y: 7.8, form: 'button' },
+        P1: { label: 'S1', face: 'top', x: 84.4, y: 23, form: 'wheel', size: [10, 6] },
     },
 };

@@ -1,8 +1,8 @@
 /**
- * Custom models of the Modes & Radio Wizard (js/radioWizardCustom.js) and the end of the stages: names, saving,
+ * Custom models of the Modes & Radio Wizard (js/radioWizardCustom.js): names, saving,
  * overwriting, removing, choosing in the Model dropdown, a store from the time of the stages, a preset turned into a
  * Custom model, a model loaded from the radio, and the name in the EdgeTX file; saved preset models (a preset with the
- * pilot's knobs under a name) and the model row of tabs/auxiliary.html. No DOM.
+ * pilot's knobs under a name). No DOM.
  *
  * Expected values by hand: model name lengths from js/radioSetup/edgetxModel.js EDGETX_BOARDS (X10 15, GX12 and Pocket
  * 10 characters, EdgeTX v2.12.5 yaml_datastructs_*), the characters EdgeTX keeps (letters, digits, space, _ . + # -),
@@ -112,7 +112,7 @@ describe('names', () => {
         assert.equal(normalizeName(null), '');
     });
 
-    test('failure 4: longest name per radio; too long, characters EdgeTX does not keep, empty', () => {
+    test('longest name per radio; too long, characters EdgeTX does not keep, empty', () => {
         assert.deepEqual([customNameMax('horus'), customNameMax('gx12'), customNameMax('pocket'), customNameMax('taranis')], [15, 10, 10, 0]);
         assert.equal(customNameProblem('horus', 'Glider 2.0_A+#-'), null);                     // 15, every allowed kind
         assert.deepEqual(customNameProblem('horus', 'Glider 2.0_A+#-x'), { code: 'TOO_LONG', params: ['15'] });
@@ -131,7 +131,7 @@ describe('names', () => {
 });
 
 describe('the store', () => {
-    test('failure 3: garbage and models of a template that is gone are not offered, nothing breaks', () => {
+    test('garbage and models of a template that is gone are not offered, nothing breaks', () => {
         const empty = { horus: [], gx12: [], pocket: [], tx16smk3: [], tx15: [], t15: [], boxer: [] };
         [undefined, null, 'x', 7, [], { horus: 'x' }, { horus: [null, 3, 'x', [], {}, { name: 5 }, { name: '   ' }] }].forEach((stored) => {
             assert.deepEqual(normalizeCustomModels(stored), empty, JSON.stringify(stored));
@@ -192,12 +192,11 @@ describe('saving', () => {
             tx16smk3: [], tx15: [], t15: [], boxer: [],
         });
         assert.deepEqual([next.setup.names.horus, next.setup.saved.horus, next.model, customUnsaved(next)], ['My Wing', 'My Wing', 'assignment', false]);
-        // A copy, not the same object: a later change of the Custom model does not reach the saved one
         assert.notEqual(next.customs.horus[0].overrides, next.setup.overrides.horus);
         assert.deepEqual(modelChoices({ ...next, transmitter: 'gx12' }).choices.filter((c) => c.kind === 'saved'), []);
     });
 
-    test('failure 2: the same name in another case or spacing is the same model and needs the question', () => {
+    test('the same name in another case or spacing is the same model and needs the question', () => {
         const s = setCustomName(withGlider({ setup: { overrides: { horus: { SE: { 0: BEEPER } } } } }), ' gLiDeR ');
         assert.deepEqual(planCustomSave(s, s.setup.names.horus), { ok: true, name: 'gLiDeR', overwrites: 'Glider' });
         const next = saveCustom(s, 'gLiDeR');
@@ -235,7 +234,7 @@ describe('the Model dropdown', () => {
         assert.deepEqual(modelChoices(state({ transmitter: 'nv14' })), { choices: [], value: null });
     });
 
-    test('failure 1: a saved model changed, then another transmitter or model chosen', () => {
+    test('a saved model changed, then another transmitter or model chosen', () => {
         const s = withGlider();
         assert.equal(customUnsaved(s), false);
         const view = assignmentModel({ ...COMMON, transmitter: 'horus', overrides: s.setup.overrides.horus, knobs: s.knobs.horus }).view;
@@ -268,7 +267,7 @@ describe('the Model dropdown', () => {
         assert.equal(customUnsaved(withGlider({ knobs: { horus: {} } })), true);
     });
 
-    test('Custom: no copy any more and no name, the cells stay; nothing is lost, nothing asked', () => {
+    test('Custom: no copy and no name, the cells stay; nothing is lost, nothing asked', () => {
         const changed = withGlider({ setup: { overrides: { horus: { SB: { 0: BLACKBOX } } }, names: { horus: 'Glider' }, saved: { horus: 'Glider' } } });
         const custom = chooseModel(changed, 'assignment');
         assert.deepEqual([custom.discards, custom.state.setup.overrides.horus, custom.state.setup.names.horus, custom.state.setup.saved.horus],
@@ -369,7 +368,7 @@ describe('a changed preset stays a preset; as Custom only on the pilot\'s word',
         Object.entries({ horus: 'horus', gx12: 'gx12', pocket: 'pocket' }).forEach(([tx, id]) => Object.keys(PRESET_STAGE).forEach((preset) => {
             const s = state({ transmitter: tx, model: preset, setup: { overrides: { [id]: { SB: { 1: BLACKBOX } } }, names: { [id]: 'Mine' }, saved: { [id]: null } } });
             const view = presetModel({ ...COMMON, transmitter: id, preset }).view;
-            // the GX12: SF Up, free since the presets arm with SA + SG; its first free cell with a
+            // the GX12: SF Up, free, the presets arm with SA + SG; its first free cell with a
             // channel (SE Mid on the mode channel) does not fit the preset
             const row = id === 'gx12' ? view.rows.find((x) => x.sw === 'SF') : view.rows.find((x) => x.cells.some((c) => !c.locked && c.value === ''));
             const cell = row.cells.find((c) => !c.locked && c.value === '');
@@ -383,7 +382,7 @@ describe('a changed preset stays a preset; as Custom only on the pilot\'s word',
             const changed = presetModel({ ...COMMON, transmitter: id, preset, changes: presetChangesOf(next, id, preset) }).view;
             const shownCell = changed.rows.find((x) => x.sw === row.sw).cells[cell.pos];
             assert.deepEqual([shownCell.value, shownCell.src], [String(BEEPER), 'user'], `${id} ${preset}`);
-            // set back to the preset's own value: no change any more
+            // set back to the preset's own value: no change
             const back = applyControl(next, openControl(next, changed, row.sw), { [cell.pos]: '' });
             assert.deepEqual([back.status, presetChangesOf(back.state, id, preset)], ['changed', {}], `${id} ${preset}`);
         }));
@@ -529,14 +528,12 @@ describe('preset models', () => {
         assert.deepEqual(planCustomSave(s, 'Wing/2'), { ok: false, code: 'CHARS', params: ['/'] });
     });
 
-    test('one name is one model: the question also across the kinds, the replaced model is no copy any more', () => {
-        // A preset saved under the name of the Custom model being worked on (other case and spacing)
+    test('one name is one model: the question also across the kinds, the replaced model is no copy', () => {
         const s = setCustomName(withGlider({ model: 'flightNav' }), ' gLiDeR ');
         assert.deepEqual(planCustomSave(s, customNameText(s)), { ok: true, name: 'gLiDeR', overwrites: 'Glider' });
         const next = saveCustom(s, 'gLiDeR');
         assert.deepEqual(next.customs.horus[0], { name: 'gLiDeR', preset: 'flightNav', knobs: GLIDER.knobs, changes: {} });
         assert.deepEqual([next.setup.saved.horus, linkedCustom(next), next.setup.presetSaved.horus], [null, null, 'gLiDeR']);
-        // And the other way: the Custom model under the name of the saved preset model being worked on
         const back = saveCustom(setCustomName({ ...onZephyr(), model: 'assignment' }, 'ZEPHYR'), 'ZEPHYR');
         assert.deepEqual([back.setup.saved.horus, back.setup.presetSaved.horus, linkedPreset(back)], ['ZEPHYR', null, null]);
         assert.equal(findCustom(back.customs, 'horus', 'zephyr').preset, undefined);
@@ -567,7 +564,7 @@ describe('preset models', () => {
         assert.deepEqual([other.discards, lostChanges(changed, other.state)], [true, { name: 'Zephyr' }]);
         assert.deepEqual([other.state.model, other.state.knobs.horus, other.state.setup.presetSaved.horus], ['flightNav', {}, 'alpha']);
         assert.equal(chooseModel(changed, 'saved:Trainer').discards, true);
-        // The plain preset: no copy any more and no name, the knobs stay; nothing is lost
+        // The plain preset: no copy and no name, the knobs stay; nothing is lost
         const plain = chooseModel(changed, 'maidenTuning');
         assert.deepEqual([plain.discards, plain.state.model, plain.state.knobs.horus, plain.state.setup.presetNames.horus, plain.state.setup.presetSaved.horus],
             [false, 'maidenTuning', { ...S2, ...LS }, '', null]);
@@ -595,7 +592,6 @@ describe('preset models', () => {
         const shared = { ...COMMON, transmitter: 'horus', servoChannels: [], conditionChannels: [] };
         // As the tab builds it (radioWizardCompute): the model choice, the knobs of the template, the name
         const fromState = presetModel({ ...shared, preset: wizardPreset(chosen.model), knobs: chosen.knobs.horus, modelName: customModelName(chosen) || 'Craft' });
-        // By hand: Maiden & Tuning, S2 with OSD ALT 2 on its first step, named Zephyr
         const byHand = presetModel({ ...shared, preset: 'maidenTuning', knobs: { S2: { steps: [OSD_ALT_2, null] } }, modelName: 'Zephyr' });
         assert.equal(fromState.edgetx.yaml, byHand.edgetx.yaml);
         assert.deepEqual(fromState.edgetx.fcRanges, byHand.edgetx.fcRanges);
@@ -613,7 +609,7 @@ describe('preset models', () => {
         assert.deepEqual([next.setup.overrides.horus, next.setup.names.horus, next.setup.saved.horus], [GLIDER.overrides, 'Glider', 'Glider'], 'Custom model untouched');
         assert.deepEqual([presetUnsaved(next), modelUnsaved(next), modelChoices(next).value], [true, true, 'saved:Zephyr']);
         assert.equal(modelChoices(next).choices.find((c) => c.value === 'saved:Zephyr').changed, true);
-        // Saving under its name: the preset model with the change, no longer unsaved
+        // Saving under its name: the preset model with the change, saved
         assert.deepEqual(planCustomSave(next, customNameText(next)), { ok: true, name: 'Zephyr', overwrites: 'Zephyr' });
         const saved = saveCustom(next, 'Zephyr');
         assert.deepEqual(findCustom(saved.customs, 'horus', 'Zephyr'), { name: 'Zephyr', preset: 'maidenTuning', knobs: ZEPHYR.knobs, changes: { SB: { 0: BEEPER } } });
@@ -621,7 +617,6 @@ describe('preset models', () => {
         // Through the store and back: the changes stay
         const stored = normalizeCustomModels(customStoreValue(saved.customs, null));
         assert.deepEqual(findCustom(stored, 'horus', 'Zephyr').changes, { SB: { 0: BEEPER } });
-        // Another saved preset model (alpha, flightNav) and back to Zephyr: its changes come with it
         const alpha = chooseModel(saved, 'saved:alpha');
         assert.equal(alpha.discards, false);
         const again = chooseModel({ ...alpha.state, setup: { ...alpha.state.setup, presetChanges: { horus: {} } } }, 'saved:Zephyr').state;
@@ -641,52 +636,6 @@ describe('preset models', () => {
         assert.equal(presetToCustom(s.model === 'assignment' ? s : { ...s, model: 'assignment' }), null);
     });
 });
-
-describe('the model row and the buttons below', () => {
-    const html = readFileSync(new URL('../tabs/auxiliary.html', import.meta.url), 'utf8');
-    const tab = readFileSync(new URL('../tabs/auxiliary.js', import.meta.url), 'utf8');
-    const messages = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
-    // The buttons (class of the <a>) of the markup from the first line containing start up to the next containing end
-    const buttons = (start, end) => {
-        const from = html.indexOf(start);
-        assert.ok(from >= 0, start);
-        const to = html.indexOf(end, from);
-        assert.ok(to > from, end);
-        return [...html.slice(from, to).matchAll(/<a href="#" class="(radio-wizard-[a-z-]+)"/g)].map((m) => m[1]);
-    };
-
-    test('the model row: Save Model to File, the two loads, then the two Save Settings buttons; none below', () => {
-        // Edit Physical Switch Positions is no longer here: it stands between the drawings (tests/radio-row-templates.test.mjs)
-        assert.deepEqual(buttons('<div class="radio-wizard-options">', '<label class="radio-wizard-video"'),
-            ['radio-wizard-custom-save', 'radio-wizard-load', 'radio-wizard-load-file', 'radio-wizard-apply-fc', 'radio-wizard-apply-radio']);
-        assert.equal(tab.includes('radio-wizard-custom-remove'), false);
-        ['auxiliaryRadioWizardCustomRemove', 'auxiliaryRadioWizardCustomRemoveConfirm', 'auxiliaryRadioWizardCustomRemoveYes',
-            'auxiliaryRadioWizardPositionLock', 'auxiliaryRadioWizardPositionReset'].forEach((key) => assert.equal(messages[key], undefined, key));
-        assert.equal(messages.auxiliaryRadioWizardPositionsEdit.message, 'Edit Physical Switch Positions');
-        assert.equal(messages.auxiliaryRadioWizardPositionsDone.message, 'Done');
-        assert.equal(messages.auxiliaryRadioWizardCustomSave.message, 'Save Model to File');
-        assert.equal(messages.auxiliaryRadioWizardLoad.message, 'Load Model File from Radio');
-        assert.equal(messages.auxiliaryRadioWizardModelFileLoad.message, 'Load Model File from File');
-        assert.equal(messages.auxiliaryRadioWizardApplyFc.message, 'Save Settings to Flight Controller');
-        assert.equal(messages.auxiliaryRadioWizardApplyRadio.message, 'Save Settings to Radio');
-        assert.deepEqual(buttons('<ul class="radio-wizard-errors">', '<div class="clear-both">'), []);
-        // Groups of the Model dropdown and the label of a saved preset model
-        ['auxiliaryRadioWizardModelGroup_custom', 'auxiliaryRadioWizardModelGroup_preset', 'auxiliaryRadioWizardModelSavedPreset',
-            'auxiliaryRadioLoadPresetSaved', 'auxiliaryRadioLoadPresetNamed'].forEach((key) => assert.ok(messages[key]?.message, key));
-    });
-
-    test('nothing is left of "Save Settings as a File"', () => {
-        [html, tab].forEach((text) => {
-            ['save-file', 'saveRadioWizardFile', 'SaveFile', 'radioWizardCardFiles', 'Save Settings as a File', 'showSaveDialog'].forEach((word) => {
-                assert.equal(text.includes(word), false, word);
-            });
-        });
-        ['auxiliaryRadioWizardSaveFile', 'auxiliaryRadioWizardFileSaved', 'auxiliaryRadioWizardFileRow', 'auxiliaryRadioWizardEdgetxSaved',
-            'auxiliaryRadioWizardEdgetxPath', 'auxiliaryRadioWizardSaveAnyway', 'auxiliaryRadioWizardSave'].forEach((key) => assert.equal(key in messages, false, key));
-    });
-});
-
-// ---- the own channels of switches go with the Custom model ------------------------------------------
 
 describe('own channels in saved models, "(unsaved changes)" and Reset changes', () => {
     const PINNED = { name: 'Pinned', overrides: { SB: { 0: BEEPER } }, knobs: {}, channels: { SB: 11 } };

@@ -1,29 +1,15 @@
 'use strict';
 
-// SVG markup of the transmitter avatar (model from js/radioAvatar.js), one drawing per face.
-// Pure: returns a string, no DOM. Sizes are user units of the viewBox, so the drawing scales with
-// its container; colours come from classes in src/css/tabs/auxiliary.css. The tab finds the live
-// parts by data-sw / data-pos and only moves classes and the live text:
-//   .radio-avatar-callout[data-sw]         callout of a control
-//   .radio-avatar-switch[data-sw]          symbol of a switch
-//   .radio-avatar-row[data-sw][data-pos]   callout row of a position (.locked = fixed core),
-//                                          of a proportional knob without data-pos
-//   .radio-avatar-dot[data-sw][data-pos]   position marker on the switch
-//   .radio-avatar-btn[data-sw][data-pos]   button of a multi-button switch (GX12 GR1)
-//   .radio-avatar-analog[data-sw]          assignable knob or slider (.used)
-//   .radio-avatar-live[data-sw]            live text in the callout header
-//   tspan[data-mode]                       one mode of a row
-//   .radio-avatar-hit[data-sw]             invisible click target under a knob or slider and its name
-// Symbol, name and callout of a control with .editable open its dialog; by keyboard each control is one
-// stop, the callout, or the symbol of a knob without one.
-// The housing is drawn from data (js/radioSetup/drawings), in units of 1 % of its width.
+// SVG markup of the transmitter avatar, one drawing per face. The tab finds the live parts by class and data-sw /
+// data-pos / data-mode and then only moves classes and the live text, without drawing again.
+// Two units: canvas units (the viewBox) and drawing units (js/radioSetup/drawings, 1 % of the width of the housing).
 
 import { ACRO, modeName } from './radioSetup/index.js';
 import { placeSymbols, placeCallouts, spreadButtons, firstFree, PLACE_R } from './radioAvatarLayout.js';
 
-export const AVATAR_W = 1300;
+const AVATAR_W = 1300;
 const BX = 300;          // left edge of the housing
-export const UNIT = 7;   // canvas units per drawing unit: housing 700 wide
+const UNIT = 7;   // canvas units per drawing unit: housing 700 wide
 const CW = 230;
 const HH = 24;
 const RH = 20;
@@ -31,19 +17,13 @@ const GAP = 10;
 const MARGIN = 10;
 const NOTE_H = 26;
 
-// Roles of the shapes of a drawing; each has one look (class radio-avatar-shape-<role>).
-//   part    antenna, carrying handle, switch lever, strap: in front of or behind the housing
-//   panel   raised or framed area of the housing   edge    line only, not filled
-//   grip    rubber grip                            screen  display
-//   key     push button, wheel, power key (nothing the wizard assigns)
+// part: antenna, handle, lever or strap. panel: raised or framed area. edge: line only, not filled.
+// key: push button, wheel or power key the wizard does not assign.
 export const SHAPE_ROLES = Object.freeze(['part', 'panel', 'edge', 'grip', 'screen', 'key']);
 
-// Shoulder view: seen from the pilot's side and above, camera TILT_DEG over the horizontal. The
-// shoulder (face 'top', y 0 = front edge at the stick face) is foreshortened in depth by
-// sin(TILT_DEG), the upper part of the stick face (face 'front', y 0 = top edge) below it by
-// cos(TILT_DEG). x is the same on both faces, so a shoulder switch stands right above the front
-// switch under it.
-export const TILT_DEG = 75;
+// Shoulder view: seen from the user's side, camera TILT_DEG over the horizontal. The shoulder (face 'top', y 0 = front
+// edge) is foreshortened by the sine, the upper part of the stick face (face 'front', y 0 = top edge) by the cosine.
+const TILT_DEG = 75;
 const TILT_SIN = Math.sin((TILT_DEG * Math.PI) / 180);
 const TILT_COS = Math.cos((TILT_DEG * Math.PI) / 180);
 // Front elements down to this part of the front's height are shown below the shoulder as marks.
@@ -51,15 +31,10 @@ const GHOST_MAX_Y = 0.35;
 const GHOST_R = 12;
 // The strip of the front face reaches this far below the gimbals.
 const STRIP_MARGIN = 3;
-// Sticks: cap relative to the gimbal, length out of the front face towards the pilot (drawing only).
+// Sticks: cap relative to the gimbal, length out of the front face towards the user (drawing only).
 const STICK_CAP = 0.2;
 const STICK_LEN = 4;
 
-// Switch symbols. The position dots (r 7.2, 6-position ring 9) belong to the click target. A toggle switch or
-// button holds its name and, right of it, the column of dots in the direction the lever travels, position 0 at
-// the top. A 6-position element has its dots on a ring around its body.
-// Symbols stand on the true place of the switch; where neighbours are too close they are moved
-// (js/radioAvatarLayout.js), and a symbol that no longer covers its place is linked to a mark there.
 export const SWITCH_R = 34;
 export const BUTTON_HALF = 32;
 export const SIX_BODY_R = 24;
@@ -90,12 +65,9 @@ export function positionSymbols(element) {
     return element.positions.map((_, p) => String(p + 1));
 }
 
-// names(id): what the tab calls the mode (texts.modeName), default its name in the firmware.
 export function modeLabel(mode, names) {
     return mode === ACRO ? ACRO : (names && names(mode)) || modeName(mode);
 }
-
-// ---- shapes of the drawing -----------------------------------------------------------------------
 
 // Path data (absolute M L H V Q C Z) as [command, ...numbers].
 function parsePath(d) {
@@ -107,7 +79,7 @@ function parsePath(d) {
     return out;
 }
 
-// A turned rect (rot: degrees clockwise on the front face, around its middle) as path data.
+// rot: degrees clockwise on the front face, around the middle
 function turnedRect([x, y, w, h, r = 0], rot) {
     const a = (rot * Math.PI) / 180;
     const p = (px, py) => {
@@ -173,7 +145,7 @@ function shapeSegments(shape, map) {
     return on((x) => x).concat(s.mirror ? on((x) => 100 - x) : []);
 }
 
-// map: { x(x), y(y), sy } from drawing to canvas units; sy < 0 turns the face upside down.
+// map: drawing to canvas units; sy < 0 turns the face upside down.
 function shapeSvg(shape, map, cls) {
     const s = plainShape(shape);
     const one = (x) => {
@@ -204,12 +176,7 @@ function shapeSvg(shape, map, cls) {
 
 const shapesSvg = (shapes, map) => shapes.map((s) => shapeSvg(s, map, `radio-avatar-shape radio-avatar-shape-${s.role}`)).join('');
 
-// ---- geometry ------------------------------------------------------------------------------------
-
-// Projection of the tilted shoulder view. project(face, x, y) -> { x, y } in canvas units:
-//   top:   y_c = edgeY - y * UNIT * sin(tilt)
-//   front: y_c = edgeY + y * UNIT * cos(tilt)
-// edgeY is the front edge where both faces meet; the rear of the shoulder is at the top.
+// edgeY: the front edge, where both faces meet
 export function tiltProjection(model) {
     const { front, top } = model.drawing;
     const rear = Math.max(top.depth, ...[{ d: top.body }, ...top.behind, ...top.details].map((s) => shapeExtent(s).y1));
@@ -230,9 +197,7 @@ export function tiltProjection(model) {
         stripEnd,
         stripBottom: edgeY + stripEnd * frontScale,
         project: (face, x, y) => ({ x: BX + x * UNIT, y: face === 'top' ? edgeY - y * topScale : edgeY + y * frontScale }),
-        // A stick: gimbal circle on the front face (an ellipse, flattened by cos), the stick points
-        // out of the face towards the pilot, which the camera sees as a shift down by
-        // length * sin; the cap is a ball, so it stays round.
+        // The stick points out of the face towards the user: the camera sees that as a shift down by length * sin.
         stick(st) {
             const cy = edgeY + st.y * frontScale;
             const r = st.r * UNIT;
@@ -241,13 +206,12 @@ export function tiltProjection(model) {
     };
 }
 
-// Front elements drawn as orientation marks in the tilted view (no callout, no live state).
+// Front elements drawn as plain orientation marks in the shoulder view
 export function tiltGhosts(model) {
     return model.elements.filter((e) => e.kind !== 'trim' && e.place && e.place.face === 'front' && !e.place.points
         && e.place.y <= model.drawing.front.height * GHOST_MAX_Y);
 }
 
-// Centres of the position dots: { x, y, r } per position, (px, py) = centre of the symbol.
 export function dotCentres(e, px, py) {
     const count = e.positions.length;
     if (e.type === '6pos') {
@@ -256,14 +220,11 @@ export function dotCentres(e, px, py) {
             return { x: px + SIX_RING * Math.cos(a), y: py + SIX_RING * Math.sin(a), r: SIX_DOT_R };
         });
     }
-    // The dots lie in the direction the lever travels. Toggle switches and buttons
-    // on both faces travel along the face's y axis (shoulder: front/rear, front face: up/down), so
-    // the dots form a column right of the name, position 0 ("Up") at the top of the drawing.
+    // A column in the direction the lever travels, position 0 ("Up") at the top
     return e.positions.map((_, p) => ({ x: px + DOT_X, y: py + (p - (count - 1) / 2) * DOT_STEP, r: DOT_R }));
 }
 
-// Flat push buttons are squares, levers are circles; a latching button (form 'button') has the type
-// of a 2-position switch.
+// Buttons are squares, levers circles; a latching button (form 'button') has the type of a 2-position switch.
 const isSquare = (e) => e.type === 'momentary' || e.place.form === 'button';
 
 const square = (name, x, y, half) => ({ name, x0: x - half, y0: y - half, x1: x + half, y1: y + half });
@@ -274,7 +235,7 @@ const boundsOf = (buttons) => {
     return { x0: Math.min(...xs) - BLOCK_HALF, x1: Math.max(...xs) + BLOCK_HALF, y0: Math.min(...ys) - BLOCK_HALF, y1: Math.max(...ys) + BLOCK_HALF };
 };
 
-// "Not verified" around a shape: dashed ring and, right above, the question mark.
+// The "not verified" mark around a shape
 function doubt(s) {
     if (s.r !== undefined) {
         const r = s.r + UNVERIFIED_GAP;
@@ -284,7 +245,6 @@ function doubt(s) {
     return { ring: { x0: s.x0 - g, x1: s.x1 + g, y0: s.y0 - g, y1: s.y1 + g }, mark: [s.x1 + g + 2, s.y0 + 8] };
 }
 
-// The shapes the "not verified" mark covers, the ring with everything inside.
 function doubtShapes(name, s) {
     const { ring, mark } = doubt(s);
     return [{ ...ring, name }, { name: `${name} ?`, x0: mark[0], x1: mark[0] + 9, y0: mark[1] - 11, y1: mark[1] + 1 }];
@@ -299,8 +259,7 @@ function doubtSvg(s) {
         + `<text class="radio-avatar-unverified-mark" x="${n(mark[0])}" y="${n(mark[1])}" font-size="14">?</text>`;
 }
 
-// Symbol of a switch at its true place (canvas units): shapes it covers, how far it may move and
-// still cover the place, and the centres of its buttons.
+// Symbol of a switch at its true place, for placeSymbols()
 function symbolAt(e, X, Y) {
     const x = X(e.place.x);
     const y = Y(e.place.y);
@@ -324,8 +283,7 @@ function symbolAt(e, X, Y) {
     return out;
 }
 
-// Knob, thumb wheel, slider or trim on its face (canvas units): half sizes before turning ({ w, h },
-// or { r } for round ones) and the shape it covers.
+// The shape a knob, thumb wheel, slider or trim covers; half = its half sizes before turning
 function analogShape(e, X, Y, sy) {
     const x = X(e.place.x);
     const y = Y(e.place.y);
@@ -349,13 +307,12 @@ function analogShape(e, X, Y, sy) {
     return { name, x0: x - w, x1: x + w, y0: y - h, y1: y + h, half };
 }
 
-// Boxes a name could take around a shape, best first: below, above, outwards, inwards, then farther.
-// The name of a block of buttons stands in its middle if it can; at a corner it would read as the
-// name of the button there.
 const LABEL_SIZE = 11;
 const SCREEN_FRAME = 5;           // widest frame of a screen, in drawing units
-// Width of a name in em: 0.62 per character, a W is half as wide again.
+// Estimated width in em
 const labelWidth = (text) => [...text].reduce((w, c) => w + (c === 'W' ? 0.95 : 0.62), 0);
+// Best place first. The name of a block of buttons stands in its middle if it can: at a corner it would read as the name
+// of the button there.
 function labelCandidates(text, s, outward, kind, sideFirst) {
     const w = labelWidth(text) * LABEL_SIZE;
     const b = s.r === undefined ? s : { x0: s.x - s.r, x1: s.x + s.r, y0: s.y - (s.ry || s.r), y1: s.y + (s.ry || s.r) };
@@ -373,29 +330,23 @@ function labelCandidates(text, s, outward, kind, sideFirst) {
     return out;
 }
 
-// Does the element sit at the end of this stick (on: 'stick')?
 const onStick = (e, st) => e.place.on === 'stick' && Math.hypot(st.x - e.place.x, st.y - e.place.y) < st.r;
 
-// Trim whose stick or pad is pressed to work this switch (on: 'trim'): the one at its place.
+// The trim that is pressed to work this switch
 const TRIM_NEAR = 1.5;
 function trimOf(e, here) {
     if (e.place.on !== 'trim') return null;
     return here.find((t) => t.kind === 'trim' && Math.hypot(t.place.x - e.place.x, t.place.y - e.place.y) <= TRIM_NEAR) || null;
 }
 
-// Switches always have a callout, knobs and sliders once they are assigned (js/radioAvatar.js).
+// Switches always have a callout, knobs and sliders once they are assigned.
 const hasCallout = (e) => Boolean(e.positions);
-// Rows of a callout: one per position, one more per line of a button chain (e.chain.lines)
 const calloutRows = (e) => e.positions.length + (e.chain ? e.chain.lines.length : 0);
 
 const layoutCache = new WeakMap();
 
-// Everything that is placed on one face, in canvas units; nothing of it overlaps:
-//   symbols  { name: { x, y, buttons, linked, placeX, placeY } }, ghosts [{ name, x, y, rx, ry }],
-//   labels   [{ text, x, baseline, kind }] names of knobs, sliders, trims, button blocks and marks,
-//   boxes    callouts { sw, side, x, y, w, h, path }; path = leader from the box to the symbol.
-// Depends only on the drawing and the kinds of the elements, not on modes or live state, so it is
-// computed once per transmitter and face.
+// Depends only on the drawing and the kinds of the elements, not on modes or live state: computed once per transmitter
+// and face.
 export function avatarGeometry(model, face) {
     const key = face + JSON.stringify(model.elements.map((e) => [e.name, e.type, e.unverified, e.positions ? calloutRows(e) : 0, e.place]));
     let known = layoutCache.get(model.drawing);
@@ -418,8 +369,7 @@ function computeGeometry(model, face) {
     const here = model.elements.filter((e) => e.place && e.place.face === face);
     const switches = here.filter((e) => e.kind === 'switch');
 
-    // What stands where it is: sticks, knobs, sliders, trims, marks of the front face.
-    const solid = [];
+    const solid = [];   // what symbols cannot cover: sticks, knobs, sliders, trims, marks of the front face
     model.sticks.forEach((st) => {
         const name = `stick-${st.side}`;
         if (!tilt) {
@@ -484,8 +434,7 @@ function computeGeometry(model, face) {
         }
     });
 
-    // Names that stand beside their element, never on a screen or its frame (a panel close around
-    // it): there they read as its content.
+    // No names on a screen or its frame (a panel close around it): there they read as its content.
     const framed = (panel) => screens.some((b) => [b.x0 - panel.x0, panel.x1 - b.x1, b.y0 - panel.y0, panel.y1 - b.y1].every((d) => d >= 0 && d <= SCREEN_FRAME * UNIT));
     const noNames = screens.concat(tilt ? boxesOf(front, strip, 'screen') : boxesOf(front, map, 'panel').filter(framed));
     const lines = (f, m) => [...f.behind, { d: f.body }, ...f.details].flatMap((s) => shapeSegments(s, m));
@@ -528,8 +477,6 @@ function computeGeometry(model, face) {
     return { width: AVATAR_W, height, map, strip, tilt, symbols, ghosts, labels, boxes, noteY: note ? height - MARGIN : null };
 }
 
-// ---- markup --------------------------------------------------------------------------------------
-
 function dots(e, px, py, texts) {
     return dotCentres(e, px, py).map((d, p) => {
         const cell = e.positions[p];
@@ -541,7 +488,7 @@ const lockedClass = (cell) => (cell.locked ? ' locked' : '');
 const editableClass = (e) => (e.editable ? ' editable' : '');
 const button = (e, label) => (e.editable ? ` tabindex="0" role="button" aria-label="${escapeSvg(label)}"` : '');
 
-// " (with SG)" behind ARM on a button pair; texts.withPair(name) as the tab says it
+// " (with SG)" behind ARM on a button pair
 const pairNote = (cell, texts) => (cell.pair ? ` (${texts.withPair ? texts.withPair(cell.pair) : `with ${cell.pair}`})` : '');
 
 function cellTitle(e, cell, texts) {
@@ -594,7 +541,6 @@ function placeMark(e, g) {
         + `<circle cx="${n(at.placeX)}" cy="${n(at.placeY)}" r="${PLACE_R}"/></g>`;
 }
 
-// What a switch, knob or slider does, in one line.
 function controlTitle(e, texts) {
     if (!e.positions) return texts.free;
     if (e.proportional) return texts.proportional(e);
@@ -611,12 +557,12 @@ function analogGlyph(e, g, under, texts) {
     const rect = (w, h, r, cls = '') => `<rect${cls} x="${n(px - w)}" y="${n(py - h)}" width="${n(2 * w)}" height="${n(2 * h)}" rx="${r}"/>`;
     const knob = ' class="radio-avatar-knob"';
     const turn = e.place.rot ? ` transform="rotate(${e.place.rot} ${n(px)} ${n(py)})"` : '';
-    // An assignable knob is a click target; without a callout it is also the stop of the keyboard.
+    // One keyboard stop per control: the callout, or the symbol of a knob without one
     const state = e.editable ? ` editable${e.used ? ' used' : ''}" data-sw="${escapeSvg(e.name)}` : '';
     const stop = hasCallout(e) ? '' : button(e, `${e.name}: ${e.editable ? controlTitle(e, texts) : ''}`);
     let s = `<g class="radio-avatar-el radio-avatar-analog${state}"${e.name ? ` data-el="${escapeSvg(e.name)}"` : ''}${under ? ` data-under="${escapeSvg(under)}"` : ''}${turn}${stop}>`;
     if (e.place.form === 'wheel') {
-        // Thumb wheel or thumb lever: ribs across the direction of travel (the longer side).
+        // Ribs across the direction of travel (the longer side)
         s += rect(half.w, half.h, 4);
         const long = half.w > half.h;
         const ribs = [-0.5, 0, 0.5].map((k) => (long
@@ -659,11 +605,10 @@ function hitAreas(knobs, g) {
     return around.concat(names).join('');
 }
 
-export function lockIcon(x, y) {
+function lockIcon(x, y) {
     return `<g class="radio-avatar-lock" transform="translate(${n(x)},${n(y)})"><rect x="1" y="6" width="10" height="7" rx="1.5"/><path d="M3,6 V4 a3,3 0 0 1 6,0 V6"/></g>`;
 }
 
-// The lines of a button chain as the tab says them: texts.chainLine(line), default the key with its seconds
 function chainTexts(e, texts) {
     if (!e.chain) return [];
     return e.chain.lines.map((line) => (texts.chainLine ? texts.chainLine(line) : `${line.from}-${line.to === null ? '' : line.to} s ${line.key}`));
@@ -678,15 +623,13 @@ function callout(e, b, texts, displayOnly) {
     s += `<rect class="radio-avatar-box" x="${n(b.x)}" y="${n(b.y)}" width="${CW}" height="${b.h}" rx="6"/>`;
     s += `<path class="radio-avatar-head" d="M${n(b.x)},${n(b.y + HH)} V${n(b.y + 6)} Q${n(b.x)},${n(b.y)} ${n(b.x + 6)},${n(b.y)} H${n(b.x + CW - 6)} Q${n(b.x + CW)},${n(b.y)} ${n(b.x + CW)},${n(b.y + 6)} V${n(b.y + HH)} Z"/>`;
     s += `<text class="radio-avatar-head-text" x="${n(b.x + 10)}" y="${n(b.y + 17)}" font-size="13">${escapeSvg(head)}</text>`;
-    // A chain button without a channel works on the radio itself: its hint instead of "no channel"
-    // Function buttons the wizard only draws (radioAvatar.js shownOnly): that instead of "no channel", the reason as title
+    // "No channel" would mislead on a button that is only drawn and on a chain button, which works on the radio itself.
     const idle = (e.shownOnly && texts.shownOnly !== undefined && texts.shownOnly)
         || (e.chain && texts.chainHint !== undefined ? texts.chainHint : texts.notMixed);
     s += `<text class="radio-avatar-live" data-sw="${name}" x="${n(b.x + CW - 10)}" y="${n(b.y + 17)}" text-anchor="end" font-size="11">${e.used || displayOnly ? '' : escapeSvg(idle)}</text>`;
     if (e.unverified && e.verifyNote) s += `<title>${escapeSvg(e.verifyNote)}</title>`;
     if (e.shownOnly && texts.shownOnlyNote) s += `<title>${escapeSvg(texts.shownOnlyNote)}</title>`;
     if (e.proportional) {
-        // One row without a position: what the channel moves.
         const moves = escapeSvg(texts.proportional(e));
         return `${s}<g class="radio-avatar-row" data-sw="${name}"><title>${name}: ${moves}</title>`
             + `<rect class="radio-avatar-row-bg" x="${n(b.x + 3)}" y="${n(b.y + HH + 1)}" width="${CW - 6}" height="${RH - 2}" rx="4"/>`
@@ -707,7 +650,7 @@ function callout(e, b, texts, displayOnly) {
         if (cell.locked) s += lockIcon(b.x + CW - 22, ry + 3);
         s += '</g>';
     });
-    // The chain of a button, one row per hold time, in the rows' own classes
+    // One row per hold time of the button
     chainTexts(e, texts).forEach((line, k) => {
         const ry = b.y + HH + (e.positions.length + k) * RH;
         s += `<g class="radio-avatar-row" data-sw="${name}"><title>${escapeSvg(`${e.name}: ${line}`)}</title>`;
@@ -717,7 +660,7 @@ function callout(e, b, texts, displayOnly) {
     return `${s}</g>`;
 }
 
-// Gimbal seen from the front: ring, window, slot, stick cap. under: names of the elements at the end of the stick.
+// under: names of the elements at the end of the stick
 function frontStick(st, g, under) {
     const x = g.map.x(st.x);
     const y = g.map.y(st.y);
@@ -729,9 +672,8 @@ function frontStick(st, g, under) {
 
 const housing = (face, map, cls) => shapesSvg(face.behind, map) + shapeSvg({ d: face.body }, map, cls) + shapesSvg(face.details, map);
 
-// Shoulder, the visible strip of the stick face below the front edge (the same drawing as the front
-// view, flattened), a dashed line where the strip ends, and the upper front elements as flat
-// orientation marks (no data-sw: no callout, click or live state; those belong to the front view).
+// The shoulder and, below its front edge, a strip of the flattened front view. The marks in the strip have no data-sw:
+// callout, click and live state belong to the front view.
 function tiltBody(model, g) {
     const t = g.tilt;
     const { front, top } = model.drawing;
@@ -747,7 +689,6 @@ function tiltBody(model, g) {
         const state = e.used ? 'used' : (e.kind === 'switch' ? 'free' : 'analog');
         s += `<g class="radio-avatar-ghost ${state}" data-el="${escapeSvg(name)}"><ellipse cx="${n(x)}" cy="${n(y)}" rx="${n(rx)}" ry="${n(ry)}"/></g>`;
     });
-    // Sticks: gimbal ellipse, shaft towards the pilot, round cap. Orientation only.
     model.sticks.forEach((st) => {
         const k = t.stick(st);
         s += `<g class="radio-avatar-stick radio-avatar-stick-tilt" data-el="stick-${st.side}">`;
@@ -758,9 +699,7 @@ function tiltBody(model, g) {
     return s;
 }
 
-// texts: { title, free, locked, notMixed, unverified } as plain text (escaped here), unplaced(list)
-// returns the plain note for the elements whose place is unknown, proportional(element) what the
-// channel of a proportional knob moves, modeName(id) (optional) what the tab calls a mode.
+// texts: plain text, it is escaped here.
 export function renderAvatarSvg(model, face, texts) {
     const g = avatarGeometry(model, face);
     const here = model.elements.filter((e) => e.place && e.place.face === face);

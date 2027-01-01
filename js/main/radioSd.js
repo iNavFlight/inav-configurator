@@ -1,17 +1,10 @@
 'use strict';
 
-// Main-process side of the radio SD card (Modes & Radio Wizard): inspect, read a model, back up, write
-// one model file, eject. Deliberately narrow (instead of the general writeFile/readFile channels):
-//   - reads only RADIO/radio.yml and the listings of RADIO/, MODELS/ and SOUNDS/ of a folder with the
-//     EdgeTX layout, MODELS/model<digits>.yml (no symlink, limited size) for the comparison, plus the
-//     files of those two folders for the backup
-//   - writes on the card only MODELS/model<digits>.yml, never over an existing file, only after
-//     a verified backup of the same card made by this module, and only once per backup; before it the
-//     announcements it plays, from the bundled voices to SOUNDS/<language>, also never over an existing file
-//   - writes elsewhere only below the backup folder (userData/inav-backups)
-//   - runs only the fixed eject commands of radioSdPlatform.js, via execFile with an argument list
-// One operation at a time (a second call while one runs gets BUSY: double clicks write once).
-// File system, commands and clock are injected, so tests run all of it against a temp folder.
+// The SD card of an EdgeTX radio. Narrow on purpose instead of the general file channels of main.js: the renderer names a
+// card and a model, every path is checked here.
+//   - written on the card: MODELS/model<digits>.yml and the announcements it plays in SOUNDS/<language>, never over an
+//     existing file, only after a verified backup of the same card, one model per backup
+//   - the only commands run are the fixed eject commands of radioSdPlatform.js
 
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -32,15 +25,6 @@ const NAMES_MAX = 500;               // further files are listed without their n
 // Not set on Windows; a link is no file in the listing either
 const READ_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0);
 
-// deps:
-//   fs:            node:fs/promises (readdir, stat, lstat, readFile, writeFile, open, rename,
-//                  unlink, mkdir, realpath, access)
-//   platform:      process.platform
-//   getBackupRoot: () => absolute folder for backups
-//   voicesDir:     folder of the bundled voices (js/radioSetup/voices.js)
-//   run:           (file, args, options) => Promise<{ error, stdout, stderr }> (execFile)
-//   env:           { SystemDrive, SYSTEMROOT } (win32)
-//   now:           () => Date;  nonce: () => string;  sleep: (ms) => Promise
 export function createRadioSd(deps) {
     const { fs, platform } = deps;
     const P = pathFor(platform);
@@ -54,7 +38,6 @@ export function createRadioSd(deps) {
     const verifiedBackups = new Map();
     const exclusive = createExclusive();
 
-    // FAT is case-insensitive; look the names up instead of assuming their case.
     async function layoutOf(root) {
         const radio = await entryOf(fs, root, 'RADIO');
         const models = await entryOf(fs, root, 'MODELS');
@@ -67,7 +50,6 @@ export function createRadioSd(deps) {
         };
     }
 
-    // Root check shared by every operation: absolute, a folder, EdgeTX layout.
     async function locate(rawRoot) {
         if (typeof rawRoot !== 'string' || rawRoot === '' || !P.isAbsolute(rawRoot)) return fail('NOT_ABSOLUTE');
         const root = normalizeRoot(platform, rawRoot);
@@ -106,7 +88,7 @@ export function createRadioSd(deps) {
         return list.filter((e) => e.isFile()).map((e) => e.name).sort();
     }
 
-    // First bytes of a file of the card, never more than limit, whatever its size says.
+    // Never more than limit, whatever the file size says
     async function readStart(file, limit) {
         const fh = await fs.open(file, READ_FLAGS);
         try {
@@ -124,8 +106,7 @@ export function createRadioSd(deps) {
         }
     }
 
-    // Runs read(loc) on the card of expectedRadioHash. radio.yml is checked afterwards: what was read is
-    // only returned when the card is still the same.
+    // radio.yml is checked afterwards: what was read only counts when the card is still the same
     async function readFromCard(rawRoot, expectedRadioHash, read) {
         const loc = await locate(rawRoot);
         if (!loc.ok) return loc;
@@ -138,7 +119,6 @@ export function createRadioSd(deps) {
         }
     }
 
-    // Model files with their names: { ok, models: [{ file, name | null }] }
     async function models(rawRoot, { expectedRadioHash } = {}) {
         return readFromCard(rawRoot, expectedRadioHash, async (loc) => {
             const files = (await modelFiles(loc)).filter(isModelFileName);
@@ -151,7 +131,6 @@ export function createRadioSd(deps) {
         });
     }
 
-    // One model file: { ok, file, text }
     async function readModel(rawRoot, { file, expectedRadioHash } = {}) {
         if (!isModelFileName(file)) return fail('BAD_TARGET');
         return readFromCard(rawRoot, expectedRadioHash, async (loc) => {
@@ -248,8 +227,7 @@ export function createRadioSd(deps) {
         }
     }
 
-    // Copies RADIO/ and MODELS/ into a new folder below the backup root (copyVerified()). expectedRadioHash: radioHash of the inspect the
-    // pilot confirmed (another card -> CARD_CHANGED, nothing copied).
+    // expectedRadioHash: of the inspect the pilot confirmed; another card gives CARD_CHANGED
     async function backup(rawRoot, { board, expectedRadioHash } = {}) {
         return exclusive(async () => {
             const loc = await locate(rawRoot);
@@ -280,7 +258,6 @@ export function createRadioSd(deps) {
         });
     }
 
-    // Folder dir/name, created when missing
     async function folderIn(dir, name) {
         const found = await entryOf(fs, dir, name);
         if (found && !found.isDirectory()) throw new Error(`${name} is not a folder`);
@@ -290,13 +267,11 @@ export function createRadioSd(deps) {
         return made;
     }
 
-    // Ids of the bundled voices
     async function voices() {
         const folders = await fs.readdir(deps.voicesDir).catch(() => []);
         return VOICES.map(({ id }) => id).filter((id) => folders.includes(id));
     }
 
-    // The announcements the model plays that the card does not have yet
     async function writeSounds(root, sounds, language) {
         if (!sounds.length) return;
         const files = await readSounds(fs, P, deps.voicesDir, sounds);
@@ -304,8 +279,7 @@ export function createRadioSd(deps) {
         await writeMissing(fs, P, { dir, files, nonce });
     }
 
-    // Writes one model: temp file in MODELS/ (exclusive create, flushed), read back, rename to the
-    // free target name, read back. backupDir must be a verified backup of this card from backup().
+    // backupDir must be a verified backup of this card from backup()
     async function writeModel(rawRoot, { rel, text, expectedRadioHash, backupDir } = {}) {
         return exclusive(async () => {
             const name = modelTargetName(rel);

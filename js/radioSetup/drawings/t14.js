@@ -2,7 +2,6 @@
 
 // Jumper T14. Format: index.js.
 export default {
-    source: 'Front and shoulder read by eye from the straight renders in the manual (jumper-rc.com); all names as printed on the radio, seen on the photos of the review on oscarliang.com.',
     front: {
         height: 85.7,
         behind: [
@@ -55,13 +54,13 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 16.9, y: 10.8, basis: 'photo' },
-        SC: { face: 'front', x: 26.5, y: 7.9, basis: 'photo' },
-        SE: { face: 'top', x: 9.6, y: 16.4, form: 'button', basis: 'photo' },
-        SB: { face: 'front', x: 83.1, y: 10.8, basis: 'photo' },
-        SD: { face: 'front', x: 73.5, y: 7.9, basis: 'photo' },
-        SF: { face: 'top', x: 90.4, y: 16.4, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 37.9, y: 13.5, r: 3.3, basis: 'photo' },
-        P2: { label: 'S2', face: 'front', x: 62.1, y: 13.5, r: 3.3, basis: 'photo' },
+        SA: { face: 'front', x: 16.9, y: 10.8 },
+        SC: { face: 'front', x: 26.5, y: 7.9 },
+        SE: { face: 'top', x: 9.6, y: 16.4, form: 'button' },
+        SB: { face: 'front', x: 83.1, y: 10.8 },
+        SD: { face: 'front', x: 73.5, y: 7.9 },
+        SF: { face: 'top', x: 90.4, y: 16.4 },
+        P1: { label: 'S1', face: 'front', x: 37.9, y: 13.5, r: 3.3 },
+        P2: { label: 'S2', face: 'front', x: 62.1, y: 13.5, r: 3.3 },
     },
 };

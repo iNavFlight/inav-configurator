@@ -2,7 +2,6 @@
 
 // BETAFPV NexRadio 14. Format: index.js.
 export default {
-    source: 'Front and shoulder measured from the labelled figures "Functional Overview" of the maker\'s user manual (support.betafpv.com), checked against the maker\'s product photos (betafpv.com); names from the same figures. SE (2-position) and SF (momentary) are levers on the shoulder corners, S2 (left) and S1 (right) thumb wheels behind them; P1 and P2 the knobs between the gimbals. Two 4-way trim pads below the knobs.',
     front: {
         height: 76.1,
         behind: [
@@ -45,15 +44,15 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 19.3, y: 7, basis: 'manual' },
-        SB: { face: 'front', x: 28.8, y: 7, basis: 'manual' },
-        SC: { face: 'front', x: 71.4, y: 7, basis: 'manual' },
-        SD: { face: 'front', x: 80.9, y: 7, basis: 'manual' },
-        SE: { face: 'top', x: 8.3, y: 9.3, basis: 'manual' },
-        SF: { face: 'top', x: 91.7, y: 9.3, basis: 'manual' },
-        P1: { face: 'front', x: 43.7, y: 20, r: 3.6, basis: 'manual' },
-        P2: { face: 'front', x: 56.4, y: 20, r: 3.6, basis: 'manual' },
-        SL1: { label: 'S1', face: 'top', x: 88.4, y: 20, form: 'wheel', size: [9.1, 2.4], basis: 'manual' },
-        SL2: { label: 'S2', face: 'top', x: 11.6, y: 20, form: 'wheel', size: [9.1, 2.4], basis: 'manual' },
+        SA: { face: 'front', x: 19.3, y: 7 },
+        SB: { face: 'front', x: 28.8, y: 7 },
+        SC: { face: 'front', x: 71.4, y: 7 },
+        SD: { face: 'front', x: 80.9, y: 7 },
+        SE: { face: 'top', x: 8.3, y: 9.3 },
+        SF: { face: 'top', x: 91.7, y: 9.3 },
+        P1: { face: 'front', x: 43.7, y: 20, r: 3.6 },
+        P2: { face: 'front', x: 56.4, y: 20, r: 3.6 },
+        SL1: { label: 'S1', face: 'top', x: 88.4, y: 20, form: 'wheel', size: [9.1, 2.4] },
+        SL2: { label: 'S2', face: 'top', x: 11.6, y: 20, form: 'wheel', size: [9.1, 2.4] },
     },
 };

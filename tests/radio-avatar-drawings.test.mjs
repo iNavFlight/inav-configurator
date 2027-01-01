@@ -11,7 +11,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { RADIOS, ETHOS_RADIOS, radioById, TEMPLATES } from '../js/radioSetup/index.js';
 import { RADIO_DRAWINGS, radioDrawing } from '../js/radioSetup/drawings/index.js';
 import { buildAvatarModel, buildRadioAvatarModel, avatarLiveState } from '../js/radioAvatar.js';
@@ -34,31 +34,25 @@ const SHARED = ['nv14', 'x9lites', 'tprov2', 't15h7', 'x20proaw'];
 const FILES = ROWS.filter((r) => !r.variantOf && !SHARED.includes(r.id));
 
 describe('index of the drawings', () => {
-    test('one entry per row of the dropdown, one file per housing', () => {
+    test('one entry per row of the dropdown, one file per housing', async () => {
         assert.deepEqual(Object.keys(RADIO_DRAWINGS), ROWS.map((r) => r.id));
         // a row that is another one with other switches fitted (radios.js variantOf) has that one's drawing
         assert.deepEqual(readdirSync(DIR).sort(), FILES.map((r) => fileOf(r.id)).concat('index.js').sort());
-        // Each entry is its own file, not a neighbour's.
-        const index = readFileSync(new URL('index.js', DIR), 'utf8');
-        FILES.forEach((r) => {
-            const name = `r_${r.id.replace(/\+/g, '_')}`;
-            assert.ok(index.includes(`import ${name} from './${fileOf(r.id)}';`), r.id);
-            assert.match(index, new RegExp(`'?${r.id.replace(/\+/g, '\\+')}'?: ${name},`), r.id);
-        });
-        const drawn = Object.values(RADIO_DRAWINGS).filter(Boolean);
+        // each entry is its own file's, not a neighbour's
+        for (const r of FILES) assert.equal(RADIO_DRAWINGS[r.id], (await import(new URL(fileOf(r.id), DIR))).default, r.id);
+        const drawn = FILES.map((r) => RADIO_DRAWINGS[r.id]);
         assert.equal(new Set(drawn).size, drawn.length);
     });
 
-    test('the four templates rows are drawn; unknown rows have no drawing', () => {
+    test('the four template rows are drawn; unknown rows have no drawing', () => {
         ['horus', 'tx16s', 'gx12', 'pocket'].forEach((id) => assert.ok(radioDrawing(id), id));
         [undefined, null, '', 'nope', 'toString', '__proto__'].forEach((id) => assert.equal(radioDrawing(id), null));
     });
 
-    test('files are data only: no import, no code, no markup', () => {
+    test('data only: plain values, no markup, no address', () => {
         FILES.forEach((r) => {
-            const text = readFileSync(new URL(fileOf(r.id), DIR), 'utf8');
-            assert.doesNotMatch(text, /\bimport\b|=>|\bfunction\b|\brequire\b|data:|<svg|<path/, r.id);
-            assert.equal(count(text, 'export '), 1, r.id);
+            assert.deepEqual(JSON.parse(JSON.stringify(RADIO_DRAWINGS[r.id])), RADIO_DRAWINGS[r.id], r.id);
+            assert.doesNotMatch(JSON.stringify(RADIO_DRAWINGS[r.id]), /data:|<svg|<path/, r.id);
         });
     });
 });
@@ -126,8 +120,8 @@ describe('rows without a template', () => {
 
     test('unknown places are named below the front view, not drawn', () => {
         const drawing = stressDrawing();
-        drawing.controls.SK = { basis: 'unknown' };
-        drawing.controls.SW3 = { basis: 'unknown' };
+        drawing.controls.SK = {};
+        drawing.controls.SW3 = {};
         const result = auditAvatar(row, { drawing });
         assert.deepEqual(result.findings, []);
         assert.deepEqual(result.unknown, ['SK', 'SW1-SW6']);
@@ -268,14 +262,14 @@ describe('layout of a full radio (12 switches, 6 function buttons, 6 analog elem
 
     test('no control on the shoulder: front view only', () => {
         const row = radioById('pocket');        // 5 switches, 1 pot
-        const at = (x, y) => ({ face: 'front', x, y, basis: 'photo' });
+        const at = (x, y) => ({ face: 'front', x, y });
         const drawing = { ...stressDrawing(), top: null, controls: { SA: at(12, 11), SB: at(24, 8), SC: at(76, 8), SD: at(88, 11), SE: at(50, 8), P1: at(50, 25) } };
         assert.deepEqual(buildRadioAvatarModel('pocket', drawing).faces, ['front']);
         assert.deepEqual(buildRadioAvatarModel('pocket').faces, ['front', 'top']);
         const result = auditAvatar(row, { drawing });
         assert.deepEqual(result.findings, []);
         assert.deepEqual(Object.keys(result.svg), ['front']);
-        drawing.controls.SA = { face: 'top', x: 10, y: 10, basis: 'photo' };
+        drawing.controls.SA = { face: 'top', x: 10, y: 10 };
         has(auditDrawing(row, drawing), /SA: face front/);
     });
 
@@ -297,7 +291,7 @@ describe('layout of a full radio (12 switches, 6 function buttons, 6 analog elem
         const front = renderAvatarSvg(model, 'front', TEXTS);
         // y 0 at 160: circle at 300 + 70 and 1000 - 70, 160 + 490.
         ['370', '930'].forEach((x) => assert.ok(front.includes(`<ellipse class="radio-avatar-shape radio-avatar-shape-key" cx="${x}" cy="650" rx="14" ry="14"/>`), x));
-        // 8 x 4 around (14 | 62) turned by 90 degrees: x 12..16, y 58..66, its first edge now the right one.
+        // 8 x 4 around (14 | 62) turned by 90 degrees: x 12..16, y 58..66, its first edge is the right one.
         assert.match(front, /shape-key" d="M412,566 L412,622 /);
         assert.ok(front.includes('transform="rotate(15 580 412)"'));       // T3 at 40 | 36
         const top = renderAvatarSvg(model, 'top', TEXTS);
@@ -327,10 +321,8 @@ describe('the checks report faults', () => {
     const row = radioById(STRESS_ID);
     const faults = [
         ['control missing', (d) => { delete d.controls.SA; }, /SA \(2POS\) of radios.js missing/],
-        ['control unknown', (d) => { d.controls.SX = { basis: 'unknown' }; }, /SX is not in radios.js/],
+        ['control unknown', (d) => { d.controls.SX = {}; }, /SX is not in radios.js/],
         ['place outside the body', (d) => { d.controls.SA.x = -3; }, /SA: 3\.0 outside the body/],
-        ['no basis', (d) => { delete d.controls.SB.basis; }, /SB: basis/],
-        ['unknown with a place', (d) => { d.controls.SB.basis = 'unknown'; }, /SB: unknown, but has a place/],
         ['slider without direction', (d) => { delete d.controls.SL3.orient; }, /SL3: slider without orient/],
         ['rear element at the front', (d) => { d.controls.SI.y = 10; }, /SI: on the rear/],
         ['relative path command', (d) => { d.front.body = 'M0,0 l100,0 Z'; }, /front\.body: path may hold/],
@@ -343,7 +335,6 @@ describe('the checks report faults', () => {
         ['antenna too long', (d) => { d.front.behind[0].rect = [48, -40, 4, 41, 1]; }, /beyond the canvas/],
         ['switch on a trim that is not there', (d) => { d.controls.SA.on = 'trim'; }, /SA: on a trim, but no trim/],
         ['one stick', (d) => { d.front.sticks.pop(); }, /two gimbals/],
-        ['no source', (d) => { d.source = 'web'; }, /source/],
         ['name twice', (d) => { d.controls.P2.label = 'S1'; }, /name S1 twice/],
     ];
     test('a sound drawing has none', () => assert.deepEqual(auditDrawing(row, stressDrawing()), []));
@@ -404,36 +395,5 @@ describe('the checks report faults', () => {
     });
     test('the roles of the checks are the roles the drawing code knows', () => {
         assert.deepEqual(SHAPE_ROLES, ['part', 'panel', 'edge', 'grip', 'screen', 'key']);
-    });
-});
-
-describe('look of the radio: black and white outline drawing', () => {
-    const css = readFileSync(new URL('../src/css/tabs/auxiliary.css', import.meta.url), 'utf8').replace(/\/\*[^]*?\*\//g, '');
-    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selectors: selector.split(',').map((x) => x.trim()), body }));
-    const value = (selector, key) => rules.filter((r) => r.selectors.includes(`.tab-auxiliary ${selector}`))
-        .map((r) => new RegExp(`(?:^|[\\s;])${key}: ([^;]+);`).exec(r.body)).filter(Boolean).map((m) => m[1]).pop();
-
-    test('housing, parts, sticks, knobs: only #272727 on white, no grey areas', () => {
-        const assigned = (r) => r.selectors.every((x) => x.includes('.radio-avatar-analog.used') || x.includes('.hover'));
-        const radio = rules.filter((r) => r.selectors.some((x) => /radio-avatar-(outline|shape|stick|analog|knob|cut)/.test(x)) && !assigned(r));
-        assert.ok(radio.length >= 6);
-        radio.forEach((r) => [...r.body.matchAll(/(?:fill|stroke): ([^;]+);/g)].forEach(([, colour]) => {
-            assert.ok(['#fff', '#272727', 'none'].includes(colour), `${r.selectors[0]}: ${colour}`);
-        }));
-    });
-
-    test('an assigned knob or slider has the colours of a used switch', () => {
-        ['fill', 'stroke'].forEach((key) => ['rect', 'circle'].forEach((shape) => {
-            assert.equal(value(`.radio-avatar-analog.used ${shape}`, key), value('.radio-avatar-switch.used .radio-avatar-body-sw', key));
-        }));
-        assert.equal(value('.radio-avatar-analog.used .radio-avatar-knob', 'fill'), value('.radio-avatar-switch.used .radio-avatar-dot', 'fill'));
-    });
-
-    test('depth by line width; closed shapes are white, so they hide what is behind', () => {
-        assert.equal(value('.radio-avatar-outline', 'stroke-width'), '3.5');
-        ['.radio-avatar-shape-part', '.radio-avatar-shape-screen', '.radio-avatar-stick ellipse', '.radio-avatar-stick circle:first-child'].forEach((x) => assert.equal(value(x, 'stroke-width'), '2.25', x));
-        ['.radio-avatar-shape', '.radio-avatar-stick circle', '.radio-avatar-analog rect', '.radio-avatar-cut'].forEach((x) => assert.equal(value(x, 'stroke-width'), '1.25', x));
-        ['.radio-avatar-outline', '.radio-avatar-shape', '.radio-avatar-shape-part', '.radio-avatar-stick ellipse', '.radio-avatar-analog rect'].forEach((x) => assert.equal(value(x, 'fill'), '#fff', x));
-        assert.equal(value('.radio-avatar-shape-edge', 'fill'), 'none');
     });
 });

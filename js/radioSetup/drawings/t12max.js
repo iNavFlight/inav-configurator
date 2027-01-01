@@ -2,7 +2,6 @@
 
 // Jumper T12 MAX. Format: index.js.
 export default {
-    source: 'Front and shoulder read by eye from the straight dealer photos (flyingtech.co.uk) and the overview figure of the manual (jumper-rc.com). SA, SB and SD are embossed on the radio, SC is the remaining place and fits by its type; that SE is the left and SF the right shoulder lever is assumed.',
     front: {
         height: 100.3,
         behind: [
@@ -61,13 +60,13 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 15.6, y: 13.7, basis: 'photo' },
-        SC: { face: 'front', x: 24.9, y: 10.3, basis: 'photo' },
-        SE: { face: 'top', x: 6.2, y: 19.3, verified: false, basis: 'photo' },
-        SB: { face: 'front', x: 84.4, y: 13.7, basis: 'photo' },
-        SD: { face: 'front', x: 75.1, y: 10.3, basis: 'photo' },
-        SF: { face: 'top', x: 93.8, y: 19.3, verified: false, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 42.7, y: 13.5, r: 3.6, basis: 'photo' },
-        P2: { label: 'S2', face: 'front', x: 57.3, y: 13.5, r: 3.6, basis: 'photo' },
+        SA: { face: 'front', x: 15.6, y: 13.7 },
+        SC: { face: 'front', x: 24.9, y: 10.3 },
+        SE: { face: 'top', x: 6.2, y: 19.3, verified: false },
+        SB: { face: 'front', x: 84.4, y: 13.7 },
+        SD: { face: 'front', x: 75.1, y: 10.3 },
+        SF: { face: 'top', x: 93.8, y: 19.3, verified: false },
+        P1: { label: 'S1', face: 'front', x: 42.7, y: 13.5, r: 3.6 },
+        P2: { label: 'S2', face: 'front', x: 57.3, y: 13.5, r: 3.6 },
     },
 };

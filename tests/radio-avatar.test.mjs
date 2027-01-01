@@ -39,7 +39,7 @@ import {
     renderAvatarSvg, avatarGeometry, escapeSvg, positionSymbols, tiltProjection, tiltGhosts,
 } from '../js/radioAvatarSvg.js';
 import { buildWizardView, normalizeWizardSetup, setCellOverride } from '../js/radioWizardPanel.js';
-import { TEMPLATES, PROFILES, BOX, ACRO, findElement, positionMicros } from '../js/radioSetup/index.js';
+import { TEMPLATES, BOX, ACRO, findElement, positionMicros } from '../js/radioSetup/index.js';
 
 const TEXTS = { title: 'avatar', free: 'free', locked: 'locked', notMixed: 'no channel', unverified: 'not verified', unplaced: (list) => `Not drawn: ${list}` };
 const model = (transmitter, stage = 'mission', overrides = {}) => buildAvatarModel(buildWizardView({ transmitter, stage, overrides }));
@@ -187,7 +187,7 @@ describe('avatar model', () => {
     });
 
     test('user override shows up with all its modes', () => {
-        const overrides = setCellOverride(TEMPLATES.horus, PROFILES.horus, {}, 'SB', 1, `${BOX.BEEPER}+${BOX.BLACKBOX}`);
+        const overrides = setCellOverride(TEMPLATES.horus, {}, 'SB', 1, `${BOX.BEEPER}+${BOX.BLACKBOX}`);
         const sb = avatarElement(model('horus', 'mission', overrides), 'SB');
         assert.deepEqual(sb.positions[1].modes, [BOX.BEEPER, BOX.BLACKBOX]);
         assert.equal(sb.positions[1].src, 'user');
@@ -237,7 +237,7 @@ describe('live state', () => {
         assert.deepEqual(Object.keys(live).sort(), ['GR1', 'SB', 'SC', 'SD', 'SE', 'SF', 'SH']);
     });
 
-    test('failure 1: value outside all ranges (failsafe, < 900, >= 2100, no number): no active position', () => {
+    test('value outside all ranges (failsafe, < 900, >= 2100, no number): no active position', () => {
         const m = model('horus');
         [[899, 899], [875, 875], [750, 750], [0, 0], [2100, 2100], [2250, 2250],
             [Number.NaN, null], [undefined, null], [null, null], ['1500', null]].forEach(([value, us]) => {
@@ -250,7 +250,7 @@ describe('live state', () => {
         });
     });
 
-    test('failure 2: receiver delivers fewer channels than the switch needs: no signal', () => {
+    test('receiver delivers fewer channels than the switch needs: no signal', () => {
         const m = model('horus');
         const eight = avatarLiveState(m, { channels: rc({ 5: 2012, 8: 1500, 9: 1500, 12: 2012 }), activeChannels: 8 });
         assert.equal(eight.SF.signal, LIVE_OK);
@@ -266,7 +266,7 @@ describe('live state', () => {
         assert.doesNotThrow(() => avatarLiveState(m));
     });
 
-    test('failure 3: transmitter change while live data runs: new switches only, all reported changed', () => {
+    test('transmitter change while live data runs: new switches only, all reported changed', () => {
         const live = createAvatarLive();
         const input = { channels: rc({ 5: 2012, 6: 988, 7: 1500, 8: 1500, 9: 988, 10: 988, 11: 1500, 12: 988 }), activeChannels: 16 };
         live.attach(model('horus'));
@@ -292,7 +292,7 @@ describe('live state', () => {
         assert.equal(count(svg, 'class="radio-avatar-row" data-sw="SD"'), 2);   // GX12 SD: 2-position button
     });
 
-    test('failure 4: core cell overrides from the store are kept (no lock); the avatar shows them, unlocked', () => {
+    test('core cell overrides from the store are kept (no lock); the avatar shows them, unlocked', () => {
         const setup = normalizeWizardSetup({ overrides: { horus: { SF: { 1: BOX.BEEPER }, SA: { 1: BOX.HORIZON }, SD: { 2: null }, SB: { 1: BOX.BEEPER } } } });
         assert.deepEqual(setup.overrides.horus, { SF: { 1: BOX.BEEPER }, SA: { 1: BOX.HORIZON }, SD: { 2: null }, SB: { 1: BOX.BEEPER } });
         const m = model('horus', 'mission', setup.overrides.horus);
@@ -304,7 +304,7 @@ describe('live state', () => {
         assert.doesNotMatch(svg, /radio-avatar-row locked/);
     });
 
-    test('failure 5: detached (tab left, wizard off): tick does nothing and never throws', () => {
+    test('detached (tab left, wizard off): tick does nothing and never throws', () => {
         const live = createAvatarLive();
         assert.equal(live.tick({ channels: rc({ 5: 2012 }), activeChannels: 16 }), null);
         live.attach(model('horus'));

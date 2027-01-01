@@ -2,7 +2,6 @@
 
 // Jumper T-Pro S. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s front photo (jumper-rc.com), shoulder from dealer photos (rotorama.com). The antenna covers the wheels and part of the latching bars: their depth is estimated after the T-Pro. Which EdgeTX letter belongs to the left and which to the right is assumed (nothing printed on the radio, no letters in the manual). The six button places of the T-Pro are closed here.',
     front: {
         height: 69.4,
         behind: [
@@ -51,13 +50,13 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'top', x: 26.1, y: 10.2, verified: false, basis: 'photo' },
-        SC: { face: 'top', x: 14, y: 10.7, verified: false, basis: 'photo' },
-        SE: { face: 'top', x: 17.4, y: 20.6, form: 'button', verified: false, basis: 'photo' },
-        SB: { face: 'top', x: 73.9, y: 10.2, verified: false, basis: 'photo' },
-        SD: { face: 'top', x: 86, y: 10.7, verified: false, basis: 'photo' },
-        SF: { face: 'top', x: 82.6, y: 20.6, form: 'button', verified: false, basis: 'photo' },
-        P1: { label: 'S1', face: 'top', x: 17, y: 27.8, form: 'wheel', size: [11.5, 3.8], verified: false, basis: 'photo' },
-        P2: { label: 'S2', face: 'top', x: 83, y: 27.8, form: 'wheel', size: [11.5, 3.8], verified: false, basis: 'photo' },
+        SA: { face: 'top', x: 26.1, y: 10.2, verified: false },
+        SC: { face: 'top', x: 14, y: 10.7, verified: false },
+        SE: { face: 'top', x: 17.4, y: 20.6, form: 'button', verified: false },
+        SB: { face: 'top', x: 73.9, y: 10.2, verified: false },
+        SD: { face: 'top', x: 86, y: 10.7, verified: false },
+        SF: { face: 'top', x: 82.6, y: 20.6, form: 'button', verified: false },
+        P1: { label: 'S1', face: 'top', x: 17, y: 27.8, form: 'wheel', size: [11.5, 3.8], verified: false },
+        P2: { label: 'S2', face: 'top', x: 83, y: 27.8, form: 'wheel', size: [11.5, 3.8], verified: false },
     },
 };

@@ -2,7 +2,6 @@
 
 // FrSky Taranis X7/X7S (Access). Format: index.js.
 export default {
-    source: 'Front read by eye from the labelled figure of the maker\'s X7/X7S ACCESS manual, checked against the maker\'s front photos of the Q X7 and the X7 ACCESS (frsky-rc.com); names from the same figure. Shoulder: SF and SH across from the manual figure, their depth from a photo of the X7S from above (oscarliang.com), about a tenth of the depth uncertain. Shoulder depth enlarged for the symbols.',
     front: {
         height: 83.2,
         behind: [
@@ -54,13 +53,13 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 9.7, y: 12.3, basis: 'manual' },
-        SB: { face: 'front', x: 16.5, y: 9, basis: 'manual' },
-        SC: { face: 'front', x: 83.5, y: 9, basis: 'manual' },
-        SD: { face: 'front', x: 90.3, y: 12.3, basis: 'manual' },
-        SF: { face: 'top', x: 10.3, y: 19.8, basis: 'photo' },
-        SH: { face: 'top', x: 89.7, y: 19.8, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 32.2, y: 10.1, r: 3, basis: 'manual' },
-        P2: { label: 'S2', face: 'front', x: 67.8, y: 10.1, r: 3, basis: 'manual' },
+        SA: { face: 'front', x: 9.7, y: 12.3 },
+        SB: { face: 'front', x: 16.5, y: 9 },
+        SC: { face: 'front', x: 83.5, y: 9 },
+        SD: { face: 'front', x: 90.3, y: 12.3 },
+        SF: { face: 'top', x: 10.3, y: 19.8 },
+        SH: { face: 'top', x: 89.7, y: 19.8 },
+        P1: { label: 'S1', face: 'front', x: 32.2, y: 10.1, r: 3 },
+        P2: { label: 'S2', face: 'front', x: 67.8, y: 10.1, r: 3 },
     },
 };

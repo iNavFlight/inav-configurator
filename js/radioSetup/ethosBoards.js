@@ -1,32 +1,19 @@
 'use strict';
 
-// Ethos firmware targets of the Ethos rows (radios.js ETHOS_RADIOS) and their WebSimulator: the radio firmware built as
-// WebAssembly, one release asset per target and region, that turns a model JSON into the model file the radio loads
-// (https://raw.githubusercontent.com/FrSkyRC/ethos-tools/main/simulation/wasm_simulator.md). Pure data plus lookups; no
-// DOM, no file system, nothing downloaded here (js/main/ethosSim.js does that).
+// The Ethos firmware targets and FrSky's simulator of each, the radio firmware as WebAssembly, which turns a model JSON into
+// the model file the radio loads (https://raw.githubusercontent.com/FrSkyRC/ethos-tools/main/simulation/wasm_simulator.md).
 //
-// Per target:
-//   row          the ETHOS_RADIOS row it belongs to
-//   region       of its asset <TARGET>-<REGION>-WebSimulator.zip (FCC where the release has it, else EU)
-//   zipBytes, zipSha256   size and SHA-256 of that asset; a download that differs is refused
-//   glueSha256, wasmSha256  SHA-256 of the simulator's two files <TARGET>_<REGION>.js and .wasm inside it
-//   sources      the source table measured in that simulator, null = not measured: no model is made with it
-//     switches        name -> [member of the categories switch / switch_position, kind 3POS / 2POS / TOGGLE]
-//     analogs         firmware name -> member of the category analog (sticks, knobs, sliders)
-//     analogIndex     member -> index of setAnalogPosition() in the simulator (the stick order differs)
-//     keys            radios.js key of a knob or slider -> [firmware name, 'measured' | 'assumed' | 'unclear']
-// A switch position is the member 3 * <switch member> + p of the category switch_position, p = 0 up (released),
-// 1 middle, 2 down (pressed); a 2-position switch and a push button use 0 and 2. setSwitchPosition() takes the switch
-// member as index and -100 / 0 / 100 for up / middle / down.
-// Measured with the 26.2.1 simulators of every target (names through Lua system.getSource, members and kinds through
-// mixes and the simulator's inputs), not on the radios themselves. The members depend on the target, not only on the
-// row: the XE RS has four external stick inputs before L1, L2 and the side sliders. Switches a target does not configure
-// and the external inputs are no elements of the wizard and stand in no table.
+// A download whose size or SHA-256 differs from the table is refused. sources: the numbers of the radio's switches and
+// knobs, measured with the 26.2.1 simulators, not on the radios themselves; null = not measured, no model is made.
+//   switches     name -> [member, kind]
+//   analogs      firmware name -> member
+//   analogIndex  member -> index of setAnalogPosition() in the simulator
+//   keys         radios.js key of a knob or slider -> [firmware name, 'measured' | 'assumed' | 'unclear']
 
 import { deepFreeze } from './util.js';
 
 export const ETHOS_RELEASE = '26.2.1';
-export const ETHOS_ASSET_BASE = 'https://github.com/FrSkyRC/ETHOS-Feedback-Community/releases/download';
+const ETHOS_ASSET_BASE = 'https://github.com/FrSkyRC/ETHOS-Feedback-Community/releases/download';
 export const ETHOS_MIN_FIRMWARE = '26.2';
 
 // analogIndex: the simulator's input of an analog member, the same number but for elevator and throttle
@@ -149,14 +136,12 @@ export function ethosBoard(name) {
     return TARGET_NAME.test(String(name)) && Object.hasOwn(ETHOS_BOARDS, name) ? ETHOS_BOARDS[name] : null;
 }
 
-// Fixed download address of a target's simulator; null for a target not in the table
 export function ethosAssetUrl(name) {
     const board = ethosBoard(name);
     return board ? `${ETHOS_ASSET_BASE}/${ETHOS_RELEASE}/${name}-${board.region}-WebSimulator.zip` : null;
 }
 
-// The two files of the asset, <TARGET>_<REGION>.js and .wasm, and their folder. They become paths: the name is the
-// table's own key, never the one a request sent
+// These become paths: the name is the table's own key, never the one a request sent
 export function ethosSimulatorFiles(name) {
     const folder = Object.keys(ETHOS_BOARDS).find((key) => key === name);
     if (!folder) return null;
@@ -164,9 +149,8 @@ export function ethosSimulatorFiles(name) {
     return { folder, glue: `${stem}.js`, wasm: `${stem}.wasm` };
 }
 
-// Targets of a row: usable (a measured source table) in table order, and the rest. A model file is made for one target
-// (measured with the 26.2.1 simulators: the same model JSON gives X20 and X20S files that differ in a header byte),
-// so the pilot picks the exact target whenever a row has more than one.
+// A model file is made for one target (the X20 and X20S files of the same model differ in a header byte), so the pilot
+// picks the exact one whenever a row has several
 export function ethosRowTargets(rowId) {
     const all = Object.keys(ETHOS_BOARDS).filter((name) => ETHOS_BOARDS[name].row === rowId);
     const usable = all.filter((name) => ETHOS_BOARDS[name].sources);

@@ -2,7 +2,6 @@
 
 // Jumper T15 Pro. Format: index.js.
 export default {
-    source: 'Front and shoulder read by eye from the straight renders in the manual (jumper-rc.com); names as printed on the radio. SE left (latching) and SF right (momentary) after the review on oscarliang.com and the types in EdgeTX; the manual names the two the other way round.',
     front: {
         height: 87,
         behind: [
@@ -50,19 +49,19 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 16.8, y: 9.4, basis: 'photo' },
-        SB: { face: 'front', x: 83.2, y: 9.4, basis: 'photo' },
-        SC: { face: 'front', x: 26.4, y: 6.4, basis: 'photo' },
-        SD: { face: 'front', x: 73.6, y: 6.4, basis: 'photo' },
-        SE: { face: 'top', x: 9.6, y: 16.4, form: 'button', basis: 'photo' },
-        SF: { face: 'top', x: 90.4, y: 16.4, basis: 'photo' },
-        SW1: { face: 'front', x: 18.4, y: 50.7, basis: 'photo' },
-        SW2: { face: 'front', x: 35.5, y: 47.2, basis: 'photo' },
-        SW3: { face: 'front', x: 43.1, y: 47.2, basis: 'photo' },
-        SW4: { face: 'front', x: 56.9, y: 47.2, basis: 'photo' },
-        SW5: { face: 'front', x: 64.5, y: 47.2, basis: 'photo' },
-        SW6: { face: 'front', x: 81.6, y: 50.7, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 37.8, y: 11.7, r: 3, basis: 'photo' },
-        P2: { label: 'S2', face: 'front', x: 62.2, y: 11.7, r: 3, basis: 'photo' },
+        SA: { face: 'front', x: 16.8, y: 9.4 },
+        SB: { face: 'front', x: 83.2, y: 9.4 },
+        SC: { face: 'front', x: 26.4, y: 6.4 },
+        SD: { face: 'front', x: 73.6, y: 6.4 },
+        SE: { face: 'top', x: 9.6, y: 16.4, form: 'button' },
+        SF: { face: 'top', x: 90.4, y: 16.4 },
+        SW1: { face: 'front', x: 18.4, y: 50.7 },
+        SW2: { face: 'front', x: 35.5, y: 47.2 },
+        SW3: { face: 'front', x: 43.1, y: 47.2 },
+        SW4: { face: 'front', x: 56.9, y: 47.2 },
+        SW5: { face: 'front', x: 64.5, y: 47.2 },
+        SW6: { face: 'front', x: 81.6, y: 50.7 },
+        P1: { label: 'S1', face: 'front', x: 37.8, y: 11.7, r: 3 },
+        P2: { label: 'S2', face: 'front', x: 62.2, y: 11.7, r: 3 },
     },
 };

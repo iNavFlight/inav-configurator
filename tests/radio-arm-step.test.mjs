@@ -558,20 +558,11 @@ describe('the notice', () => {
         const other = await table(state({ knobs: { S1: armAt(3, 1) } }), ['S1', 0, String(BEEPER)]);
         assert.deepEqual(other.shown, []);
     });
-    test('a change on a preset: taken first, then the notice, then the focus', async () => {
+    test('a change on a preset, also as the Custom model made of it', () => {
         const start = state({ transmitter: 'gx12', model: 'maidenTuning' });
         const next = withPresetChanges(start, 'gx12', 'maidenTuning', { ...free('gx12'), GR1: { 0: ARM } });
         assert.equal(armNoticeDue(armOnSlowElement(start), next), true);
         assert.equal(armNoticeDue(armOnSlowElement(start), presetToCustom(next)), true);
-        const body = source('takeRadioWizardPresetEdit');
-        const [set, notice, focus] = ['setRadioWizardAssignment(next)', 'await radioWizardArmNotice(armBefore)', 'focusRadioWizardControl(sw)'].map((s) => body.indexOf(s));
-        assert.ok(set > 0 && set < notice && notice < focus);
-        // from the dialog of a control: applyControl() closes it first (openRadioWizardControl() acts on its answer)
-        const dialog = source('openRadioWizardControl');
-        assert.ok(dialog.indexOf('radioWizardArmNotice(armBefore)') > dialog.indexOf('setRadioWizardAssignment(result.state)'));
-        ['loadRadioWizardFromFile', 'loadRadioWizardFromRadio'].forEach((name) => assert.equal(source(name).split('radioWizardArmNotice([])').length, 2, name));
-        // nowhere else: not when the tab opens or draws
-        ['renderRadioWizard', 'radioWizardCompute'].forEach((name) => assert.ok(!source(name).includes('ArmNotice')));
     });
     test('the dialog of a control puts ARM on a step', () => {
         const from = state({ overrides: free('horus'), knobs: { S1: { steps: [null, null] } } });

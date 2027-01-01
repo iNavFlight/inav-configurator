@@ -17,7 +17,7 @@ import { TEXTS } from './helpers/avatarCheck.mjs';
 import { stageCells } from './helpers/stageCells.mjs';
 
 const { ARM, ANGLE, NAV_RTH, NAV_ALTHOLD, NAV_POSHOLD, NAV_CRUISE, NAV_WP, BEEPER, OSD_ALT_1, OSD_ALT_2, MANUAL, TURTLE } = BOX;
-// Horus with the cells of the old stage mission as a Custom model
+// Horus with the cells of the stage mission as a Custom model
 const MISSION = stageCells('horus', 'mission');
 const state = (more = {}) => ({
     transmitter: 'horus', model: 'assignment', ...more,
@@ -86,7 +86,7 @@ describe('every control of the drawing opens its dialog', () => {
                 const s = state({ transmitter: radio, model });
                 const avatar = buildAvatarModel(viewOf(s), { radio, readOnly: model !== 'assignment' });
                 const svg = avatar.faces.map((face) => renderAvatarSvg(avatar, face, TEXTS)).join('');
-                // In a preset the knob S1 carries the OSD layouts (IFWG stage 2): no stop, no dialog
+                // In a preset the knob S1 carries the OSD layouts: no stop, no dialog
                 const owned = model === 'assignment' ? [] : ['S1'];
                 const stops = Object.keys(controls).filter((sw) => !owned.includes(sw));
                 const symbols = groups(svg, /<g class="radio-avatar-el radio-avatar-(?:switch|analog)[^"]* editable(?: used)?" data-sw="([^"]+)"/g);
@@ -177,7 +177,7 @@ describe('a changed preset stays a preset', () => {
     // GX12: SF free (SA is half of the ARM pair)
     const own = { overrides: { horus: { SC: { 0: BEEPER } }, gx12: { SF: { 1: BEEPER } } }, names: { horus: 'Glider', gx12: 'Trainer' }, saved: { horus: 'Glider', gx12: 'Trainer' } };
 
-    test('failure 5: OK without a change leaves the preset and the earlier assignment alone', () => {
+    test('OK without a change leaves the preset and the earlier assignment alone', () => {
         const s = state({ model: 'flightNav', setup: own });
         const dialog = open(s, 'SB');
         const same = Object.fromEntries(dialog.cells.map((c) => [c.pos, c.value]));
@@ -254,7 +254,7 @@ describe('knob dialog', () => {
     });
 });
 
-describe('failure 4: the assignment changed while a dialog was open', () => {
+describe('the assignment changed while a dialog was open', () => {
     const s = state();
     const other = (more) => ({ ...s, ...more });
     const changed = {

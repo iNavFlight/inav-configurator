@@ -1,19 +1,13 @@
 'use strict';
 
-// Reads EdgeTX YAML files from a radio's SD card (model files, radio.yml) into plain data. Pure: no DOM,
-// no file system, no imports (the main process uses modelNameFromHead as well).
+// Reads EdgeTX YAML files of a radio's SD card. They are foreign data: size, depth and line count are limited, keys go into
+// Maps, and anything that is not in the layout EdgeTX or its Companion writes makes the whole file unreadable. EdgeTX itself
+// skips what it does not know, but a reader that guesses could call a wrong model right.
 //
-// The files are foreign data: size, depth and line count are limited, keys go into Maps, and anything
-// that is not in the layout EdgeTX or its Companion writes makes the whole file unreadable. EdgeTX
-// itself skips what it does not know; a reader that guesses could call a wrong model right.
-//
-// Layout, EdgeTX v2.12.5 radio/src/storage/yaml/...: "key: value" or "key:" with deeper lines below
-// (yaml_parser.cpp parse(), :84-304), list elements "-" on a line of their own (yaml_tree_walker.cpp:645)
-// or in front of the first key (yaml_parser.cpp:119-139), strings in double quotes with \\, \", \b \t \n
-// \f \r and \xHH (yaml_parser.cpp:217-272).
+// Layout, EdgeTX v2.12.5, storage/yaml: yaml_parser.cpp:84-304, yaml_tree_walker.cpp:645
 
 export const EDGETX_FILE_MAX = 512 * 1024;
-// What EdgeTX writes: line end and one level of indentation (yaml_tree_walker.cpp:202, 610, 655)
+// As EdgeTX writes them (yaml_tree_walker.cpp:202, 610, 655)
 export const EOL = '\r\n';
 export const INDENT = '   ';
 const MAX_LINES = 40000;
@@ -61,7 +55,7 @@ function tokenize(text) {
     return tokens;
 }
 
-// Text -> Map (key -> string, Map or array). Throws UnreadableYaml.
+// Throws UnreadableYaml
 export function parseEdgetxYaml(text) {
     if (typeof text !== 'string' || text.length > EDGETX_FILE_MAX) throw new UnreadableYaml('no text or too large');
     const tokens = tokenize(text);
@@ -93,8 +87,8 @@ export function parseEdgetxYaml(text) {
     return block(0, 0);
 }
 
-// header.name from the beginning of a model file (header is written first, yaml_datastructs_x10.cpp:896-898),
-// null when it is not there. Only for showing: the model itself is read by parseEdgetxYaml.
+// header.name from the beginning of a model file, where EdgeTX writes it (yaml_datastructs_x10.cpp:896-898). Only for
+// showing.
 export function modelNameFromHead(text) {
     let inHeader = false;
     for (const raw of String(text).split(/\r\n|\n|\r/)) {
@@ -115,24 +109,21 @@ export function modelNameFromHead(text) {
     return null;
 }
 
-// ---- typed access --------------------------------------------------------------------------------
-
 export const isMap = (node) => node instanceof Map;
 
-// String attribute; missing = fallback (EdgeTX zeroes the model before reading, sdcard_yaml.cpp:343).
+// EdgeTX zeroes the model before reading, so a missing key has a known value (sdcard_yaml.cpp:343)
 export function text(node, key, fallback) {
     const v = isMap(node) ? node.get(key) : undefined;
     if (v === undefined || v === '') return fallback;
     return typeof v === 'string' ? v : null;
 }
 
-// Whole number, missing = 0; null when it is anything else.
 export function int(node, key) {
     const v = text(node, key, '0');
     return v !== null && /^-?\d{1,9}$/.test(v) ? Number(v) : null;
 }
 
-// Elements of an index-keyed block ("0:", "5:"): Map index -> element; null when a key is no index.
+// A block keyed by index ("0:", "5:"); null when a key is no index
 export function indexed(root, key) {
     const node = root.get(key);
     const out = new Map();
@@ -145,7 +136,6 @@ export function indexed(root, key) {
     return out;
 }
 
-// Elements of a "-" list; null when it is none.
 export function listed(root, key) {
     const node = root.get(key);
     if (node === undefined || node === '') return [];

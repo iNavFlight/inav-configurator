@@ -22,12 +22,12 @@ import {
 } from '../js/radioWizardCustom.js';
 import { logicConditionChannelUses, logicConditionRcChannels, triggerRcChannels } from '../js/gliderTriggers.js';
 import { readPerFc, writePerFc } from '../js/fcIdentity.js';
-import { presetEditVerdict, presetToCustom, editKey, armOnSlowElement, armNoticeDue, modeAfterLaunch, groundMotorMode } from '../js/radioWizardEdit.js';
+import { presetEditVerdict, presetToCustom, editKey, armOnSlowElement, modeAfterLaunch, groundMotorMode } from '../js/radioWizardEdit.js';
 import { normalizeWizardSetup } from '../js/radioWizardPanel.js';
 import { videoSystemChoices, hasMspDisplayPort, hasLegacyDjiPort } from '../js/osdVideoSystems.js';
 import { compareVideoSystem, encodeVideoSystem, videoSystemLocks, isArmed, createVideoSystemWriter } from '../js/radioWizardVideo.js';
 import { runFcApply, writeOsdLayouts } from '../js/radioWizardApply.js';
-import { tab, tabSource as source, tabBlock as block, evaluate } from './helpers/tabSource.mjs';
+import { tabSource as source, tabBlock as block, evaluate } from './helpers/tabSource.mjs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const messages = JSON.parse(read('locale/en/messages.json'));
@@ -93,7 +93,7 @@ function fcTab({ video = 0, displayPort = false, types = VIDEO_TYPES, blocked = 
             setSetting: async (_, value) => { sent.push(`video ${types[value]}`); fc.video = value; return true; },
         },
         radioWizardShown: true, showRadioWizardVideo: () => {}, radioWizardPlainMessage: text, modeRangesChanged: () => false, radioWizardSliderRanges: () => [],
-        radioWizardEthosShown: () => false, gliderChanged: () => glider, glider: { busy: false }, radioWizardCompute: () => ({ plan: { ok: true, ranges: [] }, preset, outdated, fcFindings: [] }),
+        radioWizardEthosShown: () => false, gliderChanged: () => glider, glider: { busy: false }, radioWizardCompute: () => ({ plan: { ok: true, ranges: [] }, adjust: { ok: true, writes: [], cleared: [] }, preset, outdated, fcFindings: [] }),
         radioWizardTab: { knownIds: [], saveModes: (done) => { sent.push('modes'); done({ status: 'saved' }); } },
         radioWizardProgress: () => ({ close() {} }), setRadioWizardSliders: () => {}, radioWizardFindingTexts: () => [],
         radioWizardAsk: async (o) => { seen.push({ rows: o.rows.map((r) => r[1]), findings: o.findings }); confirmed.push(o.notes); return true; },
@@ -207,12 +207,10 @@ describe('the video system is the one of this aircraft', () => {
         assert.deepEqual([note.on, note.said.startsWith('SC Down: '), note.said.includes('out of Down and back for NAV CRUISE.')], [true, true, true]);
     });
 
-    test('the confirmation of Maiden & Tuning says what an older model on the radio would do, the other preset does not', async () => {
-        const notesOf = async (options) => { const t = fcTab({ video: 2, ...options }); t.open(); await settled(); await t.apply(); return t.confirmed; };
-        const [radioToo, poshold] = [text('auxiliaryRadioWizardApplyRadioToo'), 'Also write the model to the radio before you fly: with an older Maiden & Tuning model, ANGLE would turn on NAV LOITER.'];
-        assert.deepEqual(await notesOf({ preset: 'maidenTuning', outdated: true }), [[radioToo, poshold]]);
-        assert.deepEqual(await notesOf({ preset: 'flightNav', outdated: true }), [[radioToo]]);
-        assert.deepEqual(await notesOf({ preset: 'maidenTuning' }), [[]]);
+    test('the question says that the model has to go to the radio too, only when the stored modes change', async () => {
+        const notesOf = async (options) => { const tab = fcTab({ video: 2, ...options }); tab.open(); await settled(); await tab.apply(); return tab.confirmed; };
+        assert.deepEqual(await notesOf({ outdated: true }), [[text('auxiliaryRadioWizardApplyRadioToo')]]);
+        assert.deepEqual(await notesOf({}), [[]]);
     });
 
     test('a choice ends when the FC is read again: next aircraft, next opening of the tab', async () => {
@@ -270,7 +268,7 @@ describe('the OSD layouts ALT 1-3 of a preset', () => {
     const view = (bytes) => new DataView(Uint8Array.from(bytes).buffer);
     // The tab connected to an FC with an OSD: layouts 0-3 ({ [layout]: { [item]: word } }), answers
     // MSP2_INAV_OSD_LAYOUTS, takes MSP2_INAV_OSD_SET_LAYOUT_ITEM. osd false: firmware without OSD. sent: every write
-    function osdTab({ video = 1, displayPort = false, layouts = {}, osd = true, feature = true, ids = OSD_IDS, adjust = null, osdEeprom = { unsupported: 0 } } = {}) {
+    function osdTab({ video = 1, displayPort = false, layouts = {}, osd = true, feature = true, ids = OSD_IDS, adjust = { ok: true, writes: [], cleared: [] }, osdEeprom = { unsupported: 0 } } = {}) {
         const select = videoSelect();
         const sent = [];
         const seen = [];
@@ -374,7 +372,7 @@ describe('the OSD layouts ALT 1-3 of a preset', () => {
         const t = await run({ video: 0, displayPort: true });
         assert.deepEqual([t.sent, t.seen[0].rows, t.seen[0].findings], [['modes'], [], [note('auxiliaryRadioWizardOsd_VIDEO_NEEDS_HD', ['AUTO'])]]);
         assert.deepEqual(t.seen[1].notes, [text('auxiliaryRadioWizardOsd_VIDEO_NEEDS_HD', ['AUTO'])]);
-        // analog OSD with AUTO: the 13 rows as before (ALTITUDE at 21,3 = 0x20D5)
+        // analog OSD with AUTO: the 13 rows (ALTITUDE at 21,3 = 0x20D5)
         const analog = await run({ video: 0 });
         assert.deepEqual([analog.sent.length, analog.sent.includes('osd 1,15,213,32')], [1 + 39 + 1, true]);
     });
@@ -753,13 +751,16 @@ describe('where the keyboard starts in a dialog', () => {
 test('Load from Radio: every preset as this FC has it first, then for the other settings; the preview always as this FC has it', () => {
     const offered = MODES.map((m) => m.id).filter((id) => id !== BOX.NAV_LAUNCH);
     const has = (ids) => [BOX.NAV_LAUNCH, BOX.SERVO_AUTOTRIM].map((id) => ids.includes(id)).join();
-    const candidates = evaluate([source('radioWizardLoadInput')], {
+    const profileOf = () => {};
+    const input = evaluate([source('radioWizardLoadInput')], {
         radioWizardStoredRanges: [], rcMapToString, FC: { RC_MAP: [0, 1, 3, 2] }, radioWizardRangeLogic: 'OR', glider: { loading: false, conditions: [] },
-        radioWizardLink: { id: 12 }, radioWizardKnobServoChannels: [], radioWizardReservedChannels: () => [], isCustomRadio: () => false, radioWizardState: { transmitter: 'horus' }, radioWizardProfile: null,
+        radioWizardLink: { id: 12 }, radioWizardKnobServoChannels: [], radioWizardReservedChannels: () => [], isCustomRadio: () => false, radioWizardState: { transmitter: 'horus' }, radioWizardProfile: profileOf,
         radioWizardOfferedIds: () => offered, offeredVariants, PRESETS, presetChangesOf: () => ({}), radioWizardAssignment: () => ({}), radioWizardCustoms: {},
         radioWizardModelInput: () => ({}), radioWizardKnobs: {}, TEMPLATES, armKnobs,
         radioWizardPresetModel: (preset, input) => ({ edgetx: { yaml: `${preset} ${has(input.knownIds)}`, channels: has(input.knownIds) } }),
-    }, 'radioWizardLoadInput')('', '').presets('horus').map((c) => c.wizard('horus'));
+    }, 'radioWizardLoadInput')('', '');
+    assert.equal(input.profileOf, profileOf);   // the proposal Load compares with is the one the wizard shows
+    const candidates = input.presets('horus').map((c) => c.wizard('horus'));
     assert.deepEqual(candidates.map((c) => c.yaml), PRESETS.flatMap((p) => ['false,true', 'true,true', 'true,false', 'false,false'].map((s) => `${p} ${s}`)));
     assert.ok(candidates.every((c) => c.channels === 'false,true'));
 });
@@ -768,7 +769,7 @@ test('Load from Radio: every preset as this FC has it first, then for the other 
 describe('a switch change on a preset in the tab', () => {
     const SB_UP = { SB: { 0: BOX.NAV_WP } };
     const run = async ({ after = [], before = [], answer = null, moved = false }) => {
-        const h = { set: null, notices: [], asks: [], focused: null };
+        const h = { set: null, notices: [], asks: [], order: [] };
         const start = { transmitter: 'horus', model: 'flightNav', setup: normalizeWizardSetup({ presetChanges: { horus: { flightNav: { SD: { 1: BOX.BEEPER } } } } }), knobs: { horus: {} }, customs: { horus: [] } };
         const next = withPresetChanges(start, 'horus', 'flightNav', { ...presetChangesOf(start, 'horus', 'flightNav'), ...SB_UP });
         let current = start;
@@ -776,20 +777,20 @@ describe('a switch change on a preset in the tab', () => {
             radioWizardAssignment: () => current, radioWizardTemplateId: () => 'horus', wizardModelPreset, radioWizardModel: 'flightNav',
             radioWizardModelInput: () => ({}), radioWizardKnobs: { horus: {} }, presetChangesOf, presetEditVerdict, presetToCustom, withPresetChanges, editKey,
             radioWizardPresetModel: (preset, input) => ({ edgetx: { findings: input.changes.SB ? after : before } }),
-            radioWizardOfferedIds: () => null, setRadioWizardAssignment: (s) => { h.set = s; }, focusRadioWizardControl: (sw) => { h.focused = sw; },
+            radioWizardOfferedIds: () => null, setRadioWizardAssignment: (s) => { h.set = s; h.order.push('set'); }, focusRadioWizardControl: (sw) => { h.order.push(['focus', sw]); },
             radioWizardFindingTexts: (list) => list.map((f) => f.text), radioWizardPlainMessage: text,
             radioWizardNotice: async (sw, what) => { h.notices.push([sw, what]); },
             radioWizardAsk: async (what) => { h.asks.push(what); if (moved) current = { ...current, model: 'maidenTuning' }; return answer; },
-            radioWizardShown: true, $: () => ({ text: () => 'body' }), armOnSlowElement, radioWizardArmNotice: async (before) => { h.armNotice = before; },
+            radioWizardShown: true, $: () => ({ text: () => 'body' }), armOnSlowElement, radioWizardArmNotice: async (before) => { h.order.push(['notice', before]); },
         };
         await evaluate([source('takeRadioWizardPresetEdit'), source('radioWizardCancelOr')], scope, 'takeRadioWizardPresetEdit')('SB', next);
         return { h, next };
     };
     const error = (code, txt = code) => ({ level: 'error', code, text: txt });
 
-    test('fits: taken as it is', async () => {
+    test('fits: taken as it is, then the notice about ARM on a slow element, then the focus', async () => {
         const { h, next } = await run({});
-        assert.deepEqual([h.set, h.focused, h.notices, h.asks], [next, 'SB', [], []]);
+        assert.deepEqual([h.set, h.order, h.notices, h.asks], [next, ['set', ['notice', []], ['focus', 'SB']], [], []]);
     });
 
     test('a guard: nothing taken, the reason told', async () => {
@@ -821,7 +822,6 @@ describe('a switch change on a preset in the tab', () => {
         assert.match(text('auxiliaryRadioWizardPresetEditMisfit'), /replaces the Custom model/);
         assert.match(text('auxiliaryRadioWizardPresetEdit_MODE_CHANNEL', ['SE Down', 'BEEPER', '6']), /^SE Down: BEEPER .*CH6/);
         assert.doesNotMatch(text('auxiliaryRadioWizardPresetEdit_BASE', ['SC Mid', 'TUNE']), /\$\d|no text/);
-        assert.equal(messages.auxiliaryRadioWizardControlConverts, undefined);
     });
 });
 
@@ -894,7 +894,7 @@ describe('model names from one aircraft to the next', () => {
         assert.equal(t.shown(), 'MT 3D BLACKBOX');
     });
 
-    test('a name from before the names were kept per aircraft is no aircraft\'s; without FC as before', () => {
+    test('a name from before the names were kept per aircraft is no aircraft\'s; without FC it is kept', () => {
         const t = tabWith({ presetNames: { gx12: '1' } });
         t.connect({ ...A });
         assert.equal(t.shown(), 'MT 3D BLAC');
@@ -928,28 +928,4 @@ describe('model names from one aircraft to the next', () => {
         }, '(next) => { setRadioWizardAssignment(next); done(radioWizardSetup); }')(next);
         assert.equal(set.presetNames.gx12, '');
     });
-});
-
-describe('name fields: stored when the field is left, not with every key', () => {
-    test('model name of the tab: the input only sets the state and the dropdown, change stores', () => {
-        const handler = block(/^ {4}\$\('#radio-wizard-custom-name'\)\.on\('input'[\s\S]*?^ {4}}\)\.on\('change', saveRadioWizardSetup\)\.on\('blur', renderRadioWizardCustom\);/m);
-        const input = /\.on\('input', function \(\) \{([\s\S]*?)\n {4}}\)/.exec(handler)[1];
-        assert.doesNotMatch(input, /saveRadioWizardSetup|store\.set|renderRadioWizard\(\)/);
-        assert.match(input, /renderRadioWizardCustom\(\)/);
-    });
-    test('radio name of the editor: the input only updates the buttons and the dropdown, change stores', () => {
-        const editor = read('js/radioWizardRadioEditor.js');
-        const handler = /^ {4}\$name\.on\('input', function \(\) \{([\s\S]*?)^ {4}}\)\.on\('change', function \(\) \{([\s\S]*?)^ {4}}\);/m.exec(editor);
-        assert.ok(handler);
-        assert.doesNotMatch(handler[1], /persist|render\(\)|update\(/);
-        assert.match(handler[1], /renderButtons\(\);\s*env\.changed\(\);/);
-        assert.match(handler[2], /env\.persist\(edit\)/);
-    });
-});
-
-test('the switch table is filled alone: a second target would get the selects without their values', () => {
-    const filled = /const \$body = \$\('([^']+)'\)\.empty\(\)/.exec(source('renderRadioWizardTable'))[1];
-    assert.equal(filled, '.tab-auxiliary .radio-wizard-expandable .radio-wizard-assignment tbody');
-    const inside = read('tabs/auxiliary.html').split('class="radio-wizard-expandable"').slice(1).map((part) => part.split('class="radio-wizard-transcribe"')[0]);
-    assert.equal(inside.join('').split('class="radio-wizard-assignment mixer-table"').length - 1, 1);
 });

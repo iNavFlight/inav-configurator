@@ -2,7 +2,6 @@
 
 // FlySky PL18. Format: index.js.
 export default {
-    source: 'Front read by eye from a retailer\'s straight photo (lindinger.at), names as printed on the radio; SE to SH from the front figure of the PL18 manual. Shoulder levers from photos at an angle: the short lever stands in front, the exact depth is an estimate. VRD and VRE are dials on the side faces. VRA to VRE = P1 to P3, SL1, SL2 after EdgeTX targets/pl18/hal.h.',
     front: {
         height: 105.9,
         behind: [
@@ -55,18 +54,18 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 15.5, y: 36.2, form: 'button', basis: 'photo' },
-        SB: { face: 'front', x: 15.4, y: 26.4, basis: 'photo' },
-        SC: { face: 'front', x: 84.5, y: 36.2, form: 'button', basis: 'photo' },
-        SD: { face: 'front', x: 84.6, y: 26.4, basis: 'photo' },
-        SE: { face: 'top', x: 4.6, y: 8.2, basis: 'photo' },
-        SF: { face: 'top', x: 5, y: 27, basis: 'photo' },
-        SG: { face: 'top', x: 95.4, y: 8.2, basis: 'photo' },
-        SH: { face: 'top', x: 95, y: 27, basis: 'photo' },
-        P1: { label: 'VRA', face: 'front', x: 36.2, y: 83.4, r: 3.4, basis: 'photo' },
-        P2: { label: 'VRB', face: 'front', x: 50, y: 83.4, r: 3.4, basis: 'photo' },
-        P3: { label: 'VRC', face: 'front', x: 63.8, y: 83.4, r: 3.4, basis: 'photo' },
-        SL1: { label: 'VRD', face: 'front', x: 0, y: 35.2, orient: 'v', len: 7, on: 'side', basis: 'photo' },
-        SL2: { label: 'VRE', face: 'front', x: 100, y: 35.2, orient: 'v', len: 7, on: 'side', basis: 'photo' },
+        SA: { face: 'front', x: 15.5, y: 36.2, form: 'button' },
+        SB: { face: 'front', x: 15.4, y: 26.4 },
+        SC: { face: 'front', x: 84.5, y: 36.2, form: 'button' },
+        SD: { face: 'front', x: 84.6, y: 26.4 },
+        SE: { face: 'top', x: 4.6, y: 8.2 },
+        SF: { face: 'top', x: 5, y: 27 },
+        SG: { face: 'top', x: 95.4, y: 8.2 },
+        SH: { face: 'top', x: 95, y: 27 },
+        P1: { label: 'VRA', face: 'front', x: 36.2, y: 83.4, r: 3.4 },
+        P2: { label: 'VRB', face: 'front', x: 50, y: 83.4, r: 3.4 },
+        P3: { label: 'VRC', face: 'front', x: 63.8, y: 83.4, r: 3.4 },
+        SL1: { label: 'VRD', face: 'front', x: 0, y: 35.2, orient: 'v', len: 7, on: 'side' },
+        SL2: { label: 'VRE', face: 'front', x: 100, y: 35.2, orient: 'v', len: 7, on: 'side' },
     },
 };

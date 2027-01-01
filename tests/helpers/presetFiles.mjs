@@ -1,16 +1,13 @@
-// Builders of hand-written EdgeTX preset files (tests/radio-setup-presets.test.mjs). Hand-written, not made with the
-// generator.
+// Hand-written EdgeTX preset files, not made with the generator
 
 export const crlf = (lines) => lines.join('\r\n') + '\r\n';
 export const mix = (ch, src, weight, extra = []) => [' -', `   destCh: ${ch}`, `   srcRaw: "${src}"`, ...extra.filter((e) => e.startsWith('   mltpx')), `   weight: ${weight}`, ...extra.filter((e) => e.startsWith('   swtch'))];
 export const repl = (ch, weight, sw) => mix(ch, 'MAX', weight, ['   mltpx: REPL', `   swtch: "${sw}"`]);
 export const lim = (ch, name) => [`   ${ch}:`, `      name: "${name}"`];
 
-// Button chain of the Pocket (IFWG stage 2, L20-L32): safe = L21 = (SA not Down AND throttle down (L6), AND switch not
-// armed (L12)) AND no re-arm window (L7); release after <= 1.5 s reset timer 1, a tone at 1.5 / 3.0 / 4.5 / 6.0 s,
-// release within 1.5-3.0 s OSD menu (0.5 s), 3.0-4.5 s save (1 s), 4.5-6.0 s mission (1 s), the override on
-// AND(window, safe). Override values per channel of AETR: menu A 0 E 100 T 0 R -100, save 100 -100 -100 -100, mission
-// 100 100 -100 0.
+// Button chain of the Pocket (L20-L32): safe = L21 = (SA not Down AND throttle down (L6), AND switch not armed (L12)) AND no
+// re-arm window (L7); release after <= 1.5 s reset timer 1, 1.5-3.0 s OSD menu (0.5 s), 3.0-4.5 s save (1 s), 4.5-6.0 s
+// mission (1 s). Overrides per channel of AETR: menu 0 100 0 -100, save 100 -100 -100 -100, mission 100 100 -100 0.
 export const lsLine = (i, func, def, andsw, duration) => [`   ${i}:`, `      func: ${func}`, `      def: "${def}"`,
     ...(andsw ? [`      andsw: "${andsw}"`] : []), ...(duration ? [`      duration: ${duration}`] : [])];
 export const fnLine = (i, swtch, func, def) => [`   ${i}:`, `      swtch: "${swtch}"`, `      func: ${func}`, `      def: "${def}"`];

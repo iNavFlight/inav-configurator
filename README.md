@@ -174,6 +174,10 @@ Yaapu always uses Google-style folder names (`GoogleMap`, `GoogleSatelliteMap`, 
 
 ---
 
+# Modes & Radio Wizard
+
+Sets up flight modes on the flight controller together with the matching model on an EdgeTX or Ethos radio. See [Modes & Radio Wizard](docs/modes-radio-wizard.md).
+
 # Support
 
 INAV Configurator comes `as is`, without any warranty and support from the authors. If you find a bug, please create an issue on [GitHub](https://github.com/iNavFlight/inav-configurator/issues).

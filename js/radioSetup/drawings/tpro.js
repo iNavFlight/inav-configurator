@@ -2,7 +2,6 @@
 
 // Jumper T-Pro. Format: index.js.
 export default {
-    source: 'Front and shoulder read by eye from the overview figure of the manual (jumper-rc.com) and the photos of the review on oscarliang.com; S1 and S2 from the manual. Which EdgeTX letter belongs to the left and which to the right is assumed (nothing printed on the radio, no letters in the manual), also the count of the six buttons. Antenna drawn upright.',
     front: {
         height: 71.7,
         behind: [
@@ -49,17 +48,17 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'top', x: 23.9, y: 13.3, verified: false, basis: 'photo' },
-        SC: { face: 'top', x: 11, y: 13.8, verified: false, basis: 'photo' },
-        SB: { face: 'top', x: 76.1, y: 13.3, verified: false, basis: 'photo' },
-        SD: { face: 'top', x: 89, y: 13.8, verified: false, basis: 'photo' },
-        SW1: { face: 'front', x: 34.6, y: 6.2, verified: false, basis: 'photo' },
-        SW2: { face: 'front', x: 40.8, y: 6.2, basis: 'photo' },
-        SW3: { face: 'front', x: 46.9, y: 6.2, basis: 'photo' },
-        SW4: { face: 'front', x: 53.1, y: 6.2, basis: 'photo' },
-        SW5: { face: 'front', x: 59.2, y: 6.2, basis: 'photo' },
-        SW6: { face: 'front', x: 65.4, y: 6.2, basis: 'photo' },
-        P1: { label: 'S1', face: 'top', x: 15.5, y: 27.4, form: 'wheel', size: [11.5, 4], basis: 'manual' },
-        P2: { label: 'S2', face: 'top', x: 84.5, y: 27.4, form: 'wheel', size: [11.5, 4], basis: 'manual' },
+        SA: { face: 'top', x: 23.9, y: 13.3, verified: false },
+        SC: { face: 'top', x: 11, y: 13.8, verified: false },
+        SB: { face: 'top', x: 76.1, y: 13.3, verified: false },
+        SD: { face: 'top', x: 89, y: 13.8, verified: false },
+        SW1: { face: 'front', x: 34.6, y: 6.2, verified: false },
+        SW2: { face: 'front', x: 40.8, y: 6.2 },
+        SW3: { face: 'front', x: 46.9, y: 6.2 },
+        SW4: { face: 'front', x: 53.1, y: 6.2 },
+        SW5: { face: 'front', x: 59.2, y: 6.2 },
+        SW6: { face: 'front', x: 65.4, y: 6.2 },
+        P1: { label: 'S1', face: 'top', x: 15.5, y: 27.4, form: 'wheel', size: [11.5, 4] },
+        P2: { label: 'S2', face: 'top', x: 84.5, y: 27.4, form: 'wheel', size: [11.5, 4] },
     },
 };

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Radio SD card, renderer logic (js/radioSetup/radioSd.js): RADIO/radio.yml, comparison with the
- * template (failure case 3 of the field rule), write gate, where the model shows up on the radio.
+ * template, write gate, where the model shows up on the radio.
  *
  * The radio.yml texts are written by hand in EdgeTX's writer layout (3 spaces per level, CRLF,
  * storage/yaml/yaml_tree_walker.cpp) with the keys of struct_RadioData / struct_switchDef
@@ -97,7 +97,7 @@ describe('compareRadioWithTemplate', () => {
         });
     });
 
-    test('failure case 3: SH switched to 3POS on the radio -> blocked: its middle sends 0 = 1500 us, the edge of "Pressed"', () => {
+    test('SH switched to 3POS on the radio -> blocked: its middle sends 0 = 1500 us, the edge of "Pressed"', () => {
         const c = compareRadioWithTemplate(horus, parseRadioYaml(radioYml({ types: { SH: '3POS' } })), { usedSwitches: HORUS_USED });
         assert.equal(c.blocked, true);
         assert.deepEqual(c.mismatches, [{ sw: 'SH', expected: 'TOGGLE', actual: '3POS', used: true }]);
@@ -174,7 +174,7 @@ describe('sdWritePlan', () => {
         assert.equal(sdWritePlan({ sd, compare: { blocked: false, needsConfirm: true }, edgetx }).needsConfirm, true);
     });
 
-    test('failure case 2: not the root of the card / another folder -> no write', () => {
+    test('not the root of the card / another folder -> no write', () => {
         assert.deepEqual(sdWritePlan({ sd: { ok: false, code: 'NOT_SD_ROOT' }, compare: null, edgetx }).reasons, ['NOT_SD_ROOT']);
         assert.deepEqual(sdWritePlan({ sd: { ok: false, code: 'NOT_EDGETX' }, compare: null, edgetx }).reasons, ['NOT_EDGETX']);
         assert.deepEqual(sdWritePlan({ sd: { ok: false, code: 'NOT_FOUND' }, compare: null, edgetx }).reasons, ['SD_UNAVAILABLE']);

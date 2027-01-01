@@ -2,7 +2,6 @@
 
 // FrSky Twin X Lite/X Lite S/XLite RII. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo of the XLite RII with the screen closed (frsky-rc.com), X Lite and X Lite S compared with it; T5 and T6 as printed. Shoulder from a straight photo of the X Lite S with all names printed (buddyrc.com), mirrored to the pilot\'s view, checked against the RII manual. The power button and the trims T1 to T4 lie under the sliding screen and are not drawn. Assumed: the numbering of SW1 to SW4 and that the XLite P has the same case. Shoulder depth enlarged for the symbols.',
     front: {
         height: 64.5,
         behind: [
@@ -46,17 +45,17 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'top', x: 16.2, y: 6.6, basis: 'photo' },
-        SB: { face: 'top', x: 83.8, y: 6.6, basis: 'photo' },
-        SC: { face: 'top', x: 12.6, y: 25.8, basis: 'photo' },
-        SD: { face: 'top', x: 87.4, y: 25.8, basis: 'photo' },
-        SE: { face: 'top', x: 15, y: 19.4, basis: 'photo' },
-        SF: { face: 'top', x: 85, y: 19.4, basis: 'photo' },
-        SW1: { face: 'front', x: 41.4, y: 38.1, verified: false, basis: 'photo' },
-        SW2: { face: 'front', x: 47.1, y: 38.1, basis: 'photo' },
-        SW3: { face: 'front', x: 52.9, y: 38.1, basis: 'photo' },
-        SW4: { face: 'front', x: 58.6, y: 38.1, basis: 'photo' },
-        SL1: { label: 'L1', face: 'top', x: 23.6, y: 18.7, form: 'wheel', size: [7.6, 3.2], basis: 'photo' },
-        SL2: { label: 'L2', face: 'top', x: 76.4, y: 18.7, form: 'wheel', size: [7.6, 3.2], basis: 'photo' },
+        SA: { face: 'top', x: 16.2, y: 6.6 },
+        SB: { face: 'top', x: 83.8, y: 6.6 },
+        SC: { face: 'top', x: 12.6, y: 25.8 },
+        SD: { face: 'top', x: 87.4, y: 25.8 },
+        SE: { face: 'top', x: 15, y: 19.4 },
+        SF: { face: 'top', x: 85, y: 19.4 },
+        SW1: { face: 'front', x: 41.4, y: 38.1, verified: false },
+        SW2: { face: 'front', x: 47.1, y: 38.1 },
+        SW3: { face: 'front', x: 52.9, y: 38.1 },
+        SW4: { face: 'front', x: 58.6, y: 38.1 },
+        SL1: { label: 'L1', face: 'top', x: 23.6, y: 18.7, form: 'wheel', size: [7.6, 3.2] },
+        SL2: { label: 'L2', face: 'top', x: 76.4, y: 18.7, form: 'wheel', size: [7.6, 3.2] },
     },
 };

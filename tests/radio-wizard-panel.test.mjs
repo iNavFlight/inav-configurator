@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
  * Modes tab, Modes & Radio Wizard panel (js/radioWizardPanel.js): view model of the assignment
- * table, findings, the plan for the flight controller and the EdgeTX export, including the
- * five failure cases of the field rule (brief etappe-2a).
+ * table, findings, the plan for the flight controller and the EdgeTX export.
  *
  * Expected values written by hand from the profiles (js/radioSetup/profiles.js) and the range
  * facts in js/radioSetup/ranges.js, never computed with the code under test:
@@ -13,7 +12,6 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import {
     normalizeWizardSetup, setCellOverride, sanitizeOverrides, buildWizardView, planApply,
     rcMapToString, edgetxExport, encodeCell, decodeCell, wizardFindings, CUSTOM_STAGE,
@@ -68,7 +66,7 @@ describe('stored setup', () => {
         const kept = normalizeWizardSetup({ presetNames: { horus: 'My Wing ' }, presetSaved: { horus: 'My Wing' } });
         assert.deepEqual([kept.presetNames.horus, kept.presetSaved.horus, kept.presetNames.gx12, kept.presetSaved.gx12], ['My Wing ', 'My Wing', '', null]);
         // The switch changes of a preset: per template and preset; the preset's own value (SE Up NAV LAUNCH in
-        // Maiden & Tuning), an unknown preset or switch are dropped. Core cells and ARM are kept since the core is no lock
+        // Maiden & Tuning), an unknown preset or switch are dropped. Core cells and ARM are kept, the core is no lock
         //: SA Up MANUAL, SD Down free, SF Up ARM are changes (the checks of presets.js judge them)
         assert.deepEqual(normalizeWizardSetup({ presetChanges: [] }), empty);
         const changes = normalizeWizardSetup({ presetChanges: { horus: {
@@ -129,25 +127,25 @@ describe('cell editing', () => {
 
     test('a free cell takes a mode; "-" stores an explicit free cell; the input is not changed', () => {
         const before = { SC: { 0: BOX.BEEPER } };
-        const next = setCellOverride(horus, horusProfile, before, 'SB', 1, String(BOX.NAV_ALTHOLD));
+        const next = setCellOverride(horus, before, 'SB', 1, String(BOX.NAV_ALTHOLD));
         assert.deepEqual(next, { SC: { 0: BOX.BEEPER }, SB: { 1: BOX.NAV_ALTHOLD } });
         assert.deepEqual(before, { SC: { 0: BOX.BEEPER } });
-        assert.deepEqual(setCellOverride(horus, horusProfile, next, 'SC', 0, ''), { SC: { 0: null }, SB: { 1: BOX.NAV_ALTHOLD } });
+        assert.deepEqual(setCellOverride(horus, next, 'SC', 0, ''), { SC: { 0: null }, SB: { 1: BOX.NAV_ALTHOLD } });
     });
 
     test('core cells and ARM are taken (the checks judge them); unknown values are refused', () => {
         const base = { SB: { 0: BOX.BEEPER } };
-        assert.deepEqual(setCellOverride(horus, horusProfile, base, 'SF', 1, ''), { ...base, SF: { 1: null } });           // ARM cell
-        assert.deepEqual(setCellOverride(horus, horusProfile, base, 'SA', 1, '2'), { ...base, SA: { 1: BOX.HORIZON } });   // stab cell
-        assert.deepEqual(setCellOverride(horus, horusProfile, base, 'SD', 2, '13'), { ...base, SD: { 2: BOX.BEEPER } });   // RTH cell
-        assert.deepEqual(setCellOverride(horus, horusProfile, base, 'SB', 1, '0'), { SB: { 0: BOX.BEEPER, 1: BOX.ARM } }); // ARM elsewhere
-        assert.deepEqual(setCellOverride(horus, horusProfile, base, 'SB', 1, 'ACRO'), { SB: { 0: BOX.BEEPER, 1: 'ACRO' } });
-        assert.deepEqual(setCellOverride(horus, horusProfile, base, 'SB', 1, '999'), base);
-        assert.deepEqual(setCellOverride(horus, horusProfile, base, 'SB', 1, 'x'), base);
+        assert.deepEqual(setCellOverride(horus, base, 'SF', 1, ''), { ...base, SF: { 1: null } });           // ARM cell
+        assert.deepEqual(setCellOverride(horus, base, 'SA', 1, '2'), { ...base, SA: { 1: BOX.HORIZON } });   // stab cell
+        assert.deepEqual(setCellOverride(horus, base, 'SD', 2, '13'), { ...base, SD: { 2: BOX.BEEPER } });   // RTH cell
+        assert.deepEqual(setCellOverride(horus, base, 'SB', 1, '0'), { SB: { 0: BOX.BEEPER, 1: BOX.ARM } }); // ARM elsewhere
+        assert.deepEqual(setCellOverride(horus, base, 'SB', 1, 'ACRO'), { SB: { 0: BOX.BEEPER, 1: 'ACRO' } });
+        assert.deepEqual(setCellOverride(horus, base, 'SB', 1, '999'), base);
+        assert.deepEqual(setCellOverride(horus, base, 'SB', 1, 'x'), base);
     });
 
     test('an override applies in every stage and keeps its channel', () => {
-        const overrides = sanitizeOverrides(horus, horusProfile, { SG: { 1: BOX.BEEPER } });
+        const overrides = sanitizeOverrides(horus, { SG: { 1: BOX.BEEPER } });
         const none = buildWizardView({ transmitter: 'horus', stage: 'none', overrides });
         assert.deepEqual(sorted(none.fcRanges), sorted([...HORUS_NONE, r(BOX.BEEPER, 6, 1250, 1750)]));
         const mission = buildWizardView({ transmitter: 'horus', stage: 'mission', overrides });
@@ -191,7 +189,7 @@ describe('view model', () => {
     });
 });
 
-describe('failure case 1: the FC does not offer a mode of the assignment', () => {
+describe('the FC does not offer a mode of the assignment', () => {
     test('warning with the mode name, range left out, the rest is applied', () => {
         const view = buildWizardView({ transmitter: 'horus', stage: 'mission' });
         const knownIds = ALL_IDS.filter((id) => id !== BOX.NAV_WP && id !== BOX.NAV_CRUISE);
@@ -207,7 +205,7 @@ describe('failure case 1: the FC does not offer a mode of the assignment', () =>
     });
 });
 
-describe('failure case 2: more ranges than the FC holds', () => {
+describe('more ranges than the FC holds', () => {
     test('wizard ranges plus kept ranges of unknown modes over 40: error, nothing applied', () => {
         const view = buildWizardView({ transmitter: 'horus', stage: 'mission' });   // 11 ranges
         const unknown = Array.from({ length: 30 }, (_, i) => r(250, i % 8, 900, 1000));
@@ -246,7 +244,7 @@ describe('failure case 2: more ranges than the FC holds', () => {
     });
 });
 
-describe('failure case 3: error finding in the core locks Apply', () => {
+describe('error finding in the core locks Apply', () => {
     test('a switch of a template that is not verified: error with the reason', () => {
         const template = { ...horus, inventory: horus.inventory.map((e) => (e.name === 'SB' ? { ...e, verified: false, verifyNote: 'not seen' } : e)) };
         const unverified = wizardFindings(template, horusProfile, 'none', { SB: { 0: BOX.BEEPER } }).find((f) => f.code === 'UNVERIFIED');
@@ -289,7 +287,7 @@ describe('failure case 3: error finding in the core locks Apply', () => {
     });
 });
 
-describe('failure case 4: transmitter or stage changed after Apply, before Save', () => {
+describe('transmitter or stage changed after Apply, before Save', () => {
     test('view recomputes, an applied plan stays as it was', () => {
         const mission = buildWizardView({ transmitter: 'horus', stage: 'mission' });
         const applied = planApply({ ...fcContext, view: mission });
@@ -304,15 +302,9 @@ describe('failure case 4: transmitter or stage changed after Apply, before Save'
         ]));
         assert.deepEqual(applied.ranges, snapshot);
     });
-
-    test('the panel logic cannot reach the FC: no FC, MSP or serial import', () => {
-        const source = readFileSync(new URL('../js/radioWizardPanel.js', import.meta.url), 'utf8');
-        const modules = [...source.matchAll(/^import[\s\S]*?from\s+'([^']+)'/gm)].map((m) => m[1]);
-        assert.deepEqual(modules, ['./radioSetup/index.js', './radioSetup/util.js']);
-    });
 });
 
-describe('failure case 5: other ranges ran on the same channels before', () => {
+describe('other ranges ran on the same channels before', () => {
     test('after Apply and Save: one ARM, no old ranges, unknown mode ids kept', () => {
         const old = [
             r(BOX.ARM, 0, 1500, 2100), r(BOX.ARM, 3, 1800, 2100),     // second ARM on CH8

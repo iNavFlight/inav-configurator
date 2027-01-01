@@ -27,7 +27,7 @@ const ARM_ON_SB = { SF: { 1: null }, SB: { 2: BOX.ARM } };
 
 describe('core cells editable', () => {
     test('Custom: ARM moved from SF Down to SB Down, the stabilisation to HORIZON; SB takes CH5, no error', () => {
-        const overrides = setCellOverride(TEMPLATES.horus, PROFILES.horus, setCellOverride(TEMPLATES.horus, PROFILES.horus, ARM_ON_SB, 'SA', 1, String(BOX.HORIZON)), 'SA', 1, String(BOX.HORIZON));
+        const overrides = setCellOverride(TEMPLATES.horus, setCellOverride(TEMPLATES.horus, ARM_ON_SB, 'SA', 1, String(BOX.HORIZON)), 'SA', 1, String(BOX.HORIZON));
         const { view, edgetx } = custom(overrides);
         assert.deepEqual(errors(view.findings), []);
         assert.equal(edgetx.ok, true);

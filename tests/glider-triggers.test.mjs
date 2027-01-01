@@ -20,8 +20,8 @@ import {
     withTimeout, sameReading, CAMBER_MIN_GAP, CAMBER_BOXES, CAMBER_BOX_HANDLES, camberBoxRanges, moveCamberLimit, liveState,
     SERVO_INPUT_FLAPS, hasFlapRules, camberDisplay,
 } from '../js/gliderTriggers.js';
-import { readFileSync } from 'node:fs';
 import { readPerFc } from '../js/fcIdentity.js';
+import { tabSource, evaluate } from './helpers/tabSource.mjs';
 
 const EMPTY = { enabled: 0, activatorId: -1, operation: 0, operandAType: 0, operandAValue: 0, operandBType: 0, operandBValue: 0, flags: 0 };
 // "RC channel ch > v" / "< v", as the Servo Wizard writes them (js/servoWizardGenerator.js:863 ff.)
@@ -616,33 +616,29 @@ describe('the flaps hint', () => {
         assert.equal(camberDisplay(null, null), 'none');
     });
 
-    test('the tab: the hint only where there are no boxes, in the tab\'s note look, with its text', () => {
-        const tab = readFileSync(new URL('../tabs/auxiliary.js', import.meta.url), 'utf8');
-        const html = readFileSync(new URL('../tabs/auxiliary.html', import.meta.url), 'utf8');
-        const messages = JSON.parse(readFileSync(new URL('../locale/en/messages.json', import.meta.url), 'utf8'));
-        const fn = (name) => /^function NAME\([\s\S]*?^}/m.source.replace('NAME', name);
-        const render = new RegExp(fn('renderGliderTriggers'), 'm').exec(tab)[0];
-        // only in the branch without a model (no roles, or not read): with roles everything stays as it was
-        assert.match(render, /if \(!glider\.model\) \{\n\s+interval\.remove\('glider_lc_status'\);\n\s+renderGliderFlapsHint\(\$body\);\n\s+return;/);
-        assert.equal(render.split('renderGliderFlapsHint').length - 1, 1);
-        const hint = new RegExp(fn('renderGliderFlapsHint'), 'm').exec(tab)[0];
-        assert.match(hint, /camberDisplay\(glider\.roles, glider\.rules\) !== 'hint'/);
-        // the classes of the tab's own notes (tabs/auxiliary.html), the Camber category of the boxes, removed with them
-        assert.match(html, /<div class="note[^"]*">\s*<div class="note_spacer">/);
-        const row = new RegExp(fn('gliderNoteRow'), 'm').exec(tab)[0];
-        assert.match(row, /'<div class="note">'/);
-        assert.match(row, /'<div class="note_spacer">'/);
-        assert.match(row, /class="glider-row"/);
-        assert.match(hint, /gliderSection\('camber'\)/);
-        assert.match(hint, /gliderNoteRow\('auxiliaryGliderFlapsHint'\)/);
-        assert.match(messages.auxiliaryGliderFlapsHint.message, /Servo Wizard/);
-        // the servo rules are only read, and dropped when overtaken or when roles came meanwhile
-        const load = new RegExp(fn('loadGliderFlaps'), 'm').exec(tab)[0];
-        assert.match(load, /readServoMixRules\(/);
-        assert.doesNotMatch(load, /send|save|write/i);
-        const read = new RegExp(fn('readServoMixRules'), 'm').exec(tab)[0];
-        assert.match(read, /mspHelper\.loadServoMixRules\(/);
-        assert.doesNotMatch(read, /send|save|write/i);
-        assert.match(load, /if \(!glider\.shown \|\| seq !== glider\.flapsSeq \|\| glider\.roles\) \{/);
+    test('in the tab: its note below the Camber header, drawn once the servo rules are read, not when overtaken', () => {
+        const rule = (input) => ({ isUsed: () => true, getInput: () => input });
+        const answers = [];
+        const shown = [];
+        const element = () => { const el = { kids: [], append: (kid) => { el.kids.push(kid); return el; }, text: (t) => { el.kids.push(t); return el; } }; return el; };
+        const texts = (el) => (typeof el === 'string' ? [el] : el.kids.flatMap(texts));
+        const $ = (what) => (what.startsWith('<') ? element() : { first: () => ({ children: () => ({ remove() {} }) }) });
+        const glider = { shown: true, flapsSeq: 0, roles: null, rules: null, model: null };
+        const load = evaluate(['loadGliderFlaps', 'renderGliderTriggers', 'renderGliderFlapsHint', 'gliderNoteRow'].map(tabSource), {
+            $, glider, camberDisplay, readServoMixRules: (done) => answers.push(done), FC: { SERVO_RULES: { get: () => [rule(1)], getInactive: () => [rule(String(FLAPS))] } },
+            interval: { remove() {} }, gliderSection: (key) => key, gliderText: (key) => key, insertGliderRows: (_, rows) => shown.push(rows.flatMap(texts)),
+        }, 'loadGliderFlaps');
+        load();
+        load();
+        answers[0]();
+        assert.deepEqual(shown, []);
+        for (const changed of [{ roles: ROLES }, { shown: false }]) {
+            Object.assign(glider, changed);
+            answers[1]();
+            assert.deepEqual(shown, []);
+            Object.assign(glider, { roles: null, shown: true });
+        }
+        answers[1]();
+        assert.deepEqual(shown, [['camber', 'auxiliaryGliderFlapsHint']]);
     });
 });

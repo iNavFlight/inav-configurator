@@ -2,7 +2,6 @@
 
 // HelloRadioSky V15. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight product photo of the V15 (helloradiosky.com), names as printed on the radio. Shoulder with SE and SF from the top figure of the manual. The two folding antennas are shortened and drawn upright. S1 = P1 and S2 = P2 assumed from the order, not confirmed.',
     front: {
         height: 96,
         behind: [
@@ -52,19 +51,19 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 9, y: 11.4, basis: 'photo' },
-        SB: { face: 'front', x: 19.8, y: 6.9, basis: 'photo' },
-        SC: { face: 'front', x: 80.2, y: 6.9, basis: 'photo' },
-        SD: { face: 'front', x: 91, y: 11.4, basis: 'photo' },
-        SE: { face: 'top', x: 12.8, y: 14, form: 'button', basis: 'manual' },
-        SF: { face: 'top', x: 87.2, y: 14, basis: 'manual' },
-        SW1: { face: 'front', x: 36.3, y: 51.4, basis: 'photo' },
-        SW2: { face: 'front', x: 40.9, y: 51.4, basis: 'photo' },
-        SW3: { face: 'front', x: 45.5, y: 51.4, basis: 'photo' },
-        SW4: { face: 'front', x: 54.5, y: 51.4, basis: 'photo' },
-        SW5: { face: 'front', x: 59.1, y: 51.4, basis: 'photo' },
-        SW6: { face: 'front', x: 63.7, y: 51.4, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 34, y: 7.1, r: 3.2, verified: false, basis: 'photo' },
-        P2: { label: 'S2', face: 'front', x: 66, y: 7.1, r: 3.2, verified: false, basis: 'photo' },
+        SA: { face: 'front', x: 9, y: 11.4 },
+        SB: { face: 'front', x: 19.8, y: 6.9 },
+        SC: { face: 'front', x: 80.2, y: 6.9 },
+        SD: { face: 'front', x: 91, y: 11.4 },
+        SE: { face: 'top', x: 12.8, y: 14, form: 'button' },
+        SF: { face: 'top', x: 87.2, y: 14 },
+        SW1: { face: 'front', x: 36.3, y: 51.4 },
+        SW2: { face: 'front', x: 40.9, y: 51.4 },
+        SW3: { face: 'front', x: 45.5, y: 51.4 },
+        SW4: { face: 'front', x: 54.5, y: 51.4 },
+        SW5: { face: 'front', x: 59.1, y: 51.4 },
+        SW6: { face: 'front', x: 63.7, y: 51.4 },
+        P1: { label: 'S1', face: 'front', x: 34, y: 7.1, r: 3.2, verified: false },
+        P2: { label: 'S2', face: 'front', x: 66, y: 7.1, r: 3.2, verified: false },
     },
 };

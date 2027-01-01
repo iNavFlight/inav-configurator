@@ -6,17 +6,17 @@
 
 import { byCodeUnit } from '../../js/radioSetup/util.js';
 
-// ---- data --------------------------------------------------------------------------------------
+// Data
 
 const ROLES = ['part', 'panel', 'edge', 'grip', 'screen', 'key'];
 const KEYS = {
-    drawing: ['source', 'front', 'top', 'controls'],
+    drawing: ['front', 'top', 'controls'],
     front: ['height', 'behind', 'body', 'details', 'sticks', 'trims'],
     top: ['depth', 'behind', 'body', 'details'],
     shape: ['role', 'd', 'rect', 'circle', 'line', 'rot', 'mirror'],
     stick: ['x', 'y', 'r'],
     trim: ['x', 'y', 'orient', 'len', 'rot', 'name'],
-    control: ['face', 'x', 'y', 'basis', 'label', 'on', 'form', 'size', 'r', 'orient', 'len', 'rot', 'points', 'verified', 'side', 'sym'],
+    control: ['face', 'x', 'y', 'label', 'on', 'form', 'size', 'r', 'orient', 'len', 'rot', 'points', 'verified', 'side', 'sym'],
 };
 const PATH = /^M[-\d.,\s]+(?:[MLHVQC][-\d.,\s]+|Z\s*)*$/;
 const ARGS = { M: 2, L: 2, H: 1, V: 1, Q: 4, C: 6, Z: 0 };
@@ -90,7 +90,6 @@ export function auditDrawing(row, drawing) {
         return true;
     };
     if (!onlyKeys(drawing, 'drawing', 'drawing')) return found;
-    if (typeof drawing.source !== 'string' || drawing.source.length < 40) bad('source: says nothing about where shape and places come from');
     if (!onlyKeys(drawing.front, 'front', 'front') || (drawing.top !== null && !onlyKeys(drawing.top, 'top', 'top'))) return found;
 
     const bodies = {};
@@ -178,11 +177,7 @@ export function auditDrawing(row, drawing) {
         if (!onlyKeys(c, 'control', name)) return;
         labels.push(c.label || name);
         if (c.label !== undefined && !/^[A-Z0-9]{1,5}$/.test(c.label)) bad(`${name}: label "${c.label}" is no element name`);
-        if (!['photo', 'manual', 'checked', 'unknown'].includes(c.basis)) bad(`${name}: basis photo, manual, checked or unknown`);
-        if (c.basis === 'unknown') {
-            if (c.face !== undefined || c.x !== undefined || c.y !== undefined || c.points !== undefined) bad(`${name}: unknown, but has a place`);
-            return;
-        }
+        if (!Object.keys(c).length) return;      // place unknown
         if (!faces.includes(c.face)) { bad(`${name}: face ${faces.join(' or ')}`); return; }
         const places = c.points || [[c.x, c.y]];
         if (c.points && (type !== 'MULTIPOS' || c.points.length !== 6 || c.x !== undefined)) bad(`${name}: points are for the 6 buttons of a MULTIPOS element, instead of x, y`);
@@ -211,7 +206,7 @@ export function auditDrawing(row, drawing) {
     return found;
 }
 
-// ---- markup --------------------------------------------------------------------------------------
+// Markup
 
 // Flat list of elements with the classes of all groups around them.
 export function parseSvg(svg) {

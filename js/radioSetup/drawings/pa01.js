@@ -2,7 +2,6 @@
 
 // FlySky PA01. Format: index.js.
 export default {
-    source: 'Front read by eye from the labelled front figure of the PA01 manual, checked against the maker\'s photos (flysky-cn.com). Shoulder with SA to SD and the dials S1/S2 from the top figure, SE and SF on the back from the back figure. Antenna drawn raised, its recess in the top edge left empty. S1 = SL1 and S2 = SL2 after EdgeTX targets/pa01/hal.h.',
     front: {
         height: 73,
         behind: [
@@ -53,17 +52,17 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'top', x: 14.8, y: 12.6, form: 'button', basis: 'manual' },
-        SB: { face: 'top', x: 24.5, y: 12.6, basis: 'manual' },
-        SC: { face: 'top', x: 75.5, y: 12.6, basis: 'manual' },
-        SD: { face: 'top', x: 85.2, y: 12.6, basis: 'manual' },
-        SE: { face: 'top', x: 29.2, y: 31, on: 'rear', basis: 'manual' },
-        SF: { face: 'top', x: 70.8, y: 31, on: 'rear', basis: 'manual' },
-        SW1: { face: 'front', x: 41.8, y: 32.6, basis: 'manual' },
-        SW2: { face: 'front', x: 41.8, y: 38.1, basis: 'manual' },
-        SW3: { face: 'front', x: 58.2, y: 32.6, basis: 'manual' },
-        SW4: { face: 'front', x: 58.2, y: 38.1, basis: 'manual' },
-        SL1: { label: 'S1', face: 'top', x: 17.6, y: 24.8, form: 'wheel', size: [10.6, 3.6], basis: 'manual' },
-        SL2: { label: 'S2', face: 'top', x: 82.4, y: 24.8, form: 'wheel', size: [10.6, 3.6], basis: 'manual' },
+        SA: { face: 'top', x: 14.8, y: 12.6, form: 'button' },
+        SB: { face: 'top', x: 24.5, y: 12.6 },
+        SC: { face: 'top', x: 75.5, y: 12.6 },
+        SD: { face: 'top', x: 85.2, y: 12.6 },
+        SE: { face: 'top', x: 29.2, y: 31, on: 'rear' },
+        SF: { face: 'top', x: 70.8, y: 31, on: 'rear' },
+        SW1: { face: 'front', x: 41.8, y: 32.6 },
+        SW2: { face: 'front', x: 41.8, y: 38.1 },
+        SW3: { face: 'front', x: 58.2, y: 32.6 },
+        SW4: { face: 'front', x: 58.2, y: 38.1 },
+        SL1: { label: 'S1', face: 'top', x: 17.6, y: 24.8, form: 'wheel', size: [10.6, 3.6] },
+        SL2: { label: 'S2', face: 'top', x: 82.4, y: 24.8, form: 'wheel', size: [10.6, 3.6] },
     },
 };

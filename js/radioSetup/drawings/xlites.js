@@ -2,7 +2,6 @@
 
 // FrSky Taranis X-Lite S/PRO. Format: index.js.
 export default {
-    source: 'Front and shoulder read by eye from the labelled front and top figures of the maker\'s X-Lite S/Pro manual, checked against the maker\'s front photos of the S and the Pro and the photo of the Pro from above (frsky-rc.com); names from the same figures. One cross-shaped pad trims both sticks. Shoulder depth enlarged for the symbols.',
     front: {
         height: 71.5,
         behind: [
@@ -39,13 +38,13 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'top', x: 25.9, y: 8.3, basis: 'manual' },
-        SB: { face: 'top', x: 74.1, y: 8.3, basis: 'manual' },
-        SC: { face: 'top', x: 19.5, y: 22.7, basis: 'manual' },
-        SD: { face: 'top', x: 80.5, y: 22.7, basis: 'manual' },
-        SE: { face: 'top', x: 27.9, y: 15.7, basis: 'manual' },
-        SF: { face: 'top', x: 72.1, y: 15.7, basis: 'manual' },
-        P1: { label: 'S1', face: 'top', x: 33.8, y: 22.1, form: 'wheel', size: [9.4, 4.2], basis: 'manual' },
-        P2: { label: 'S2', face: 'top', x: 66.2, y: 22.1, form: 'wheel', size: [9.4, 4.2], basis: 'manual' },
+        SA: { face: 'top', x: 25.9, y: 8.3 },
+        SB: { face: 'top', x: 74.1, y: 8.3 },
+        SC: { face: 'top', x: 19.5, y: 22.7 },
+        SD: { face: 'top', x: 80.5, y: 22.7 },
+        SE: { face: 'top', x: 27.9, y: 15.7 },
+        SF: { face: 'top', x: 72.1, y: 15.7 },
+        P1: { label: 'S1', face: 'top', x: 33.8, y: 22.1, form: 'wheel', size: [9.4, 4.2] },
+        P2: { label: 'S2', face: 'top', x: 66.2, y: 22.1, form: 'wheel', size: [9.4, 4.2] },
     },
 };

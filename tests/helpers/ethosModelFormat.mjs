@@ -1,7 +1,5 @@
 // Checks that a model patch of the wizard (js/radioSetup/ethosModel.js) has only the keys and value kinds that Ethos 26.2
-// takes for what the wizard writes: the name, free mixes of the actions weight and offset, logic switches, variables
-// that a trim button changes, special functions that play a sound. Written for these
-// tests; the wizard reads every model back from the Ethos simulator and sweeps it before it goes to a radio (js/main/ethosSim.js).
+// takes for what the wizard writes
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const is = (ok, what) => (v, path) => (ok(v) ? [] : [`${path}: not ${what}`]);

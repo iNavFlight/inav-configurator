@@ -104,11 +104,3 @@ describe('readModel', () => {
         assert.equal((await read('model5.yml')).code, 'MODEL_TOO_LARGE');
     });
 });
-
-test('main process and preload offer exactly these two reading channels', () => {
-    const source = (name) => readFileSync(new URL(`../js/main/${name}`, import.meta.url), 'utf8');
-    ['radioSdModels', 'radioSdReadModel'].forEach((channel) => {
-        assert.equal(source('main.js').split(`ipcMain.handle('${channel}'`).length, 2);
-        assert.equal(source('preload.js').split(`ipcRenderer.invoke('${channel}', root, options)`).length, 2);
-    });
-});

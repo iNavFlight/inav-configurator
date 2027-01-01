@@ -2,7 +2,6 @@
 
 // FrSky Taranis X9D / X9D+. Format: index.js.
 export default {
-    source: 'Front read by eye from the maker\'s straight photo of the X9D Plus (frsky-rc.com); SA to SD, S1 and S2 as printed there, the other names from the figure of the X9D Plus manual. Shoulder from photos of the X9D Plus (Wikimedia Commons, oscarliang.com): short levers SE/SG in front, long levers SF/SH behind, depth about a tenth uncertain. The plain X9D is assumed to be the same housing. Shoulder depth enlarged for the symbols.',
     front: {
         height: 93.6,
         behind: [
@@ -61,17 +60,17 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 12.2, y: 14.8, basis: 'photo' },
-        SB: { face: 'front', x: 19.8, y: 14.4, basis: 'photo' },
-        SC: { face: 'front', x: 80.2, y: 14.4, basis: 'photo' },
-        SD: { face: 'front', x: 87.8, y: 14.8, basis: 'photo' },
-        SE: { face: 'top', x: 6.5, y: 8.5, basis: 'photo' },
-        SF: { face: 'top', x: 7, y: 16.3, basis: 'photo' },
-        SG: { face: 'top', x: 93.5, y: 8.5, basis: 'photo' },
-        SH: { face: 'top', x: 93, y: 16.3, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 26.6, y: 14.4, r: 3.4, basis: 'photo' },
-        P2: { label: 'S2', face: 'front', x: 73.4, y: 14.4, r: 3.4, basis: 'photo' },
-        SL1: { label: 'LS', face: 'front', x: 0.4, y: 23.6, on: 'side', orient: 'v', len: 6.6, basis: 'photo' },
-        SL2: { label: 'RS', face: 'front', x: 99.6, y: 23.6, on: 'side', orient: 'v', len: 6.6, basis: 'photo' },
+        SA: { face: 'front', x: 12.2, y: 14.8 },
+        SB: { face: 'front', x: 19.8, y: 14.4 },
+        SC: { face: 'front', x: 80.2, y: 14.4 },
+        SD: { face: 'front', x: 87.8, y: 14.8 },
+        SE: { face: 'top', x: 6.5, y: 8.5 },
+        SF: { face: 'top', x: 7, y: 16.3 },
+        SG: { face: 'top', x: 93.5, y: 8.5 },
+        SH: { face: 'top', x: 93, y: 16.3 },
+        P1: { label: 'S1', face: 'front', x: 26.6, y: 14.4, r: 3.4 },
+        P2: { label: 'S2', face: 'front', x: 73.4, y: 14.4, r: 3.4 },
+        SL1: { label: 'LS', face: 'front', x: 0.4, y: 23.6, on: 'side', orient: 'v', len: 6.6 },
+        SL2: { label: 'RS', face: 'front', x: 99.6, y: 23.6, on: 'side', orient: 'v', len: 6.6 },
     },
 };

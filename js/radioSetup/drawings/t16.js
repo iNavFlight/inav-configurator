@@ -2,7 +2,6 @@
 
 // Jumper T16 / T18. Format: index.js.
 export default {
-    source: 'Front read by eye from the labelled figure of the T16 manual, checked with the T16 and T18 photos of oscarliang.com; names as printed on both radios. The order of the shoulder levers (SF behind SE, SH behind SG) from T18 photos, their exact place from the shoulder figure of the sister T18 H7. Drawn as T16: the T18 has two power keys beside a lanyard hook instead of flap and loop. Antenna shortened.',
     front: {
         height: 104,
         behind: [
@@ -63,18 +62,18 @@ export default {
         ],
     },
     controls: {
-        SA: { face: 'front', x: 14.3, y: 14, basis: 'photo' },
-        SB: { face: 'front', x: 22.5, y: 12, basis: 'photo' },
-        SC: { face: 'front', x: 77.5, y: 12, basis: 'photo' },
-        SD: { face: 'front', x: 85.7, y: 14, basis: 'photo' },
-        SE: { face: 'top', x: 5.4, y: 10.4, basis: 'photo' },
-        SF: { face: 'top', x: 7.4, y: 24.6, basis: 'photo' },
-        SG: { face: 'top', x: 94.6, y: 10.4, basis: 'photo' },
-        SH: { face: 'top', x: 92.6, y: 24.6, basis: 'photo' },
-        P1: { label: 'S1', face: 'front', x: 39.2, y: 7.6, r: 3.2, basis: 'photo' },
-        P2: { label: '6POS', face: 'front', points: [[36.2, 17.5], [41.7, 17.5], [47.2, 17.5], [52.8, 17.5], [58.3, 17.5], [63.8, 17.5]], basis: 'photo' },
-        P3: { label: 'S2', face: 'front', x: 60.8, y: 7.6, r: 3.2, basis: 'photo' },
-        SL1: { label: 'LS', face: 'front', x: 0.8, y: 18.4, on: 'side', orient: 'v', len: 5, basis: 'photo' },
-        SL2: { label: 'RS', face: 'front', x: 99.2, y: 18.4, on: 'side', orient: 'v', len: 5, basis: 'photo' },
+        SA: { face: 'front', x: 14.3, y: 14 },
+        SB: { face: 'front', x: 22.5, y: 12 },
+        SC: { face: 'front', x: 77.5, y: 12 },
+        SD: { face: 'front', x: 85.7, y: 14 },
+        SE: { face: 'top', x: 5.4, y: 10.4 },
+        SF: { face: 'top', x: 7.4, y: 24.6 },
+        SG: { face: 'top', x: 94.6, y: 10.4 },
+        SH: { face: 'top', x: 92.6, y: 24.6 },
+        P1: { label: 'S1', face: 'front', x: 39.2, y: 7.6, r: 3.2 },
+        P2: { label: '6POS', face: 'front', points: [[36.2, 17.5], [41.7, 17.5], [47.2, 17.5], [52.8, 17.5], [58.3, 17.5], [63.8, 17.5]] },
+        P3: { label: 'S2', face: 'front', x: 60.8, y: 7.6, r: 3.2 },
+        SL1: { label: 'LS', face: 'front', x: 0.8, y: 18.4, on: 'side', orient: 'v', len: 5 },
+        SL2: { label: 'RS', face: 'front', x: 99.2, y: 18.4, on: 'side', orient: 'v', len: 5 },
     },
 };

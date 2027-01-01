@@ -1,6 +1,6 @@
 /**
  * Radio SD card in the Modes & Radio Wizard: which card the connection dialog offers, the search while it is
- * open and the steps of writing (js/radioWizardCard.js). The file work itself: tests/radio-sd*.test.mjs.
+ * open and the steps of writing (js/radioWizardCard.js).
  */
 import { test, describe, mock } from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,7 +44,7 @@ describe('which card', () => {
         const gone = { root: C.root, board: null, code: 'NOT_FOUND' };
         assert.deepEqual(cardChoice({ folder: gone }), { cards: [], root: null, usable: false, problem: null });
         assert.deepEqual(pick({ found: [A], folder: gone, templateId: 'horus' }), [A.root, true, null]);
-        // From another radio now: the one that fits
+        // From another radio: the one that fits
         assert.deepEqual(pick({ found: [A, B], folder: folder(B), templateId: 'horus' }), [A.root, true, null]);
     });
 
@@ -147,7 +147,7 @@ describe('writing', () => {
         assert.deepEqual([no.status, no.steps], ['cancelled', ['inspect', 'confirm']]);
     });
 
-    test('failure 3: card pulled or swapped, or the model changed while the dialog was open: neither backup nor write', async () => {
+    test('card pulled or swapped, or the model changed while the dialog was open: neither backup nor write', async () => {
         const cases = {
             pulled: { infos: [card, { ok: false, code: 'NOT_FOUND', root: A.root }], plans: [model, { ...model, canWrite: false }] },
             'swapped, same folder': { infos: [card, { ...card, radioHash: 'h2' }] },

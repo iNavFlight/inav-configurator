@@ -1,11 +1,8 @@
 'use strict';
 
-// View model and apply logic of the Modes & Radio Wizard panel in the Modes tab (tabs/auxiliary.js).
-// Pure: no DOM, no FC, no MSP. The tab renders what this returns, moves the planned ranges into
-// its own sliders and writes the EdgeTX text to a file; nothing here reaches the flight controller.
-//
-// Findings: { level: 'error' | 'warn' | 'info', code, text, i18n? }. Core findings carry the English
-// text of js/radioSetup/; findings made here also carry i18n: { key, params } for the tab.
+// View model and apply logic of the wizard panel in the Modes tab. Nothing here reaches the flight controller: the tab
+// moves the planned ranges into its own sliders.
+// Findings: { level: 'error' | 'warn' | 'info', code, text (English), i18n?: { key, params } }
 
 import {
     TEMPLATES, PROFILES, presetProfile, ACRO, modeById, modeName, isSwitch,
@@ -15,28 +12,20 @@ import {
 } from './radioSetup/index.js';
 import { isObject } from './radioSetup/util.js';
 
-// The Custom model of every transmitter (cell changes, name, which saved model it is a copy of), separate
-// from RADIO_WIZARD_STORE_KEY (js/radioWizard.js) so that state shape stays as it is. Saved Custom
-// models: js/radioWizardCustom.js.
 export const RADIO_WIZARD_SETUP_STORE_KEY = 'radioWizardSetup';
-// A Custom model is the fixed core plus the pilot's cells. Inside it is the empty stage of
-// js/radioSetup/profiles.js; the other stages are only used by the presets (PRESET_STAGE) and are not
-// offered. Only the switches that carry a mode in the Custom model get a channel behind the core
-// (channelMap() with the layout of radioWizardKnobs.js assignmentModel()).
+// The empty stage of js/radioSetup/profiles.js: a Custom model is the core plus the user's cells. The other stages belong to
+// the presets.
 export const CUSTOM_STAGE = 'none';
-// Longest name kept from the store or a model file; what fits the radio is js/radioWizardCustom.js's business.
+// Longest name kept from the store or a model file, not the limit of the radio
 export const CUSTOM_NAME_STORE_MAX = 64;
 
-// A cell the user may change: any position of a switch of the template, the core's included; validate.js and
-// presets.js check the result (ARM_COUNT, ARM_NOT_LATCHING, ARM_PAIR, ...). profile stays in the signature for the
-// callers.
-export function isEditableCell(template, profile, sw, pos) {
+// Also the cells of the core (ARM, RTH, stabilisation): validate.js and presets.js check the result.
+export function isEditableCell(template, sw, pos) {
     const element = template.inventory.find((e) => e.name === sw);
     return isSwitch(element) && Number.isInteger(pos) && pos >= 0 && pos < element.positions.length;
 }
 
-// What a user cell may hold: free (null), ACRO (no mode, shown as such), one mode or several modes; ARM too, wherever the
-// pilot wants it: whether that place is allowed is a check (validate.js), no refusal here.
+// Free (null), ACRO, one mode or several. ARM too: whether its place is allowed is checked by validate.js.
 function isAllowedValue(value) {
     const allowedId = (id) => Number.isInteger(id) && modeById(id) !== null;
     if (value === null || value === ACRO) return true;
@@ -44,7 +33,7 @@ function isAllowedValue(value) {
     return allowedId(value);
 }
 
-// Cell value <-> option value: null '' / ACRO 'ACRO' / id '12' / several ids '12+28'.
+// Option value: null '', ACRO 'ACRO', id '12', several ids '12+28'
 export function encodeCell(value) {
     if (value === null || value === undefined) return '';
     if (value === ACRO) return ACRO;
@@ -65,8 +54,8 @@ export function cellText(value) {
     return (Array.isArray(value) ? value : [value]).map(modeName).join(' + ');
 }
 
-// Stored overrides of one transmitter, reduced to cells of switches of the template with allowed values.
-export function sanitizeOverrides(template, profile, raw) {
+// overrides: { <switch>: { <position>: value } }
+export function sanitizeOverrides(template, raw) {
     const out = {};
     if (!isObject(raw)) return out;
     Object.keys(raw).forEach((sw) => {
@@ -74,7 +63,7 @@ export function sanitizeOverrides(template, profile, raw) {
         Object.keys(raw[sw]).forEach((key) => {
             const pos = Number(key);
             const value = raw[sw][key];
-            if (!isEditableCell(template, profile, sw, pos) || !isAllowedValue(value)) return;
+            if (!isEditableCell(template, sw, pos) || !isAllowedValue(value)) return;
             out[sw] = out[sw] || {};
             out[sw][pos] = Array.isArray(value) ? value.slice() : value;
         });
@@ -82,20 +71,18 @@ export function sanitizeOverrides(template, profile, raw) {
     return out;
 }
 
-// Overrides that show on the Custom model (CUSTOM_STAGE) exactly what a stage with these overrides
-// shows: every cell the stage fills and the overrides leave alone becomes an override. A cell the
-// overrides set free stays free. Channels, ranges and the radio file stay the same (the same switches
-// carry a mode, and only those get a channel in the Custom model).
+// Overrides that show on the Custom model exactly what a stage with these overrides shows, with the same channels, ranges
+// and radio file
 export function foldStage(templateId, stage, overrides = {}) {
     const template = TEMPLATES[templateId];
     const profile = PROFILES[templateId];
-    const out = sanitizeOverrides(template, profile, overrides);
+    const out = sanitizeOverrides(template, overrides);
     if (!template || !profile || !profile.stages[stage] || stage === CUSTOM_STAGE) return out;
     const { cells } = resolveAssignment(template, profile, stage);
     Object.keys(cells).forEach((sw) => cells[sw].forEach((cell, pos) => {
         if (!cell || cell.src !== 'stage' || (out[sw] && Object.prototype.hasOwnProperty.call(out[sw], pos))) return;
         const value = Array.isArray(cell.value) ? cell.value.slice() : cell.value;
-        const kept = sanitizeOverrides(template, profile, { [sw]: { [pos]: value } });
+        const kept = sanitizeOverrides(template, { [sw]: { [pos]: value } });
         if (!kept[sw]) return;
         out[sw] = out[sw] || {};
         out[sw][pos] = kept[sw][pos];
@@ -103,15 +90,14 @@ export function foldStage(templateId, stage, overrides = {}) {
     return out;
 }
 
-// The pilot's changes on one preset of a template: editable cells (sanitizeOverrides()) whose modes differ from the
-// preset's stage, so a cell set back to the preset's own value is no change any more.
+// A cell set back to the preset's own value is no change.
 export function presetCellChanges(templateId, preset, raw) {
     const template = TEMPLATES[templateId];
     const profile = presetProfile(templateId);
     const stage = PRESET_STAGE[preset];
     if (!template || !profile || !stage) return {};
     const { cells } = resolveAssignment(template, profile, stage);
-    const changes = sanitizeOverrides(template, profile, raw);
+    const changes = sanitizeOverrides(template, raw);
     const out = {};
     Object.keys(changes).forEach((sw) => Object.keys(changes[sw]).forEach((pos) => {
         const cell = cells[sw][pos];
@@ -122,8 +108,7 @@ export function presetCellChanges(templateId, preset, raw) {
     return out;
 }
 
-// { <preset>: changes } of a template, each through presetCellChanges(); presets without a change are left out.
-export function sanitizePresetChanges(templateId, raw) {
+function sanitizePresetChanges(templateId, raw) {
     const out = {};
     if (!isObject(raw)) return out;
     Object.keys(PRESET_STAGE).forEach((preset) => {
@@ -135,16 +120,8 @@ export function sanitizePresetChanges(templateId, raw) {
 
 const storedText = (value) => (typeof value === 'string' ? value.slice(0, CUSTOM_NAME_STORE_MAX) : '');
 
-// The Custom model of every transmitter: { overrides, names, saved }, each { <TEMPLATES key>: ... }.
-//   overrides: cell changes on CUSTOM_STAGE;  names: name as typed ('' = none);  saved: name of the saved
-//   Custom model this is a copy of, null = none (js/radioWizardCustom.js checks that it still exists).
-// The preset being worked on, of every transmitter: { presetNames, presetSaved }, the same for a preset (its
-//   name as typed, the saved preset model it is a copy of); which preset it is, is the model choice.
-//   presetChanges: { <TEMPLATES key>: { <preset>: overrides } }, the pilot's switch changes on each preset (cells as the
-//   overrides, sanitizeOverrides(); js/radioSetup/presets.js applyPresetChanges() builds them into the preset).
-//   channels: { <TEMPLATES key>: { <switch>: channel } }, the pilot's own channel of a switch in the Custom model
-//   (sanitizeChannelPins(); radioSetup.js channelMap() layout.pins), {} = every channel automatic. Presets have none.
-// Unknown or broken parts fall back to defaults.
+// Per TEMPLATES key. Custom model: overrides, names (as typed), saved (name of the saved model it is a copy of), channels
+// ({ <switch>: channel } the user chose). Preset: presetNames, presetSaved, presetChanges ({ <preset>: overrides }).
 export function normalizeWizardSetup(stored) {
     const state = isObject(stored) ? stored : {};
     const savedName = (value) => (typeof value === 'string' && value.trim() ? storedText(value) : null);
@@ -153,7 +130,7 @@ export function normalizeWizardSetup(stored) {
         return Object.fromEntries(Object.keys(TEMPLATES).map((id) => [id, read(own[id], id)]));
     };
     return {
-        overrides: perRadio('overrides', (raw, id) => sanitizeOverrides(TEMPLATES[id], PROFILES[id], raw)),
+        overrides: perRadio('overrides', (raw, id) => sanitizeOverrides(TEMPLATES[id], raw)),
         names: perRadio('names', storedText),
         saved: perRadio('saved', savedName),
         presetNames: perRadio('presetNames', storedText),
@@ -163,13 +140,11 @@ export function normalizeWizardSetup(stored) {
     };
 }
 
-// New overrides with the cell set to the chosen option (encoded as by encodeCell). The choice is
-// stored as is, also '' (= cell explicitly free). A core cell or an unknown value leaves the
-// overrides unchanged.
-export function setCellOverride(template, profile, overrides, sw, pos, encoded) {
+// encoded: '' sets the cell explicitly free, an unknown value changes nothing.
+export function setCellOverride(template, overrides, sw, pos, encoded) {
     const value = decodeCell(encoded);
-    const next = sanitizeOverrides(template, profile, overrides);
-    if (value === undefined || !isEditableCell(template, profile, sw, pos) || !isAllowedValue(value)) {
+    const next = sanitizeOverrides(template, overrides);
+    if (value === undefined || !isEditableCell(template, sw, pos) || !isAllowedValue(value)) {
         return next;
     }
     next[sw] = next[sw] || {};
@@ -177,10 +152,8 @@ export function setCellOverride(template, profile, overrides, sw, pos, encoded) 
     return next;
 }
 
-// Findings shown for the chosen stage: the stage's own findings, plus the profile-wide ones
-// (core differing between stages, no switches). An element whose output values are not verified
-// (UNVERIFIED, info in the core) is an error here: its ranges rest on assumed values, so they
-// must not reach the FC. layout as in channelMap().
+// UNVERIFIED is only an info in js/radioSetup, here it is an error: ranges that rest on assumed output values must not reach
+// the FC.
 export function wizardFindings(template, profile, stage, overrides = {}, layout = null) {
     const out = validateStage(template, profile, stage, overrides, layout).map((f) => {
         if (f.code !== 'UNVERIFIED') return f;
@@ -192,30 +165,22 @@ export function wizardFindings(template, profile, stage, overrides = {}, layout 
     return out;
 }
 
-// Mode ranges as the preview shows them.
 export function previewRanges(ranges) {
     return ranges.map((r) => ({ id: r.id, name: modeName(r.id), channel: r.channel, sw: r.sw, start: r.range.start, end: r.range.end }));
 }
 
 const hasError = (findings) => findings.some((f) => f.level === 'error');
 
-// Row fields of an element with steps that carries ARM (radioSetup.js armPlace() stepped): channels = the ARM channel and the
-// element's own; without an own one channel is the ARM channel and armOnly the ARM position, since that channel only tells
-// armed or not. arm: { pos, channel }, null = no ARM there; own: the element's channel or null.
+// Row fields of an element with steps that carries ARM. arm: { pos, channel } or null; own: the element's channel or null.
+// armOnly (the ARM position): the element has only the ARM channel, which tells no more than armed or not.
 export function steppedArm(arm, own) {
     if (!arm) return {};
     return own ? { channels: [own, arm.channel].sort((a, b) => a - b) } : { channel: arm.channel, channels: [arm.channel], armOnly: arm.pos };
 }
 
-// Everything the panel shows for a transmitter and its overrides. stage: CUSTOM_STAGE for a Custom
-// model, the stage of a preset (PRESET_STAGE) for its view.
-//   rows:     one per switch; switches with a channel first (by channel), then the free ones in
-//             inventory order. cells: { pos, label, value (encoded), text, src, locked }
-//   ranges:   preview, { id, name, channel (1-based), sw, start, end }
-//   fcRanges: the same ranges in the shape of FC.MODE_RANGES
-// layout: as for channelMap().
-// profile: the proposal (profiles.js platformProfile() for the FC's platform), default the transmitter's.
-// Every cell is editable (locked false); src 'core' marks what the proposal filled in.
+// stage: CUSTOM_STAGE or that of a preset (PRESET_STAGE). layout: as for channelMap(). profile: the proposal for the FC's
+// platform, default the transmitter's. ranges is the preview, fcRanges the same in the shape of FC.MODE_RANGES.
+// cells[].src 'core' marks what the proposal filled in.
 export function buildWizardView({ transmitter, stage = CUSTOM_STAGE, overrides = {}, layout = null, profile: proposal = null }) {
     const template = TEMPLATES[transmitter];
     const profile = proposal || (stage === CUSTOM_STAGE ? PROFILES[transmitter] : presetProfile(transmitter));
@@ -256,17 +221,10 @@ export function buildWizardView({ transmitter, stage = CUSTOM_STAGE, overrides =
 }
 
 // What "Apply Settings to Flight Controller" puts into the tab's sliders, checked against the connected FC.
-//   knownIds:          box permanent ids that have a row in the tab (FC.AUX_CONFIG_IDS)
-//   currentModeRanges: FC.MODE_RANGES; ranges of ids without a row are kept by the tab's Save
-//   auxChannelCount:   AUX channels the tab offers (FC.RC.active_channels - 4)
-//   slotCount:         mode range slots of the FC (FC.MODE_RANGES.length), 0 = unknown
-//   rangeLogic:        mode_range_logic_operator of the FC, "OR" | "AND", null = not read. With AND a mode is
-//                      on only while all of its ranges match (firmware src/main/fc/rc_modes.c:276-279), so one
-//                      with several, such as RTH on two switches, would not come on with one of them.
-// Returns { ok, ranges, wanted, findings, preserved }. wanted: the ranges this FC can take, also
-// while ok is false. ranges is the complete new slider content (every
-// range of a mode with a row is replaced, so no old ARM or duplicate survives); it is empty when
-// ok is false. A mode the FC does not offer is reported and left out, never silently dropped.
+// ranges is the complete new slider content: every range of a mode with a row (knownIds) is replaced, so no old ARM or
+// duplicate survives. Ranges of modes without a row are kept by the tab's Save.
+// slotCount 0 = unknown. rangeLogic: mode_range_logic_operator, null = not read. With AND a mode is on only while all of its
+// ranges match (INAV rc_modes.c:276-279), so RTH on two switches would not come on with one of them.
 export function planApply({ view, knownIds = [], currentModeRanges = [], auxChannelCount = 0, slotCount = 0, rangeLogic = 'OR' }) {
     const known = new Set(knownIds);
     const findings = [];
@@ -317,8 +275,7 @@ export function planApply({ view, knownIds = [], currentModeRanges = [], auxChan
     return { ok, ranges: ok ? applicable : [], wanted: applicable, findings, preserved };
 }
 
-// FC.RC_MAP (index = stick A, E, R, T; value = channel) -> stick letters in channel order, as the
-// Receiver tab shows it (tabs/receiver.js strBuffer). null when missing or not a permutation.
+// FC.RC_MAP (index = stick A, E, R, T; value = channel) -> stick letters in channel order, null when it is no permutation
 export function rcMapToString(rcMap) {
     const letters = ['A', 'E', 'R', 'T'];
     if (!Array.isArray(rcMap) || rcMap.length !== letters.length) return null;
@@ -331,17 +288,9 @@ export function rcMapToString(rcMap) {
     return buffer.join('');
 }
 
-// EdgeTX model for the current setup. ok = the file may be written: a path exists and neither the
-// generator nor the wizard (view) lists an error. fileName = last part of path, for the dialog.
-// modelName: the craft name of the FC (MSP_NAME); empty or missing falls back to the default name.
-// layout, knobs: as for generateEdgetxModel(); the view must be built with the same ones.
-// board: board of the chosen row of the dropdown (the T15 rows differ in their file), null = the template's.
-// A radio of the pilot's own without radio.yml (template.noModelFile, js/radioSetup/customRadios.js) gets no file:
-// ok false, noFile true, no findings; the tab shows the table to set the radio up by hand instead. One whose board's
-// schema is not checked (template.schemaUnchecked) gets the warning SCHEMA_UNCHECKED; the switch types are still
-// compared with its radio.yml before anything is written (js/radioSetup/radioSd.js).
-// profile: the core proposal the view was built with (radioWizardKnobs.js assignmentModel()), null = PROFILES of the
-// transmitter (generateEdgetxModel()).
+// EdgeTX model of a view. layout, knobs and profile must be those the view was built with.
+// board: of the chosen row, null = the template's. A custom radio without radio.yml gets no file (noFile): the tab shows a
+// table to set the radio up by hand instead.
 export function edgetxExport({ view, overrides = {}, rcMap = null, existingFiles = [], modelName = '', layout = null, knobs = [], board = null, profile = null }) {
     const rcmap = rcMapToString(rcMap);
     const template = TEMPLATES[view.transmitter];
@@ -361,8 +310,6 @@ export function edgetxExport({ view, overrides = {}, rcMap = null, existingFiles
     return { ok: Boolean(file.path) && !hasError(findings) && !view.hasErrors, ...file, findings };
 }
 
-// What both exports return about the file: the generator's findings plus extra and the note RCMAP_DEFAULT when the
-// FC's stick order is unknown (rcmap null); file = { path, fileName, rcmap, yaml, modelName }.
 function finishExport(result, rcmap, extra = []) {
     const findings = result.findings.concat(extra);
     if (!rcmap) {
@@ -385,19 +332,10 @@ function finishExport(result, rcmap, extra = []) {
     };
 }
 
-// Channel-saving preset model ('maidenTuning' | 'flightNav') for a transmitter: EdgeTX text plus the
-// mode ranges that belong to it. The result has the view fields planApply() reads (fcRanges,
-// hasErrors), so both models take the same way to the FC. ok = the file may be written.
-//   reservedChannels: the RC channels something else uses (js/radioSetup/reserved.js), never used.
-//   voice:            id of the voice that announces the flight modes (js/radioSetup/voices.js), false = none.
-//   rcMap, existingFiles, modelName: as for edgetxExport().
-//   knobs, knobArm:   assigned knobs and sliders and their ARM steps, as for generatePresetModel().
-//   board:            as for edgetxExport().
-//   arming:           { airplane, motorStop, autoArm } of the FC for the button chain, null = not read (generatePresetModel).
-//   changes:          the pilot's switch changes on the preset (presetCellChanges()), {} = the preset as it is.
-//   knownIds:         the box permanent ids the FC offers, null = not known (presets.js modesNotOffered()).
-// The result also has tuning: { selectChannel, valueChannel } of the in-flight tuning (the FC gets its adjustment
-// ranges), null without, and chain: { button, commands }, null without.
+// EdgeTX model of a preset ('maidenTuning' | 'flightNav'). The result has the view fields planApply() reads (fcRanges,
+// hasErrors), so both kinds of model take the same way to the FC.
+// reservedChannels: RC channels something else uses. voice: false = no announcements. arming: { airplane, motorStop,
+// autoArm } of the FC, null = not read. knownIds: boxes the FC offers, null = not known.
 export function presetExport({
     transmitter, preset, reservedChannels = [], voice = false, rcMap = null, existingFiles = [], modelName = '', knobs = [], board = null,
     arming = null, changes = {}, knownIds = null, knobArm = [],
@@ -425,10 +363,7 @@ export function presetExport({
     };
 }
 
-// --- the pilot's own channel of a switch (Custom model) ----------------------------------------------------------------
-// Stored channels of one transmitter: { <switch>: channel }, switches of the template with a channel CH5..CH16; anything
-// else is dropped (automatic). Whether something else or another switch uses the channel is a check
-// (validate.js CHANNEL_RESERVED / CHANNEL_TAKEN), no refusal here.
+// Pins: { <switch>: channel } the user chose, missing = automatic. Whether the channel is free is checked by validate.js.
 export function sanitizeChannelPins(template, raw) {
     const out = {};
     if (!template || !isObject(raw)) return out;
@@ -441,7 +376,7 @@ export function sanitizeChannelPins(template, raw) {
     return out;
 }
 
-// New channels with the switch set to channel (null / '' = automatic again)
+// channel: null or '' = automatic again
 export function setChannelPin(template, pins, sw, channel) {
     const next = sanitizeChannelPins(template, pins);
     const ch = channel === null || channel === '' ? null : Number(channel);
@@ -450,12 +385,10 @@ export function setChannelPin(template, pins, sw, channel) {
     return next;
 }
 
-// The channel dropdown of a switch in the dialog: [{ value, channel, reason }] for CH5 up to the last channel of the link
-// (lastChannel), value '' = automatic. reason null = free to choose; 'servo' = a servo rule or
-// something else on the FC uses it (avoid), 'pinned' = the pilot gave it to another switch: shown, but not offered (disabled). A channel
-// an automatic switch holds is offered: that switch moves on (channelMap()).
+// The channel dropdown of a switch. reason: why a channel is shown but disabled, 'servo' = something on the FC uses it,
+// 'pinned' = the user gave it to another switch. A channel an automatic switch holds is offered: that switch moves on.
 export function channelChoices({ sw, pins = {}, avoid = [], lastChannel = RC_CHANNEL_COUNT, pair = null }) {
-    const last = Math.min(RC_CHANNEL_COUNT, Number.isInteger(lastChannel) ? lastChannel : RC_CHANNEL_COUNT);
+    const last = Math.min(RC_CHANNEL_COUNT, lastChannel);
     const mates = pair && pair.includes(sw) ? pair : [sw];
     const others = new Set(Object.keys(pins).filter((other) => !mates.includes(other)).map((other) => pins[other]));
     const out = [{ value: '', channel: null, reason: null }];
@@ -465,9 +398,7 @@ export function channelChoices({ sw, pins = {}, avoid = [], lastChannel = RC_CHA
     return out;
 }
 
-// Whether the Model dropdown offers the presets: they are the IFWG fixed-wing presets, so only for a fixed wing, or while
-// the platform is not known (no FC; the tab then says that they are for fixed wings only). platform: profiles.js
-// wizardPlatform().
+// The presets are made for fixed wings. They are also offered while the platform is not known; the tab then says so.
 export function presetsOffered(platform) {
     return platform === null || platform === undefined || platform === WIZARD_PLATFORMS.airplane;
 }

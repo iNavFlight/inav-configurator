@@ -1,13 +1,9 @@
 'use strict';
 
-// Geometry of the transmitter avatar: where the switch symbols, names, callout boxes and leader
-// lines go, so that none of them overlap. Pure and deterministic, canvas units in and out, nothing
-// about radios or markup. Used by js/radioAvatarSvg.js.
-//
-// Shapes are circles { x, y, r } or boxes { x0, y0, x1, y1 }, each with a name; shapes of one
-// group belong together and may touch.
+// Places switch symbols, names, callouts and leader lines of the transmitter avatar so that none of them overlap.
+// Shapes are circles { x, y, r } or boxes { x0, y0, x1, y1 } in canvas units.
 
-export const CLEARANCE = 3;
+const CLEARANCE = 3;
 
 const isCircle = (s) => s.r !== undefined;
 
@@ -22,7 +18,7 @@ function circleBoxGap(c, b) {
     return outside - c.r;
 }
 
-// Free distance between two shapes, negative when they overlap.
+// Negative when the shapes overlap
 export function shapeGap(a, b) {
     if (isCircle(a) && isCircle(b)) return Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r;
     if (isCircle(a)) return circleBoxGap(a, b);
@@ -59,13 +55,13 @@ export function segmentHits(p, q, s, margin = 0) {
     return t1 - t0 > 1e-6;
 }
 
-export function segmentsCross(a, b, c, d) {
+function segmentsCross(a, b, c, d) {
     const side = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
     return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
 }
 
-// Positions next to the wanted ones, in the given order, at least dist[i] between i and i + 1, with
-// the smallest sum of squared shifts (pool adjacent violators).
+// Pool adjacent violators: keeps the order and at least dist[i] between i and i + 1, with the smallest sum of squared
+// shifts.
 export function spread(wanted, dist) {
     const offsets = [0];
     dist.forEach((d) => offsets.push(offsets[offsets.length - 1] + d));
@@ -84,8 +80,7 @@ export function spread(wanted, dist) {
     return out;
 }
 
-// Centres of a block of buttons, at least pitch apart in x or y, near their true places. Buttons
-// whose heights follow each other within rowTolerance form a row and are put in line.
+// Buttons whose heights follow each other within rowTolerance form a row and are put in line.
 export function spreadButtons(points, pitch, rowTolerance) {
     const apart = points.every((a, i) => points.slice(i + 1).every((b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) >= pitch));
     if (apart) return points.map((p) => p.slice());
@@ -107,19 +102,13 @@ export function spreadButtons(points, pitch, rowTolerance) {
     return out;
 }
 
-// ---- symbols -------------------------------------------------------------------------------
-
 export const PLACE_R = 5;   // the mark of an element's place
 const LINK_MIN = 8;   // visible part of a link between mark and symbol
 
-// symbols: [{ name, x, y, reach, shapes, fixed, over }] with the true place (x, y), shapes of the symbol
-// when it stands right there, reach = distance up to which the symbol still covers its true place
-// well; fixed = { x, y } given by the drawing; over = the one blocked shape it may cover (a trim that
-// is pressed to work the switch). blocked: shapes no symbol may touch; avoid:
-// [{ ...shape, cost }] better not covered. mirrorX: x of the drawing's axis; symbols whose true
-// places mirror each other move mirrored. bounds: { x0, y0, x1 }, floor: y symbols should stay above.
-// Returns [{ dx, dy, linked }]: linked = the symbol stands beside its true place, which then needs
-// a mark and a link line.
+// symbols: x, y = true place, reach = distance up to which the symbol still covers it, fixed = place given by the
+// drawing, over = the one blocked shape it may cover (a trim that is pressed to work the switch).
+// Symbols whose true places mirror each other about mirrorX move mirrored.
+// linked: the symbol stands beside its true place, which then needs a mark and a link line.
 export function placeSymbols(symbols, { blocked, avoid, mirrorX, bounds, floor }) {
     const pos = symbols.map((s) => (s.fixed ? { dx: s.fixed.x - s.x, dy: s.fixed.y - s.y } : { dx: 0, dy: 0 }));
     const linked = (i) => Math.hypot(pos[i].dx, pos[i].dy) > symbols[i].reach;
@@ -243,10 +232,7 @@ export function placeSymbols(symbols, { blocked, avoid, mirrorX, bounds, floor }
     return pos.map((p, i) => ({ dx: p.dx, dy: p.dy, linked: linked(i) }));
 }
 
-// ---- names beside knobs, sliders, trims and marks ------------------------------------------------
-
-// First candidate box free of all shapes and, if there is one, of the drawing's lines too; null when
-// every candidate touches a shape. candidates: [{ x0, y0, x1, y1, ... }], lines: [[p, q], ...].
+// First candidate box free of all shapes that crosses the fewest lines of the drawing
 export function firstFree(candidates, shapes, lines = []) {
     const free = candidates.filter((c) => shapes.every((s) => shapeGap(c, s) >= 1));
     let best = null;
@@ -257,8 +243,6 @@ export function firstFree(candidates, shapes, lines = []) {
     }
     return best && best.c;
 }
-
-// ---- callout columns and leader lines --------------------------------------------------------------
 
 function pathHits(points, shapes, margin) {
     let hits = 0;
@@ -275,7 +259,7 @@ function pathsCross(a, b) {
     return false;
 }
 
-// Sum of all turns of a path in radians.
+// Radians
 function pathTurn(p) {
     let sum = 0;
     for (let i = 2; i < p.length; i++) {
@@ -285,7 +269,7 @@ function pathTurn(p) {
     return sum;
 }
 
-// Length plus a price for every turn: a calm line is worth a detour of BEND_PRICE per radian.
+// A calm line is worth a detour of BEND_PRICE per radian of turning.
 const BEND_PRICE = 100;
 const CALM_TURN = 1.2;
 const TWO_BEND_TRIES = 200;   // last bends tried together with one in the gutter
@@ -301,11 +285,9 @@ const NAME_PRICE = 150;
 const WISH_REACH = 120;   // how far a callout may move off the height of its symbol for that
 const nameHits = (p, shapes) => pathHits(p, shapes.filter((s) => s.text), NAME_ROOM);
 
-// Leader from a callout to a target that keeps clear of the shapes and of the other leaders:
-// straight, else with one bend, else with a second one in the gutter beside the column. The
-// cheapest free way wins, one past a name (shapes with text) only if it saves much; with no free way the straight line stays (the checks report it). No bend
-// above minY. known: object kept per target, its bends do not depend on where the line starts. level: try bends
-// at the height of the callout too.
+// Cheapest free leader: straight, else with one bend, else with a second one in the gutter beside the column. With no
+// free way the straight line stays. known caches the bends of a target: they do not depend on where the line starts.
+// level: try bends at the height of the callout too.
 function route(from, target, shapes, others, gutterX, minY, known, level) {
     const free = (a, b) => !pathHits([a, b], shapes, CLEARANCE);
     const crossed = (p) => others.some((o) => pathsCross(p, o));
@@ -349,9 +331,8 @@ function route(from, target, shapes, others, gutterX, minY, known, level) {
     return best ? best.p : straight;
 }
 
-// boxes: [{ side, h, ex, ey, shapes }] (ex, ey = middle of the symbol). Sets x, y and path (points
-// of the leader from the box to the symbol) of each. obstacles: shapes no leader may touch, with
-// owner = name of the box they belong to and text: true for names. columns: { left, right } x of the boxes, width.
+// Sets x, y and path (the leader, from the box to the symbol at ex, ey) of each box. An obstacle with owner = sw of a box
+// does not block the leader of that box; text: true marks a name.
 export function placeCallouts(boxes, { obstacles, columns, width, gap, top, bottom }) {
     const paths = [];
     const shapesFor = (b) => obstacles.filter((s) => s.owner !== b.sw);

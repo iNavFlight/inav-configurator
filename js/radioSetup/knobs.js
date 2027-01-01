@@ -1,40 +1,13 @@
 'use strict';
 
-// Knobs and sliders (template types 'pot' and 'slider') of the Modes & Radio Wizard: what the pilot
-// assigned to them -> RC channel, INAV mode ranges and EdgeTX mix lines. Pure, no DOM/FC/MSP.
+// Knobs and sliders: what the pilot assigned to them -> RC channel, INAV mode ranges and EdgeTX mix lines.
 //
 // An assignment is one of
-//   { channel: 9 }            proportional: feeds a channel the FC's servo rules read. The FC keeps
-//                             everything as it is, the radio gets one mix line knob -> channel.
-//   { steps: [42, null, 43] } travel cut into 2..6 equal steps from -100 % to +100 %, one mode (box
-//                             permanent id) or none per step, on a channel of its own.
+//   { channel: 9 }            proportional, on a channel the FC's servo rules read
+//   { steps: [42, null, 43] } travel cut into 2..6 equal steps, one mode or none per step, on a channel of its own
 //
-// Steps are cut ON THE RADIO: logical switches "knob > threshold" select constant levels with the
-// weights and range edges of the preset channels (presets.js LEVEL_WEIGHTS / LEVEL_EDGES). The raw
-// knob value would not do: the 7 positions of ELRS Hybrid do not fit 4 or 5 equal steps, so near a
-// border the neighbour's mode would be on. With levels every point of a step arrives in the middle
-// of its range in every ELRS mode, and the border is at the same place of the travel in all of them.
-//
-// EdgeTX v2.12.5, names of the mix sources (radio/...): r_mixSrcRaw looks a name up among the FLEX
-// inputs (src/storage/yaml/yaml_datastructs_funcs.cpp:293-294), w_mixSrcRaw writes the same name
-// (:351-352): the physical input name, not the label on the screen (src/analogs.cpp:81-100). The
-// names are P<n> for ADC ..POT<n> and SL<n> for ..SLIDER<n> (util/hw_defs/hal_adc.py:63-74). What
-// the radio prints and shows is the label in util/hw_defs/legacy_names.py:
-//   x10    P1 = S1 :27-33, P2 = 6POS :34-40, P3 = S2 :41-47, SL1 = LS :48-54, SL2 = RS :55-61, for the
-//          targets x10, x10express, t16, tx16s, t18, f16, v16 (:5); inputs in
-//          src/targets/horus/hal.h:492-501
-//   gx12   P1 :683-689, P2 :690-696, SL1 = S1 :697-703, SL2 = S2 :704-710; inputs in
-//          src/targets/taranis/hal.h:1746-1749
-//   pocket P1 = S1 :1200-1206; input in src/targets/taranis/hal.h:1807, no POT2 :1808-1810
-// EdgeTX v2.12.6, radio/util/hw_defs/pot_config.py and legacy_names.py:
-//   tx16smk3 P1 = S1, P2 = S2, SL1 = LS, SL2 = RS (pot_config :207-214, legacy :93-150)
-//   tx15, t15, t15pro, t15h7 P1 = S1, P2 = S2 (pot_config :147-150, 174-185, legacy :160-, 238-)
-//   boxer    P1 = S1, P2 = S2, P3 = 6P (labels; older file names POT1, POT2, 6POS; pot_config :4-8, legacy :654-).
-//            The wizard calls P3 "6POS" as the drawing does (drawings/boxer.js) and as the Horus element.
-// "S1" itself is only a legacy name on x10 and no source name at all on gx12 and pocket.
-// Values: calibratedAnalogs, -1024..+1024 (src/mixer.cpp:378-385). Logical switch "a > x":
-// x > calc100toRESX(percent) for a source below the global variables (src/switches.cpp:526, 559-577),
-// read from "<source>,<percent>" (yaml_datastructs_funcs.cpp:2270-2277).
+// Steps are cut on the radio: logical switches "knob > threshold" select constant levels. The raw knob value would not do:
+// the 7 positions of ELRS Hybrid do not fit 4 or 5 equal steps, so near a border the neighbour's mode would be on.
 
 import { BOX, DRASTIC_MODES, modeById } from './modes.js';
 import { TEMPLATES } from './templates.js';
@@ -45,7 +18,8 @@ import { ELRS_SWITCH_LAST_CHANNEL } from './elrs.js';
 import { reservedEntries, hardEntries, reservedUsers } from './reserved.js';
 import { LEVEL_WEIGHTS, LEVEL_EDGES, checkLevelMargins } from './presets.js';
 
-// Template element -> EdgeTX mix source, per board (see above).
+// Name printed on the radio -> EdgeTX mix source. A model file takes the name of the physical input, not the label
+// (yaml_datastructs_funcs.cpp:293-294, 351-352); the pairs are in util/hw_defs/legacy_names.py and pot_config.py.
 export const KNOB_SOURCES = Object.freeze({
     x10: Object.freeze({ S1: 'P1', S2: 'P3', LS: 'SL1', RS: 'SL2' }),
     gx12: Object.freeze({ P1: 'P1', P2: 'P2', S1: 'SL1', S2: 'SL2' }),
@@ -56,8 +30,8 @@ export const KNOB_SOURCES = Object.freeze({
     boxer: Object.freeze({ S1: 'P1', S2: 'P2' }),      // P3 is the 6POS element
 });
 
-// Never on a knob or slider, whatever the choice or the store says. ARM is the pilot's to put there: it goes through the
-// arm lock on the ARM channel (edgetxBasics.js "ARM on a step"), not on the knob's own.
+// Never on a knob or slider, whatever the choice or the store says. ARM is allowed: it goes through the arm lock on the
+// ARM channel, not on the knob's own.
 export const KNOB_FORBIDDEN_MODES = Object.freeze([BOX.NAV_RTH, BOX.MANUAL, BOX.FAILSAFE, ...DRASTIC_MODES]);
 
 export const KNOB_STEP_COUNTS = Object.freeze([2, 3, 4, 5, 6]);
@@ -72,15 +46,12 @@ export function isKnob(element) {
     return Boolean(element) && (element.type === 'pot' || element.type === 'slider');
 }
 
-// EdgeTX mix source of a knob or slider: on a radio of the pilot's own only the element's own edgetxSource (read
-// from its radio.yml potsConfig, customRadios.js; its edgetxBoard is just the schema family), else KNOB_SOURCES of
-// the board; undefined = none known.
+// On a radio of the pilot's own only the source read from its radio.yml counts: its edgetxBoard is just the schema family
 export function knobSource(template, element) {
     if (template.custom) return element.edgetxSource || undefined;
     return (KNOB_SOURCES[template.edgetxBoard] || {})[element.name];
 }
 
-// Assignable knobs and sliders of a template, in inventory order.
 export function templateKnobs(template) {
     return template.inventory.filter((e) => isKnob(e) && knobSource(template, e));
 }
@@ -91,8 +62,7 @@ export function isKnobMode(id) {
 
 export const isKnobChannel = (channel) => Number.isInteger(channel) && channel >= FIRST_KNOB_CHANNEL && channel <= RC_CHANNEL_COUNT;
 
-// Stored assignments of one transmitter, reduced to its knobs with allowed values: a forbidden or
-// unknown mode leaves its step empty, anything else that does not fit is dropped.
+// A forbidden or unknown mode leaves its step empty, anything else that does not fit is dropped
 export function sanitizeKnobs(template, raw) {
     const out = {};
     if (!raw || typeof raw !== 'object') return out;
@@ -108,7 +78,6 @@ export function sanitizeKnobs(template, raw) {
     return out;
 }
 
-// Assignments of every transmitter with a template.
 export function normalizeKnobs(stored) {
     const state = stored && typeof stored === 'object' ? stored : {};
     return Object.fromEntries(Object.entries(TEMPLATES).map(([id, template]) => [id, sanitizeKnobs(template, state[id])]));
@@ -116,33 +85,28 @@ export function normalizeKnobs(stored) {
 
 const hasArm = (entry) => Boolean(entry && entry.steps) && entry.steps.includes(BOX.ARM);
 
-// ARM steps of the assigned knobs and sliders, for armPlace() and layout.knobArm: { sw, pos, source, thresholds } each
 export function knobArms(template, knobs = {}) {
     const clean = sanitizeKnobs(template, knobs);
     return templateKnobs(template).flatMap((e) => ((clean[e.name] && clean[e.name].steps) || [])
         .flatMap((id, pos, steps) => (id === BOX.ARM ? [{ sw: e.name, pos, source: knobSource(template, e), thresholds: stepThresholds(steps.length) }] : [])));
 }
 
-// The assignment with nothing but its ARM steps: the part of it that decides about a preset; {} without one
+// Only the ARM steps of an assignment decide about a preset
 export function armKnobs(template, knobs = {}) {
     return Object.fromEntries(Object.entries(sanitizeKnobs(template, knobs)).filter(([, entry]) => hasArm(entry))
         .map(([sw, { steps }]) => [sw, { steps: steps.map((id) => (id === BOX.ARM ? id : null)) }]));
 }
 
-// A knob that wants a channel: steps with a mode other than ARM (ARM has the ARM channel), or a channel the servo rules
-// read (while they are not read: any channel).
+// ARM steps use the ARM channel. servoChannels null = not read: any channel may be a servo's.
 function wantsChannel(entry, servoChannels) {
     if (!entry) return false;
     if (entry.steps) return entry.steps.some((id) => id !== null && id !== BOX.ARM);
     return servoChannels === null || servoChannels.includes(entry.channel);
 }
 
-// Channel layout of a preset with knobs (radioWizardKnobs.js presetModel; the Custom model always has
-// one, assignmentModel()): null without an assigned knob, else { stage, avoid } with
-// every channel that moves a servo or is read by a logic
-// condition, so that each of them has one source. The knob with detents (6POS, a switch of the
-// template) counts as well once it carries a mode in the overrides: behind the switches of every stage
-// it would be on CH13, which ExpressLRS Hybrid and Wide do not send.
+// Keeps the switches of a preset off every channel that moves a servo or is read by a logic condition, so each has one
+// source. The 6POS counts as a knob once it carries a mode: behind the switches of every stage it would be on CH13, which
+// ExpressLRS Hybrid and Wide do not send.
 export function knobLayout({ template, stage, knobs = {}, overrides = {}, servoChannels = null, conditionChannels = null }) {
     const clean = sanitizeKnobs(template, knobs);
     const detents = template.inventory.some((e) => e.edgetxSource && Object.values(overrides[e.name] || {}).some((value) => cellModes(value).length));
@@ -157,19 +121,10 @@ export function stepThresholds(count) {
 
 const finding = (level, code, text, ...params) => ({ level, code, text, i18n: { key: `auxiliaryRadioWizardKnob_${code}`, params: params.map(String) } });
 
-// Everything that follows from the assignments.
-//   servoChannels:     RC channels the FC's servo rules read; null = not read
-//   conditionChannels: RC channels the FC's logic conditions read (Camber and Butterfly among them);
-//                      null = not read
-//   takenChannels:     RC channels of the model's switches and of ARM
-//   reservedChannels:  the RC channels something else uses (reserved.js); a proportional knob may share one only with
-//                      servo rules and soft users
-// An ARM step is empty on the knob's own channel: ARM and its range come from buildModeRanges() / generatePresetModel().
-// Returns
-//   knobs    one entry per knob: { name, type, entry (or null), channel (null = not mixed), edges }
-//   ranges   mode ranges in the shape of buildModeRanges().ranges
-//   mixes    input of the model generators: { name, channel, source, weights?, thresholds?, ranges? }
-//   findings { level, code, text, i18n }; an error means: nothing may be applied or written
+// servoChannels, conditionChannels: channels the FC's servo rules and logic conditions read, null = not read.
+// takenChannels: those of the model's switches and of ARM. reservedChannels: reserved.js; a proportional knob may share one
+// only with servo rules and soft users.
+// An ARM step is empty on the knob's own channel. An error finding means: nothing may be applied or written.
 export function planKnobs({ template, knobs = {}, servoChannels = null, conditionChannels = null, takenChannels = [], reservedChannels = [] }) {
     const clean = sanitizeKnobs(template, knobs);
     const findings = [];
@@ -220,7 +175,6 @@ export function planKnobs({ template, knobs = {}, servoChannels = null, conditio
         }
     });
 
-    // Steps: lowest free channel from CH8 on that no switch, other knob or anything else on the FC uses.
     const busy = new Set([...users, ...(servoChannels || []), ...(conditionChannels || []), ...reserved.map((entry) => entry.channel)]);
     wanting.filter((e) => clean[e.name].steps).forEach((e) => {
         const steps = clean[e.name].steps.map((id) => (id === BOX.ARM ? null : id));
@@ -248,7 +202,6 @@ export function planKnobs({ template, knobs = {}, servoChannels = null, conditio
             });
         });
         ranges.push(...own);
-        // ranges: those of this knob, for the basic functions of the generators (edgetxBasics.js)
         mixes.push({ name: e.name, channel, source: knobSource(template, e), weights, thresholds: stepThresholds(steps.length), ranges: own });
     });
 
