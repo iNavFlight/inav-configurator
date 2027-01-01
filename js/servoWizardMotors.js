@@ -69,7 +69,7 @@ function withFcWiring(build, fc) {
     const { motorOrder, ...rest } = b;
     const [first, second] = fc.rules;
     const twin = isTwin(b.drive) && fc.rules.length === 2 && first.yaw * second.yaw < 0;
-    return normalizeBuild(twin ? { ...rest, motorOrder: first.yaw * (fc.sign ?? 1) > 0 ? ['L', 'R'] : ['R', 'L'] } : rest);
+    return normalizeBuild(twin ? { ...rest, motorOrder: first.yaw * fc.sign > 0 ? ['L', 'R'] : ['R', 'L'] } : rest);
 }
 
 // Part id of a motor on the 3D model of the build (js/vehicle3dModel.js: motor<output number>)

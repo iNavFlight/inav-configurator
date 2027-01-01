@@ -3070,38 +3070,6 @@ var mspHelper = (function () {
         MSP.send_message(MSPCodes.MSP_MODE_RANGES, false, false, callback);
     };
 
-    self.sendModeRanges = function (onCompleteCallback) {
-        var nextFunction = send_next_mode_range;
-
-        var modeRangeIndex = 0;
-
-        if (FC.MODE_RANGES.length == 0) {
-            onCompleteCallback();
-        } else {
-            send_next_mode_range();
-        }
-
-        function send_next_mode_range() {
-
-            var modeRange = FC.MODE_RANGES[modeRangeIndex];
-
-            var buffer = [];
-            buffer.push(modeRangeIndex);
-            buffer.push(modeRange.id);
-            buffer.push(modeRange.auxChannelIndex);
-            buffer.push((modeRange.range.start - 900) / 25);
-            buffer.push((modeRange.range.end - 900) / 25);
-
-            // prepare for next iteration
-            modeRangeIndex++;
-            if (modeRangeIndex == FC.MODE_RANGES.length) {
-                nextFunction = onCompleteCallback;
-
-            }
-            MSP.send_message(MSPCodes.MSP_SET_MODE_RANGE, buffer, false, nextFunction);
-        }
-    };
-
     /**
      * Send a request to read a block of data from the dataflash at the given address and pass that address and a ArrayBuffer
      * of the returned data to the given callback (or null for the data if an error occured).

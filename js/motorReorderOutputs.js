@@ -117,7 +117,7 @@ async function writeReordered(snapshot, assignment, stillSaving) {
         } catch {
             throw powerOff();
         }
-        throw error.key ? error : failure('motorReorderVtolRestored');
+        throw error.key ? error : failure('motorReorderRestored');
     }
     await mspCall(MSPCodes.MSP_EEPROM_WRITE).catch(() => { throw powerOff(); });
     GUI.log(i18n.getMessage('configurationEepromSaved'));

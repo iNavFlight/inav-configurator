@@ -112,7 +112,7 @@ function fcLogicConditionAt(FC) {
 function wizardLcOwners(store, FC) {
     const entry = readPerFc(store, STORE_BUILDS, FC);
     const at = fcLogicConditionAt(FC);
-    const owners = lcOwners(entry && entry.result, at);
+    const owners = lcOwners(entry?.result, at);
     const conditions = Array.from({ length: LC_COUNT }, (_, i) => at(i));
     if (!conditions.includes(null)) readVtolSwitch(conditions, FC.MODE_RANGES || [])?.slots.forEach((i) => owners.set(i, { kind: 'modes', role: 'vtolSwitch' }));
     return owners;

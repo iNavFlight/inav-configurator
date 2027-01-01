@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { cut, cutLoose, read, slice } from './helpers/cut.mjs';
 import { turn, stubTexture } from './helpers/vehicle3d.mjs';
 import { startBuild, normalizeBuild, motorRulesFor, planMotorRules, usedMotorRules } from '../js/servoWizardGenerator.js';
+import { LAYOUTS } from '../js/vtolMixer.js';
 import { generateBuild, vtolProfiles } from '../js/vtolBuild.js';
 import { describeBuild, jointAngle } from '../js/vehicle3dModel.js';
 import { createVehicleModel } from '../js/vehicle3dScene.js';
@@ -178,7 +179,7 @@ describe('a new run starts from the wiring on the FC, not from an earlier run', 
 
     test('two wing motors: by the yaw sign of rule 1; one motor or no two opposite yaws: no order', () => {
         const b = airplane({ drive: 'twin', motorOrder: ['R', 'L'], motorSpin: { L: 'cw', R: 'ccw' } });
-        const fc = (rules, sign) => ({ vtolLayout: null, hover: [], rules, sign });
+        const fc = (rules, sign = 1) => ({ vtolLayout: null, hover: [], rules, sign });
         assert.deepEqual(withFcWiring(b, fc([rule(1, 0, 0, 0.25), rule(1, 0, 0, -0.25)])).motorOrder, ['L', 'R']);
         // motor_direction_inverted turns the yaw mix round: the left motor yaws negative
         assert.deepEqual(withFcWiring(b, fc([rule(1, 0, 0, -0.25), rule(1, 0, 0, 0.25)], -1)).motorOrder, ['L', 'R']);
@@ -280,8 +281,9 @@ describe('airplane: two wing motors by their side', () => {
             assert.deepEqual(planMotorRules(b, unknown), { rules: unknown, write: false, slots: 0 }, layout);
             assert.deepEqual(generateBuild(b).vtol.profiles.map((p) => p.motorRules), generateBuild(vtolBuild(layout)).vtol.profiles.map((p) => p.motorRules), layout);
         }
-        // the page asks planMotorRules only for an airplane
-        assert.match(read('tabs/servoWizard.js'), /function motorPlanFor\(build\) \{\n[^\n]*\n\s*if \(build\.vtol\) return [^\n]*\n\s*const plan = planMotorRules\(/);
+        // nor does the page: neither the FC's rules nor the plan for an airplane are asked
+        const motorPlanFor = cutLoose(read('tabs/servoWizard.js'), 'function motorPlanFor(', { LAYOUTS });
+        assert.deepEqual(motorPlanFor(vtolBuild('quadPusher')), { rules: [], slots: 0, write: false, outputs: 5 });
     });
 
     test('one motor: the spin is kept and drawn, the rule does not change', () => {
@@ -371,6 +373,7 @@ describe('twitch engine (js/motorTwitch.js)', () => {
 describe('the step on the page (tabs/servoWizardMotors.js)', () => {
     const page = read('tabs/servoWizardMotors.js');
     const wizard = read('tabs/servoWizard.js');
+    const button = (action, label, cls = '', disabled = false) => `[${action}${disabled ? ' disabled' : ''}]`;
 
     test('without firmware support: one line, nothing measured, the build stays', () => {
         const W = { page: 'motors', build: vtolBuild('tiltY3'), gen: { servoCount: 6 } };
@@ -381,7 +384,6 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
             probeMotorWizard });
         probe();
         assert.deepEqual([S.phase, S.result, rendered], ['none', 'kept', 1]);
-        const button = (action, label, cls = '', disabled = false) => `[${action}${disabled ? ' disabled' : ''}]`;
         const nextButtons = cut(page, 'const nextButtons = ', { W, button, t: (k) => k, planError: () => false, helpButton: (a, l, h, c, d) => button(a, l, c, d) + (h ? `(?${h})` : ''), redoButton: () => '[redo]' }, ';\n');
         const html = cut(page, 'function contentMotors() {', { S, W, t: (k) => k, hasTilt: () => true, noteP: (x) => `<${x}>`, nextButtons })();
         // the line, then on to the checks; no Start, nothing to tick
@@ -568,7 +570,6 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
     test('an error in the plan: Next and Keep disabled in every phase, the actions refuse it', async () => {
         const wizardSrc = read('tabs/servoWizard.js');
         const W = { page: 'motors', gen: generateBuild(allCw(vtolBuild('quadPusher'))) };
-        const button = (action, label, cls = '', disabled = false) => `[${action}${disabled ? ' disabled' : ''}]`;
         const planError = cut(page, 'const planError = ', { W }, ';\n');
         const nextButtons = cut(page, 'const nextButtons = ', { W, button, t: (k) => k, planError, helpButton: (a, l, h, c, d) => button(a, l, c, d) + (h ? `(?${h})` : ''), redoButton: () => '[redo]' }, ';\n');
         assert.match(nextButtons('keep'), /\[to-control disabled\]/);
@@ -599,8 +600,6 @@ describe('the step on the page (tabs/servoWizardMotors.js)', () => {
         assert.equal(questionOf('left'), 'tailsitter');
         W.build = vtolBuild('tiltY3');
         assert.equal(questionOf('left'), 'behind');
-        const en = JSON.parse(read('locale/en/messages.json'));
-        assert.match(en.servoWizardMotorsDirection_tailsitter.message, /from behind in flight direction, i\.e\. from below while it stands on its tail/);
     });
 
     test('without WebGL the top view is not clickable in the step: its buttons only', () => {
@@ -970,7 +969,6 @@ describe('the order the motor step found: this run\'s, and only this run\'s', ()
     test('a reboot and "continue" take the stored build as it is; only the build page and "Next" there start from the FC', () => {
         const lines = wizard.split('\n').filter((l) => l.includes('withFcWiring(W.build, fcWiring())')).map((l) => l.trim());
         assert.deepEqual(lines, ['W.build = withFcWiring(W.build, fcWiring());', "if (W.page === 'build') W.build = withFcWiring(W.build, fcWiring());"]);
-        assert.match(wizard.slice(wizard.indexOf('function startBuildRun() {')), /^function startBuildRun\(\) \{[^}]*W\.build = withFcWiring/);
         const calls = [...wizard.matchAll(/startBuildRun\(\);/g), ...read('tabs/servoWizardVtol.js').matchAll(/startBuildRun\(\);/g)].length;
         assert.equal(calls, 2, "'build-next' of the airplane and of the VTOL, nowhere else");
         assert.match(wizard, /else if \(!W\.build \|\| W\.buildFc !== fcKey\(\)\) W\.build = normalizeBuild\(loadSavedBuild\(\) \|\| \{\}\);/);

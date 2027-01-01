@@ -28,7 +28,7 @@
 import MSPCodes from './msp/MSPCodes.js';
 import { FIXED_WING_TUNING, tuningChanges } from './fixedWingTuning.js';
 import { PLATFORM, SW_INPUT, sameMotorRule } from './servoWizardGenerator.js';
-import { MOTOR_ROUNDING, sameConfig, sameLogicCondition, sameRule, usedRules } from './servoWizardSession.js';
+import { MOTOR_ROUNDING, motorMixerSlots, sameConfig, sameLogicCondition, sameRule, servoMixerSlots, usedRules } from './servoWizardSession.js';
 import { isTiltOrdered } from './vtolBuild.js';
 import { reorderMotorRulesByIndex } from './motorReorder.js';
 import { VTOL_BOX, applyVtolSwitch, changesProfile, differs, isHoverPlatform, isUsedRange, planVtolSwitch, readVtolSwitch, refuse, sameSwitch, selectProfile,
@@ -53,7 +53,7 @@ const SHARED_SETTINGS = ['vtol_autotransition_always', 'airmode_type', ...Object
 // STICK_CENTER, never THROTTLE_THRESHOLD (docs/VTOL.md, motor transition mixing)
 const AIRMODE = { STICK_CENTER: 0, THROTTLE_THRESHOLD: 1 };
 const hasTransitionMotor = (profiles) => profiles[HOVER].motorRules.some((m) => m.throttle <= -1.05);
-// Always on in the control profile of hover: less yaw gain at high throttle too (docs/VTOL.md:113)
+// Always on in the control profile of hover: less yaw gain at high throttle too (docs/VTOL.md)
 const HOVER_CONTROL = { tpa_on_yaw: 1 };
 // Settings of the two control profiles, by profile; a few of them are not per profile
 const CONTROL_SETTINGS = [Object.keys(FIXED_WING_TUNING.tail), Object.keys({ ...HOVER_CONTROL, ...FIXED_WING_TUNING.hover })];
@@ -220,24 +220,6 @@ async function readProfiles(io) {
     return { profiles, controls };
 }
 
-/*
- * A run begun with an older version of this module: its backup lacks the settings only this one
- * writes. The older one never wrote them, so the FC still has the user's values. Needs the ranges
- * that change the profile gone, as every profile change here.
- */
-async function completeBackup(b, keep, io) {
-    const missing = (names, saved) => readSettings(names.filter((name) => !(name in saved)), io);
-    const shared = await missing(SHARED_SETTINGS, b.settings);
-    const perProfile = Object.keys(await missing(PROFILE_SETTINGS, b.profiles[AIRPLANE].settings)); // none on a board without them
-    if (!perProfile.length && !Object.keys(shared).length) return;
-    Object.assign(b.settings, shared);
-    for (const index of perProfile.length ? [AIRPLANE, HOVER] : []) {
-        await selectProfile(index, io);
-        Object.assign(b.profiles[index].settings, await readSettings(perProfile, io));
-    }
-    keep(b);
-}
-
 // Everything as in the backup, read back, saved. The caller reboots.
 async function restoreVtol(backup, io) {
     if (await io.isArmed()) throw refuse([{ code: 'ARMED' }]);
@@ -292,7 +274,6 @@ async function writeProvisionalVtol({ backup, profiles, keep }, io) {
             Object.assign(b, await readProfiles(io));
             keep(b);
         }
-        if (backup) await completeBackup(b, keep, io);
         await writeAllConditions(start.conditions, io);
         // those of a last write that was cut off
         if (backup) await writeServoConfigs(b.servoConfig.map((c, index) => ({ ...c, index })), io);
@@ -333,7 +314,6 @@ async function writeFinalVtol({ backup, profiles, servoConfigs, conditions, kind
     let tpaOnYaw = false;
     await orRestore(backup, io, async () => {
         await io.writeRanges(others);
-        await completeBackup(backup, keep, io);
         await writeServoConfigs(servoConfigs, io);
         conditions.forEach(({ index, ...c }) => { all[index] = c; });
         await writeAllConditions(all, io);
@@ -422,6 +402,11 @@ function vtolSwitchProblems({ conditions, ranges, maxRanges, current }) {
 
 const MOTOR_BYTES = 8;
 const SERVO_BYTES = 6;
+// An answer without rules is no mixer: neither a backup nor a check may take it for an empty one
+const ownSlots = ({ own }, part) => {
+    if (!own) throw differs(part);
+    return own;
+};
 
 /*
  * The parts of io for the rules of the active mixer profile. Answers have those first, then the
@@ -434,13 +419,11 @@ const mixerIo = (call) => ({
     selectControlProfile: (index) => call(MSPCodes.MSP_SELECT_SETTING, [index]),
     readMotorRules: async () => {
         const d = await call(MSPCodes.MSP2_COMMON_MOTOR_MIXER);
-        const value = (slot, field) => d.getUint16(slot * MOTOR_BYTES + 2 * field, true) / 1000 - 2;
-        return Array.from({ length: d.byteLength / MOTOR_BYTES / 2 }, (_, i) => ({ throttle: value(i, 0), roll: value(i, 1), pitch: value(i, 2), yaw: value(i, 3) }));
+        return ownSlots(motorMixerSlots(d, d.byteLength / MOTOR_BYTES / 2), 'motorRules');
     },
     readServoRules: async () => {
         const d = await call(MSPCodes.MSP2_INAV_SERVO_MIXER);
-        return usedRules(Array.from({ length: d.byteLength / SERVO_BYTES / 2 }, (_, i) => i * SERVO_BYTES).map((o) => (
-            { target: d.getUint8(o), input: d.getUint8(o + 1), rate: d.getInt16(o + 2, true), speed: d.getUint8(o + 4), condition: d.getInt8(o + 5) })));
+        return usedRules(ownSlots(servoMixerSlots(d, d.byteLength / SERVO_BYTES / 2), 'servoRules'));
     },
 });
 

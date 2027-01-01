@@ -363,7 +363,7 @@ const manualMode = {
      */
     tick() {
         // a multirotor, the hover profile of a VTOL, has no MANUAL
-        this.offTicks = FC.isModeEnabled('MANUAL') || FC.MIXER_CONFIG.platformType !== PLATFORM.AIRPLANE ? 0 : this.offTicks + 1;
+        this.offTicks = FC.isModeEnabled('MANUAL') || !onAirplane() ? 0 : this.offTicks + 1;
         return this.isOff();
     },
     isOff() {
@@ -702,16 +702,10 @@ function hasProvisional(build) {
     return generateBuild(build).servoCount ? isProvisionalMixer(rules) : !usedRules(rules).length;
 }
 
-// Without servos there is nothing to identify and to check: after the reboot straight to apply
+// Without servos (only a VTOL can have none) there is nothing to identify and to check: after the
+// reboot to the motors (tabs/servoWizardMotors.js), apply follows from there
 function skipServoPages() {
-    if (W.page !== 'safety' || W.gen.servoCount) return;
-    // the motors are found all the same (tabs/servoWizardMotors.js); apply follows from there
-    if (hasMotorStep()) {
-        enterMotors();
-        return;
-    }
-    takeFinal();
-    W.page = 'apply';
+    if (W.page === 'safety' && !W.gen.servoCount) enterMotors();
 }
 
 function clearRun() {
@@ -3326,7 +3320,7 @@ const servoWizard = {
     // (js/servoWizardUi.js wizardPreview). For the mixer tab's 3D preview and deflectionSource.
     previewBuild() {
         // the hover profile of a VTOL reports its preset too: its rules are not the wizard's airplane
-        if (FC.MIXER_CONFIG.platformType != PLATFORM.AIRPLANE) return null;
+        if (!onAirplane()) return null;
         return wizardPreview({ entry: savedEntry(), appliedPreset: FC.MIXER_CONFIG.appliedMixerPreset,
             rules: FC.SERVO_RULES.get(), presetFor });
     },

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cut, emptyLcs, read, slice } from './helpers/cut.mjs';
 import { EMPTY_LOGIC_CONDITION } from '../js/servoWizardGenerator.js';
-import { VTOL_BOX as BOX, readVtolSwitch, planVtolSwitch, helperChannel, applyVtolSwitch, freeChannels, sameSwitch, differs, changesProfile, isUsedRange } from '../js/vtolSwitch.js';
+import { VTOL_BOX as BOX, readVtolSwitch, planVtolSwitch, helperChannel, applyVtolSwitch, sameSwitch, differs, changesProfile, isUsedRange } from '../js/vtolSwitch.js';
 
 const emptyFc = () => ({ conditions: emptyLcs(), ranges: [], maxRanges: 40 });
 const write = (fc, plan) => {
@@ -421,9 +421,9 @@ test('helper channel: the highest one nothing else uses', () => {
     assert.equal(helperChannel(8, { ...base, current: { helper: 9, slots: [] } }), 9);
 });
 
-test('channels nothing else uses', () => {
-    const state = { channelCount: 10, conditions: [], ranges: [{ auxChannelIndex: 0 }], current: null, rules: [], adjustments: [], rssi: 9 };
-    assert.deepEqual(freeChannels(state), [6, 7, 8, 10]);
+test('helper channel: only one the radio has from CH 5 on, none if all are taken', () => {
+    const state = (used, channelCount = 7) => ({ channelCount, conditions: [], ranges: used.map((aux) => ({ auxChannelIndex: aux })), current: null, rules: [], adjustments: [], rssi: 0 });
+    assert.deepEqual([helperChannel(7, state([1])), helperChannel(7, state([0, 1])), helperChannel(5, state([], 4))], [5, null, null]);
 });
 
 test('mode ranges: read back after writing, in the Modes tab too', async () => {
@@ -474,10 +474,10 @@ test('Modes tab: a save that does not change the switch reads nothing more than 
     assert.deepEqual(await save(null, deaf), ['no answer']);
 });
 
-test('Modes tab: a wizard saves its switch, the tab the one in its boxes, nothing while saves are held back', async () => {
-    const boxes = { channel: 8, low: 1300, high: 1700 };
+test('Modes tab: saves the switch in its boxes, none to remove it, nothing while saves are held back', async () => {
+    const own = { channel: 8, low: 1300, high: 1700 };
     let held = false;
-    const save = async (...given) => {
+    const save = async (boxes) => {
         const calls = [];
         let paused = false;
         const result = await cut(read('tabs/vtolSwitch.js'), 'async function save(', {
@@ -490,16 +490,14 @@ test('Modes tab: a wizard saves its switch, the tab the one in its boxes, nothin
             write: async (wanted, others) => {
                 assert.ok(paused, 'the poll would reload the tab while the profiles are read');
                 calls.push(['write', wanted, others]);
-            } })([], ...given);
+            } })([]);
         return { result, calls };
     };
-    assert.deepEqual(await save(), { result: null, calls: [['write', boxes, []]] });
-    const wizard = { channel: 6, low: 1250, high: 1750 };
-    assert.deepEqual(await save(wizard), { result: null, calls: [['write', wizard, []]] });
-    assert.deepEqual((await save(null)).calls.at(-1), ['write', null, []]);   // removes the switch
+    assert.deepEqual(await save(own), { result: null, calls: [['write', own, []]] });
+    assert.deepEqual(await save(null), { result: null, calls: [['write', null, []]] });
     assert.deepEqual(await save({ channel: NaN }), { result: 'auxiliaryVtolProblem_NO_CHANNEL', calls: [] });
     held = true;   // not "restore failed": the flight controller is unchanged, the log says why
-    assert.deepEqual(await save(), { result: 'auxiliaryVtolNotSaved', calls: [] });
+    assert.deepEqual(await save(own), { result: 'auxiliaryVtolNotSaved', calls: [] });
 });
 
 // save() and write() of the Modes tab on the module state they share, with the real applyVtolSwitch against

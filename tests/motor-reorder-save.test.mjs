@@ -168,7 +168,7 @@ async function opened(...args) {
 const atWrite = (fc, nth, fault) => { fc.fault = (name) => (name === WRITE && fc.writes === nth ? fault() : undefined); };
 const unsaved = (fc) => assert.deepEqual([fc.saves, fc.eeprom], [0, [OLD, EMPTY]], 'nothing saved');
 const POWER_OFF = 'motorReorderPowerOff';
-const RESTORED = 'motorReorderVtolRestored';
+const RESTORED = 'motorReorderRestored';
 const takenBack = (fc) => { unsaved(fc); assert.deepEqual(fc.ram, [OLD, EMPTY], 'the old rules are back'); assert.deepEqual(alerts, []); };
 const toldPowerOff = (fc) => { unsaved(fc); assert.deepEqual(alerts, [POWER_OFF], 'also outside the dialog'); };
 
@@ -219,6 +219,13 @@ describe('saving the motor order of a multirotor', () => {
         atWrite(fc, 2, () => 'refused');
         assert.equal(await save(CLICKS), RESTORED);
         takenBack(fc);
+    });
+
+    test('the text of it speaks of the motor rules, not of two mixer profiles the FC may not use', async () => {
+        const { fc, save } = await opened();
+        atWrite(fc, 2, () => 'refused');
+        const { message } = JSON.parse(read('locale/en/messages.json'))[await save(CLICKS)];
+        assert.doesNotMatch(message, /profile/i);
     });
 
     test('a write without any answer, all retries too: the old rules are back', async () => {
@@ -344,7 +351,7 @@ describe('saving the motor order of a multirotor', () => {
         const saved = settled(start(CLICKS));
         assert.equal(outputs.isSaving(), true);
         const left = outputs.cleanup();
-        through('motorReorderVtolRestored');
+        through('motorReorderRestored');
         assert.equal(await saved, RESTORED);
         await left;
         assert.equal(outputs.isSaving(), false);
@@ -512,11 +519,11 @@ describe('saving the motor order of a multirotor', () => {
 });
 
 describe('a VTOL reorder that was cut off, on the next connection', () => {
-    const recovery = async (answer, { backup = { profiles: [] }, reconnected = false } = {}) => {
+    const recovery = async (answer, { backup = { profiles: [] }, reconnected = false, lost = false } = {}) => {
         const log = [];
         const fc = { CONFIG: {} };
         const env = { FC: fc, store: {}, STORE_BACKUPS: '', readPerFc: () => backup, i18n: { getMessage: (k) => k }, GUI: { log: (x) => log.push(x), handleReconnect: () => {} }, forget: () => log.push('forgotten'),
-            dialog: { confirm: async (x) => { log.push(`ask ${x}`); if (reconnected) fc.CONFIG = {}; return answer; } }, vtolTask: async () => { log.push('written back'); }, restoreVtol: () => {},
+            dialog: { confirm: async (x) => { log.push(`ask ${x}`); if (reconnected) fc.CONFIG = {}; return answer; } }, vtolTask: async () => { if (lost) throw new Error('No answer'); log.push('written back'); }, restoreVtol: () => {},
             MSP: { send_message: () => log.push('reboot') }, MSPCodes: {} };
         return [await cut(read('tabs/vtolReorder.js'), 'async function vtolReorderRecovery(', env)(), log];
     };
@@ -531,6 +538,29 @@ describe('a VTOL reorder that was cut off, on the next connection', () => {
     test('another connection while the question was open: its FC gets nothing', async () => {
         assert.deepEqual(await recovery(true, { reconnected: true }), [true, [ASK]]);
     });
+
+    test('the backup cannot be written back: it stays for the next connection, no reboot', async () => {
+        assert.deepEqual(await recovery(true, { lost: true }), [false, [ASK, 'motorReorderVtolRecoveryFailed']]);
+    });
+});
+
+test('a VTOL reorder: the backup goes once the FC has the new or the old order, else it stays for the next connection', async () => {
+    const save = async (error) => {
+        const log = [];
+        const tab = read('tabs/vtolReorder.js');
+        const rules = [{ throttle: 1 }];
+        const env = { FC: { MOTOR_RULES: { get: () => rules, getInactive: () => rules } }, REORDER_REASON: R.REORDER_REASON, layoutId: () => 'tiltQuad', wired: () => [0], vtolMotorPositions: () => [{}], picture: () => '',
+            isTiltLayout: () => true, plainMotorRule: (r) => r, keep: () => {}, forget: () => log.push('forgotten'), vtolTask: (fn) => fn('io'),
+            reorderVtolMotors: async ({ assignment, expected }, io) => { log.push([assignment, expected, io]); if (error) throw Object.assign(new Error(), error); } };
+        env.failure = cut(tab, 'function failure(', env);
+        const key = await cut(tab, 'function vtolReorderSource(', env)().save([0]).then(() => 'saved', (e) => e);
+        assert.deepEqual(log.shift(), [[0], [rules, rules], 'io']);
+        return [key, log];
+    };
+    assert.deepEqual(await save(null), ['saved', ['forgotten']]);
+    assert.deepEqual(await save({ restored: true }), [RESTORED, ['forgotten']]);
+    assert.deepEqual(await save({ part: 'expected' }), ['motorReorderFcChanged', ['forgotten']]);
+    assert.deepEqual(await save({ restoreFailed: new Error() }), ['motorReorderVtolRestoreFailed', []]);
 });
 
 test('Yes/No questions belong to the window: nothing in the app can be clicked behind them', async () => {
@@ -545,12 +575,6 @@ test('Yes/No questions belong to the window: nothing in the app can be clicked b
     assert.equal(await answer(null, 'question'), true);
     assert.equal(asked[0][0], mainWindow);
     assert.equal(asked[0][1].message, 'question');
-});
-
-test('what "Yes" and "No" to a cut off VTOL reorder mean is told, and nothing promises that it is undone by itself', () => {
-    const texts = JSON.parse(read('locale/en/messages.json'));
-    assert.match(texts.motorReorderVtolRecoveryConfirm.message, /\n\nNo: do not fly and save nothing\./);
-    for (const key of ['motorReorderVtolPending', 'motorReorderVtolRestoreFailed']) assert.doesNotMatch(texts[key].message, /is (then )?written back/, key);
 });
 
 test('the dialog while it saves: it cannot be closed, and no key reaches the page behind it', () => {

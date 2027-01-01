@@ -297,9 +297,7 @@ async function writeConditions(list, io) {
  * readVtolSwitch() to write again, or null) and saves.
  * state: { conditions, ranges, current } as read from the FC, kept (planVtolSwitch), others: the ranges
  * of all other modes to save, maxRanges, profile: the active mixer profile from 0, and what helperChannel needs.
- * io: isArmed(), selectProfile(index), readProfiles() -> { mixer } (active one from 0),
- * getSetting(name) -> number or undefined, setSetting(name, value), readConditions(),
- * writeConditions(list), writeRanges(used) -> all slots, rejects if they differ afterwards, save().
+ * io: see js/vtolWrite.js.
  *
  * A new switch first looks at both mixer profiles. Selecting one makes the FC save, so this is
  * done before the switch is written; a switch that only changes keeps its variant and times, and
@@ -414,4 +412,4 @@ async function prepareProfiles(profile, io, setSetting) {
 }
 
 export { BOX as VTOL_BOX, DEFAULTS as VTOL_SWITCH_DEFAULTS, transitionTimer, shortestTimer, RAMP_PER_TIMER, hasAutotransition, modeRanges as vtolModeRanges, isHoverPlatform, isUsedRange, changesProfile, sameRange,
-    readVtolSwitch, planVtolSwitch, freeChannels, helperChannel, sameSwitch, vtolMixerView, applyVtolSwitch, selectProfile, writeConditions, differs, refuse };
+    readVtolSwitch, planVtolSwitch, helperChannel, sameSwitch, vtolMixerView, applyVtolSwitch, selectProfile, writeConditions, differs, refuse };

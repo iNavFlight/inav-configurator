@@ -39,9 +39,7 @@ let saving = false;
 // The firmware has this mode only with a second mixer profile (fc_msp_box.c)
 const hasHoverProfile = () => FC.AUX_CONFIG_IDS.includes(VTOL_BOX.MIXER_PROFILE_2);
 
-// A VTOL: its switch on the FC, the hover profile active, or a VTOL preset in the active profile.
-// The preset belongs to the mixer profile: a VTOL hovering at connect reports its multirotor preset.
-// Valid after load().
+// A VTOL: its switch on the FC, the hover profile active, or a VTOL preset. Valid after load().
 const isVtolAircraft = () => hasHoverProfile()
     && (!!current || FC.CONFIG.mixer_profile === 1 || !!mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset)?.vtol);
 
@@ -192,11 +190,10 @@ async function write(wanted, others) {
     }
 }
 
-// Saves others (the ranges of all other modes, without those of owns()) with the switch: the one
-// in the boxes, or wanted ({ channel from 1, low, high } or null) from a wizard, against what the
-// FC holds now. Resolves to null when saved, else to the text of the problem.
-async function save(others, ...given) {
-    const wanted = given.length ? given[0] : wantedSwitch();
+// Saves others (the ranges of all other modes, without those of owns()) with the switch in the
+// boxes. Resolves to null when saved, else to the text of the problem.
+async function save(others) {
+    const wanted = wantedSwitch();
     if (wanted && !(wanted.channel >= SW_LIMITS.RC_CHANNEL_MIN)) return i18n.getMessage('auxiliaryVtolProblem_NO_CHANNEL');
     if (mustWaitForSaves()) return i18n.getMessage('auxiliaryVtolNotSaved');
     saving = true;
@@ -264,7 +261,7 @@ const vtolSwitch = {
     update() {
         const wanted = wantedSwitch();
         if (!wanted) return false;
-        const us = wanted.channel >= SW_LIMITS.RC_CHANNEL_MIN ? FC.RC.channels[wanted.channel - 1] : NaN;
+        const us = wanted.channel >= SW_LIMITS.RC_CHANNEL_MIN ? FC.RC.channels[wanted.channel - 1] : Number.NaN;
         const asked = [us < wanted.low, us >= wanted.low && us < wanted.high, us >= wanted.high];
         const hover = modeOn('MIXER PROFILE 2');
         const hold = hover && (modeOn('NAV POSHOLD') || modeOn('NAV ALTHOLD'));

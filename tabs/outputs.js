@@ -1070,14 +1070,15 @@ outputsTab.cleanup = function (callback) {
     // Stops a motor the reorder dialog may have running and removes the dialog
     const saving = motorReorderOutputs.cleanup();
     const leave = () => {
-        if (callback && saving) {
+        if (!callback) return;
+        if (saving) {
             // no other tab may save motor rules that are written in part; no second disconnect meanwhile
             GUI.connect_lock = true;
             saving.then(() => {
                 GUI.connect_lock = false;
                 callback();
             });
-        } else if (callback) {
+        } else {
             callback();
         }
     };

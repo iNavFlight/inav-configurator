@@ -156,10 +156,9 @@ function switchProblems() {
 
 // The VTOL switch on the FC as loaded (readVtolSwitch), or null
 const fcVtolSwitch = () => readVtolSwitch(readLogicConditionsPlain(), FC.MODE_RANGES || []);
-const hasVtolSwitch = () => !!fcVtolSwitch();
 
 // An airplane on an FC that was a VTOL: this wizard leaves the switch and the hover profile alone
-const switchStays = () => (hasVtolSwitch() ? warningP(t('servoWizardVtolSwitchStays')) : '');
+const switchStays = () => (fcVtolSwitch() ? warningP(t('servoWizardVtolSwitchStays')) : '');
 
 // The platform is written with both profiles, so any will do before the run
 function vtolPreflight(state) {
@@ -281,8 +280,8 @@ function provisionalProfiles() {
 // Setting of a profile (0 airplane, 1 hover) from before the run, once the backup has it
 const settingBefore = (i, name) => W.backup?.profiles?.[i].settings[name];
 
-// The timer of a profile the writes go by: as the FC has it now, which the user or an older version of
-// this wizard may have changed since the run began. Not known of the other profile: from before the run.
+// The timer of a profile the writes go by: as the FC has it now, which the user may have
+// changed since the run began. Not known of the other profile: from before the run.
 const timerOf = (i) => W.vtol.fc.timers[i] ?? settingBefore(i, TRANSITION_TIMER_SETTING);
 
 // For the CLI lines on the page: as the writes fit them to this FC. Before the backup the timers are
@@ -445,7 +444,7 @@ function setTilt(input, dragged) {
     const { tilt: id, tiltField: field } = input.dataset;
     if (!isUnlocked(id, field)) return;
     const { index, rate } = tiltServos().find((s) => s.id === id);
-    const us = input.value === '' ? NaN : +input.value;
+    const us = input.value === '' ? Number.NaN : +input.value;
     if (Number.isFinite(us) && us !== W.vtol.tilt[id][field]) {
         W.vtol.tilt[id] = { ...W.vtol.tilt[id], [field]: limitTilt(W.vtol.tilt[id], field, us, rate) };
         W.vtol.confirmed = {}; // of other positions
@@ -533,7 +532,7 @@ function contentControl() {
 /* ---------------- apply ---------------- */
 
 // Warnings of planVtol() somebody has to accept before the profiles are written
-const ACCEPT = ['AXIS_NEEDS_THROTTLE', 'SPIN_NO_YAW', 'SPIN_UNBALANCED', 'ROLL_DISTURBS'];
+const ACCEPT = new Set(['AXIS_NEEDS_THROTTLE', 'SPIN_NO_YAW', 'SPIN_UNBALANCED', 'ROLL_DISTURBS']);
 
 // Channels of mode ranges, as 'CH 7, CH 8'
 const channelsOf = (ranges) => [...new Set(ranges.map((r) => r.auxChannelIndex + SW_LIMITS.RC_CHANNEL_MIN))].map((c) => `CH ${c}`).join(', ');
@@ -551,7 +550,7 @@ function noController({ current }) {
     if (!motors.length) return [];
     const back = current?.toFixedWing || settingBefore(1, TRANSITION_TIMER_SETTING) * 100 || VTOL_SWITCH_DEFAULTS.toFixedWing;
     const args = [motors.map((m) => motorName(m.id)).join(', '), seconds(back / 1000)];
-    return [{ key: 'noController', text: motors.length > 1 ? t('servoWizardVtolAccept_noControllerMotors', args) : t('servoWizardVtolAccept_noController', args) }];
+    return [{ key: 'noController', text: t('servoWizardVtolAccept_noController', args) }];
 }
 
 // [{ key, text }]: everything to confirm before applying
@@ -561,7 +560,7 @@ function confirmations() {
         ...(isTailsitter(W.build) ? ['experimental'] : []).map((key) => ({ key, text: t(`servoWizardVtolAccept_${key}`) })),
         ...(sw.swapped ? [{ key: 'swapped', text: t('servoWizardVtolAccept_swapped', [channelsOfSwitch(sw)]) }] : []),
         ...noController(sw),
-        ...W.gen.problems.filter((p) => ACCEPT.includes(p.code)).map((p) => ({ key: `${p.code}-${p.axis ?? ''}`, text: problemText(p) })),
+        ...W.gen.problems.filter((p) => ACCEPT.has(p.code)).map((p) => ({ key: `${p.code}-${p.axis ?? ''}`, text: problemText(p) })),
     ];
 }
 

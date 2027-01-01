@@ -20,7 +20,7 @@ import BitHelper from './../js/bitHelper';
 import servoWizard from './servoWizard';
 import { fcVtolSwitch } from './servoWizardVtol.js';
 import { hasHoverProfile } from './vtolSwitch.js';
-import { vtolMixerView } from './../js/vtolSwitch.js';
+import { isHoverPlatform, vtolMixerView } from './../js/vtolSwitch.js';
 import servoDeflections from './servoDeflections';
 import { applyWizardLcOwners } from './../js/servoWizardLcOwners';
 import mixerPreview3d from './../js/mixerPreview3d';
@@ -88,7 +88,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
     function saveFixedWingTuning(onComplete) {
         const airframe = FC.MIXER_CONFIG.platformType == PLATFORM.AIRPLANE ? presetAirframe(FC.MIXER_CONFIG.appliedMixerPreset) : null;
         // a VTOL has them in the control profile of the airplane only, set by the servo wizard
-        const kind = airframe?.vtol ? null : fixedWingKind(airframe && airframe.tail);
+        const kind = airframe?.vtol ? null : fixedWingKind(airframe?.tail);
         if (!kind) {
             onComplete();
             return;
@@ -695,24 +695,22 @@ mixerTab.initialize = function (callback, scrollPosition) {
         $motorMixTable = $('#motor-mix-table');
         $motorMixTableBody = $motorMixTable.find('tbody');
 
-        // The tricopter is a multirotor in the menu; its presets keep their own platform (mixer and PIDs)
-        const isMultirotorType = (type) => type == PLATFORM.MULTIROTOR || type == PLATFORM.TRICOPTER;
-
         // A VTOL shows its airplane in both mixer profiles; in hover platform and preset are locked
         const vtolView = vtolMixerView({ platformType: FC.MIXER_CONFIG.platformType, vtolPreset: !!mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset)?.vtol,
             mixerProfile: FC.CONFIG.mixer_profile, vtolSwitch: fcVtolSwitch(), ranges: FC.MODE_RANGES,
             otherUsed: FC.MOTOR_RULES.getInactive().some((r) => r.isUsed()) });
         const shownPlatform = () => (vtolView.locked ? vtolView.platform : FC.MIXER_CONFIG.platformType);
 
-        // The platform menu: "Multirotor" keeps a tricopter. A locked VTOL keeps its hover platform.
+        // The platform menu: "Multirotor" stands for the tricopter too and keeps it. A locked VTOL keeps its hover platform.
         function choosePlatform(chosen) {
             if (vtolView.locked) return;
-            if (!(chosen == PLATFORM.MULTIROTOR && isMultirotorType(FC.MIXER_CONFIG.platformType))) FC.MIXER_CONFIG.platformType = chosen;
+            if (!(chosen == PLATFORM.MULTIROTOR && isHoverPlatform(FC.MIXER_CONFIG.platformType))) FC.MIXER_CONFIG.platformType = chosen;
         }
 
-        // The preset menu: under "Multirotor" the preset sets the platform. Not for a locked VTOL: its preset is an airplane's.
+        // A preset the user picks under "Multirotor" sets the platform: the tricopter presets have their own
+        // (mixer and PIDs). Not for a locked VTOL: its preset is an airplane's.
         function choosePresetPlatform(preset) {
-            if (vtolView.locked || !isMultirotorType(FC.MIXER_CONFIG.platformType)) return;
+            if (vtolView.locked || !isHoverPlatform(FC.MIXER_CONFIG.platformType)) return;
             FC.MIXER_CONFIG.platformType = preset.platform;
         }
 
@@ -726,7 +724,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
         }
 
         function fillMixerPreset() {
-            let mixers = isMultirotorType(shownPlatform())
+            let mixers = isHoverPlatform(shownPlatform())
                 ? [...mixer.getByPlatform(PLATFORM.MULTIROTOR), ...mixer.getByPlatform(PLATFORM.TRICOPTER)]
                 : mixer.getByPlatform(shownPlatform());
 
@@ -1005,7 +1003,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
         const updateMotorDirection = function () {
             let motorDirectionCheckbox = $('input[name=motor_direction_inverted]:checked');
             // the platform shown: a VTOL locked in hover shows its airplane preset, which has no *_reverse image
-            const isReversed = motorDirectionCheckbox.val() == 1 && isMultirotorType(shownPlatform());
+            const isReversed = motorDirectionCheckbox.val() == 1 && isHoverPlatform(shownPlatform());
 
             import(`./../resources/motor_order/${currentMixerPreset.image}${isReversed ? "_reverse" : ""}.svg`).then(({default: path}) => {
                 const $img = $('.mixerPreview img');
@@ -1037,7 +1035,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
         }
 
         $platformSelect.on('change', function () {
-            choosePlatform(parseInt($platformSelect.val(), 10));
+            choosePlatform(Number.parseInt($platformSelect.val(), 10));
             currentPlatform = platform.getById(FC.MIXER_CONFIG.platformType);
 
             var $platformSelectParent = $platformSelect.parent('.select');
@@ -1047,17 +1045,18 @@ mixerTab.initialize = function (callback, scrollPosition) {
         });
 
         currentPlatform = platform.getById(FC.MIXER_CONFIG.platformType);
-        $platformSelect.val(isMultirotorType(shownPlatform()) ? PLATFORM.MULTIROTOR : shownPlatform()).trigger('change');
+        $platformSelect.val(isHoverPlatform(shownPlatform()) ? PLATFORM.MULTIROTOR : shownPlatform()).trigger('change');
         $platformSelect.add($mixerPreset).prop('disabled', vtolView.locked);
 
         // Which profile of a VTOL is active, above the platform, which is the airplane's in either.
         // The tab is loaded again when the FC changes the profile (GUI.updateProfileChange)
         $('#mixerVtolMode').toggleClass('is-hidden', !vtolView.mode).html(vtolModeText(vtolView));
 
-        $mixerPreset.on('change', function () {
+        $mixerPreset.on('change', function (event) {
             const presetId = parseInt($mixerPreset.val(), 10);
             currentMixerPreset = mixer.getById(presetId);
-            choosePresetPlatform(currentMixerPreset);
+            // not when the tab fills the menu: that is no choice of the user
+            if (event.originalEvent) choosePresetPlatform(currentMixerPreset);
             currentPlatform = platform.getById(FC.MIXER_CONFIG.platformType);
 
             FC.MIXER_CONFIG.appliedMixerPreset = presetId;
@@ -1077,7 +1076,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
             $('#load-and-apply-mixer-button').parent().toggleClass("is-hidden", vtol);
 
             // a locked VTOL shows an airplane: no motor direction, its motor rules carry the spin
-            if (isMultirotorType(shownPlatform())) {
+            if (isHoverPlatform(shownPlatform())) {
                 $('#motor_direction_container').removeClass("is-hidden");
                 $('#platform-type').parent('.select').removeClass('no-bottom-border');
             } else {
@@ -1085,7 +1084,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
                 $('#platform-type').parent('.select').addClass('no-bottom-border');
             }
 
-            if (FC.MIXER_CONFIG.platformType !== PLATFORM.MULTIROTOR && FC.MIXER_CONFIG.platformType !== PLATFORM.TRICOPTER) {
+            if (!isHoverPlatform(FC.MIXER_CONFIG.platformType)) {
                 FC.EZ_TUNE.enabled = 0;
                 mspHelper.saveEzTune();
             }
@@ -1100,7 +1099,8 @@ mixerTab.initialize = function (callback, scrollPosition) {
             $("#needToUpdateMixerMessage").addClass("is-hidden");
             $mixerPreset.val(FC.MIXER_CONFIG.appliedMixerPreset).trigger('change');
         } else {
-            $mixerPreset.trigger('change');
+            // the menu lists the multirotor presets first: a tricopter gets its own
+            $mixerPreset.val(mixer.getByPlatform(FC.MIXER_CONFIG.platformType)[0].id).trigger('change');
         }
 
         // Re-run after settings load, since configureInputs() is async.

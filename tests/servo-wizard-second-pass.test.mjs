@@ -679,7 +679,7 @@ describe('armed flight controller', () => {
     test('MANUAL off is shown after three ticks without it, counted anew when a page asks for it', () => {
         const fc = { manual: false };
         const manual = new Function('GUI', 'fcIo', 'FC', 'recoveryRun', 'MANUAL_OFF_TICKS', 'PLATFORM',
-            `${cut('const manualMode = {', '\n};')}\nreturn manualMode;`)(
+            `${cut('const manualMode = {', '\n};')}\n${cut('const onAirplane = ', ';')}\nreturn manualMode;`)(
             { connected_to: null }, {}, { isModeEnabled: (m) => m === 'MANUAL' && fc.manual, MIXER_CONFIG: { platformType: 1 } }, null, 3, { AIRPLANE: 1 });
         manual.sync = () => {};
         assert.deepEqual([manual.tick(), manual.tick(), manual.tick()], [false, false, true]);

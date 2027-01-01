@@ -4,17 +4,17 @@
  * VTOL mixers: turns a description of the motors (where they sit, which way they turn, which
  * of them tilt) and the control surfaces of the servo wizard into the motor and servo rules
  * of both mixer profiles:
- *   profile 1 (index 0) airplane, profile 2 (index 1) hover, as docs/VTOL.md
+ *   profile 1 (index 0) airplane, profile 2 (index 1) hover, as docs/VTOL.md of the INAV firmware
  *
  * Pure module: no DOM, no MSP, no i18n.
  *
  * Body frame as the firmware's gyro: x to the nose, y left, z up, right hand rotation:
  *   roll > 0 = right, pitch > 0 = nose down, yaw > 0 = left
- * A motor rule takes yaw with the opposite sign (mixer.c:733: -motorYawMultiplier * yaw), a
- * servo rule does not (servos.c:656-658).
+ * A motor rule takes yaw with the opposite sign (mixer.c: -motorYawMultiplier * yaw), a
+ * servo rule does not (servos.c servoMixer).
  *
  * Tail sitter: with tailsitter_orientation_offset the firmware turns the sensors so that the
- * nose points up (boardalignment.c:90-96 with +90 degrees pitch: x' = -z, y' = y, z' = x):
+ * nose points up (boardalignment.c applyTailSitterAlignment with +90 degrees pitch: x' = -z, y' = y, z' = x):
  *   hover roll = -airplane yaw, hover pitch = airplane pitch, hover yaw = airplane roll
  */
 
@@ -65,7 +65,7 @@ const vtolMotorPositions = (layoutId) => LAYOUTS[layoutId].motors.map((m) => ({ 
 const WEIGHTS = {
     // Tilt servo, + = thrust to the nose, middle = 45 degrees: the airplane position is one end
     // point, hover is at 80 % towards the other one, transition brings it back to the middle.
-    // Yaw: 22 % of the hover limit 400 (pid.c:2383) = 88 of 500. That half of the travel spans
+    // Yaw: 22 % of the hover limit 400 (pid.c getPidSumLimit) = 88 of 500. That half of the travel spans
     // 45 / 0.8 = 56.25 degrees, so full yaw swings each motor 88 / 500 x 56.25 = 9.9 degrees about
     // vertical, one forward, the other back, short of the rear endpoint 11.25 degrees behind
     // vertical (js/vtolBuild.js tiltRear): lift drops by 1 - cos 9.9 = 1.5 % on both sides alike.
@@ -73,7 +73,7 @@ const WEIGHTS = {
     TILT_HOVER: -80,
     TILT_TRANSITION: 80,
     TILT_YAW: 22,
-    TILTROTOR_HOVER_SURFACE: 0.5,   // x airplane weight (docs/VTOL.md:163 and its example)
+    TILTROTOR_HOVER_SURFACE: 0.5,   // x airplane weight (docs/VTOL.md and its example)
     // Forward motor in hover: off, and abs(-1.5) - 1 = 50 % while MIXER TRANSITION is on, as the
     // 4+1 example of docs/VTOL.md (Screenshots/mixerprofile_4puls1_mix.png)
     FORWARD_TRANSITION: -1.5,
@@ -142,7 +142,7 @@ function hoverColumns(motors) {
 function motorRules(motors, { roll, pitch, yaw }, runs = () => true) {
     return motors.map((m, i) => (runs(m)
         ? { throttle: 1, roll: round3(roll?.[i] ?? 0), pitch: round3(pitch?.[i] ?? 0), yaw: round3(-(yaw?.[i] ?? 0)) }
-        : { throttle: -1, roll: 0, pitch: 0, yaw: 0 })); // keeps the output of a stopped motor (mixer.c:125-146)
+        : { throttle: -1, roll: 0, pitch: 0, yaw: 0 })); // keeps the output of a stopped motor (mixer.c computeMotorCount)
 }
 
 // Layout with the user's changes per motor: { [id]: { prop, spin, tilt } }; a forward motor keeps

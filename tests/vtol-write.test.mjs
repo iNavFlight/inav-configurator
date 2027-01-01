@@ -565,8 +565,8 @@ test('transition of a tilt rotor: the ramp ends before the timer of its profile,
     assert.equal((await wizard(fc, runOf(plane))).fullPower, false, 'nothing to tell the second time');
 });
 
-test('transition: a setup of the previous version keeps 5 s in both profiles, one of this version its 3 s to hover', async () => {
-    for (const [name, before, want] of [['previous', [50, 50], [50, 50]], ['this one', [30, 50], [30, 50]], ['none', [0, 0], [30, 50]]]) {
+test('transition: an earlier setup keeps its timers, 5 s in both profiles or 3 s to hover; without any they are set', async () => {
+    for (const [name, before, want] of [['5 s', [50, 50], [50, 50]], ['3 s to hover', [30, 50], [30, 50]], ['none', [0, 0], [30, 50]]]) {
         const fc = new Fc(timers(usedFc, ...before));
         for (const run of [1, 2]) {
             await wizard(fc, runOf(plane));
@@ -638,62 +638,6 @@ test('transition: a restore after the whole run brings the values of the earlier
     assert.deepEqual(MINIMUM.map((k) => fc.rom.shared[k]), [30, 20, 40]);
     assert.deepEqual(fc.rom, new Fc(used).rom);
 });
-
-/*
- * A run begun before the wizard wrote the ramp and the minimums: its backup does not have them, and
- * its first write left them alone. The timeout is only read.
- */
-const TIMEOUT = 'mixer_vtol_transition_airspeed_timeout_ms';
-const NEW_SETTINGS = [RAMP, TIMEOUT, ...MINIMUM];
-function oldBackup(backup) {
-    const b = clone(backup);
-    [b.settings, ...b.profiles.map((p) => p.settings)].forEach((s) => NEW_SETTINGS.forEach((name) => { delete s[name]; }));
-    return b;
-}
-const differentRamps = (ram) => {
-    usedFc(ram);
-    ram.mixers.forEach((m, i) => Object.assign(m.settings, { [RAMP]: [7000, 3000][i], [TIMEOUT]: [0, 9000][i] }));
-};
-const oldProvisional = (run) => run.provisional.map((p) => {
-    const { [RAMP]: ramp, ...settings } = p.settings;
-    return { ...p, settings: { ...settings, [DYNAMIC]: 0 } };
-});
-
-for (const [name, again] of [['written again', true], ['going on with the checks', false]]) {
-    test(`a run of an older version, ${name}: cut off at any call, a restore brings the settings back its backup did not have`, async () => {
-        const run = runOf(plane);
-        const before = new Fc(differentRamps).rom;
-        // the FC and the backup as the older version left them; fail from call n on, counted from here
-        const goOn = async (n) => {
-            const fc = new Fc(differentRamps);
-            const kept = {};
-            const keep = (b) => { kept.backup = clone(b); };
-            await writeProvisionalVtol({ backup: null, profiles: oldProvisional(run), keep }, fc.io);
-            assert.deepEqual(transition(fc.rom).map((v) => v[1]), [7000, 3000]);
-            kept.backup = oldBackup(kept.backup);
-            const start = fc.calls;
-            fc.fail = (i) => i >= start + n && 'before';
-            const end = again ? wizard(fc, run, kept) : writeFinalVtol({ backup: clone(kept.backup), profiles: run.profiles, servoConfigs: run.mixers[0].servos,
-                conditions: [], kind: fixedWingKind(run.gen.build.tail), radio: RADIO, keep }, fc.io);
-            const error = await end.then(() => null, (e) => e);
-            fc.fail = () => false;
-            return { fc, kept, error, calls: fc.calls - start };
-        };
-        const whole = await goOn(Infinity);
-        assert.equal(whole.error, null);
-        assert.deepEqual(transition(whole.fc.rom), [[1, 2000, 30], [1, 600, 50]]);
-        assert.deepEqual(whole.fc.rom.mixers.map((m) => m.settings[TIMEOUT]), [0, 9000]);
-        assert.deepEqual(whole.kept.backup.profiles.map((p) => p.settings[TIMEOUT]), [0, 9000], 'for the note on the apply page');
-        await restoreVtol(whole.kept.backup, whole.fc.io);
-        assert.deepEqual(whole.fc.rom, before, 'after the whole run');
-        for (let n = 1; n <= whole.calls; n++) {
-            const { fc, kept, error } = await goOn(n);
-            assert.ok(error, `call ${n}`);
-            await restoreVtol(kept.backup, fc.io);
-            assert.deepEqual(fc.rom, before, `call ${n}`);
-        }
-    });
-}
 
 test('transition: a tilt rotor on a board without the controller is written without its settings', async () => {
     const fc = new Fc(timers(usedFc, 0, 0), { controller: false });
@@ -1141,3 +1085,9 @@ for (const slots of [4, 6, 8, 12]) {
         assert.deepEqual(await io.readServoRules(), [{ target: 5, input: 29, rate: -80, speed: 0, condition: -1 }]);
     });
 }
+
+test('MSP: an answer without rules is refused, neither a backup nor a check takes it for an empty mixer', async () => {
+    const io = mixerIo(async () => new DataView(new ArrayBuffer(0)));
+    await assert.rejects(io.readMotorRules(), (e) => e.part === 'motorRules');
+    await assert.rejects(io.readServoRules(), (e) => e.part === 'servoRules');
+});

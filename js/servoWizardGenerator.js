@@ -251,7 +251,7 @@ function assignChannels(b) {
 }
 
 // platform_type, mixer.h:37-41; js/model.js has the same for the tabs
-const PLATFORM = { MULTIROTOR: 0, AIRPLANE: 1, TRICOPTER: 3 };
+const PLATFORM = { MULTIROTOR: 0, AIRPLANE: 1, HELICOPTER: 2, TRICOPTER: 3, ROVER: 4, BOAT: 5 };
 
 // VTOL part of a build: { layout (js/vtolMixer.js LAYOUTS), motors: changes per motor id,
 // dropped: control surfaces a tail sitter does without }. Any other build has none.
@@ -291,7 +291,7 @@ const isPermutation = (order, ids) => Array.isArray(order) && order.length === i
  * the side the thrust points to. Anything that no longer fits the drive goes.
  */
 function normalizeMotorIdent(b) {
-    const ids = b.vtol ? [] : airplaneMotorIds(b.drive);
+    const ids = airplaneMotorIds(b.drive);
     if (!isTwin(b.drive) || !isPermutation(b.motorOrder, ids)) delete b.motorOrder;
     else b.motorOrder = [...b.motorOrder];
     const spin = Object.fromEntries(ids.filter((id) => ['cw', 'ccw'].includes(b.motorSpin?.[id])).map((id) => [id, b.motorSpin[id]]));

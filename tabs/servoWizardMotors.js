@@ -316,8 +316,9 @@ function motorLabels() {
     return labels;
 }
 
-// What the model shows in the step (the motor labels come with every page: motorLabels): motors clickable while one twitches, a tilting motor also by its
-// propeller disc (the click volume of its tilt servo); the picked one marked
+// What the model shows in the step (the motor labels come with every page: motorLabels): motors
+// clickable while one twitches, a tilting motor also by its propeller disc (the click volume of its
+// tilt servo); the picked one marked
 function motorModelState(labels) {
     const locating = S.phase === 'locating';
     const tilts = motors().filter((m) => m.tilts).map((m) => `tilt_${m.id}`);

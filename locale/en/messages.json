@@ -2974,8 +2974,8 @@
     "motorReorderVtolTailView": {
         "message": "The picture shows the aircraft from behind in level flight, top side up."
     },
-    "motorReorderVtolRestored": {
-        "message": "Saving failed. Both mixer profiles are back as they were. Close the dialog and start again."
+    "motorReorderRestored": {
+        "message": "Saving failed. The old motor rules are back. Close the dialog and start again."
     },
     "motorReorderVtolRestoreFailed": {
         "message": "Saving failed and the previous mixer could not be written back yet. Do not fly and save nothing. The next connection asks whether to write it back."
@@ -9626,10 +9626,7 @@
         "message": "The positions of my mixer profile switch on $1 select the opposite profile after Apply"
     },
     "servoWizardVtolAccept_noController": {
-        "message": "This flight controller has no transition controller (USE_AUTO_TRANSITION, boards with 512 KB flash). On the way to hover $1 goes to full lift at the current throttle at once, while the tilt servos are still swinging up from the airplane position; with the VTOL switch of the Modes tab they then stay at 45 degrees for a few seconds. The model can pitch suddenly, nose down with a motor at the rear. That switch cannot stop it: after switching back the model stays like this for about $2 more seconds, $1 still at full lift at the current throttle. Slow down and gain height before switching, or use a flight controller with more than 512 KB flash."
-    },
-    "servoWizardVtolAccept_noControllerMotors": {
-        "message": "This flight controller has no transition controller (USE_AUTO_TRANSITION, boards with 512 KB flash). On the way to hover $1 go to full lift at the current throttle at once, while the tilt servos are still swinging up from the airplane position; with the VTOL switch of the Modes tab they then stay at 45 degrees for a few seconds. The model can pitch suddenly, nose down with motors at the rear. That switch cannot stop it: after switching back the model stays like this for about $2 more seconds, $1 still at full lift at the current throttle. Slow down and gain height before switching, or use a flight controller with more than 512 KB flash."
+        "message": "This flight controller has no transition controller (USE_AUTO_TRANSITION, boards with 512 KB flash). Lift motors that do not tilt: $1. On the way to hover they go to full lift at the current throttle at once, while the tilt servos are still swinging up from the airplane position; with the VTOL switch of the Modes tab the tilt servos then stay at 45 degrees for a few seconds. The model can pitch suddenly, nose down with these motors at the rear. That switch cannot stop it: after switching back the model stays like this for about $2 more seconds, these motors still at full lift at the current throttle. Slow down and gain height before switching, or use a flight controller with more than 512 KB flash."
     },
     "servoWizardVtolApplyThrows": {
         "message": "Throws of the control surfaces afterwards in the Throws Wizard."

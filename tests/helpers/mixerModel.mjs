@@ -20,5 +20,5 @@ export async function loadMixerModel(importMetaUrl, testFileName, tmpPrefix) {
     ], 'model');
     const model = await import(modelUrl);
     const allPresets = model.mixer.getLegacyList().concat(model.mixer.getList().filter((p) => !p.legacy));
-    return { mixer: model.mixer, PLATFORM: model.PLATFORM, allPresets, repoRoot };
+    return { mixer: model.mixer, platform: model.platform, PLATFORM: model.PLATFORM, allPresets, repoRoot };
 }

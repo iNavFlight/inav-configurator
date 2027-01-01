@@ -41,7 +41,6 @@ test('a tilt position: the first click takes the servo there and frees its slide
     click('vertical');
     assert.deepEqual([W.vtol.unlocked, log.splice(0)], [null, ['cancel', 'render', 'release']]);
     assert.deepEqual([inputs('vertical'), main('vertical')], [[false, false], false]);
-    assert.doesNotMatch(page, /data-tilt-lock/, 'no lock of its own any more');
 });
 
 /* ---------------- confirming ---------------- */
@@ -178,21 +177,18 @@ test('identify: the answer keeps the room of the tallest one, the others are nei
     // no buttons below that could move
     assert.equal(steady([surfaces[0]]), '<p>hint</p>');
     assert.equal(steady(surfaces, false), '<p>hint</p>');
-    assert.match(wizard, /\$\{steadyAnswer\(identifyAnswer\(sel, held\), identifyAnswer\)\}\s+\$\{pickButtons\(\)\}/);
-    assert.match(read('src/css/tabs/mixer.css'), /\.servo-wizard-answers \{\s*display: grid;\s*\}\s*\.servo-wizard-answer \{\s*grid-area: 1 \/ 1;/);
 });
 
 test('tilt page: an error text of the FC is escaped, W.error goes to the page as HTML', async () => {
-    const source = read('tabs/servoWizardVtol.js');
     const W = { vtol: {} };
     const env = { W, render() {}, reasonText: (e) => e.message, hold: async () => { throw new Error('No answer <"x">'); }, esc: cut(read('js/servoWizardAvatar.js'), 'function escapeXml(', {}) };
-    env.tiltError = cut(source, 'function tiltError(', env);
-    cut(source, 'function holding(', env)([]);
+    env.tiltError = cut(page, 'function tiltError(', env);
+    cut(page, 'function holding(', env)([]);
     await new Promise(setImmediate);
     const html = 'No answer &lt;&quot;x&quot;&gt;';
     assert.equal(W.error, html);
     // the same from the timer of the held servos
     W.error = null;
-    cut(source, 'const freshVtol = ', { ...env, newHolder: (failed) => failed(new Error('No answer <"x">')) }, '\n});')();
+    cut(page, 'const freshVtol = ', { ...env, newHolder: (failed) => failed(new Error('No answer <"x">')) }, '\n});')();
     assert.equal(W.error, html);
 });

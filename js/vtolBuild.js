@@ -151,7 +151,7 @@ function vtolProfiles(generated, servoRules) {
  * Checks of both profiles: [{ id, profile, inputs, expected: { surfaceId: -1|1 } }], expected from
  * where the surface rests in that profile. The tilt servos only move with yaw in hover; their
  * positions are confirmed on their own page.
- * Full stick is +-1. Yaw in hover ends at 400 of 500 (pid.c:2383). A tail sitter uses a third of
+ * Full stick is +-1. Yaw in hover ends at 400 of 500 (pid.c getPidSumLimit). A tail sitter uses a third of
  * its throws in airplane flight; the check shows all of it, else little would move.
  */
 const HOVER_YAW = 0.8;

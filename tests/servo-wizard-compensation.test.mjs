@@ -380,6 +380,5 @@ describe('VTOL', () => {
         };
         assert.match(moves(airplane.surfaces), /elevator: down/);
         assert.doesNotMatch(moves(g.surfaces), /elevator/);
-        assert.match(page, /await showCheck\(runChecks\(\)\[0\]\.id\);/);
     });
 });

@@ -33,8 +33,6 @@ const BASE_MATERIALS = {
     lens: { color: 0x101418, roughness: 0.1, metalness: 0.2 },
     tyre: { color: 0x2b2b2b, roughness: 0.9 },
     accent: { color: 0x2f6f9f, roughness: 0.5 },
-    // flight direction arrow, red as in resources/motor_order/tri.svg
-    arrow: { color: 0xfa0600, roughness: 0.5 },
 };
 const EDGE_COLOR = 0x495057;
 const NEUTRAL_SPIN_COLOR = 0x868e96;

@@ -32,8 +32,8 @@ const keep = (backup) => {
 };
 const forget = () => writePerFc(store, STORE_BACKUPS, FC, null);
 
-// The layout of the VTOL preset in the active profile. The hover profile reports it too (older
-// builds: a multirotor preset), so only the profile tells which one is active.
+// The layout of the VTOL preset in the active profile. The hover profile reports it too,
+// so only the profile tells which one is active.
 const layoutId = () => mixer.getById(FC.MIXER_CONFIG.appliedMixerPreset)?.vtol;
 // Layout motor of each FC motor rule (the airplane profile is active, hover is the other one):
 // after the wizard's motor step rule p is not layout motor p
@@ -75,7 +75,7 @@ function failure(e) {
     if (e.restoreFailed) return 'motorReorderVtolRestoreFailed';
     if (e.problems?.some((p) => p.code === 'ARMED')) return REORDER_REASON.ARMED;
     if (e.part === 'expected') return 'motorReorderFcChanged';
-    return e.restored ? 'motorReorderVtolRestored' : 'motorReorderSaveFailed';
+    return e.restored ? 'motorReorderRestored' : 'motorReorderSaveFailed';
 }
 
 // The fields of motorReorderDialog.open() that belong to the VTOL; the caller adds its hooks
@@ -88,12 +88,10 @@ function vtolReorderSource() {
         image: picture(id),
         saveStepKey: 'motorReorderVtolStep4',
         explanationKey: isTiltLayout(id) ? 'motorReorderVtolTiltView' : 'motorReorderVtolTailView',
-        save: (assignment, stillSaving) => (stillSaving()
-            ? vtolTask((io) => reorderVtolMotors({ assignment, expected, keep }, io)).then(forget, (e) => {
-                if (!e.restoreFailed) forget();
-                return Promise.reject(failure(e));
-            })
-            : Promise.resolve()),
+        save: (assignment) => vtolTask((io) => reorderVtolMotors({ assignment, expected, keep }, io)).then(forget, (e) => {
+            if (!e.restoreFailed) forget();
+            throw failure(e);
+        }),
     };
 }
 
