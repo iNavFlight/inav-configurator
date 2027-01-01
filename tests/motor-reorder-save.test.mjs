@@ -75,8 +75,8 @@ const [MSP, MSPCodes, mspHelper, mspQueue, dedup, CONFIGURATOR] = (await Promise
 MSP.init();
 mspHelper.init();
 
-// The page: $(selector) keeps handlers by selector and event, texts by selector
-const page = { handlers: {}, texts: {}, checked: {} };
+// The page: $(selector) keeps handlers by selector and event, texts and the last toggled class by selector
+const page = { handlers: {}, texts: {}, checked: {}, toggled: {} };
 globalThis.document = 'document';
 globalThis.$ = (selector) => new Proxy({}, {
     get: (_, method) => {
@@ -87,6 +87,7 @@ globalThis.$ = (selector) => new Proxy({}, {
             case 'prop': return (name, value) => { page[name][selector] = value; return self; };
             case 'hasClass': return () => false;
             case 'attr': return (name, value) => (value === undefined && name === 'data-position' ? selector.position : self);
+            case 'toggleClass': return (name, on) => { page.toggled[selector] = on && name; return self; };
             case 'text': return (text) => { page.texts[selector] = text; return self; };
             case 'find': return () => self;
             default: return () => self;
@@ -335,18 +336,21 @@ describe('moving the motors', () => {
         const fc = await started();
         CLICKS.forEach(click);
         fire('#motor-reorder-rotation');
+        const buttons = () => ['next', 'save'].filter(name => page.toggled[`#motor-reorder-${name}-box`] !== 'is-hidden').join();
         const hints = [page.texts[HINT]];
         for (let i = 1; i < 4; i++) {
+            assert.equal(buttons(), 'next', `motor ${i}`);
             fire('#motor-reorder-save');
             fire('#motor-reorder-next');
             hints.push(page.texts[HINT]);
         }
+        assert.equal(buttons(), 'save', 'the last motor');
         // front left, rear right, front right, rear left
         assert.deepEqual(hints, ['Cw 1', 'Cw 2', 'Ccw 3', 'Ccw 4'].map(text => `motorReorderRotation${text}`));
         await wait(100);
         click(3);
         await wait(50);
-        assert.deepEqual([fc.twitches.at(-1), fc.writes], [0, 0], 'back to the first motor');
+        assert.deepEqual([fc.twitches.at(-1), fc.writes, buttons()], [0, 0, 'save'], 'back to the first motor');
     });
 
     for (const [name, leave, open] of [

@@ -42,8 +42,6 @@ const state = {
     rotationSeenAll: false,   // the last motor was shown once
 };
 
-const isLastOutput = output => output === state.source.positions.length - 1;
-
 // Motors twitch in these phases, or can be made to
 const motorsMayMove = () => [PHASE.LOCATING, PHASE.DONE, PHASE.ROTATION].includes(state.phase);
 
@@ -95,7 +93,7 @@ function showScreen(phase) {
     show('#motor-reorder-main', phase !== PHASE.WARNING);
     show('#motor-reorder-save-box', canSave());
     show('#motor-reorder-rotation-box', phase === PHASE.DONE && state.source.directions);
-    show('#motor-reorder-next-box', phase === PHASE.ROTATION && !isLastOutput(state.rotationOutput));
+    show('#motor-reorder-next-box', phase === PHASE.ROTATION && !state.rotationSeenAll);
     show('#motor-reorder-rotation-note', phase === PHASE.ROTATION);
     show('#motor-reorder-rerun-note', phase === PHASE.DONE && state.source.rerunNoteKey);
     show('#motor-reorder-start-over-box', phase !== PHASE.WARNING && phase !== PHASE.SAVING);
@@ -173,7 +171,7 @@ function startLocating() {
 function checkRotation(output) {
     state.testOutput = -1;
     state.rotationOutput = output;
-    state.rotationSeenAll ||= isLastOutput(output);
+    state.rotationSeenAll ||= output === state.source.positions.length - 1;
     showScreen(PHASE.ROTATION);
     twitch.run();
 }
