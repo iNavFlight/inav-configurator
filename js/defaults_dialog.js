@@ -15,6 +15,8 @@ import defaultsDialogData from './defaults_dialog_entries.js';
 import Settings from './settings.js';
 import wizardUiBindings from './wizard_ui_bindings';
 import wizardSaveFramework from './wizard_save_framework';
+import { cleanCraftName, craftNameForDisplay, craftNamePayload } from './craftName';
+import dialog from './dialog';
 
 var savingDefaultsModal;
 
@@ -220,6 +222,7 @@ var defaultsDialog = (function () {
         undoChainer.setExitPoint(function () {
             savingDefaultsModal.close();
             periodicStatusUpdater.resume();
+            privateScope.applying = false;
             $container.show();
         });
         undoChainer.execute();
@@ -321,7 +324,47 @@ var defaultsDialog = (function () {
         settingsChainer.execute();        
     }
 
+    privateScope.bindCraftName = function () {
+        const $input = $container.find('#defaults-craft-name');
+        $input.val(cleanCraftName(FC.CONFIG.name));
+        $input.off('input.craftName').on('input.craftName', function () {
+            const clean = cleanCraftName(this.value);
+            if (clean !== this.value) this.value = clean;
+        });
+        setTimeout(() => $input.trigger('focus'), 0);
+    };
+
     privateScope.onPresetClick = function (event) {
+        event.preventDefault();
+        // a second click during the name's MSP round trip would start the whole chain again
+        if (privateScope.applying) {
+            return;
+        }
+        privateScope.applying = true;
+        const { currentTarget } = event;
+        const name = craftNameForDisplay(cleanCraftName($container.find('#defaults-craft-name').val()));
+        // left empty or as it was filled in: the FC keeps the name it has, also one the field
+        // shows in upper case or cut short
+        if (!name || name === craftNameForDisplay(cleanCraftName(FC.CONFIG.name))) {
+            privateScope.applyPreset({ currentTarget });
+            return;
+        }
+        // before the preset, whose EEPROM save keeps the name; if the FC did not take it, the
+        // dialog stays open
+        MSP.promise(MSPCodes.MSP_SET_NAME, craftNamePayload(name)).then((r) => r !== false && !r.error, () => false).then((landed) => {
+            if (!landed) {
+                privateScope.applying = false;
+                GUI.log(i18n.getMessage('defaultsDialogCraftNameFailed'));
+                dialog.alert(i18n.getMessage('defaultsDialogCraftNameFailed'));
+                return;
+            }
+            FC.CONFIG.name = name;
+            periodicStatusUpdater.updateCraftName();
+            privateScope.applyPreset({ currentTarget });
+        }).catch((error) => console.error('Applying the preset failed:', error));
+    };
+
+    privateScope.applyPreset = function (event) {
         savingDefaultsModal = new jBox('Modal', {
             width: 400,
             height: 120,
@@ -350,6 +393,7 @@ var defaultsDialog = (function () {
     };
 
     privateScope.render = function () {
+        privateScope.applying = false;
         $container.find('.defaults-dialog__content').show();
         $container.find('.defaults-dialog__wizard').hide();
         let $place = $container.find('.defaults-dialog__options');
@@ -370,6 +414,7 @@ var defaultsDialog = (function () {
                 $element.appendTo($place);
             }
         }
+        privateScope.bindCraftName();
     }
 
     return publicScope;

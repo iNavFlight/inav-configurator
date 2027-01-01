@@ -32,7 +32,9 @@
  * the code under test actually touches (MSPCodes, the MSP queue, the
  * deduplication queue, statistics) stays wired to the real modules; the
  * remaining imports, which no executed path reaches, become inert stubs. No
- * statement, expression or ordering in the code under test is touched.
+ * statement, expression or ordering in the code under test is touched. The
+ * loading is shared with tests/msp-error-response.test.mjs in
+ * tests/helpers/realMspStack.mjs.
  */
 
 import { test } from 'node:test';
@@ -40,52 +42,12 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { dataModule } from './helpers/dataModule.mjs';
-import { makeHarness } from './helpers/harness.mjs';
-import { makeMspLoader } from './helpers/mspHelperLoader.mjs';
+import { loadRealMspStack } from './helpers/realMspStack.mjs';
 
-const { repoRoot, rewriteAndWrite } = makeHarness(import.meta.url, 'msp-parse-failure-recovery.test.mjs', 'msp-parse-failure-');
-
-const { urls, realModuleUrl, loadMspHelper } = makeMspLoader(repoRoot, rewriteAndWrite);
-const realMspCodesUrl = urls.mspCodes;
-const realMspUrl = urls.msp;
-const realMspQueueUrl = urls.mspQueue;
-const realDedupUrl = urls.dedup;
-const realConfiguratorUrl = urls.configurator;
-
-// FC has to be controllable (the tests set up PID banks); everything else MSPHelper
-// imports is only referenced from switch cases these tests never reach.
-const FC_STATE_ID = '__mspParseFailureFcState';
-globalThis[FC_STATE_ID] = { PIDs: [], FC_CONFIG: undefined };
-
-const fcStubUrl = dataModule(`
-    const FC = globalThis['${FC_STATE_ID}'];
-    export default FC;
-`);
-// GUI.log and i18n.getMessage are called on the parse-failure path, so these two
-// have to behave like the real thing rather than being inert.
-const guiStubUrl = dataModule(`
-    const GUI = { logged: [], log(message) { GUI.logged.push(message); } };
-    export default GUI;
-`);
-const i18nStubUrl = dataModule(`
-    const i18n = { getMessage(key) { return key; } };
-    export default i18n;
-`);
-
-const realMspHelperUrl = loadMspHelper({
-    GUI: guiStubUrl, i18n: i18nStubUrl, FC: fcStubUrl, BitHelper: realModuleUrl('js/bitHelper.js'),
-});
-
-const { default: mspHelper } = await import(realMspHelperUrl);
-const { default: MSPCodes } = await import(realMspCodesUrl);
-const { default: MSP } = await import(realMspUrl);
-const { default: mspQueue } = await import(realMspQueueUrl);
-const { default: mspDeduplicationQueue } = await import(realDedupUrl);
-const { default: CONFIGURATOR } = await import(realConfiguratorUrl);
-const { default: GUI } = await import(guiStubUrl);
-
-const FC = globalThis[FC_STATE_ID];
+// FC has to be controllable (the tests set up PID banks); everything below it
+// is only referenced from switch cases these tests never reach.
+const { repoRoot, FC, mspHelper, MSPCodes, MSP, mspQueue, mspDeduplicationQueue, CONFIGURATOR, GUI } =
+    await loadRealMspStack(import.meta.url, 'msp-parse-failure-recovery.test.mjs', 'msp-parse-failure-', { PIDs: [], FC_CONFIG: undefined });
 
 // Wires MSP.onConfigWriteBlocked, the same call configurator_main.js makes at startup.
 mspHelper.init();
@@ -536,6 +498,29 @@ test('an unrelated page keeps saving after another page failed to load', () => {
     assert.equal(mspQueue.getLength(), 3);
 
     clearParseFailures();
+});
+
+test('while mixer rules are written in part (js/heldSaves.js), nothing that saves goes out, other writes do', () => {
+    resetQueue();
+    clearParseFailures();
+    const told = [];
+    const notice = MSP.onConfigWriteBlocked;
+    MSP.onConfigWriteBlocked = (code, source) => told.push([MSP.getCodeName(code), source]);
+    mspQueue.savesHeld = true;
+    try {
+        for (const code of [MSPCodes.MSP_EEPROM_WRITE, MSPCodes.MSP2_INAV_SELECT_MIXER_PROFILE]) {
+            assert.equal(MSP.send_message(code, false, false, () => {}), false, MSP.getCodeName(code));
+        }
+        assert.equal(mspQueue.getLength(), 0, 'nothing may be queued for the FC');
+        assert.deepEqual(told, [['MSP_EEPROM_WRITE', null], ['MSP2_INAV_SELECT_MIXER_PROFILE', null]], 'and the user is told why');
+        assert.equal(MSP.send_message(MSPCodes.MSP2_SET_PID, [1, 2, 3, 4], false, () => {}), true);
+    } finally {
+        mspQueue.savesHeld = false;
+        MSP.onConfigWriteBlocked = notice;
+    }
+    resetQueue();
+    assert.equal(MSP.send_message(MSPCodes.MSP_EEPROM_WRITE, false, false, () => {}), true, 'released, the save goes out again');
+    resetQueue();
 });
 
 test('reconnecting clears the block', () => {

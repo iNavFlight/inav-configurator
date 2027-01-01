@@ -7,6 +7,8 @@ import FC from './../js/fc';
 import tabs from './../js/tabs';
 import i18n from './../js/localization';
 import interval from './../js/intervals';
+import { applyWizardLcOwners } from './../js/servoWizardLcOwners';
+import store from './../js/store';
 
 const programmingTab = {};
 
@@ -33,6 +35,7 @@ programmingTab.initialize = function (callback, scrollPosition) {
         mspHelper.sendProgrammingPid,
         mspHelper.saveToEeprom
     ]);
+    saveChainer.setExitPoint(() => GUI.log(i18n.getMessage('programmingEepromSaved')));
     
     statusChainer.setChain([
         mspHelper.loadLogicConditionsStatus,
@@ -47,6 +50,7 @@ programmingTab.initialize = function (callback, scrollPosition) {
 
     function processHtml() {
         FC.LOGIC_CONDITIONS.init($('#subtab-lc'));
+        applyWizardLcOwners(FC.LOGIC_CONDITIONS, store, FC, i18n);
         FC.LOGIC_CONDITIONS.render();
         GUI.switchery();
 
@@ -62,7 +66,6 @@ programmingTab.initialize = function (callback, scrollPosition) {
 
         $('#save-button').on('click', function () {
             saveChainer.execute();
-            GUI.log(i18n.getMessage('programmingEepromSaved'));
         });
 
         interval.add('logic_conditions_pull', function () {

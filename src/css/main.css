@@ -2000,7 +2000,8 @@ dialog {
 
 /* Battery element styling*/
 
-#quad-status_wrapper {
+#quad-status_wrapper,
+#craft-name_wrapper {
     display: none;
     color: white;
     font-size: 10px;
@@ -2013,6 +2014,20 @@ dialog {
     box-shadow: 0 1px 0 rgba(92, 92, 92, 0.5);
     background: #434343 -webkit-linear-gradient(top, transparent, rgba(0, 0, 0, 0.55));
     text-shadow: 0 1px rgba(0, 0, 0, 1.0);
+}
+
+#craft-name_wrapper {
+    padding: 0 1em;
+    height: 67px;
+    font-size: inherit;
+    line-height: 67px;
+    white-space: nowrap;
+}
+
+#craft-name_wrapper .craft-name {
+    font-size: 1.6em;
+    font-weight: bold;
+    letter-spacing: 0.05em;
 }
 
 .quad-status-contents {

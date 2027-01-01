@@ -150,6 +150,10 @@ var MSP = {
         return CODE_NAMES.get(code) || ('0x' + code.toString(16));
     },
 
+    isWriteCode(code) {
+        return WRITE_CODES.has(code);
+    },
+
     // Which unreadable response makes this write unsafe, or false if it is safe.
     blockedWriteSource(code) {
         if (this.parseFailures.size === 0 || ALWAYS_ALLOWED_WRITE_CODES.has(code)) {
@@ -166,15 +170,16 @@ var MSP = {
         return WRITE_CODES.has(code) ? this.parseFailures.values().next().value : false;
     },
 
-    // Reports and refuses a write built from an unreadable response.
+    // Reports and refuses a write built from an unreadable response, and a save of mixer rules
+    // that are written in part (blockedBy null).
     refuseBlockedWrite(code) {
-        const blockedBy = this.blockedWriteSource(code);
+        const blockedBy = mspQueue.refusesSave(code) ? null : this.blockedWriteSource(code);
         if (blockedBy === false) {
             return false;
         }
 
-        console.error('Refusing MSP write ' + this.getCodeName(code) + ': its source ' +
-            this.getCodeName(blockedBy) + ' could not be parsed this session');
+        console.error('Refusing MSP write ' + this.getCodeName(code) + ': ' + (blockedBy === null ? 'mixer rules written in part' :
+            'its source ' + this.getCodeName(blockedBy) + ' could not be parsed this session'));
 
         // A silent refusal would be worse - the user would believe it was saved.
         if (this.onConfigWriteBlocked) {
@@ -532,7 +537,7 @@ var MSP = {
             if (!self.send_message(code, data, false, function(data) {
                 resolve(data);
             }, protocolVersion)) {
-                reject(new Error('Refusing MSP write ' + self.getCodeName(code) + ': blocked by an unreadable response'));
+                reject(new Error('Refusing MSP write ' + self.getCodeName(code)));
             }
         });
     },

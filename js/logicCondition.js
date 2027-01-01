@@ -233,7 +233,8 @@ let LogicCondition = function (enabled, activatorId, operation, operandAType, op
         }
     }
 
-    self.render = function (index, $container) {
+    // owner: label if the slot belongs to the servo wizard; only the wizard and the Modes tab write it
+    self.render = function (index, $container, owner) {
 
         $container.find('tbody').append('<tr>\
                 <td class="logic_cell__index"></td>\
@@ -317,6 +318,12 @@ let LogicCondition = function (enabled, activatorId, operation, operandAType, op
         self.renderOperand(1);
         self.renderStatus();
         self.renderActivator();
+
+        if (owner) {
+            $row.addClass('logic-row--wizard').attr('title', owner);
+            $row.find('input, select').prop('disabled', true);
+            $row.find('.logic_cell__index').append($('<div class="logic_cell__owner"></div>').text(owner));
+        }
     }
 
     return self;

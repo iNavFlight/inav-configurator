@@ -18,6 +18,7 @@ import store from './../js/store';
 import dialog from './../js/dialog';
 import { resolveMspWrite } from './../js/mspWriteOutcome';
 import { positionsToCopy } from './../js/osdLayouts';
+import periodicStatusUpdater from './../js/periodicStatusUpdater';
 import { changedItemIds, visibleItemIds, saveLayoutItems } from './../js/osdBulkSave';
 
 var SYM = SYM || {};
@@ -3822,7 +3823,7 @@ HARDWARE.update = function(callback) {
 const osdTab = {};
 osdTab.initialize = function (callback) {
 
-    mspHelper.loadServoMixRules();
+    mspHelper.loadMixerConfig(() => mspHelper.loadServoMixRules());
 
     if (GUI.active_tab !== this) {
         GUI.active_tab = this;
@@ -3833,6 +3834,10 @@ osdTab.initialize = function (callback) {
         MSP.send_message(MSPCodes.MSP_EEPROM_WRITE, false, false, function () {
             GUI.log(i18n.getMessage('eepromSaved'));
         });
+        if ($('#craft_name').length) {
+            FC.CONFIG.name = $('#craft_name').val();
+            periodicStatusUpdater.updateCraftName();
+        }
     }
 
     HARDWARE.update(function () {

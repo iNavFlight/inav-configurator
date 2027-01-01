@@ -44,6 +44,14 @@
     font-size: 1.2em;
 }
 
+/* the preset list: as high as its content, scrolls inside the window when that is smaller */
+.defaults-dialog__content {
+    height: fit-content;
+    max-height: calc(100vh - 4em);
+    display: flex;
+    flex-direction: column;
+}
+
 .defaults-dialog__wizard > div {
     margin-top: 1em;
 }
@@ -66,6 +74,23 @@
 .defaults-dialog__info {
     font-size: 1.3em;
     margin-bottom: 1em;
+}
+
+.defaults-dialog__craft-name {
+    font-size: 1.2em;
+    margin-bottom: 1em;
+}
+
+.defaults-dialog__craft-name label {
+    display: block;
+    margin-bottom: 0.3em;
+}
+
+.defaults-dialog__craft-name input {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid silver;
+    border-radius: 3px;
 }
 
 .defaults_btn {

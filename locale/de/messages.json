@@ -5289,13 +5289,7 @@
         "message": "Mixer-Preset"
     },
     "mixerNotLoaded": {
-        "message": "Mixer nicht geladen.<br />Klicke auf <b>Laden und anwenden</b> oder <b>Mixer laden</b>, um den ausgewählten Mixer zu verwenden.<br />Oder klicke auf <b>Mixer aktualisieren</b>, um deinen aktuellen Mixer zu verwenden."
-    },
-    "mixerLoadPresetRules": {
-        "message": "Mixer laden"
-    },
-    "mixerRefreshCurrentRules": {
-        "message": "Mixer aktualisieren"
+        "message": "Mixer nicht geladen.<br />Klicke auf <b>Laden und anwenden</b>, um den ausgewählten Mixer zu verwenden."
     },
     "mixerLoadAndApplyPresetRules": {
         "message": "Laden und anwenden"

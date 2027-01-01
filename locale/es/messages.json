@@ -5923,13 +5923,7 @@
         "message": "Preajuste del mezclador"
     },
     "mixerNotLoaded": {
-        "message": "Mezclador no cargado.<br />Haz clic en <b>Cargar y aplicar</b> o en <b>Cargar mezclador</b> para usar el mezclador seleccionado.<br />O haz clic en <b>Actualizar mezclador</b> para usar tu mezclador actual."
-    },
-    "mixerLoadPresetRules": {
-        "message": "Cargar mezclador"
-    },
-    "mixerRefreshCurrentRules": {
-        "message": "Actualizar mezclador"
+        "message": "Mezclador no cargado.<br />Haz clic en <b>Cargar y aplicar</b> para usar el mezclador seleccionado."
     },
     "mixerLoadAndApplyPresetRules": {
         "message": "Cargar y aplicar"

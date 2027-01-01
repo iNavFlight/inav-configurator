@@ -19,6 +19,8 @@ import * as LCHighlighting from './../js/transpiler/lc_highlighting.js';
 import * as GvarDisplay from './../js/transpiler/gvar_display.js';
 import examples from './../js/transpiler/examples/index.js';
 import settingsCache from './../js/settingsCache.js';
+import { wizardLcOwners, remapLogicLines, LC_COUNT, fcLogicConditionAt, wizardLinkedSlots, placeAroundOwners } from './../js/servoWizardLcOwners.js';
+import store from './../js/store.js';
 import dialog from './../js/dialog.js';
 import * as monaco from 'monaco-editor';
 import tsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker'
@@ -590,8 +592,13 @@ if (inav.flight.homeDistance > 100) {
     onLogicConditionsLoaded: function(callback) {
         const self = this;
 
-        // Get logic conditions from FC object
-        const logicConditions = self.getLogicConditionsArray();
+        // Get logic conditions from FC object; the servo wizard's stay out of the script,
+        // saveToFC() keeps them as they are
+        const owned = new Set(wizardLcOwners(store, FC).keys());
+        const logicConditions = self.getLogicConditionsArray().filter((c) => !owned.has(c.index));
+        if (owned.size) GUI.log(i18n.getMessage('javascriptWizardSlots', [[...owned].join(', ')]));
+        const linked = wizardLinkedSlots(fcLogicConditionAt(FC), owned);
+        if (linked.length) GUI.log(i18n.getMessage('javascriptWizardLinkedLoad', [linked.join(', ')]));
 
         if (!logicConditions || logicConditions.length === 0) {
             GUI.log(i18n.getMessage('noLogicConditions') || 'No logic conditions found on FC');
@@ -615,7 +622,7 @@ if (inav.flight.homeDistance > 100) {
         self.previouslyOccupiedSlots = new Set();
         const conditions = FC.LOGIC_CONDITIONS.get();
         for (let i = 0; i < conditions.length; i++) {
-            if (conditions[i].getEnabled() !== 0) {
+            if (conditions[i].getEnabled() !== 0 && !owned.has(i)) {
                 self.previouslyOccupiedSlots.add(i);
             }
         }
@@ -746,6 +753,35 @@ if (inav.flight.homeDistance > 100) {
             return;
         }
 
+        // The list has a gap: the conditions to keep or clear would be written to the wrong slots
+        if (!mspHelper.logicConditionsComplete()) {
+            this.showError(i18n.getMessage('logicConditionsIncomplete'));
+            return;
+        }
+
+        // The servo wizard's conditions keep their slots: the script goes into the others
+        const owned = new Set(wizardLcOwners(store, FC).keys());
+        // a condition linked to the wizard's would lose its activator or operand (always active)
+        const linked = wizardLinkedSlots(fcLogicConditionAt(FC), owned);
+        if (linked.length) {
+            this.showError(i18n.getMessage('javascriptWizardLinkedSave', [linked.join(', ')]));
+            return;
+        }
+        if (owned.size) {
+            try {
+                const moved = remapLogicLines(result.commands, owned);
+                result.commands = moved.lines;
+                if (result.lcToLineMapping) {
+                    result.lcToLineMapping = Object.fromEntries(Object.entries(result.lcToLineMapping)
+                        .map(([lc, line]) => [moved.map.get(+lc) ?? lc, line]));
+                }
+            } catch {
+                // remapLogicLines() throws when the free slots do not suffice
+                this.showError(i18n.getMessage('javascriptWizardNoSlots', [result.logicConditionCount, LC_COUNT - owned.size]));
+                return;
+            }
+        }
+
         // Store LC-to-line mapping for transpiler-side highlighting
         if (result.lcToLineMapping) {
             self.lcToLineMapping = result.lcToLineMapping;
@@ -765,6 +801,8 @@ if (inav.flight.homeDistance > 100) {
         if (result.variableMap) {
             settingsCache.set('javascript_variables', result.variableMap);
         }
+
+        const before = FC.LOGIC_CONDITIONS.get().slice();
 
         // Clear existing logic conditions
         FC.LOGIC_CONDITIONS.flush();
@@ -833,12 +871,12 @@ if (inav.flight.homeDistance > 100) {
                 }
             }
         }
+        // the next save without a new load has to clear these
+        self.previouslyOccupiedSlots = new Set(conditionMap.keys());
 
-        // Sort by slot index and add to FC.LOGIC_CONDITIONS in order
-        const sortedSlots = Array.from(conditionMap.keys()).sort((a, b) => a - b);
-        for (const slotIndex of sortedSlots) {
-            FC.LOGIC_CONDITIONS.put(conditionMap.get(slotIndex));
-        }
+        // sendLogicConditions writes by position: every slot is given, untouched ones as they were
+        placeAroundOwners(conditionMap, owned, before, createEmptyCondition)
+            .forEach((c) => FC.LOGIC_CONDITIONS.put(c));
 
         const saveChainer = new MSPChainerClass();
 

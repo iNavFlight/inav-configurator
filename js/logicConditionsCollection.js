@@ -10,6 +10,15 @@ var LogicConditionsCollection = function () {
         $container;
 
     let max_logicConditions = 64;
+    // Slots of the servo wizard, index -> label: shown locked (js/servoWizardLcOwners.js)
+    let owners = new Map();
+    let summary = null;
+
+    // summaryFn(free, count, owned): text of the line above the table
+    self.setOwners = function (labels, summaryFn) {
+        owners = labels;
+        summary = summaryFn;
+    };
 
     self.getMaxLogicConditionCount = function () {
         return max_logicConditions;
@@ -46,8 +55,13 @@ var LogicConditionsCollection = function () {
 
         for (let k in self.get()) {
             if (self.get().hasOwnProperty(k)) {
-                self.get()[k].render(k, $table);
+                self.get()[k].render(k, $table, owners.get(+k));
             }
+        }
+
+        if (summary) {
+            const used = self.get().filter((c) => c.getEnabled()).length;
+            $container.find('.logic__free').text(summary(self.getCount() - used, self.getCount(), owners.size));
         }
     };
 

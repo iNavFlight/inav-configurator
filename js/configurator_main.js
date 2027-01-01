@@ -15,6 +15,7 @@ import { PLATFORM } from './model'
 import i18n from './localization';
 import SerialBackend from './serial_backend';
 import MSP from './msp';
+import { mustWaitForSaves } from './heldSaves';
 import MSPCodes  from './../js/msp/MSPCodes';
 import mspHelper  from './msp/MSPHelper';
 import update from './globalUpdates';
@@ -301,6 +302,11 @@ $(function() {
 
                 if (GUI.allowedTabs.indexOf(tab) < 0) {
                     GUI.log(i18n.getMessage('tabSwitchUpgradeRequired', [tabName]));
+                    return;
+                }
+
+                // its commands save past the MSP queue
+                if (tab === 'cli' && mustWaitForSaves()) {
                     return;
                 }
 
@@ -777,22 +783,32 @@ $(function() {
 
         });
 
+        // A tab that holds RAM state on the FC (servo wizard: MANUAL slot, held servos) keeps the
+        // profile selects disabled: the FC writes the EEPROM on every profile change and would save that state.
+        const $profileSelects = $('#mixerprofilechange, #profilechange, #batteryprofilechange');
+        const tabHoldsFc = () => !!GUI.active_tab?.holdsConnection?.();
+        let profilesLocked = false;
+        setInterval(() => {
+            const lock = tabHoldsFc();
+            if (lock !== profilesLocked) {
+                profilesLocked = lock;
+                $profileSelects.prop('disabled', lock);
+            }
+        }, 250);
+
         var mixerprofile_e = $('#mixerprofilechange');
 
         mixerprofile_e.on('change', async function () {
             const mixerprofile = parseInt($(this).val());
             const previousMixerProfile = FC.CONFIG.mixer_profile;
+            if (tabHoldsFc()) {
+                $(this).val(previousMixerProfile);
+                return;
+            }
             // Stop poller before the confirm dialog: a status poll arriving during
             // the async await would reset the dropdown back to the old value.
             interval.remove('global_data_refresh');
-            if (!await dialog.confirm(i18n.getMessage("changeMixerProfileReboot")))
-            {
-                $(this).val(previousMixerProfile);
-                interval.add('global_data_refresh', periodicStatusUpdater.run, periodicStatusUpdater.getUpdateInterval(CONFIGURATOR.connection.bitrate), false);
-                return;
-            }
-            // global_data_refresh already removed; proceed with profile switch.
-            MSP.send_message(MSPCodes.MSP2_INAV_SELECT_MIXER_PROFILE, [mixerprofile], false, function () {
+            const switchProfile = () => MSP.send_message(MSPCodes.MSP2_INAV_SELECT_MIXER_PROFILE, [mixerprofile], false, function () {
                 GUI.tab_switch_cleanup(function() {
                     GUI.log(i18n.getMessage('setMixerProfile', [mixerprofile + 1]));
                     GUI.log(i18n.getMessage('deviceRebooting'));
@@ -800,24 +816,42 @@ $(function() {
                     MSP.send_message(MSPCodes.MSP_SET_REBOOT, false, false);
                 });
             });
+            // send_message() refuses the switch while saves are held
+            if (!await dialog.confirm(i18n.getMessage("changeMixerProfileReboot")) || !switchProfile())
+            {
+                $(this).val(previousMixerProfile);
+                interval.add('global_data_refresh', periodicStatusUpdater.run, periodicStatusUpdater.getUpdateInterval(CONFIGURATOR.connection.bitrate), false);
+            }
         });
 
         var profile_e = $('#profilechange');
 
         profile_e.on('change', function () {
             var profile = parseInt($(this).val());
-            MSP.send_message(MSPCodes.MSP_SELECT_SETTING, [profile], false, function () {
+            if (tabHoldsFc()) {
+                $(this).val(FC.CONFIG.profile);
+                return;
+            }
+            if (!MSP.send_message(MSPCodes.MSP_SELECT_SETTING, [profile], false, function () {
                 GUI.log(i18n.getMessage('setControlProfile', [profile + 1]));
-            });
+            })) {
+                $(this).val(FC.CONFIG.profile); // refused while saves are held
+            }
         });
 
         var batteryprofile_e = $('#batteryprofilechange');
 
         batteryprofile_e.on('change', function () {
             var batteryprofile = parseInt($(this).val());
-            MSP.send_message(MSPCodes.MSP2_INAV_SELECT_BATTERY_PROFILE, [batteryprofile], false, function () {
+            if (tabHoldsFc()) {
+                $(this).val(FC.CONFIG.battery_profile);
+                return;
+            }
+            if (!MSP.send_message(MSPCodes.MSP2_INAV_SELECT_BATTERY_PROFILE, [batteryprofile], false, function () {
                 GUI.log(i18n.getMessage('setBatteryProfile', [batteryprofile + 1]));
-            });
+            })) {
+                $(this).val(FC.CONFIG.battery_profile); // refused while saves are held
+            }
         });
 
     });
