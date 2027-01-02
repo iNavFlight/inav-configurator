@@ -2335,6 +2335,9 @@
     "auxiliaryAutoChannelSelect": {
         "message": "AUTO"
     },
+    "auxiliaryAutoChannelUnassigned": {
+        "message": "Not saved: a range is still set to AUTO. Move the switch for that range, choose its channel, or remove the range, then save again."
+    },
     "auxiliaryButtonSave": {
         "message": "Save"
     },
