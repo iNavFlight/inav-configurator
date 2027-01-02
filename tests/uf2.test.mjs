@@ -223,4 +223,23 @@ describe('BOOTSEL drive writer (main process)', () => {
             assert.ok((await uf2Drive.writeImage(drive, 'x', () => {})).error);
         });
     });
+
+    test('writes only to the drive selected in the dialog', async () => {
+        await withDrive(async drive => {
+            const image = makeUf2(4);
+            assert.equal(await uf2Drive.selectDrive(drive), true);
+            assert.equal(await uf2Drive.isSelectedDrivePresent(), true);
+            assert.equal((await uf2Drive.writeSelectedImage(image, () => {})).error, false);
+            assert.deepEqual(new Uint8Array(await readFile(path.join(drive, 'INAV.UF2'))), image);
+
+            await writeFile(path.join(drive, 'INFO_UF2.TXT'), 'Board-ID: RPI-RP2\n');
+            assert.equal(await uf2Drive.isSelectedDrivePresent(), false);
+            assert.equal(await uf2Drive.selectDrive(drive), false);
+            assert.equal(await uf2Drive.isSelectedDrivePresent(), false);
+            assert.ok((await uf2Drive.writeSelectedImage(image, () => {})).error);
+
+            assert.equal(await uf2Drive.selectDrive(null), false);
+            assert.equal((await uf2Drive.writeSelectedImage(image, () => {})).written, 0);
+        });
+    });
 });

@@ -21,10 +21,10 @@ function message(key, type, params) {
 }
 
 const RP2350UF2 = {
-    async waitForDriveGone(drive, timeoutMs) {
+    async waitForDriveGone(timeoutMs) {
         const deadline = Date.now() + timeoutMs;
         do {
-            if (!(await window.electronAPI.uf2IsDrive(drive))) {
+            if (!(await window.electronAPI.uf2IsDrivePresent())) {
                 return true;
             }
             await sleep(DRIVE_POLL_MS);
@@ -45,23 +45,19 @@ const RP2350UF2 = {
         });
     },
 
+    // The main process opens the dialog and keeps the selected drive; the path returned
+    // here is only for messages.
     async selectDrive() {
-        const result = await window.electronAPI.showOpenDialog({
-            title: i18n.getMessage('firmwareFlasherUf2SelectDriveTitle'),
-            properties: ['openDirectory'],
-        });
-        if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
-            return null;
-        }
-        return result.filePaths[0];
+        const result = await window.electronAPI.uf2SelectDrive(i18n.getMessage('firmwareFlasherUf2SelectDriveTitle'));
+        return result.canceled ? null : result;
     },
 
-    async writeImage(drive, image) {
+    async writeImage(image) {
         const progressHandler = window.electronAPI.onUf2Progress((written, total) => {
             firmwareFlasherTab.flashProgress(Math.round(written / total * 100));
         });
         try {
-            return await window.electronAPI.uf2WriteImage(drive, image);
+            return await window.electronAPI.uf2WriteImage(image);
         } finally {
             window.electronAPI.offUf2Progress(progressHandler);
         }
@@ -104,21 +100,21 @@ const RP2350UF2 = {
             }
 
             message('firmwareFlasherUf2SelectDrive', firmwareFlasherTab.FLASH_MESSAGE_TYPES.ACTION);
-            const drive = await this.selectDrive();
-            if (!drive) {
+            const selection = await this.selectDrive();
+            if (!selection) {
                 message('firmwareFlasherUf2Cancelled', firmwareFlasherTab.FLASH_MESSAGE_TYPES.NEUTRAL);
                 GUI.connect_lock = false;
                 return;
             }
 
-            if (!(await window.electronAPI.uf2IsDrive(drive))) {
-                this.fail('firmwareFlasherUf2NotRp2350Drive', [drive]);
+            if (!selection.isRp2350) {
+                this.fail('firmwareFlasherUf2NotRp2350Drive', [selection.drive]);
                 return;
             }
 
-            message('firmwareFlasherUf2Copying', firmwareFlasherTab.FLASH_MESSAGE_TYPES.NEUTRAL, [drive]);
+            message('firmwareFlasherUf2Copying', firmwareFlasherTab.FLASH_MESSAGE_TYPES.NEUTRAL, [selection.drive]);
 
-            const write = await this.writeImage(drive, image);
+            const write = await this.writeImage(image);
             const writeError = write.error;
             if (writeError) {
                 console.log('UF2 write error after ' + write.written + ' of ' + write.total + ' bytes: ' + writeError);
@@ -132,7 +128,7 @@ const RP2350UF2 = {
 
             // The drive vanishing means the ROM got every block, even if the last flush or
             // close() failed because the device rebooted.
-            if (!(await this.waitForDriveGone(drive, DRIVE_GONE_WAIT_MS))) {
+            if (!(await this.waitForDriveGone(DRIVE_GONE_WAIT_MS))) {
                 if (writeError) {
                     this.fail('firmwareFlasherUf2CopyFailed', [writeError]);
                 } else {

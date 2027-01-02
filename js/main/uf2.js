@@ -9,6 +9,10 @@ const TARGET_FILE_NAME = 'INAV.UF2';
 const UF2_BLOCK_SIZE = 512;
 const UF2_MAX_IMAGE_SIZE = 64 * 1024 * 1024;
 
+// Drive picked in the main-process folder dialog. The renderer never passes a path, so it
+// can only write to the folder the user selected.
+let selectedDrive = null;
+
 async function isRp2350Drive(drive) {
     if (typeof drive !== 'string' || !path.isAbsolute(drive)) {
         return false;
@@ -72,4 +76,28 @@ async function writeImage(drive, data, onProgress) {
     }
 }
 
-export default { isRp2350Drive, writeImage };
+/**
+ * Remembers the folder picked in the dialog when it is an RP2350 bootloader drive.
+ * @returns {Promise<boolean>} true when the folder is an RP2350 bootloader drive
+ */
+async function selectDrive(drive) {
+    selectedDrive = null;
+    if (!(await isRp2350Drive(drive))) {
+        return false;
+    }
+    selectedDrive = drive;
+    return true;
+}
+
+function isSelectedDrivePresent() {
+    return selectedDrive ? isRp2350Drive(selectedDrive) : Promise.resolve(false);
+}
+
+function writeSelectedImage(data, onProgress) {
+    if (!selectedDrive) {
+        return Promise.resolve({ error: 'No RP2350 bootloader drive selected', written: 0, total: 0 });
+    }
+    return writeImage(selectedDrive, data, onProgress);
+}
+
+export default { isRp2350Drive, writeImage, selectDrive, isSelectedDrivePresent, writeSelectedImage };

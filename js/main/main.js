@@ -498,12 +498,23 @@ app.whenReady().then(() => {
     });
   });
 
-  ipcMain.handle('uf2IsDrive', (_event, drive) => {
-    return uf2.isRp2350Drive(drive);
+  // The BOOTSEL drive is picked here, not passed in by the renderer.
+  ipcMain.handle('uf2SelectDrive', async (_event, title) => {
+    const result = await dialog.showOpenDialog({ title: String(title || ''), properties: ['openDirectory'] });
+    if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+      await uf2.selectDrive(null);
+      return { canceled: true, drive: null, isRp2350: false };
+    }
+    const drive = result.filePaths[0];
+    return { canceled: false, drive, isRp2350: await uf2.selectDrive(drive) };
   });
 
-  ipcMain.handle('uf2WriteImage', (event, drive, data) => {
-    return uf2.writeImage(drive, data, (written, total) => {
+  ipcMain.handle('uf2IsDrivePresent', () => {
+    return uf2.isSelectedDrivePresent();
+  });
+
+  ipcMain.handle('uf2WriteImage', (event, data) => {
+    return uf2.writeSelectedImage(data, (written, total) => {
       event.sender.send('uf2Progress', written, total);
     });
   });

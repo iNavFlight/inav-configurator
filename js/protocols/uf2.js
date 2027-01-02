@@ -229,7 +229,8 @@ function parseUf2Blocks(image) {
  * Returns a copy of the image with 0xFF blocks appended over the config area, so the
  * bootloader erases the settings together with the firmware update. The new blocks copy
  * flags and family ID of the first main-flash block; blockNo / numBlocks are renumbered
- * over the whole file. Pages the image already covers are left alone.
+ * over the whole file. Pages the image already covers are never overwritten: the erase
+ * must not be able to damage the firmware, whatever the image contains.
  * @param {Uint8Array} image      valid RP2350 UF2 image
  * @param {{address: number, size: number}} configArea
  * @returns {Uint8Array}

@@ -27,6 +27,9 @@ import BackupRestore from './../js/backup_restore';
 import MigrationHandler from './../js/migration/migration_handler';
 import { FlashRestoreFlow, showMigrationPreview, prepareRestoreData, executeRestore } from './firmware_flasher_restore';
 
+// Browser build file IDs are "browser-file-<n>-<name>" (js/browser/platform.js).
+const BROWSER_FILE_ID_PREFIX = /^browser-file-\d+-/;
+
 const firmwareFlasherTab = {};
 
 // Normalize target names to underscores for consistent dictionary lookups.
@@ -550,7 +553,7 @@ firmwareFlasherTab.initialize = function (callback) {
                     console.log('File loaded');
 
                     if (isUf2) {
-                        fileName = filename.split(/[\\/]/).pop();
+                        fileName = filename.split(/[\\/]/).pop().replace(BROWSER_FILE_ID_PREFIX, '');
                         localFirmwareLoaded = acceptUf2(response.data, 'Loaded Local Firmware:');
                         return;
                     }
