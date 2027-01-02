@@ -662,8 +662,8 @@ mixerTab.initialize = function (callback, scrollPosition) {
         });
 
         // SVG arm-tip positions (200×200 viewbox px) keyed by preset image name.
-        // Index i corresponds to motorMixer[i] — the physical arm for that mixer slot.
-        // Coordinates match the motor numbering shown in resources/motor_order/*.svg.
+        // Index i corresponds to motorMixer[i] and lies in the direction of that rule's
+        // roll/pitch weights, i.e. on the physical arm of that mixer slot.
         // Presets with coaxial stacked motors (octo_x8, y4, y6) are intentionally
         // omitted — multiple motors share the same physical position, making visual
         // identification ambiguous.
@@ -672,10 +672,10 @@ mixerTab.initialize = function (callback, scrollPosition) {
             'quad_p':      [{x:100,y:160},{x:160,y:100},{x:40,y:100},{x:100,y:40}],
             'vtail_quad':  [{x:140,y:160},{x:160,y:40},{x:60,y:160},{x:40,y:40}],
             'atail_quad':  [{x:60,y:160},{x:160,y:40},{x:140,y:160},{x:40,y:40}],
-            'hex_x':       [{x:130,y:48},{x:160,y:100},{x:130,y:152},{x:70,y:152},{x:40,y:100},{x:70,y:48}],
-            'hex_p':       [{x:100,y:40},{x:152,y:70},{x:152,y:130},{x:100,y:160},{x:48,y:130},{x:48,y:70}],
-            'octo_flat_x': [{x:127,y:35},{x:165,y:73},{x:165,y:127},{x:127,y:165},{x:73,y:165},{x:35,y:127},{x:35,y:73},{x:73,y:35}],
-            'octo_flat_p': [{x:100,y:30},{x:150,y:51},{x:170,y:100},{x:150,y:150},{x:100,y:170},{x:51,y:150},{x:30,y:100},{x:51,y:51}],
+            'hex_x':       [{x:130,y:152},{x:130,y:48},{x:70,y:152},{x:70,y:48},{x:160,y:100},{x:40,y:100}],
+            'hex_p':       [{x:152,y:130},{x:152,y:70},{x:48,y:130},{x:48,y:70},{x:100,y:40},{x:100,y:160}],
+            'octo_flat_x': [{x:35,y:73},{x:127,y:35},{x:165,y:127},{x:73,y:165},{x:73,y:35},{x:165,y:73},{x:127,y:165},{x:35,y:127}],
+            'octo_flat_p': [{x:51,y:51},{x:150,y:51},{x:150,y:150},{x:51,y:150},{x:100,y:30},{x:170,y:100},{x:100,y:170},{x:30,y:100}],
             'tri':         [{x:100,y:160},{x:160,y:40},{x:40,y:40}],
         };
 
