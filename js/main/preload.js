@@ -76,6 +76,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   rm: (path) => ipcRenderer.invoke('rm', path),
   pathExists: (path) => ipcRenderer.invoke('pathExists', path),
   ejectDrive: (driveLetter) => ipcRenderer.invoke('ejectDrive', driveLetter),
+  uf2SelectDrive: (title) => ipcRenderer.invoke('uf2SelectDrive', title),
+  uf2IsDrivePresent: () => ipcRenderer.invoke('uf2IsDrivePresent'),
+  uf2WriteImage: (data) => ipcRenderer.invoke('uf2WriteImage', data),
+  onUf2Progress: (callback) => {
+    const handler = (_event, written, total) => callback(written, total);
+    ipcRenderer.on('uf2Progress', handler);
+    return handler;
+  },
+  offUf2Progress: (handler) => ipcRenderer.removeListener('uf2Progress', handler),
   chmod: (path, mode) => ipcRenderer.invoke('chmod', path, mode),
   getBackupDir: () => ipcRenderer.invoke('getBackupDir'),
   openBackupDir: () => ipcRenderer.invoke('openBackupDir'),
