@@ -9,7 +9,8 @@
 
 'use strict';
 
-import { extractValue as sharedExtractValue, extractIdentifier as sharedExtractIdentifier } from './expression_utils.js';
+import { OPERAND_TYPE } from './inav_constants.js';
+import { extractValue as sharedExtractValue, extractIdentifier as sharedExtractIdentifier, buildAssignment } from './expression_utils.js';
 
 class ArrowFunctionHelper {
   constructor(codegen) {
@@ -89,6 +90,8 @@ class ArrowFunctionHelper {
       else if (stmt.type === 'IfStatement') {
         const ifAction = this.transformIfStatement(stmt);
         if (ifAction) actions.push(ifAction);
+      } else {
+        this.reportUnsupportedStatement(stmt);
       }
     }
 
@@ -104,6 +107,7 @@ class ArrowFunctionHelper {
     return {
       type: 'IfStatement',
       condition: this.transformCondition(stmt.test),
+      conditionLoc: stmt.test.loc,
       consequent: stmt.consequent.type === 'BlockStatement'
         ? this.extractBlockActions(stmt.consequent)
         : [],
@@ -117,6 +121,16 @@ class ArrowFunctionHelper {
       loc: stmt.loc,
       range: stmt.range
     };
+  }
+
+  /** @private */
+  reportUnsupportedStatement(stmt) {
+    if (stmt.type === 'EmptyStatement') return;
+    this.codegen.errorHandler.addError(
+      `Unsupported statement (${stmt.type}) in a block. Supported: assignments and if/else`,
+      stmt,
+      'unsupported_statement'
+    );
   }
 
   /**
@@ -141,6 +155,8 @@ class ArrowFunctionHelper {
       } else if (stmt.type === 'IfStatement') {
         const ifAction = this.transformIfStatement(stmt);
         if (ifAction) actions.push(ifAction);
+      } else {
+        this.reportUnsupportedStatement(stmt);
       }
     }
     return actions;
@@ -176,7 +192,7 @@ class ArrowFunctionHelper {
       return {
         type: 'BinaryExpression',
         operator: expr.operator,
-        left: this.extractIdentifier(expr.left),
+        left: this.extractValue(expr.left),
         right: this.extractValue(expr.right)
       };
     }
@@ -236,36 +252,7 @@ class ArrowFunctionHelper {
    */
   transformAssignment(expr, loc, range) {
     if (!expr.left || !expr.right) return null;
-
-    const target = this.extractIdentifier(expr.left);
-    const rightExpr = expr.right;
-
-    // Check if right side is binary expression (arithmetic)
-    if (rightExpr.type === 'BinaryExpression') {
-      const operator = rightExpr.operator;
-      const arithmeticOps = ['+', '-', '*', '/', '%'];
-
-      if (arithmeticOps.includes(operator)) {
-        return {
-          type: 'Assignment',
-          target,
-          operation: operator,
-          left: this.extractIdentifier(rightExpr.left),
-          right: this.extractValue(rightExpr.right),
-          loc,
-          range
-        };
-      }
-    }
-
-    // Simple assignment
-    return {
-      type: 'Assignment',
-      target,
-      value: this.extractValue(rightExpr),
-      loc,
-      range
-    };
+    return buildAssignment(expr, loc, range, (e) => this.extractIdentifier(e), (e) => this.extractValue(e));
   }
 
   /**
@@ -285,27 +272,52 @@ class ArrowFunctionHelper {
   }
 
   /**
-   * Extract duration from config object
-   * Handles: { duration: 1000 }
+   * Operand for a duration argument: ms or { duration: ms }
    */
-  extractDuration(configObj) {
-    if (!configObj || configObj.type !== 'ObjectExpression') {
-      return 0;
-    }
+  getDurationOperand(arg) {
+    if (arg?.type !== 'ObjectExpression') return this.getConstantOperand(arg, 'Duration');
+    const duration = arg.properties.find(p => (p.key?.name ?? p.key?.value) === 'duration');
+    return this.getConstantOperand(duration?.value, 'Duration');
+  }
 
-    // Properties might be undefined
-    if (!configObj.properties || !Array.isArray(configObj.properties)) {
-      return 0;
+  /**
+   * Operand for an argument that must be constant: a number, arithmetic on constants, or a
+   * let/const holding one. The decompiler shows these as numbers, so no other operand is allowed.
+   */
+  getConstantOperand(node, label) {
+    const value = this.constantOf(node);
+    if (value === null) {
+      this.codegen.errorHandler.addError(`${label} must be a constant number`, node ?? null, 'invalid_args');
     }
+    return { type: OPERAND_TYPE.VALUE, value: value ?? 0 };
+  }
 
-    for (const prop of configObj.properties) {
-      if (prop.key && prop.key.name === 'duration' &&
-          prop.value && prop.value.type === 'Literal') {
-        return prop.value.value;
+  /** @returns {number|null} */
+  constantOf(node) {
+    if (typeof node === 'number') return node;
+    if (typeof node === 'string') return this.constantOf({ type: 'Identifier', name: node });
+    const literal = (value) => ({ type: 'Literal', value });
+    switch (node?.type) {
+      case 'Literal':
+        return typeof node.value === 'number' ? node.value : null;
+      case 'Identifier': {
+        const resolution = this.codegen.variableHandler?.resolveVariable(node.name || node.value);
+        return resolution?.type === 'let_expression' ? this.constantOf(resolution.ast) : null;
       }
+      case 'UnaryExpression': {
+        const argument = this.constantOf(node.argument);
+        return node.operator === '-' && argument !== null ? -argument : null;
+      }
+      case 'BinaryExpression': {
+        const left = this.constantOf(node.left);
+        const right = this.constantOf(node.right);
+        if (left === null || right === null) return null;
+        const value = this.extractValue({ ...node, left: literal(left), right: literal(right) });
+        return typeof value === 'number' ? value : null;
+      }
+      default:
+        return null;
     }
-
-    return 0;
   }
 }
 

@@ -161,7 +161,7 @@ describe('Namespace Validation', () => {
       if (inav.helpers.nor(inav.flight.isArmed, inav.flight.altitude < 50)) {
         inav.gvar[1] = 1;
       }
-      if (inav.helpers.approxEqual(inav.flight.altitude, 1000, 50)) {
+      if (inav.helpers.approxEqual(inav.flight.altitude, 1000)) {
         inav.gvar[2] = 1;
       }
       const mapped = inav.helpers.mapOutput(inav.helpers.mapInput(inav.flight.altitude, 5000), 100);

@@ -7,6 +7,8 @@
 
 'use strict';
 
+import { referencesIn } from './references.js';
+
 /**
  * Handles JavaScript variable declarations (let/var) for INAV transpiler
  *
@@ -172,96 +174,10 @@ class VariableHandler {
    */
   detectUsedGvars(ast) {
     this.usedGvars.clear();
-
-    // Recursive walker
-    const walk = (node) => {
-      if (!node) return;
-
-      // Check for gvar[N] or inav.gvar[N] in assignment targets
-      if (node.type === 'Assignment' && node.target) {
-        const match = node.target.match(/^(?:inav\.)?gvar\[(\d+)\]$/);
-        if (match) {
-          this.usedGvars.add(parseInt(match[1]));
-        }
-
-        // Check value side too
-        if (typeof node.value === 'string') {
-          const valueMatch = node.value.match(/^(?:inav\.)?gvar\[(\d+)\]$/);
-          if (valueMatch) {
-            this.usedGvars.add(parseInt(valueMatch[1]));
-          }
-        }
-
-        // Check arithmetic operands
-        if (node.left && typeof node.left === 'string') {
-          const leftMatch = node.left.match(/^(?:inav\.)?gvar\[(\d+)\]$/);
-          if (leftMatch) {
-            this.usedGvars.add(parseInt(leftMatch[1]));
-          }
-        }
-
-        if (node.right && typeof node.right === 'string') {
-          const rightMatch = node.right.match(/^(?:inav\.)?gvar\[(\d+)\]$/);
-          if (rightMatch) {
-            this.usedGvars.add(parseInt(rightMatch[1]));
-          }
-        }
+    for (const ref of referencesIn(ast)) {
+      for (const match of ref.matchAll(/\bgvar\[(\d+)\]/g)) {
+        this.usedGvars.add(parseInt(match[1], 10));
       }
-
-      // Check conditions
-      if (node.condition) {
-        this.findGvarInExpression(node.condition);
-      }
-
-      // Walk arrays
-      if (Array.isArray(node)) {
-        node.forEach(walk);
-      }
-      // Walk object properties
-      else if (typeof node === 'object') {
-        // Walk body
-        if (node.body) {
-          walk(node.body);
-        }
-        // Walk statements
-        if (node.statements) {
-          walk(node.statements);
-        }
-      }
-    };
-
-    walk(ast);
-  }
-
-  /**
-   * Find gvar references in expressions recursively
-   * Helper for detectUsedGvars
-   *
-   * @param {Object} expr - Expression AST node
-   */
-  findGvarInExpression(expr) {
-    if (!expr) return;
-
-    // String check
-    if (typeof expr === 'string') {
-      const match = expr.match(/^(?:inav\.)?gvar\[(\d+)\]$/);
-      if (match) {
-        this.usedGvars.add(parseInt(match[1]));
-      }
-      return;
-    }
-
-    // Object check
-    if (typeof expr === 'object') {
-      // Binary/logical expressions
-      if (expr.left) this.findGvarInExpression(expr.left);
-      if (expr.right) this.findGvarInExpression(expr.right);
-
-      // Unary expressions
-      if (expr.argument) this.findGvarInExpression(expr.argument);
-
-      // Member expressions
-      if (expr.value) this.findGvarInExpression(expr.value);
     }
   }
 
@@ -305,7 +221,7 @@ class VariableHandler {
   }
 
   /**
-   * Check if identifier is an assignment to 'let' variable (error)
+   * Check if identifier is an assignment to a 'let' or 'latch' variable (error)
    *
    * @param {string} target - Assignment target identifier
    * @param {Object} loc - Source location
@@ -313,15 +229,15 @@ class VariableHandler {
    */
   checkLetReassignment(target, loc) {
     const symbol = this.symbols.get(target);
-    if (symbol && symbol.kind === 'let') {
-      this.errors.push({
-        message: `Cannot reassign 'let' variable '${target}'. Use 'var' for mutable variables.`,
-        line: loc ? loc.start.line : 0,
-        code: 'let_reassignment'
-      });
-      return true;
-    }
-    return false;
+    if (!symbol || symbol.kind === 'var') return false;
+    this.errors.push({
+      message: symbol.kind === 'let'
+        ? `Cannot reassign 'let' variable '${target}'. Use 'var' for mutable variables.`
+        : `Cannot assign to '${target}': it names a logic condition's result and is read-only.`,
+      line: loc ? loc.start.line : 0,
+      code: 'let_reassignment'
+    });
+    return true;
   }
 
   /**
@@ -358,7 +274,8 @@ class VariableHandler {
       // Return the stored expression AST for inline substitution
       return {
         type: 'let_expression',
-        ast: symbol.expressionAST
+        ast: symbol.expressionAST,
+        loc: symbol.loc
       };
     } else if (symbol.kind === 'var') {
       // Return gvar reference string

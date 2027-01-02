@@ -14,6 +14,22 @@
 
 'use strict';
 
+import apiDefinitions from './../api/definitions/index.js';
+import { buildForwardMapping } from './api_mapping_utility.js';
+import { flightParamWrittenBy } from './decompile_order.js';
+import { OPERAND_TYPE } from './inav_constants.js';
+import { pathOf } from './expression_utils.js';
+import { assignmentTargetsIn } from './references.js';
+
+/** Overrides that change a flight value in the same cycle, e.g. 'override.profile' -> 'flight.activeProfile' */
+const OVERRIDE_READBACK = new Map();
+const API_PATHS = Object.entries(buildForwardMapping(apiDefinitions)).map(([path, def]) => [path.replace('inav.', ''), def]);
+for (const [path, { operation }] of API_PATHS) {
+  const param = path.startsWith('override.') ? flightParamWrittenBy(operation) : undefined;
+  const read = param !== undefined && API_PATHS.find(([, def]) => def.type === OPERAND_TYPE.FLIGHT && def.value === param);
+  if (read) OVERRIDE_READBACK.set(path, read[0]);
+}
+
 class Optimizer {
   constructor() {
     this.stats = {
@@ -95,7 +111,8 @@ class Optimizer {
 
     for (const statement of ast.statements) {
       // Step 1: Process condition (may reuse from cache or add to cache)
-      if (statement.type === 'EventHandler' && statement.condition) {
+      // An else branch is NOT of its own if's LC (codegen); it neither reuses nor offers a condition
+      if (statement.type === 'EventHandler' && statement.condition && statement.elseOf === undefined) {
         const condition = statement.condition;
 
         // Check if this is an inverted condition
@@ -142,11 +159,10 @@ class Optimizer {
       // any variables and invalidate cached conditions that reference them.
       // This ensures subsequent statements don't incorrectly reuse conditions
       // that depend on values that have been modified.
-      if (statement.type === 'EventHandler' && statement.body) {
-        const mutatedVars = this.findMutatedVariables(statement.body);
-        for (const varName of mutatedVars) {
-          this.invalidateCacheForVariable(conditionMap, invertedMap, varName);
-        }
+      // A top-level assignment between two identical conditions mutates state the same way.
+      const mutatedVars = this.findMutatedVariables(statement);
+      for (const varName of mutatedVars) {
+        this.invalidateCacheForVariable(conditionMap, invertedMap, varName);
       }
     }
 
@@ -154,33 +170,27 @@ class Optimizer {
   }
 
   /**
-   * Find all variables that are mutated (assigned to) in a statement body
-   * @param {Array} body - Array of body statements
-   * @returns {Set<string>} Set of mutated variable names (e.g., 'gvar[1]')
+   * Find all values that are mutated (assigned to) in a statement, including its body
+   * @returns {Set<string>} e.g. 'gvar[1]', 'flight.activeProfile'
    */
-  findMutatedVariables(body) {
+  findMutatedVariables(statement) {
     const mutated = new Set();
-
-    for (const stmt of body) {
-      if (stmt.type === 'Assignment' && stmt.target) {
-        // Direct gvar assignment: gvar[0] = ... or gvar[0]++
-        if (stmt.target.startsWith('gvar[')) {
-          mutated.add(stmt.target);
-        }
-        // Variable assignment that might resolve to gvar
-        // For now, we're conservative and track the target
-        mutated.add(stmt.target);
-      }
-
-      // Recursively check nested event handlers
-      if (stmt.type === 'EventHandler' && stmt.body) {
-        for (const varName of this.findMutatedVariables(stmt.body)) {
-          mutated.add(varName);
-        }
-      }
-    }
-
+    assignmentTargetsIn(statement).forEach(target => this.addMutatedTarget(mutated, target));
     return mutated;
+  }
+
+  /**
+   * @param {Set<string>} mutated
+   * @param {string} target - without the inav. prefix, as in condition keys. A gvar target whose
+   *   index is not a literal (gvar[rc[1]] = ...) may write any gvar.
+   */
+  addMutatedTarget(mutated, target) {
+    mutated.add(target);
+    if (OVERRIDE_READBACK.has(target)) mutated.add(OVERRIDE_READBACK.get(target));
+    if (target.startsWith('rc[')) mutated.add(target.replace(/\.value$/, ''));
+    if (target.startsWith('gvar[') && this.extractGVARIndex(target) === -1) {
+      for (let i = 0; i < 8; i++) mutated.add(`gvar[${i}]`);
+    }
   }
 
   /**
@@ -257,15 +267,14 @@ class Optimizer {
         return `un:${condition.operator}(${arg})`;
       }
       case 'MemberExpression':
-        return `mem:${condition.value}`;
+        return pathOf(condition) ? `mem:${pathOf(condition)}` : `other:${JSON.stringify(condition)}`;
       case 'Identifier':
         return `id:${condition.name || condition.value}`;
       case 'Literal':
         return `lit:${JSON.stringify(condition.value)}`;
       case 'CallExpression': {
-        const callee = condition.callee?.name || 'unknown';
         const args = (condition.arguments || []).map(a => this.getConditionKey(a)).join(',');
-        return `call:${callee}(${args})`;
+        return `call:${this.getConditionKey(condition.callee)}(${args})`;
       }
       default:
         return `other:${JSON.stringify(condition)}`;
@@ -285,12 +294,6 @@ class Optimizer {
         if (this.isAlwaysFalse(statement.condition)) {
           this.stats.deadCodeRemoved++;
           continue; // Skip this statement
-        }
-
-        // Simplify always-true conditions
-        if (this.isAlwaysTrue(statement.condition)) {
-          statement.condition = null; // Remove condition (always executes)
-          this.stats.deadCodeRemoved++;
         }
       }
 
@@ -413,7 +416,7 @@ class Optimizer {
       case '+': return left + right;
       case '-': return left - right;
       case '*': return left * right;
-      case '/': return right !== 0 ? Math.floor(left / right) : null;
+      case '/': return right !== 0 ? Math.trunc(left / right) : null;
       case '%': return right !== 0 ? left % right : null;
       default: return null;
     }
@@ -436,6 +439,9 @@ class Optimizer {
             // GVAR set
             if (bodyStmt.target.startsWith('gvar[')) {
               const index = this.extractGVARIndex(bodyStmt.target);
+              if (index === -1) {
+                return ast; // dynamic index may write any gvar; don't inline
+              }
               if (!gvarSets.has(index)) {
                 gvarSets.set(index, bodyStmt.value);
               } else {
@@ -502,7 +508,7 @@ class Optimizer {
    * Extract GVAR index from string like "gvar[0]"
    */
   extractGVARIndex(str) {
-    const match = str.match(/gvar\[(\d+)\]/);
+    const match = str.match(/^(?:inav\.)?gvar\[(\d+)\]$/);
     return match ? parseInt(match[1]) : -1;
   }
 

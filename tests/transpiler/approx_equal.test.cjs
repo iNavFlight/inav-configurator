@@ -49,8 +49,7 @@ describe('APPROX_EQUAL Decompilation', () => {
     expect(result.code).not.toContain('===');
   });
 
-  test('should include custom tolerance when flags is non-zero', () => {
-    // LC 0: approxEqual(rc[11], 1500, 5) - 5% tolerance in flags
+  test('should leave out non-zero flags, with a warning', () => {
     const conditions = [
       {
         index: 0,
@@ -68,8 +67,8 @@ describe('APPROX_EQUAL Decompilation', () => {
     const result = decompiler.decompile(conditions);
 
     expect(result.success).toBe(true);
-    expect(result.code).toContain('approxEqual(');
-    expect(result.code).toContain(', 5)'); // Third argument is the tolerance
+    expect(result.code).toContain('approxEqual(inav.rc[11], 1500)');
+    expect(result.warnings.some(w => w.includes('flags 5'))).toBe(true);
   });
 
   test('should handle APPROX_EQUAL with activator and action', () => {

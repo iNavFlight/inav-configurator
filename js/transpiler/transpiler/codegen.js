@@ -15,13 +15,19 @@ import { ConditionGenerator } from './condition_generator.js';
 import { ExpressionGenerator } from './expression_generator.js';
 import { ActionGenerator } from './action_generator.js';
 import { buildForwardMapping } from './api_mapping_utility.js';
+import { isBooleanExpression, INT32_MIN, INT32_MAX } from './expression_utils.js';
+import { writtenOperand } from './decompile_order.js';
+import { referencesIn } from './references.js';
 
 import {
   OPERAND_TYPE,
   OPERATION,
+  RC_CHANNEL,
   getOperationName
 } from './inav_constants.js';
 import apiDefinitions from './../api/definitions/index.js';
+
+const SUPPORTED_VALUES = 'Supported: numbers, inav.* values, + - * / %, comparisons, Math.*, mapInput/mapOutput and cond ? a : b';
 
 /**
  * Declarative configuration for indexed operand types (gvar[], rc[], pid[])
@@ -39,13 +45,15 @@ const INDEXED_OPERAND_DEFS = {
     boundsCode: 'invalid_gvar_index'
   },
   'rc[': {
-    regex: /^rc\[(\d+)\](?:\.value)?$/,
+    regex: /^rc\[(\d+)\](?:\.(value|low|mid|high))?$/,
     type: OPERAND_TYPE.RC_CHANNEL,
-    min: 1,
-    max: 18,
-    syntaxError: (v) => `Invalid rc syntax '${v}'. Expected rc[1-18] or rc[1-18].value`,
+    // Read through the LOW/MID/HIGH condition LC
+    states: ['low', 'mid', 'high'],
+    min: RC_CHANNEL.MIN_CHANNEL,
+    max: RC_CHANNEL.MAX_CHANNEL,
+    syntaxError: (v) => `Invalid rc syntax '${v}'. Expected rc[1-${RC_CHANNEL.MAX_CHANNEL}], rc[1-${RC_CHANNEL.MAX_CHANNEL}].value, or rc[1-${RC_CHANNEL.MAX_CHANNEL}].low, .mid or .high`,
     syntaxCode: 'invalid_rc',
-    boundsError: (i) => `Invalid rc channel ${i}. Must be 1-18.`,
+    boundsError: (i) => `Invalid rc channel ${i}. Must be 1-${RC_CHANNEL.MAX_CHANNEL}.`,
     boundsCode: 'invalid_rc_index'
   },
   'pid[': {
@@ -68,6 +76,7 @@ class INAVCodeGenerator {
   constructor(variableHandler = null) {
     this.lcIndex = 0; // Current logic condition index
     this.commands = [];
+    this.lcActivators = []; // LC index -> activator LC index (-1 = none)
     this.lcToLineMapping = {}; // Map LC index -> source line number for highlighting
     this.currentSourceLine = null; // Current source line being processed (for line tracking)
     this.lineOffset = 0; // Line offset from auto-added imports (set by transpiler)
@@ -77,6 +86,7 @@ class INAVCodeGenerator {
     this.variableHandler = variableHandler;
     this.latchVariables = new Map(); // Map variable name -> LC index for sticky assignments
     this.constOperandCache = new Map(); // Cache operands for const variables (varName, activatorId) -> operand
+    this.ifConditionLcs = new Map(); // parser ifId -> LC of that if's condition, for its else branch
 
     // Initialize helper generators
     // Note: variableHandler uses a getter because it's set after construction
@@ -91,24 +101,21 @@ class INAVCodeGenerator {
       arrowHelper: this.arrowHelper,
       get variableHandler() { return self.variableHandler; },
       getLcIndex: () => this.lcIndex,
+      getLcActivator: (lcIndex) => this.getLcActivator(lcIndex),
+      beforeWrite: (operation, operandA) => this.beforeWrite(operation, operandA),
+      getBindingOperand: (name) => this.constOperandCache.get(`${name}:-1`),
+      setBindingOperand: (name, operand) => this.constOperandCache.set(`${name}:-1`, operand),
       latchVariables: this.latchVariables  // Share latch map with condition generator
     };
 
     this.conditionGenerator = new ConditionGenerator(context);
 
     // ExpressionGenerator needs conditionGenerator for ternary expressions
-    const exprContext = {
-      ...context,
-      conditionGenerator: this.conditionGenerator
-    };
+    // Object.create keeps the variableHandler getter live (a spread would copy its current null)
+    const exprContext = Object.assign(Object.create(context), { conditionGenerator: this.conditionGenerator });
     this.expressionGenerator = new ExpressionGenerator(exprContext);
 
-    // ActionGenerator needs conditionGenerator for CSE cache invalidation on mutation
-    const actionContext = {
-      ...context,
-      conditionGenerator: this.conditionGenerator
-    };
-    this.actionGenerator = new ActionGenerator(actionContext);
+    this.actionGenerator = new ActionGenerator(context);
   }
 
   /**
@@ -119,6 +126,9 @@ class INAVCodeGenerator {
   generate(ast) {
     this.lcIndex = 0;
     this.commands = [];
+    this.lcActivators = [];
+    this.ifConditionLcs.clear();
+    this.declaredBindings = [];
     this.lastStatementEndLine = 0;  // Track for blank line gap detection
     this.errorHandler.reset(); // Clear any previous errors
     this.conditionGenerator.reset(); // Clear condition cache for CSE
@@ -128,24 +138,47 @@ class INAVCodeGenerator {
       throw new Error('Invalid AST');
     }
 
-    // Generate var initializations at program start
-    if (this.variableHandler) {
-      const varInits = this.variableHandler.getVarInitializations();
-      for (const init of varInits) {
-        this.generateVarInitialization(init);
+    try {
+      for (const stmt of ast.statements) {
+        this.maybeInsertGapLC(stmt);
+        this.generateStatement(stmt);
+        this.updateLastStatementLine(stmt);
       }
+    } catch (error) {
+      // A reported error leaves a placeholder operand that later code can fail on;
+      // the reported error is the one the user needs to see
+      if (!this.errorHandler.hasErrors()) throw error;
+      this.errorHandler.throwIfErrors(error);
     }
 
-    for (const stmt of ast.statements) {
-      this.maybeInsertGapLC(stmt);
-      this.generateStatement(stmt);
-      this.updateLastStatementLine(stmt);
-    }
-
-    // Throw if any errors were collected during generation
     this.errorHandler.throwIfErrors();
 
     return this.commands;
+  }
+
+  /**
+   * Run fn with errors located at node, unless an error names a node of its own
+   */
+  at(node, fn) {
+    if (!node?.loc) return fn();
+    const previous = this.errorHandler.currentNode;
+    this.errorHandler.currentNode = node;
+    try {
+      return fn();
+    } finally {
+      this.errorHandler.currentNode = previous;
+    }
+  }
+
+  /**
+   * The source text of a parser node, for naming it in an error
+   */
+  sourceOf(node) {
+    const [start, end] = node?.range ?? [node?.start, node?.end];
+    if (typeof this.source === 'string' && Number.isInteger(start) && Number.isInteger(end)) {
+      return this.source.slice(start, end);
+    }
+    return node?.type ?? String(node);
   }
 
   /**
@@ -153,7 +186,10 @@ class INAVCodeGenerator {
    */
   generateStatement(stmt) {
     if (!stmt) return;
+    this.at(stmt, () => this.generateStatementAt(stmt));
+  }
 
+  generateStatementAt(stmt) {
     // Set current source line for LC-to-line tracking
     const previousSourceLine = this.currentSourceLine;
     if (stmt.loc && stmt.loc.start) {
@@ -176,8 +212,10 @@ class INAVCodeGenerator {
           this.generateStickyAssignment(stmt);
           break;
         case 'LetDeclaration':
+          this.declaredBindings.push(stmt.name);
+          break;
         case 'VarDeclaration':
-          // Skip - declarations handled separately
+          this.generateVarInitialization(stmt, -1);
           break;
         default:
           this.errorHandler.addError(
@@ -192,18 +230,15 @@ class INAVCodeGenerator {
     }
   }
 
-  /**
-   * Generate initialization for var variable
-   */
-  generateVarInitialization(init) {
-    // Generate gvar initialization at program start
-    const valueOperand = this.getOperand(init.initExpr, -1);
-
-    // Use GVAR_SET to initialize the variable
-    this.commands.push(
-      `logic ${this.lcIndex} 1 -1 ${OPERATION.GVAR_SET} ${OPERAND_TYPE.VALUE} ${init.gvarIndex} ${valueOperand.type} ${valueOperand.value} 0`
+  generateVarInitialization(decl, activatorId) {
+    const init = this.variableHandler?.getVarInitializations().find(v => v.name === decl.name);
+    if (!init) return; // var x; without a value
+    this.beforeWrite(OPERATION.GVAR_SET, { type: OPERAND_TYPE.VALUE, value: init.gvarIndex });
+    this.pushLogicCommand(OPERATION.GVAR_SET,
+      { type: OPERAND_TYPE.VALUE, value: init.gvarIndex },
+      this.getOperand(init.initExpr, activatorId),
+      activatorId
     );
-    this.lcIndex++;
   }
 
   /**
@@ -251,6 +286,10 @@ class INAVCodeGenerator {
     return true;
   }
 
+  getLcActivator(lcIndex) {
+    return this.lcActivators[lcIndex] ?? -1;
+  }
+
   /**
    * Push a logic command and increment index
    * @param {number} operation - Operation code
@@ -261,6 +300,11 @@ class INAVCodeGenerator {
    * @returns {number} The LC index of the pushed command
    */
   pushLogicCommand(operation, operandA, operandB, activatorId = -1, flags = 0) {
+    this.requireInt32(operandA.value);
+    this.requireInt32(operandB.value);
+
+    this.beforeWrite(operation, operandA);
+
     const lcIndex = this.lcIndex;
     this.commands.push(
       `logic ${lcIndex} 1 ${activatorId} ${operation} ${operandA.type} ${operandA.value} ${operandB.type} ${operandB.value} ${flags}`
@@ -271,8 +315,23 @@ class INAVCodeGenerator {
       this.lcToLineMapping[lcIndex] = this.currentSourceLine;
     }
 
+    this.lcActivators[lcIndex] = activatorId;
     this.lcIndex++;
     return lcIndex;
+  }
+
+  /**
+   * Logic condition operands are stored as int32.
+   * @private
+   */
+  requireInt32(value) {
+    if (Number.isInteger(value) && value >= INT32_MIN && value <= INT32_MAX) return;
+    const hint = Number.isInteger(value) ? '' : '. To use a fraction, multiply first and then divide: x * 5 / 10 instead of x * 0.5';
+    this.errorHandler.addError(
+      `${value} cannot be used here. Values must be whole numbers from ${INT32_MIN} to ${INT32_MAX}${hint}`,
+      null,
+      'invalid_number'
+    );
   }
 
   /**
@@ -344,7 +403,10 @@ class INAVCodeGenerator {
    * Uses EDGE to trigger once when armed
    */
   generateOnArm(stmt) {
-    const delay = stmt.config.delay || 0;
+    const delay = this.arrowHelper.getConstantOperand(stmt.config.delay ?? 0, 'Delay');
+    if (delay.value < 0) {
+      this.errorHandler.addError('Delay must not be negative', stmt, 'invalid_args');
+    }
 
     // Create condition: armTimer > 0 (or flight.isArmed if available)
     const conditionId = this.pushLogicCommand(OPERATION.GREATER_THAN,
@@ -355,13 +417,11 @@ class INAVCodeGenerator {
     // Create EDGE operation (triggers once)
     const edgeId = this.pushLogicCommand(OPERATION.EDGE,
       { type: OPERAND_TYPE.LC, value: conditionId },
-      { type: OPERAND_TYPE.VALUE, value: delay }
+      delay
     );
 
     // Generate body actions with EDGE as activator
-    for (const action of stmt.body) {
-      this.generateAction(action, edgeId);
-    }
+    this.generateBody(stmt.body, edgeId);
   }
 
 
@@ -376,78 +436,68 @@ class INAVCodeGenerator {
     );
 
     // Generate body actions
-    for (const action of stmt.body) {
-      this.generateAction(action, activatorId);
+    this.generateBody(stmt.body, activatorId);
+  }
+
+  generateConditional(stmt) {
+    this.generateIf(stmt, -1);
+  }
+
+  generateBody(items, activatorId) {
+    for (const item of items) {
+      this.at(item, () => this.generateBodyItem(item, activatorId));
     }
   }
 
-  /**
-   * Generate conditional (if statement)
-   */
-  generateConditional(stmt) {
-    if (!stmt.condition) return;
-
-    let conditionId;
-
-    // Check if we should reuse an existing condition (CSE optimization)
-    if (stmt.reuseCondition) {
-      // Find the LC index of the reused condition
-      conditionId = stmt.reuseCondition.conditionLcIndex;
-
-      if (conditionId === undefined) {
-        // Fallback: generate new condition if reuse fails
-        conditionId = this.generateCondition(stmt.condition, -1);
-        stmt.conditionLcIndex = conditionId;
-      } else {
-        // If we need to invert the condition, generate a NOT operation
-        if (stmt.invertReuse) {
-          conditionId = this.pushLogicCommand(OPERATION.NOT,
-            { type: OPERAND_TYPE.LC, value: conditionId },
-            { type: OPERAND_TYPE.VALUE, value: 0 }
-          );
-        }
+  generateBodyItem(item, activatorId) {
+    if (item.type === 'EventHandler') {
+      this.generateIf(item, activatorId);
+    } else if (item.type === 'IfStatement') {
+      // From an event handler body (arrow_function_helper): else is nested, else-if included
+      const conditionId = this.at({ loc: item.conditionLoc },
+        () => this.generateCondition(item.condition, activatorId));
+      this.generateBody(item.consequent, conditionId);
+      if (item.alternate.length > 0) {
+        this.generateBody(item.alternate, this.pushNot(conditionId, activatorId));
       }
     } else {
-      // Generate new condition logic condition
-      conditionId = this.generateCondition(stmt.condition, -1);
-
-      // Store the LC index for potential reuse by other statements
-      stmt.conditionLcIndex = conditionId;
-    }
-
-    // Generate body actions
-    for (const action of stmt.body) {
-      if (action.type === 'EventHandler') {
-        // Nested if statement - recursively generate with current condition as parent
-        this.generateNestedConditional(action, conditionId);
-      } else {
-        this.generateAction(action, conditionId);
-      }
+      this.generateAction(item, activatorId);
     }
   }
 
   /**
-   * Generate nested conditional (nested if inside if body)
-   * The parent condition becomes the activator for the nested condition
+   * An else branch is NOT of the LC its if computed, never a re-evaluation of the condition:
+   * the then-branch runs first and may change what the condition reads (gvar[0] > 3 then
+   * gvar[0] = 0), and re-evaluating it would run both branches in the same cycle.
    */
-  generateNestedConditional(stmt, parentActivatorId) {
-    if (!stmt.condition) return;
+  generateIf(stmt, activatorId) {
+    let conditionId;
+    const ifLc = stmt.elseOf !== undefined ? this.ifConditionLcs.get(stmt.elseOf) : undefined;
 
-    // Generate the nested condition with parent as activator
-    const conditionId = this.generateCondition(stmt.condition, parentActivatorId);
-
-    // Store the LC index for potential reuse
-    stmt.conditionLcIndex = conditionId;
-
-    // Generate body actions with nested condition as activator
-    for (const action of stmt.body) {
-      if (action.type === 'EventHandler') {
-        // Further nesting - recurse
-        this.generateNestedConditional(action, conditionId);
-      } else {
-        this.generateAction(action, conditionId);
-      }
+    if (ifLc !== undefined) {
+      conditionId = this.pushNot(ifLc, activatorId);
+    } else if (stmt.reuseCondition?.conditionLcIndex !== undefined && activatorId === -1) {
+      // CSE (optimizer): same top-level condition, and nothing it reads was written since
+      conditionId = stmt.invertReuse
+        ? this.pushNot(stmt.reuseCondition.conditionLcIndex, -1)
+        : stmt.reuseCondition.conditionLcIndex;
+    } else {
+      // Also an else whose if the optimizer removed as always false
+      conditionId = this.at({ loc: stmt.conditionLoc },
+        () => this.generateCondition(stmt.condition, activatorId));
     }
+
+    stmt.conditionLcIndex = conditionId;
+    if (stmt.ifId !== undefined) this.ifConditionLcs.set(stmt.ifId, conditionId);
+    this.generateBody(stmt.body, conditionId);
+  }
+
+  pushNot(lcIndex, activatorId) {
+    return this.pushLogicCommand(OPERATION.NOT,
+      { type: OPERAND_TYPE.LC, value: lcIndex },
+      { type: OPERAND_TYPE.VALUE, value: 0 },
+      activatorId
+    );
   }
 
 
@@ -462,7 +512,6 @@ class INAVCodeGenerator {
 
     // Extract parts using helper
     const condition = this.arrowHelper.extractExpression(stmt.args[0]);
-    const duration = this.arrowHelper.extractDuration(stmt.args[1]);
     const actions = this.arrowHelper.extractBody(stmt.args[2]);
 
     if (!condition) {
@@ -477,16 +526,16 @@ class INAVCodeGenerator {
     // Generate condition LC
     const conditionId = this.generateCondition(condition, -1);
 
+    const duration = this.arrowHelper.getDurationOperand(stmt.args[1]);
+
     // Generate EDGE operation (47)
     const edgeId = this.pushLogicCommand(OPERATION.EDGE,
       { type: OPERAND_TYPE.LC, value: conditionId },
-      { type: OPERAND_TYPE.VALUE, value: duration }
+      duration
     );
 
     // Generate actions
-    for (const action of actions) {
-      this.generateAction(action, edgeId);
-    }
+    this.generateBody(actions, edgeId);
   }
 
   /**
@@ -523,9 +572,7 @@ class INAVCodeGenerator {
     );
 
     // Generate actions
-    for (const action of actions) {
-      this.generateAction(action, stickyId);
-    }
+    this.generateBody(actions, stickyId);
   }
 
   /**
@@ -597,15 +644,6 @@ class INAVCodeGenerator {
     // Extract parts using helper
     const condition = this.arrowHelper.extractExpression(stmt.args[0]);
 
-    // Duration can be a plain number or {duration: ms} object
-    let duration;
-    const durationArg = stmt.args[1];
-    if (durationArg && durationArg.type === 'Literal' && typeof durationArg.value === 'number') {
-      duration = durationArg.value;
-    } else {
-      duration = this.arrowHelper.extractDuration(durationArg);
-    }
-
     const actions = this.arrowHelper.extractBody(stmt.args[2]);
 
     if (!condition) {
@@ -620,61 +658,15 @@ class INAVCodeGenerator {
     // Generate condition LC
     const conditionId = this.generateCondition(condition, -1);
 
+    const duration = this.arrowHelper.getDurationOperand(stmt.args[1]);
+
     // Generate DELAY operation (48)
     const delayId = this.pushLogicCommand(OPERATION.DELAY,
       { type: OPERAND_TYPE.LC, value: conditionId },
-      { type: OPERAND_TYPE.VALUE, value: duration }
+      duration
     );
 
-    // Generate actions (can include if statements)
-    for (const action of actions) {
-      if (action.type === 'IfStatement') {
-        // Convert IfStatement to EventHandlers and generate each
-        const handlers = this.convertIfToEventHandlers(action, delayId);
-        for (const handler of handlers) {
-          this.generateEventHandler(handler);
-        }
-      } else {
-        this.generateAction(action, delayId);
-      }
-    }
-  }
-
-  /**
-   * Convert IfStatement from arrow helper to EventHandler format
-   * Returns array of EventHandlers (one for if, one for else if present)
-   */
-  convertIfToEventHandlers(ifStmt, activatorId) {
-    const handlers = [];
-
-    // Create EventHandler for if block
-    handlers.push({
-      type: 'EventHandler',
-      handler: 'ifthen',
-      condition: ifStmt.condition,
-      body: ifStmt.consequent,
-      activatorId  // Parent activator (delay LC)
-    });
-
-    // Create EventHandler for else block if present
-    if (ifStmt.alternate && ifStmt.alternate.length > 0) {
-      // Invert the condition for else block
-      const invertedCondition = {
-        type: 'UnaryExpression',
-        operator: '!',
-        argument: ifStmt.condition
-      };
-
-      handlers.push({
-        type: 'EventHandler',
-        handler: 'ifthen',
-        condition: invertedCondition,
-        body: ifStmt.alternate,
-        activatorId
-      });
-    }
-
-    return handlers;
+    this.generateBody(actions, delayId);
   }
 
   /**
@@ -718,9 +710,7 @@ class INAVCodeGenerator {
     );
 
     // Generate actions
-    for (const action of actions) {
-      this.generateAction(action, timerId);
-    }
+    this.generateBody(actions, timerId);
   }
 
   /**
@@ -778,9 +768,7 @@ class INAVCodeGenerator {
     );
 
     // Generate actions
-    for (const action of actions) {
-      this.generateAction(action, deltaId);
-    }
+    this.generateBody(actions, deltaId);
   }
 
   /**
@@ -802,7 +790,92 @@ class INAVCodeGenerator {
       this.generateStickyAssignment(action, activatorId);
       return;
     }
+    if (action?.type === 'LetDeclaration') {
+      this.declaredBindings.push(action.name);
+      return;
+    }
+    if (action?.type === 'VarDeclaration') {
+      this.generateVarInitialization(action, activatorId);
+      return;
+    }
+    if (action?.type !== 'Assignment') {
+      this.errorHandler.addError(`Unsupported statement (${action?.type}) in a body`, action, 'unsupported_statement');
+      return;
+    }
     this.actionGenerator.generate(action, activatorId);
+  }
+
+  /**
+   * Keep values computed before a write from being confused with those after it. Every LC goes
+   * through here; an action also calls it before compiling the value it writes, so that pinned
+   * bindings come before that value's LCs, in source order.
+   */
+  beforeWrite(operation, operandA) {
+    const written = writtenOperand(operation, operandA);
+    if (!written) return;
+    this.keepBindingsBeforeWrite(written);
+    this.conditionGenerator.invalidateCacheForWrite(written);
+  }
+
+  /**
+   * A let/const has the value of its declaration, but is compiled where it is first used. So
+   * before an LC that writes an operand, every binding declared so far that reads it is pinned
+   * to an LC evaluated here, before the write.
+   * @param {{type: number, value: number|null}} written - see writtenOperand
+   * @private
+   */
+  keepBindingsBeforeWrite(written) {
+    for (const name of this.declaredBindings) {
+      if (!this.bindingReads(name, written, new Set())) continue;
+      const keys = [...this.constOperandCache.keys()].filter(k => k.startsWith(`${name}:`));
+      if (keys.length === 0) {
+        const ast = this.variableHandler.resolveVariable(name)?.ast;
+        // One with side effects is compiled per use site (activator), so it cannot be pinned here
+        if (ast && !this.conditionGenerator.expressionHasSideEffects(ast)) {
+          // Same path a first use would take (a boolean one may be && / || / ! that only the
+          // condition generator compiles); both leave the value in constOperandCache
+          if (isBooleanExpression(ast)) {
+            this.conditionGenerator.generate({ type: 'Identifier', name }, -1);
+          } else {
+            this.getOperand(name, -1);
+          }
+          keys.push(`${name}:-1`);
+        }
+      }
+      for (const key of keys) {
+        const operand = this.constOperandCache.get(key);
+        if (operand?.type !== written.type) continue; // an LC (or constant) already holds its value
+        const activatorId = Number(key.slice(name.length + 1));
+        const lcIndex = this.pushLogicCommand(OPERATION.ADD, operand, { type: OPERAND_TYPE.VALUE, value: 0 }, activatorId);
+        this.constOperandCache.set(key, { type: OPERAND_TYPE.LC, value: lcIndex });
+      }
+    }
+  }
+
+  /**
+   * Whether a let/const (directly or through other bindings and var gvars) may read the written
+   * operand. Conservative: an index that is not a literal, read or written, matches any.
+   * @private
+   */
+  bindingReads(name, written, seen) {
+    if (seen.has(name)) return false;
+    seen.add(name);
+    const resolution = this.variableHandler?.resolveVariable(name);
+    if (!resolution) return false;
+    const refs = resolution.type === 'var_gvar' ? [resolution.gvarRef] : [...referencesIn(resolution.ast)];
+    return refs.some(ref => this.referenceReads(ref, written) ||
+      (this.variableHandler.isVariable(ref) && this.bindingReads(ref, written, seen)));
+  }
+
+  /** @private */
+  referenceReads(ref, written) {
+    if (written.type === OPERAND_TYPE.FLIGHT) {
+      const operand = this.operandMapping[`inav.${ref}`];
+      return operand?.type === OPERAND_TYPE.FLIGHT && operand.value === written.value;
+    }
+    const match = ref.match(written.type === OPERAND_TYPE.GVAR ? /^gvar\[(.+?)\]/ : /^rc\[(.+?)\]/);
+    if (!match) return false;
+    return written.value === null || !/^\d+$/.test(match[1]) || Number(match[1]) === written.value;
   }
 
   /**
@@ -820,12 +893,32 @@ class INAVCodeGenerator {
     // Handle transformed AST nodes from parser
     // These have {type: 'MemberExpression', value: 'rc[11]'} or {type: 'Literal', value: 123}
     if (typeof value === 'object' && value !== null && value.type) {
+      if (value.type === 'Unsupported') {
+        this.errorHandler.addError(
+          `Cannot compile '${this.sourceOf(value.node)}' as a value. ${SUPPORTED_VALUES}`,
+          value,
+          'unsupported_expression'
+        );
+        return { type: OPERAND_TYPE.VALUE, value: 0 };
+      }
       if (value.type === 'Literal') {
-        return { type: OPERAND_TYPE.VALUE, value: value.value };
+        if (typeof value.value === 'string') {
+          this.errorHandler.addError(`Cannot compile the text '${value.value}' as a value. ${SUPPORTED_VALUES}`,
+            value, 'unsupported_expression');
+          return { type: OPERAND_TYPE.VALUE, value: 0 };
+        }
+        return this.getOperand(value.value, activatorId);
       }
       if (value.type === 'MemberExpression' && value.value) {
         // Recursively process the string value
         return this.getOperand(value.value, activatorId);
+      }
+      if (value.type === 'MemberExpression') {
+        // Raw parser node (object/property), e.g. inside a call argument or a ternary test
+        const name = this.arrowHelper.extractIdentifier(value);
+        if (typeof name === 'string' && name) return this.getOperand(name, activatorId);
+        this.errorHandler.addError('Unsupported member expression', value, 'unknown_operand');
+        return { type: OPERAND_TYPE.VALUE, value: 0 };
       }
       if (value.type === 'Identifier' && (value.name || value.value)) {
         // Recursively process the identifier name
@@ -854,7 +947,8 @@ class INAVCodeGenerator {
           }
 
           // Generate with appropriate activator and cache the operand
-          const operand = this.getOperand(resolution.ast, targetActivator);
+          const operand = this.at({ loc: resolution.loc },
+            () => this.getOperand(resolution.ast, targetActivator));
           this.constOperandCache.set(cacheKey, operand);
 
           // Track LC index for this let variable (for variable map)
@@ -885,22 +979,33 @@ class INAVCodeGenerator {
             this.errorHandler.addError(def.boundsError(index), null, def.boundsCode);
             return { type: OPERAND_TYPE.VALUE, value: 0 };
           }
+          if (def.states?.includes(match[2])) {
+            const stateId = this.conditionGenerator.generate({ type: 'MemberExpression', value: lookupValue }, activatorId);
+            return { type: OPERAND_TYPE.LC, value: stateId };
+          }
           return { type: def.type, value: index };
         }
       }
 
-      // Check in operand mapping
-      if (this.operandMapping[lookupValue]) {
-        return this.operandMapping[lookupValue];
+      // The mapping also holds write-only overrides and functions, which have an
+      // operation but no operand
+      const mapped = this.operandMapping[lookupValue] || this.operandMapping[value];
+      if (mapped) {
+        if (typeof mapped.type === 'number' && typeof mapped.value === 'number') return mapped;
+        this.errorHandler.addError(
+          `'${value}' cannot be read as a value. Overrides are write-only and functions must be called`,
+          null,
+          'not_readable'
+        );
+        return { type: OPERAND_TYPE.VALUE, value: 0 };
       }
 
-      // Try with original value (for backward compat during transition)
-      if (this.operandMapping[value]) {
-        return this.operandMapping[value];
+      if (value === '') {
+        this.errorHandler.addError(`Unsupported value expression. ${SUPPORTED_VALUES}`, null, 'unsupported_expression');
+        return { type: OPERAND_TYPE.VALUE, value: 0 };
       }
-
       this.errorHandler.addError(
-        `Unknown operand '${value}'. Available: inav.flight.*, inav.rc[1-18], inav.gvar[0-7], inav.waypoint.*, inav.pid[0-3]`,
+        `Unknown operand '${value}'. Available: inav.flight.*, inav.rc[1-${RC_CHANNEL.MAX_CHANNEL}], inav.gvar[0-7], inav.waypoint.*, inav.pid[0-3]`,
         null,
         'unknown_operand'
       );
@@ -912,6 +1017,11 @@ class INAVCodeGenerator {
       return this.generateExpression(value, activatorId);
     }
 
+    this.errorHandler.addError(
+      `Unsupported value expression. ${SUPPORTED_VALUES}`,
+      null,
+      'unsupported_expression'
+    );
     return { type: OPERAND_TYPE.VALUE, value: 0 };
   }
 
@@ -966,7 +1076,7 @@ class INAVCodeGenerator {
       '%': OPERATION.MODULUS
     };
 
-    return ops[operator] || OPERATION.ADD;
+    return ops[operator]; // undefined for anything else: callers report it, never guess
   }
     /**
      * Get override operation for target
@@ -1072,7 +1182,7 @@ class INAVCodeGenerator {
         return String(ast.value);
 
       case 'Identifier':
-        return ast.name;
+        return ast.name ?? ast.value;
 
       case 'MemberExpression':
         if (ast.value) {

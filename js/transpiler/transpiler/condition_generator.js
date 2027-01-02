@@ -10,6 +10,9 @@
 'use strict';
 
 import { OPERATION, OPERAND_TYPE } from './inav_constants.js';
+import apiDefinitions from './../api/definitions/index.js';
+import { findDefinition } from './api_mapping_utility.js';
+import { extractIdentifier, extractValue, isBooleanExpression, COMPARISON_OPS, INT32_MIN, INT32_MAX, pathOf } from './expression_utils.js';
 
 /**
  * Helper class for generating condition logic
@@ -27,10 +30,15 @@ class ConditionGenerator {
     this.pushLogicCommand = context.pushLogicCommand;
     this.getOperand = context.getOperand;
     this.validateFunctionArgs = context.validateFunctionArgs;
+    this.arrowHelper = context.arrowHelper;
     this.errorHandler = context.errorHandler;
     this.getLcIndex = context.getLcIndex;
+    this.getLcActivator = context.getLcActivator;
     this.latchVariables = context.latchVariables; // Map variable name -> LC index for sticky/timer
     this.context = context; // Store context for dynamic variableHandler access
+    // Shared let/const value cache in codegen (see INAVCodeGenerator.keepBindingsBeforeGvarWrite)
+    this.getBindingOperand = context.getBindingOperand;
+    this.setBindingOperand = context.setBindingOperand;
 
     // Cache for generated conditions (CSE - Common Subexpression Elimination)
     // Maps condition key -> LC index
@@ -53,58 +61,14 @@ class ConditionGenerator {
   }
 
   /**
-   * Invalidate cache entries that reference a specific variable
-   * Should be called when a variable is mutated (assigned, incremented, etc.)
-   * @param {string} varName - Variable name, e.g., 'gvar[1]'
+   * Drop cached conditions that read an operand, as its value is about to change
+   * @param {{type: number, value: number|null}} written - see writtenOperand
    */
-  invalidateCacheForVariable(varName) {
-    // Build a pattern that matches cache keys referencing this variable
-    // Cache keys look like: "binary:3:{type:5,value:1}:{type:0,value:2}:-1"
-    // For gvar[1], we need to match keys containing "type\":5,\"value\":1" (GVAR type=5)
-    // or containing the string "gvar[1]"
-
-    const keysToDelete = [];
-
+  invalidateCacheForWrite({ type, value }) {
+    const reads = new RegExp(`"type":${type},"value":${value ?? '-?\\d+'}[,}]`);
     for (const key of this.conditionCache.keys()) {
-      if (this.cacheKeyReferencesVariable(key, varName)) {
-        keysToDelete.push(key);
-      }
+      if (reads.test(key)) this.conditionCache.delete(key);
     }
-
-    for (const key of keysToDelete) {
-      this.conditionCache.delete(key);
-    }
-  }
-
-  /**
-   * Check if a cache key references a specific variable
-   * @param {string} key - Cache key
-   * @param {string} varName - Variable name, e.g., 'gvar[1]'
-   * @returns {boolean} True if the key references the variable
-   * @private
-   */
-  cacheKeyReferencesVariable(key, varName) {
-    // Extract gvar index from varName like 'gvar[1]'
-    const gvarMatch = varName.match(/^gvar\[(\d+)\]$/);
-    if (gvarMatch) {
-      const gvarIndex = parseInt(gvarMatch[1]);
-      // GVAR operand type is 5, so look for {"type":5,"value":N} in the key
-      // Cache keys are JSON stringified, so patterns like:
-      // "type":5,"value":1  or  "type": 5, "value": 1
-      const pattern1 = `"type":5,"value":${gvarIndex}`;
-      const pattern2 = `"type": 5, "value": ${gvarIndex}`;
-
-      if (key.includes(pattern1) || key.includes(pattern2)) {
-        return true;
-      }
-    }
-
-    // Also check for direct string reference (for future variable types)
-    if (key.includes(varName)) {
-      return true;
-    }
-
-    return false;
   }
 
   /**
@@ -124,7 +88,35 @@ class ConditionGenerator {
    * @returns {number} The LC index of the final condition result
    */
   generate(condition, activatorId) {
-    if (!condition) return this.getLcIndex();
+    return this.gate(this.compile(condition, activatorId), activatorId);
+  }
+
+  /**
+   * An LC that is shared (a let/const, a sticky latch, a cached condition) may not be gated by
+   * activatorId, and would then be true where the activator is false.
+   * @private
+   */
+  gate(lcIndex, activatorId) {
+    if (activatorId === -1 || lcIndex >= this.getLcIndex()) return lcIndex;
+    // An activator at or after the LC it gates holds the previous cycle's value, so says nothing
+    // about this cycle
+    for (let lc = lcIndex; lc !== -1 && lc < this.getLcIndex(); ) {
+      if (lc === activatorId) return lcIndex;
+      const next = this.getLcActivator(lc);
+      if (next >= lc) break;
+      lc = next;
+    }
+    return this.pushLogicCommand(OPERATION.AND,
+      { type: OPERAND_TYPE.LC, value: lcIndex }, { type: OPERAND_TYPE.VALUE, value: 1 }, activatorId);
+  }
+
+  /** @private */
+  compile(condition, activatorId) {
+    if (!condition) {
+      // The error fails the compile, so the returned index is never used
+      this.errorHandler.addError('Missing or unsupported condition', null, 'unsupported_condition');
+      return this.getLcIndex();
+    }
 
     switch (condition.type) {
       case 'BinaryExpression':
@@ -181,6 +173,14 @@ class ConditionGenerator {
         const hasSideEffects = this.expressionHasSideEffects(resolution.ast);
         const targetActivator = hasSideEffects ? activatorId : -1;
 
+        // Test the value codegen already compiled (or pinned before a gvar write); evaluating
+        // the expression here could read a gvar written since the declaration
+        const compiled = hasSideEffects ? null : this.getBindingOperand?.(varName);
+        if (compiled) {
+          if (compiled.type === OPERAND_TYPE.LC) return compiled.value;
+          return this.generateNonzero(compiled, activatorId);
+        }
+
         const cacheKey = this.getCacheKey('let_var', varName, targetActivator);
         if (this.conditionCache.has(cacheKey)) {
           return this.conditionCache.get(cacheKey);
@@ -189,6 +189,10 @@ class ConditionGenerator {
         // Generate with appropriate activator and cache the result
         const resultId = this.generate(resolution.ast, targetActivator);
         this.conditionCache.set(cacheKey, resultId);
+        // A boolean binding's condition LC is also its value (0/1), so value reads share it
+        if (!hasSideEffects && isBooleanExpression(resolution.ast)) {
+          this.setBindingOperand?.(varName, { type: OPERAND_TYPE.LC, value: resultId });
+        }
 
         // Track LC index for this let variable (for variable map)
         if (this.variableHandler && this.variableHandler.setLetVariableLCIndex) {
@@ -196,6 +200,9 @@ class ConditionGenerator {
         }
 
         return resultId;
+      }
+      if (resolution?.type === 'var_gvar') {
+        return this.generateMember({ type: 'MemberExpression', value: resolution.gvarRef }, activatorId);
       }
     }
 
@@ -290,7 +297,8 @@ class ConditionGenerator {
     // Optimization: Normalize >= and <= with integer constants to > and <
     // This saves 1 LC slot by avoiding NOT synthesis
     // Only applies when RHS is a numeric literal (integer)
-    if ((operator === '>=' || operator === '<=') && this.isIntegerLiteral(condition.right)) {
+    if ((operator === '>=' || operator === '<=') && this.isIntegerLiteral(condition.right) &&
+        this.getIntegerValue(condition.right) !== (operator === '>=' ? INT32_MIN : INT32_MAX)) {
       const constValue = this.getIntegerValue(condition.right);
       if (operator === '>=') {
         // x >= 5 → x > 4
@@ -307,6 +315,10 @@ class ConditionGenerator {
           right: { type: 'Literal', value: constValue + 1 }
         }, activatorId);
       }
+    }
+
+    if (!COMPARISON_OPS.includes(operator)) {
+      return this.generateNonzero(this.getOperand(condition, activatorId), activatorId);
     }
 
     const left = this.getOperand(condition.left);
@@ -584,7 +596,7 @@ class ConditionGenerator {
       case 'Literal':
         return a.value === b.value;
       case 'MemberExpression':
-        return a.value === b.value;
+        return pathOf(a) !== null && pathOf(a) === pathOf(b);
       case 'BinaryExpression':
       case 'LogicalExpression':
         return a.operator === b.operator &&
@@ -622,12 +634,17 @@ class ConditionGenerator {
    * @private
    */
   generateMember(condition, activatorId) {
+    // A raw parser node (object/property, no value), e.g. the test of a value ternary
+    if (condition.value === undefined && condition.object) {
+      condition = { ...condition, value: extractIdentifier(condition, extractValue) };
+    }
     // RC channel LOW/MID/HIGH state detection: rc[1].low, rc[2].mid, rc[3].high
     // Also handles namespaced version: inav.rc[1].low, inav.rc[2].mid, inav.rc[3].high
     if (typeof condition.value === 'string' && (condition.value.startsWith('rc[') || condition.value.startsWith('inav.rc['))) {
       const match = condition.value.match(/^(?:inav\.)?rc\[(\d+)\]\.(low|mid|high)$/);
       if (match) {
-        const channelIndex = parseInt(match[1]);
+        // getOperand reports a channel out of range
+        const channel = this.getOperand(`rc[${match[1]}]`);
         const state = match[2];
 
         const stateOp = state === 'low' ? OPERATION.LOW :
@@ -637,7 +654,7 @@ class ConditionGenerator {
         return this.generateCachedFunctionCall(
           `rc_${state}`,
           stateOp,
-          { type: OPERAND_TYPE.RC_CHANNEL, value: channelIndex },
+          channel,
           { type: OPERAND_TYPE.VALUE, value: 0 },
           activatorId
         );
@@ -645,7 +662,7 @@ class ConditionGenerator {
     }
 
     const operand = this.getOperand(condition.value);
-    const valueStr = typeof condition.value === 'string' ? condition.value : '';
+    const valueStr = typeof condition.value === 'string' ? condition.value.replace(/^inav\./, '') : '';
 
     // gvar truthy: use != 0 to handle any non-zero value (compiled as NOT(gvar === 0))
     if (valueStr.startsWith('gvar[')) {
@@ -669,6 +686,10 @@ class ConditionGenerator {
       return resultId;
     }
 
+    if (findDefinition(apiDefinitions, valueStr)?.type !== 'boolean') {
+      return this.generateNonzero(operand, activatorId);
+    }
+
     // Boolean properties: flight.mode.*, etc. are 0 or 1, check === 1
     return this.generateCachedFunctionCall(
       'bool_check',
@@ -684,8 +705,8 @@ class ConditionGenerator {
    * @private
    */
   generateLiteral(condition, activatorId) {
-    // Literal true/false
-    if (condition.value === true) {
+    // A constant condition is its JS truthiness
+    if (condition.value) {
       return this.pushLogicCommand(OPERATION.TRUE,
         { type: OPERAND_TYPE.VALUE, value: 0 },
         { type: OPERAND_TYPE.VALUE, value: 0 },
@@ -715,10 +736,9 @@ class ConditionGenerator {
       funcName = condition.callee.property?.name;
     }
 
-    // If not a helper function call, unknown function
+    // A value call (Math.min, ...) is true when nonzero; getOperand reports one it cannot compile
     if (!funcName) {
-      this.errorHandler.addError('Unknown function call');
-      return this.getLcIndex();
+      return this.generateNonzero(this.getOperand(condition, activatorId), activatorId);
     }
 
     // Handle xor(a, b) - Exclusive OR
@@ -769,21 +789,16 @@ class ConditionGenerator {
       );
     }
 
-    // Handle approxEqual(a, b, tolerance) - Approximate equality
+    // Handle approxEqual(a, b) - equal within the firmware's fixed 1%
     if (funcName === 'approxEqual') {
-      if (!this.validateFunctionArgs('approxEqual', condition.arguments, {min: 2, max: 3}, condition)) {
+      if (!this.validateFunctionArgs('approxEqual', condition.arguments, 2, condition)) {
         return this.getLcIndex();
       }
 
       const left = this.getOperand(condition.arguments[0], activatorId);
       const right = this.getOperand(condition.arguments[1], activatorId);
 
-      // Get tolerance (default to 0 if not provided - exact equality)
-      const tolerance = condition.arguments[2]
-        ? this.getOperand(condition.arguments[2], activatorId)
-        : { type: OPERAND_TYPE.VALUE, value: 0 };
-
-      return this.pushLogicCommand(OPERATION.APPROX_EQUAL, left, right, activatorId, tolerance.value);
+      return this.pushLogicCommand(OPERATION.APPROX_EQUAL, left, right, activatorId);
     }
 
     // Handle edge(condition, duration) - Edge detection
@@ -795,16 +810,14 @@ class ConditionGenerator {
       // Generate the underlying condition
       const conditionId = this.generate(condition.arguments[0], activatorId);
 
-      // Get duration value
-      const duration = condition.arguments[1];
-      const durationValue = duration?.type === 'Literal' ? duration.value : 0;
+      const duration = this.arrowHelper.getDurationOperand(condition.arguments[1]);
 
       // Generate EDGE operation with caching
       return this.generateCachedFunctionCall(
         'edge',
         OPERATION.EDGE,
         { type: OPERAND_TYPE.LC, value: conditionId },
-        { type: OPERAND_TYPE.VALUE, value: durationValue },
+        duration,
         activatorId
       );
     }
@@ -818,16 +831,14 @@ class ConditionGenerator {
       // Generate the underlying condition
       const conditionId = this.generate(condition.arguments[0], activatorId);
 
-      // Get duration value
-      const duration = condition.arguments[1];
-      const durationValue = duration?.type === 'Literal' ? duration.value : 0;
+      const duration = this.arrowHelper.getDurationOperand(condition.arguments[1]);
 
       // Generate DELAY operation with caching
       return this.generateCachedFunctionCall(
         'delay',
         OPERATION.DELAY,
         { type: OPERAND_TYPE.LC, value: conditionId },
-        { type: OPERAND_TYPE.VALUE, value: durationValue },
+        duration,
         activatorId
       );
     }
@@ -845,15 +856,14 @@ class ConditionGenerator {
         : firstArg;
       const valueOperand = this.getOperand(valueToResolve, activatorId);
 
-      const threshold = condition.arguments[1];
-      const thresholdValue = threshold?.type === 'Literal' ? threshold.value : 0;
+      const threshold = this.arrowHelper.getConstantOperand(condition.arguments[1], 'delta() threshold');
 
       // Generate DELTA operation with caching
       return this.generateCachedFunctionCall(
         'delta',
         OPERATION.DELTA,
         valueOperand,
-        { type: OPERAND_TYPE.VALUE, value: thresholdValue },
+        threshold,
         activatorId
       );
     }
@@ -920,7 +930,12 @@ class ConditionGenerator {
       '<': OPERATION.LOWER_THAN
     };
 
-    return ops[operator] || OPERATION.EQUAL;
+    return ops[operator];
+  }
+
+  /** @private */
+  generateNonzero(operand, activatorId) {
+    return this.pushLogicCommand(OPERATION.AND, operand, { type: OPERAND_TYPE.VALUE, value: 1 }, activatorId);
   }
 }
 
