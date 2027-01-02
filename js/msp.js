@@ -478,12 +478,20 @@ var MSP = {
             message.retryCounter = 10;
         }
 
-        // Only the newest motor value may still go out, see _enqueue(). It waits longer than the
-        // longest response timeout (6 s), so a lost response cannot swallow the stop.
+        // Only the newest motor value may still go out, see _enqueue(). It takes the place of one that
+        // has not been sent yet. Else it waits as long as it takes, so a late or lost response cannot
+        // swallow the stop.
         if (code == MSPCodes.MSP_SET_MOTOR) {
-            if (this.newestSetMotor) this.newestSetMotor.retryCounter = 0;
-            message.putRetries = 50;
+            const previous = this.newestSetMotor;
+            const unsent = mspQueue.getQueue().indexOf(previous);
+            if (previous) previous.retryCounter = 0;
+            message.putRetries = Infinity;
             this.newestSetMotor = message;
+            if (unsent > -1) {
+                mspQueue.getQueue()[unsent] = message;
+                previous.onFinish?.(false);
+                return true;
+            }
         }
 
         this._enqueue(message);
@@ -556,6 +564,7 @@ var MSP = {
         this.state = 0; // reset packet state for "clean" initial entry (this is only required if user hot-disconnects)
         this.packet_error = 0; // reset CRC packet error counter for next session
         this.parseFailures.clear(); // the next session re-reads everything from scratch
+        this.newestSetMotor = null; // a motor value that still waits must not go out after a reconnect
 
         this.callbacks_cleanup();
     },

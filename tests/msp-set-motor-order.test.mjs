@@ -23,6 +23,8 @@ const { urls, loadMspHelper } = makeMspLoader(repoRoot, rewriteAndWrite);
 const { default: mspHelper } = await import(loadMspHelper({}));
 const { default: MSP } = await import(urls.msp);
 const { default: MSPCodes } = await import(urls.mspCodes);
+const { default: mspQueue } = await import(urls.mspQueue);
+const { default: mspDeduplicationQueue } = await import(urls.dedup);
 const { default: CONFIGURATOR } = await import(urls.configurator);
 
 const SPIN = 1150;
@@ -91,7 +93,7 @@ for (const [name, time] of Object.entries({
         for (let duration = 1000; duration < 1800; duration += 37) {
             const late = pulseAndStop(duration);
             assert.equal(sent.at(-1)[1], STOP, `stopped after ${duration} ms: the motor keeps running`);
-            assert.ok(late <= 1, `stopped after ${duration} ms: ${late} old values went out after the stop`);
+            assert.equal(late, 0, `stopped after ${duration} ms: old values went out after the stop`);
         }
     });
 }
@@ -114,6 +116,44 @@ test('a stop that got lost is sent again', () => {
     setMotor(STOP);
     pass(20000);
     assert.deepEqual(sent.map(([, value]) => value), [SPIN, STOP, STOP]);
+});
+
+test('the stop replaces a value that has not been sent yet', () => {
+    responseTime = () => 3;
+    sent = [];
+    const replies = [];
+    mspQueue.setSoftLock();
+    setMotor(SPIN, (response) => replies.push(response));
+    setMotor(STOP, () => replies.push('stop'));
+    pass(10000);
+    assert.deepEqual(sent.map(([, value]) => value), [STOP]);
+    assert.deepEqual(replies, [false, 'stop']);
+});
+
+test('the stop waits as long as the value before it has no response', () => {
+    responseTime = (n) => (n === 0 ? 20000 : 3);
+    sent = [];
+    CONFIGURATOR.connection.getTimeout = () => 15000;
+    setMotor(SPIN);
+    pass(50);
+    setMotor(STOP);
+    pass(30000);
+    CONFIGURATOR.connection.getTimeout = () => 6000;
+    assert.deepEqual(sent.map(([, value]) => value), [SPIN, STOP]);
+});
+
+test('a value that still waits at the disconnect does not go out after a reconnect', () => {
+    responseTime = (n) => (n === 0 ? Infinity : 3);
+    sent = [];
+    setMotor(STOP);
+    pass(50);
+    setMotor(SPIN);
+    pass(500);
+    mspQueue.flush();
+    mspDeduplicationQueue.flush();
+    MSP.disconnect_cleanup();
+    pass(10000);
+    assert.deepEqual(sent.map(([, value]) => value), [STOP]);
 });
 
 test('a replaced value reports back, so nobody waits for it', () => {
