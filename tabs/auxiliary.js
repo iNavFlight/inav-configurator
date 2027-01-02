@@ -11,6 +11,7 @@ import GUI from './../js/gui';
 import FC from './../js/fc';
 import adjustBoxNameIfPeripheralWithModeID from './../js/peripherals';
 import i18n from './../js/localization';
+import dialog from './../js/dialog';
 import interval from './../js/intervals';
 import store from './../js/store';
 
@@ -299,6 +300,14 @@ auxiliaryTab.initialize = function (callback) {
 
         // UI Hooks
         $('a.save').on('click', function () {
+
+            const autoChannels = $('.tab-auxiliary .modes .range .channel').filter(function () {
+                return $(this).val() === '-1';
+            });
+            if (autoChannels.length > 0) {
+                dialog.alert(i18n.getMessage('auxiliaryAutoChannelUnassigned'));
+                return;
+            }
 
             // update internal data structures based on current UI elements
 
