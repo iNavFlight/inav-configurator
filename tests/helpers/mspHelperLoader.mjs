@@ -22,6 +22,7 @@ export function makeMspLoader(repoRoot, rewriteAndWrite) {
         smoothFilter: realModuleUrl('js/simple_smooth_filter.js'),
         injectedMethods: realModuleUrl('js/injected_methods.js'),
         mspWriteOutcome: realModuleUrl('js/mspWriteOutcome.js'),
+        gpsSatellites: realModuleUrl('js/gpsSatellites.js'),
     };
 
     // eventFrequencyAnalyzer and serial_queue start intervals in their IIFEs. `.unref()`
@@ -85,10 +86,12 @@ export function makeMspLoader(repoRoot, rewriteAndWrite) {
         ['Geozone', /^import \{Geozone, GeozoneVertex, GeozoneShapes \} from '\.\/\.\.\/geozone';$/m, (u) => `import { Geozone, GeozoneVertex, GeozoneShapes } from '${u}';`],
         ['mspWriteOutcome', /^import \{ resolveMspWrite, guardMspCallback \} from '\.\/\.\.\/mspWriteOutcome';$/m, (u) => `import { resolveMspWrite, guardMspCallback } from '${u}';`],
         ['dronecanAsyncRequestParse', /^import \{ parseDronecanAsyncRequestResponse \} from '\.\/\.\.\/dronecanAsyncRequestParse';$/m, (u) => `import { parseDronecanAsyncRequestResponse } from '${u}';`],
+        ['gpsSatellites', /^import \{ decodeSatellites \} from '\.\/\.\.\/gpsSatellites';$/m, (u) => `import { decodeSatellites } from '${u}';`],
     ];
 
     const defaults = {
         mspWriteOutcome: urls.mspWriteOutcome,
+        gpsSatellites: urls.gpsSatellites,
         dronecanAsyncRequestParse: inertDronecanParse,
         injectedMethods: urls.injectedMethods,
         MSP: urls.msp,
