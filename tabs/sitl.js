@@ -141,11 +141,12 @@ sitlTab.initialize = (callback) => {
         
         SitlSerialPortUtils.resetPortsList();
         SitlSerialPortUtils.pollSerialPorts(ports => {
-            serialPorts_e.find('*').remove();
+            serialPorts_e.empty();
             ports.forEach(port => {
-                serialPorts_e.append(`<option value="${port}">${port}</option>`)
+                serialPorts_e.append(new Option(port, port));
             });
 
+            selectProfilePort();
         });
         
         enableSim_e.on('change', () => {
@@ -178,6 +179,13 @@ sitlTab.initialize = (callback) => {
         });
 
         $('.sitlStart').on('click', ()=> {
+            const useSerialReceiver = serialReceiverEnable_e.is(':checked');
+            const serialPort = serialPorts_e.val();
+            if (useSerialReceiver && currentProfile.serialPort && !serialPort) {
+                dialog.alert(i18n.getMessage('sitlSerialPortUnavailable'));
+                return;
+            }
+
             $('.sitlStart').addClass('disabled');
             $('.sitlStop').removeClass('disabled');
 
@@ -217,7 +225,7 @@ sitlTab.initialize = (callback) => {
             channelMap = channelMap.substring(0, channelMap.length - 1);
             
             var serialOptions = null;
-            if ( serialReceiverEnable_e.is(':checked') && !!serialPorts_e.val()) {
+            if (useSerialReceiver && serialPort) {
                 var selectedProtocoll = protocollPreset_e.find(':selected').val();
                 if (selectedProtocoll == "manual") {
                     serialOptions = {
@@ -225,13 +233,13 @@ sitlTab.initialize = (callback) => {
                         baudRate: baudRate_e.val() || currentProfile.baudRate || "115200",
                         stopBits: stopBits_e.val() || currentProfile.stopBits || "One",
                         parity: parity_e.val() || currentProfile.parity || "None",
-                        serialPort: serialPorts_e.val() || currentProfile.serialPort || "",
+                        serialPort,
                         serialUart: serialUart_e.val() || currentProfile.serialUart || -1
                     }
                 } else {;
                     serialOptions = {
                         protocollName: selectedProtocoll || "SBus",
-                        serialPort: serialPorts_e.val() || currentProfile.serialPort || "" ,
+                        serialPort,
                         serialUart: serialUart_e.val() || currentProfile.serialUart || -1
                     }
                 }
@@ -442,6 +450,16 @@ sitlTab.initialize = (callback) => {
             });
         }
 
+        function selectProfilePort() {
+            // Only default to the first port when the profile has no preference.
+            // A missing receiver must not be replaced by another device.
+            if (currentProfile.serialPort) {
+                serialPorts_e.val(currentProfile.serialPort);
+            } else {
+                serialPorts_e.prop('selectedIndex', 0);
+            }
+        }
+
         function updateCurrentProfile() {
             var selected = profiles_e.find(':selected').val(); 
             var selectedIndex = profiles.findIndex(element => {     
@@ -472,8 +490,7 @@ sitlTab.initialize = (callback) => {
                 serialUart_e.prop('disabled', currentProfile.serialProtocol == "Flight Controller Proxy");
             }
             
-            if (currentProfile.serialPort != "")
-                serialPorts_e.val(currentProfile.serialPort);
+            selectProfilePort();
             
             enableSim_e.prop('checked', currentProfile.simEnabled).trigger('change');
             serialReceiverEnable_e.prop('checked', currentProfile.useSerialReceiver).trigger('change');
@@ -539,7 +556,7 @@ sitlTab.initialize = (callback) => {
         }
 
         GUI.content_ready(callback);
-    }));  
+    })).catch(console.error);
 };
 
 sitlTab.cleanup = (callback) => {

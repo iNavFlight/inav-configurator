@@ -303,6 +303,9 @@
     "sitlSerialPort": {
         "message": "Serial receiver/Proxy FC is connectected to host's serial port"
     },
+    "sitlSerialPortUnavailable": {
+        "message": "The selected serial port is unavailable. Reconnect the device, select another port or disable the serial receiver before starting SITL."
+    },
     "sitlSerialUART": {
         "message": "Serial receiver is configured on SITL's UART"
     },
