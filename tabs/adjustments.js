@@ -9,6 +9,7 @@ import MSP from './../js/msp';
 import GUI from './../js/gui';
 import FC from './../js/fc';
 import i18n from './../js/localization';
+import { selectAuxChannel } from './../js/auxChannelSelect';
 import interval from './../js/intervals';
 
 const adjustmentsTab = {};
@@ -55,7 +56,7 @@ adjustmentsTab.initialize = function (callback) {
             channelOption.val(channelIndex);
             channelList.append(channelOption);
         }
-        channelList.val(adjustmentRange.auxChannelIndex);
+        selectAuxChannel(channelList[0], adjustmentRange.auxChannelIndex, i18n.getMessage('auxiliaryUnassignedChannel'));
 
         //
         // update selected function
@@ -87,7 +88,7 @@ adjustmentsTab.initialize = function (callback) {
             channelOption.val(channelIndex);
             channelList.append(channelOption);
         }
-        channelList.val(adjustmentRange.auxSwitchChannelIndex);
+        selectAuxChannel(channelList[0], adjustmentRange.auxSwitchChannelIndex, i18n.getMessage('auxiliaryUnassignedChannel'));
 
         //
         // configure range
