@@ -14,6 +14,8 @@ import interval from './../js/intervals';
 import ServoMixRule from './../js/servoMixRule';
 import MotorMixRule from './../js/motorMixRule';
 import BitHelper from './../js/bitHelper';
+import { getWizardMotorOutputs } from './../js/motorWizardOutput';
+import dialog from './../js/dialog';
 
 const mixerTab = {};
 
@@ -36,6 +38,10 @@ mixerTab.initialize = function (callback, scrollPosition) {
     }
 
     loadChainer.setChain([
+        mspHelper.loadMiscV2,
+        mspHelper.loadFeatures,
+        mspHelper.load3dConfig,
+        mspHelper.loadRcDeadband,
         mspHelper.loadMixerConfig,
         mspHelper.loadMotors,
         mspHelper.loadServoMixRules,
@@ -643,9 +649,12 @@ mixerTab.initialize = function (callback, scrollPosition) {
         };
 
         function sendMotorValues(motorIndex, value) {
+            const { stop } = getWizardMotorOutputs(FC);
+            if (stop === null) return;
+
             var buffer = [];
             for (var i = 0; i < 8; i++) {
-                var val = (i === motorIndex) ? value : FC.MISC.mincommand;
+                var val = (i === motorIndex) ? value : stop;
                 buffer.push(BitHelper.lowByte(val));
                 buffer.push(BitHelper.highByte(val));
             }
@@ -657,7 +666,7 @@ mixerTab.initialize = function (callback, scrollPosition) {
                 clearInterval(wizardState.locateInterval);
                 wizardState.locateInterval = null;
             }
-            sendMotorValues(-1, FC.MISC.mincommand);  // All motors at mincommand
+            sendMotorValues(-1);
         }
 
         function resetWizard(numMotors) {
@@ -719,17 +728,16 @@ mixerTab.initialize = function (callback, scrollPosition) {
             // Three short twitches with a pause, repeating
             // ON 20ms, OFF 20ms, ON 20ms, OFF 20ms, ON 20ms, OFF 700ms (800ms cycle)
             // Safety: every tick defaults to OFF unless inside an ON window
-            var spinValue = Math.round(FC.MISC.mincommand + 0.15 * (FC.MISC.maxthrottle - FC.MISC.mincommand));
-            var stopped = FC.MISC.mincommand;
+            const { stop, spin } = getWizardMotorOutputs(FC);
             var startTime = Date.now();
             var CYCLE = 800;
 
-            sendMotorValues(motorIndex, spinValue);
+            sendMotorValues(motorIndex, spin);
             wizardState.locateInterval = setInterval(function() {
                 var elapsed = (Date.now() - startTime) % CYCLE;
                 // ON windows: [0,20), [40,60), [80,100)
                 var isOn = (elapsed < 20) || (elapsed >= 40 && elapsed < 60) || (elapsed >= 80 && elapsed < 100);
-                sendMotorValues(motorIndex, isOn ? spinValue : stopped);
+                sendMotorValues(motorIndex, isOn ? spin : stop);
             }, 10);
         }
 
@@ -787,6 +795,10 @@ mixerTab.initialize = function (callback, scrollPosition) {
         // Start button click handler
         $('#wizard-start-button').on('click', function() {
             if (wizardState.isActive) return;
+            if (getWizardMotorOutputs(FC).stop === null) {
+                dialog.alert(i18n.getMessage('mixerWizardNoStopValue'));
+                return;
+            }
             wizardState.isActive = true;
             wizardState.currentMotor = 0;
             wizardState.motorPositions = {};
