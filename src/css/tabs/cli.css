@@ -70,8 +70,52 @@
     white-space: pre-wrap;
 }
 
-.tab-cli .window .error_message {
-    color: red;
+.tab-cli .window .cli-error {
+    color: #ff5555;
+    font-weight: bold;
+}
+
+.tab-cli .window .cli-warn {
+    color: #f1fa8c;
+}
+
+.tab-cli .window .cli-comment,
+.tab-cli .window .cli-dim {
+    color: #8a8a8a;
+}
+
+.tab-cli .window .cli-prompt,
+.tab-cli .window .cli-good {
+    color: #50fa7b;
+}
+
+.tab-cli .window .cli-echo {
+    color: #ffffff;
+    font-weight: bold;
+}
+
+.tab-cli .window .cli-keyword {
+    color: #6cb6ff;
+}
+
+.tab-cli .window .cli-key {
+    color: #8be9fd;
+}
+
+.tab-cli .window .cli-value {
+    color: #bd93f9;
+}
+
+.tab-cli .window .cli-off {
+    color: #ffb86c;
+}
+
+.tab-cli .window .cli-bad {
+    color: #ff5555;
+}
+
+.tab-cli .window .cli-highlight {
+    color: #8be9fd;
     font-weight: bold;
 }
 

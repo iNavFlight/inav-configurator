@@ -98,6 +98,7 @@ process.on('exit', () => {
 const realConfiguratorUrl = pathToFileURL(join(repoRoot, 'js/data_storage.js')).href;
 const realMspDedupUrl = pathToFileURL(join(repoRoot, 'js/msp/mspDeduplicationQueue.js')).href;
 const realTimeoutUrl = pathToFileURL(join(repoRoot, 'js/timeouts.js')).href;
+const realCliColorizerUrl = pathToFileURL(join(repoRoot, 'js/cliColorizer.js')).href;
 const realMspCodesUrl = pathToFileURL(join(repoRoot, 'js/msp/MSPCodes.js')).href;
 const realSimpleSmoothFilterUrl = pathToFileURL(join(repoRoot, 'js/simple_smooth_filter.js')).href;
 
@@ -262,6 +263,7 @@ function buildExecutableCliTabModule(tmpDir) {
         [/^import i18n from '\.\/\.\.\/js\/localization';$/m, `import i18n from '${mockI18nUrl}';`, "import i18n"],
         [/^import \{ globalSettings \} from '\.\/\.\.\/js\/globalSettings';$/m, `import { globalSettings } from '${mockGlobalSettingsUrl}';`, "import globalSettings"],
         [/^import CliAutoComplete from '\.\/\.\.\/js\/CliAutoComplete';$/m, `import CliAutoComplete from '${mockCliAutoCompleteUrl}';`, "import CliAutoComplete"],
+        [/^import CliColorizer from '\.\/\.\.\/js\/cliColorizer';$/m, `import CliColorizer from '${realCliColorizerUrl}';`, "import CliColorizer"],
         [/^import \{ ConnectionType \} from '\.\/\.\.\/js\/connection\/connection';$/m, `import { ConnectionType } from '${mockConnectionUrl}';`, "import ConnectionType"],
         [/^import jBox from 'jbox';$/m, `import jBox from '${mockJboxUrl}';`, "import jBox"],
         [/^import mspDeduplicationQueue from '\.\/\.\.\/js\/msp\/mspDeduplicationQueue';$/m, `import mspDeduplicationQueue from '${realMspDedupUrl}';`, "import mspDeduplicationQueue"],

@@ -63,6 +63,9 @@
     "options_cliAutocomplete": {
         "message": "Advanced CLI AutoComplete"
     },
+    "options_cliColors": {
+        "message": "Colorize CLI output"
+    },
     "navExpandAll": {
         "message": "Expand All"
     },
