@@ -1,4 +1,4 @@
-import path from 'path';
+import path from 'node:path';
 import { readFile, open } from 'node:fs/promises';
 
 // RP2350 ROM bootloader (BOOTSEL) mass-storage drive: INFO_UF2.TXT contains "Board-ID: RP2350".

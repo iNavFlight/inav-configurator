@@ -13,12 +13,12 @@ const UF2_PAYLOAD_SIZE = 256;
 const UF2_DATA_OFFSET = 32;
 const UF2_MAX_PAYLOAD_SIZE = 476; // UF2_BLOCK_SIZE - header (32) - magicEnd (4)
 
-const RP2350_FAMILIES = [
+const RP2350_FAMILIES = new Set([
     0xe48bff57, // absolute
     0xe48bff59, // rp2350-arm-s (used by the INAV build)
     0xe48bff5a, // rp2350-riscv
     0xe48bff5b, // rp2350-arm-ns
-];
+]);
 
 const RP2350_FLASH_START = 0x10000000;
 const RP2350_FLASH_END = 0x12000000; // 32 MB XIP window
@@ -112,11 +112,48 @@ function flashReader(image) {
                 if (b === 0) {
                     return result;
                 }
-                result += String.fromCharCode(b);
+                result += String.fromCodePoint(b);
             }
             return null;
         },
     };
+}
+
+/** Address of the binary_info header in the first 4 KB of the image, or null. */
+function findBinaryInfoHeader(flash) {
+    for (let offset = 0; offset < BINARY_INFO_HEADER_SEARCH_BYTES; offset += 4) {
+        const header = flash.start + offset;
+        if (flash.uint32(header) === BINARY_INFO_MARKER_START && flash.uint32(header + 16) === BINARY_INFO_MARKER_END) {
+            return header;
+        }
+    }
+    return null;
+}
+
+/** [start, end) of the binary_info entry pointer table, or null when it is not sane. */
+function binaryInfoEntries(flash, header) {
+    const start = flash.uint32(header + 4);
+    const end = flash.uint32(header + 8);
+    if (start === null || end === null || end < start || (end - start) / 4 > BINARY_INFO_MAX_ENTRIES) {
+        return null;
+    }
+    return { start, end };
+}
+
+function isInavConfigEntry(flash, entry) {
+    if (entry === null ||
+        flash.uint16(entry) !== BINARY_INFO_TYPE_BLOCK_DEVICE ||
+        flash.uint16(entry + 2) !== BINARY_INFO_TAG_INAV) {
+        return false;
+    }
+    const namePtr = flash.uint32(entry + 4);
+    return namePtr !== null && flash.string(namePtr) === BINARY_INFO_INAV_CONFIG_NAME;
+}
+
+function isValidConfigArea(address, size) {
+    return address !== null && size !== null && size !== 0 && size <= CONFIG_AREA_MAX_SIZE &&
+        address % UF2_PAYLOAD_SIZE === 0 && size % UF2_PAYLOAD_SIZE === 0 &&
+        address >= RP2350_FLASH_START && address + size <= RP2350_FLASH_END;
 }
 
 /**
@@ -130,40 +167,19 @@ function findConfigArea(image) {
         return null;
     }
 
-    for (let offset = 0; offset < BINARY_INFO_HEADER_SEARCH_BYTES; offset += 4) {
-        const header = flash.start + offset;
-        if (flash.uint32(header) !== BINARY_INFO_MARKER_START || flash.uint32(header + 16) !== BINARY_INFO_MARKER_END) {
-            continue;
-        }
+    const header = findBinaryInfoHeader(flash);
+    const entries = header === null ? null : binaryInfoEntries(flash, header);
+    if (entries === null) {
+        return null;
+    }
 
-        const entriesStart = flash.uint32(header + 4);
-        const entriesEnd = flash.uint32(header + 8);
-        if (entriesStart === null || entriesEnd === null || entriesEnd < entriesStart ||
-            (entriesEnd - entriesStart) / 4 > BINARY_INFO_MAX_ENTRIES) {
-            return null;
-        }
-
-        for (let entryPtr = entriesStart; entryPtr < entriesEnd; entryPtr += 4) {
-            const entry = flash.uint32(entryPtr);
-            if (entry === null ||
-                flash.uint16(entry) !== BINARY_INFO_TYPE_BLOCK_DEVICE ||
-                flash.uint16(entry + 2) !== BINARY_INFO_TAG_INAV) {
-                continue;
-            }
-            const namePtr = flash.uint32(entry + 4);
+    for (let entryPtr = entries.start; entryPtr < entries.end; entryPtr += 4) {
+        const entry = flash.uint32(entryPtr);
+        if (isInavConfigEntry(flash, entry)) {
             const address = flash.uint32(entry + 8);
             const size = flash.uint32(entry + 12);
-            if (namePtr === null || flash.string(namePtr) !== BINARY_INFO_INAV_CONFIG_NAME) {
-                continue;
-            }
-            if (address === null || size === null || size === 0 || size > CONFIG_AREA_MAX_SIZE ||
-                address % UF2_PAYLOAD_SIZE !== 0 || size % UF2_PAYLOAD_SIZE !== 0 ||
-                address < RP2350_FLASH_START || address + size > RP2350_FLASH_END) {
-                return null;
-            }
-            return { address, size };
+            return isValidConfigArea(address, size) ? { address, size } : null;
         }
-        return null;
     }
     return null;
 }
@@ -205,7 +221,7 @@ function parseUf2Blocks(image) {
         if (flags & UF2_FLAG_NOT_MAIN_FLASH) {
             continue;
         }
-        if (!(flags & UF2_FLAG_FAMILY_ID_PRESENT) || !RP2350_FAMILIES.includes(view.getUint32(offset + 28, true))) {
+        if (!(flags & UF2_FLAG_FAMILY_ID_PRESENT) || !RP2350_FAMILIES.has(view.getUint32(offset + 28, true))) {
             return { valid: false, error: 'firmwareFlasherUf2NotRp2350' };
         }
         const address = view.getUint32(offset + 12, true);

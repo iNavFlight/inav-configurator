@@ -1,6 +1,5 @@
 'use strict';
 
-import { marked } from 'marked';
 import semver from 'semver';
 
 import i18n from './../js/localization';
@@ -17,8 +16,7 @@ import mspQueue from './../js/serial_queue';
 import mspHelper from './../js/msp/MSPHelper';
 import STM32 from './../js/protocols/stm32';
 import STM32DFU from './../js/protocols/stm32usbdfu';
-import RP2350UF2 from './../js/protocols/rp2350uf2';
-import { isRp2350Hex, parseUf2, appendConfigErase } from './../js/protocols/uf2';
+import { isRp2350Hex, parseUf2 } from './../js/protocols/uf2';
 
 import mspDeduplicationQueue from './../js/msp/mspDeduplicationQueue';
 import store from './../js/store';
@@ -26,9 +24,8 @@ import dialog from '../js/dialog.js';
 import BackupRestore from './../js/backup_restore';
 import MigrationHandler from './../js/migration/migration_handler';
 import { FlashRestoreFlow, showMigrationPreview, prepareRestoreData, executeRestore } from './firmware_flasher_restore';
-
-// Browser build file IDs are "browser-file-<n>-<name>" (js/browser/platform.js).
-const BROWSER_FILE_ID_PREFIX = /^browser-file-\d+-/;
+import { addReleaseDescriptor, localUf2FileName, toUint8Array, downloadUf2, flashUf2 } from './firmware_flasher_uf2';
+import { showReleaseInfo } from './firmware_flasher_release_info';
 
 const firmwareFlasherTab = {};
 
@@ -135,7 +132,7 @@ firmwareFlasherTab.initialize = function (callback) {
 
         // Returns true when the image is a valid RP2350 UF2.
         function acceptUf2(data, labelPrefix) {
-            var image = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+            var image = toUint8Array(data);
             var result = parseUf2(image);
 
             intel_hex = false;
@@ -153,16 +150,6 @@ firmwareFlasherTab.initialize = function (callback) {
             $('a.flash_firmware').removeClass('disabled');
             $('span.progressLabel').text(labelPrefix + ' (' + result.payloadBytes + ' bytes)');
             return true;
-        }
-
-        // A target can publish both a .hex and a .uf2 for the same version; the .uf2 is the one to flash.
-        function addReleaseDescriptor(list, descriptor) {
-            var index = list.findIndex(d => d.version === descriptor.version && d.status === descriptor.status);
-            if (index === -1) {
-                list.push(descriptor);
-            } else if (descriptor.format === 'uf2' && list[index].format !== 'uf2') {
-                list[index] = descriptor;
-            }
         }
 
         function getReleaseMajor(releaseName) {
@@ -183,7 +170,7 @@ firmwareFlasherTab.initialize = function (callback) {
             //var targetFromFilenameExpression = /inav_([\d.]+)?_?([^.]+)\.(.*)/;
             // inav_8.0.0_TUNERCF405_dev-20240617-88fb1d0.hex
             // inav_8.0.0_TUNERCF405_ci-20240617-88fb1d0.hex
-            var targetFromFilenameExpression = /^inav_(\d+)([\d.]+)_([A-Za-z0-9_-]+)_(ci|dev)-(\d{4})(\d{2})(\d{2})-(\w+)\.(hex|uf2)$/;
+            var targetFromFilenameExpression = /^inav_(\d+)((?:\.\d+)+)_([A-Za-z0-9_-]+)_(ci|dev)-(\d{4})(\d{2})(\d{2})-(\w+)\.(hex|uf2)$/;
             var match = targetFromFilenameExpression.exec(filename);
 
             if (!match) {
@@ -522,6 +509,42 @@ firmwareFlasherTab.initialize = function (callback) {
             $('a.auto_select_target').addClass('disabled');
         });
 
+        function onLocalHexParsed(data) {
+            if (!acceptParsedHex(data)) {
+                return;
+            }
+
+            if (parsed_hex) {
+                localFirmwareLoaded = true;
+                $('a.flash_firmware').removeClass('disabled');
+
+                $('span.progressLabel').text('Loaded Local Firmware: (' + parsed_hex.bytes_total + ' bytes)');
+            } else {
+                $('span.progressLabel').text(i18n.getMessage('firmwareFlasherHexCorrupted'));
+            }
+        }
+
+        async function loadLocalFile(filename) {
+            var isUf2 = /\.uf2$/i.test(filename);
+
+            var response = await window.electronAPI.readFile(filename, isUf2 ? null : 'utf8');
+
+            if (response.error) {
+                console.log("Error loading local file", response.erroe);
+                return;
+            }
+
+            console.log('File loaded');
+
+            if (isUf2) {
+                fileName = localUf2FileName(filename);
+                localFirmwareLoaded = acceptUf2(response.data, 'Loaded Local Firmware:');
+                return;
+            }
+
+            parse_hex(response.data.toString(), onLocalHexParsed);
+        }
+
         $('a.load_file').on('click', function () {
 
             var options = {
@@ -541,40 +564,8 @@ firmwareFlasherTab.initialize = function (callback) {
 
                 console.log('Loading file from: ' + filename);
 
-                var isUf2 = /\.uf2$/i.test(filename);
-
-                window.electronAPI.readFile(filename, isUf2 ? null : 'utf8').then(response => {
-
-                    if (response.error) {
-                        console.log("Error loading local file", response.erroe);
-                        return;
-                    }
-
-                    console.log('File loaded');
-
-                    if (isUf2) {
-                        fileName = filename.split(/[\\/]/).pop().replace(BROWSER_FILE_ID_PREFIX, '');
-                        localFirmwareLoaded = acceptUf2(response.data, 'Loaded Local Firmware:');
-                        return;
-                    }
-
-                    parse_hex(response.data.toString(), function (data) {
-                        if (!acceptParsedHex(data)) {
-                            return;
-                        }
-
-                        if (parsed_hex) {
-                            localFirmwareLoaded = true;
-                            $('a.flash_firmware').removeClass('disabled');
-
-                            $('span.progressLabel').text('Loaded Local Firmware: (' + parsed_hex.bytes_total + ' bytes)');
-                        } else {
-                            $('span.progressLabel').text(i18n.getMessage('firmwareFlasherHexCorrupted'));
-                        }
-                    });
-                });
-
-            });
+                return loadLocalFile(filename);
+            }).catch(err => console.error('Failed to open firmware file:', err));
 
         });
 
@@ -592,6 +583,42 @@ firmwareFlasherTab.initialize = function (callback) {
             }
         });
 
+        function process_hex(data, summary) {
+            intel_hex = data;
+            localFirmwareLoaded = false;
+
+            parse_hex(intel_hex, function (data) {
+                if (!acceptParsedHex(data)) {
+                    return;
+                }
+
+                if (parsed_hex) {
+                    $('span.progressLabel').html('<a class="save_firmware" href="#" title="Save Firmware">Loaded Online Firmware: (' + parsed_hex.bytes_total + ' bytes)</a>');
+
+                    $('a.flash_firmware').removeClass('disabled');
+
+                    showReleaseInfo(summary);
+
+                } else {
+                    $('span.progressLabel').text(i18n.getMessage('firmwareFlasherHexCorrupted'));
+                }
+            });
+        }
+
+        function failed_to_load() {
+            $('span.progressLabel').text(i18n.getMessage('firmwareFlasherFailedToLoadOnlineFirmware'));
+            $('a.flash_firmware').addClass('disabled');
+            enable_load_online_button();
+        }
+
+        function process_uf2(data, summary) {
+            enable_load_online_button();
+            localFirmwareLoaded = false;
+            if (acceptUf2(data, 'Loaded Online Firmware:')) {
+                showReleaseInfo(summary);
+            }
+        }
+
         $('a.load_remote_file').on('click', function () {
 
             if ($('select[name="firmware_version"]').val() == "0") {
@@ -599,99 +626,13 @@ firmwareFlasherTab.initialize = function (callback) {
                 return;
             }
 
-            function show_release_info(summary) {
-                if (summary.commit) {
-                    $.get('https://api.github.com/repos/iNavFlight/inav/commits/' + summary.commit, function (data) {
-                        var data = data,
-                            d = new Date(data.commit.author.date),
-                            offset = d.getTimezoneOffset() / 60,
-                            date;
-
-                        date = d.getFullYear() + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + '.' + ('0' + (d.getDate())).slice(-2);
-                        date += ' @ ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
-                        date += (offset > 0) ? ' GMT+' + offset : ' GMT' + offset;
-
-                        $('div.git_info .committer').text(data.commit.author.name);
-                        $('div.git_info .date').text(date);
-                        $('div.git_info .hash').text(data.sha.slice(0, 7)).prop('href', 'https://api.github.com/repos/iNavFlight/inav/commit/' + data.sha);
-
-                        $('div.git_info .message').text(data.commit.message);
-
-                        $('div.git_info').slideDown();
-                    });
-                }
-
-                $('div.release_info .target').text(summary.target);
-
-                var status_e = $('div.release_info .status');
-                if (summary.status == 'release-candidate') {
-                    $('div.release_info .status').html(i18n.getMessage('firmwareFlasherReleaseStatusReleaseCandidate')).show();
-                } else {
-                    status_e.hide();
-                }
-
-                $('div.release_info .name').text(summary.name).prop('href', summary.releaseUrl);
-                $('div.release_info .date').text(summary.date);
-                $('div.release_info .status').text(summary.status);
-                $('div.release_info .file').text(summary.file).prop('href', summary.url);
-
-                var formattedNotes = marked.parse(summary.notes);
-                $('div.release_info .notes').html(formattedNotes);
-                // Make links in the release notes open in a new window
-                $('div.release_info .notes a').each(function () {
-                    $(this).attr('target', '_blank');
-                });
-
-                $('div.release_info').slideDown();
-            }
-
-            function process_hex(data, summary) {
-                intel_hex = data;
-                localFirmwareLoaded = false;
-
-                parse_hex(intel_hex, function (data) {
-                    if (!acceptParsedHex(data)) {
-                        return;
-                    }
-
-                    if (parsed_hex) {
-                        var url;
-
-                        $('span.progressLabel').html('<a class="save_firmware" href="#" title="Save Firmware">Loaded Online Firmware: (' + parsed_hex.bytes_total + ' bytes)</a>');
-
-                        $('a.flash_firmware').removeClass('disabled');
-
-                        show_release_info(summary);
-
-                    } else {
-                        $('span.progressLabel').text(i18n.getMessage('firmwareFlasherHexCorrupted'));
-                    }
-                });
-            }
-
-            function failed_to_load() {
-                $('span.progressLabel').text(i18n.getMessage('firmwareFlasherFailedToLoadOnlineFirmware'));
-                $('a.flash_firmware').addClass('disabled');
-                enable_load_online_button();
-            }
-
             var summary = $('select[name="firmware_version"] option:selected').data('summary');
             if (summary) { // undefined while list is loading or while running offline
                 fileName = summary.file;
                 $(".load_remote_file").text(i18n.getMessage('firmwareFlasherButtonLoading')).addClass('disabled');
                 if (summary.format === 'uf2') {
-                    fetch(summary.url).then(response => {
-                        if (!response.ok) {
-                            throw new Error('HTTP ' + response.status);
-                        }
-                        return response.arrayBuffer();
-                    }).then(data => {
-                        enable_load_online_button();
-                        localFirmwareLoaded = false;
-                        if (acceptUf2(data, 'Loaded Online Firmware:')) {
-                            show_release_info(summary);
-                        }
-                    }, failed_to_load); // download errors only, not errors while processing the image
+                    // download errors only, not errors while processing the image
+                    downloadUf2(summary.url).then(data => process_uf2(data, summary), failed_to_load);
                 } else {
                     $.get(summary.url, function (data) {
                         enable_load_online_button();
@@ -706,7 +647,7 @@ firmwareFlasherTab.initialize = function (callback) {
         $('a.flash_firmware').on('click', function () {
             if (!$(this).hasClass('disabled')) {
                 if (!GUI.connect_lock) { // button disabled while flashing is in progress
-                    if (parsed_hex != false || uf2_image) {
+                    if (parsed_hex || uf2_image) {
                         var options = {};
                         var skipAutoRestore = false;
 
@@ -782,20 +723,15 @@ firmwareFlasherTab.initialize = function (callback) {
                         });
 
                         if (uf2_image) {
-                            var onCliReady = null;
-                            if (!$('input.updating').is(':checked')) {
-                                onCliReady = BackupRestore.createOnCliReadyHandler(function(msgKey) {
-                                    $('span.progressLabel').text(i18n.getMessage(msgKey));
-                                });
-                            }
-                            var image = options.erase_chip ? appendConfigErase(uf2_image, uf2_config_area) : uf2_image;
-                            RP2350UF2.flash(image, {
+                            flashUf2({
+                                image: uf2_image,
+                                configArea: uf2_config_area,
+                                eraseChip: !!options.erase_chip,
                                 port: originalPort,
-                                rebootBaud: originalBaud,
+                                baud: originalBaud,
                                 noReboot: $('input.updating').is(':checked'),
-                                onCliReady: onCliReady,
-                                fileName: fileName.replace(/\.[^.]*$/, '') + '.uf2',
-                            }, () => restoreFlow.onFlashComplete());
+                                fileName,
+                            }, restoreFlow.onFlashComplete.bind(restoreFlow));
                         } else if (String($('div#port-picker #port').val()) != 'DFU') {
                             if (String($('div#port-picker #port').val()) != '0') {
                                 var port = String($('div#port-picker #port').val()),
@@ -1148,7 +1084,7 @@ firmwareFlasherTab.initialize = function (callback) {
         });
 
         GUI.content_ready(callback);
-    }));
+    })).catch(err => console.error('Failed to load firmware flasher tab:', err));
 };
 
 firmwareFlasherTab.FLASH_MESSAGE_TYPES = {NEUTRAL : 'NEUTRAL',
