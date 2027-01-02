@@ -2000,6 +2000,10 @@ var mspHelper = (function () {
             case MSPCodes.MSP2_INAV_ESC_SRXL2_CALIBRATE:
                 break;
 
+            case MSPCodes.MSP2_INAV_MOTOR_WIZARD_START:
+            case MSPCodes.MSP2_INAV_MOTOR_WIZARD_STOP:
+                break;
+
             default:
                 console.log('Unknown code detected: 0x' + dataHandler.code.toString(16));
         } else {
