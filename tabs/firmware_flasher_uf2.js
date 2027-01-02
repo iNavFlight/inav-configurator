@@ -68,12 +68,14 @@ function showProgressLabel(msgKey) {
  * @param {boolean}    args.noReboot     FC is already in BOOTSEL ("No reboot sequence")
  * @param {string}     args.fileName     name of the loaded firmware file
  * @param {function}   onComplete        called after a successful flash
+ * @returns {void}
  */
 export function flashUf2({ image, configArea, eraseChip, port, baud, noReboot, fileName }, onComplete) {
     const onCliReady = noReboot ? null : BackupRestore.createOnCliReadyHandler(showProgressLabel);
     const flashImage = eraseChip ? appendConfigErase(image, configArea) : image;
 
-    return RP2350UF2.flash(flashImage, {
+    // Errors are handled here, so callers do not get a promise to handle.
+    RP2350UF2.flash(flashImage, {
         port,
         rebootBaud: baud,
         noReboot,
