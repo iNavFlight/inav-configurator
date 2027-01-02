@@ -478,6 +478,22 @@ var MSP = {
             message.retryCounter = 10;
         }
 
+        // Only the newest motor value may still go out, see _enqueue(). It takes the place of one that
+        // has not been sent yet. Else it waits as long as it takes, so a late or lost response cannot
+        // swallow the stop.
+        if (code == MSPCodes.MSP_SET_MOTOR) {
+            const previous = this.newestSetMotor;
+            const unsent = mspQueue.getQueue().indexOf(previous);
+            if (previous) previous.retryCounter = 0;
+            message.putRetries = Infinity;
+            this.newestSetMotor = message;
+            if (unsent > -1) {
+                mspQueue.getQueue()[unsent] = message;
+                previous.onFinish?.(false);
+                return true;
+            }
+        }
+
         this._enqueue(message);
 
         return true;
@@ -490,6 +506,8 @@ var MSP = {
      * awaiting it, so retry briefly before giving up.
      */
     _enqueue(message) {
+        // Sent after the stop, a motor value that had to wait would start the motor again
+        const outdated = message.code == MSPCodes.MSP_SET_MOTOR && message !== this.newestSetMotor;
         // CONFIGURATOR.cliActive can flip true between retries (each one is a
         // separate setTimeout, well after the original send_message() call).
         // Check it before every attempt, including the first: a successful
@@ -497,13 +515,13 @@ var MSP = {
         // stream instead of being MSP-parsed, regardless of which attempt
         // this is. Give up rather than retry once that's happened - same as
         // exhausting putRetries.
-        if (!CONFIGURATOR.cliActive && mspQueue.put(message)) {
+        if (!outdated && !CONFIGURATOR.cliActive && mspQueue.put(message)) {
             return;
         }
         if (message.putRetries === undefined) {
             message.putRetries = 25;
         }
-        if (message.putRetries > 0 && !CONFIGURATOR.cliActive) {
+        if (!outdated && message.putRetries > 0 && !CONFIGURATOR.cliActive) {
             message.putRetries--;
             setTimeout(() => this._enqueue(message), 150);
         } else if (message.onFinish) {
@@ -546,6 +564,7 @@ var MSP = {
         this.state = 0; // reset packet state for "clean" initial entry (this is only required if user hot-disconnects)
         this.packet_error = 0; // reset CRC packet error counter for next session
         this.parseFailures.clear(); // the next session re-reads everything from scratch
+        this.newestSetMotor = null; // a motor value that still waits must not go out after a reconnect
 
         this.callbacks_cleanup();
     },
