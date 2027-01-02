@@ -5373,6 +5373,9 @@
     "mixerWizardStart": {
         "message": "Start Wizard"
     },
+    "mixerWizardNoStopValue": {
+        "message": "The wizard can't run because the reversible motor settings leave no value that stops the motors. In the Outputs tab, set Reversible Motors Deadband High at least 2 above Reversible Motors Deadband Low, then save."
+    },
     "mixerWizardStop": {
         "message": "Emergency Stop"
     },

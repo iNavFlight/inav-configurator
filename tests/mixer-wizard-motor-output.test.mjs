@@ -53,6 +53,18 @@ describe('Mixer Wizard motor outputs', () => {
         assert.ok(wide3d.spin > 1650);
     });
 
+    for (const [low, high] of [[1499, 1500], [1500, 1500], [1514, 1406]]) {
+        test(`deadband ${low}-${high} leaves no stop value`, () => {
+            const { stop } = getWizardMotorOutputs(fc({ features: REVERSIBLE_MOTORS, low, high }));
+            assert.equal(stop, null);
+        });
+    }
+
+    test('the narrowest usable deadband stops strictly inside it', () => {
+        const { stop } = getWizardMotorOutputs(fc({ features: REVERSIBLE_MOTORS, low: 1499, high: 1501 }));
+        assert.equal(stop, 1500);
+    });
+
     // The firmware treats the deadband limits themselves as spinning.
     for (const neutral of [1000, 1406, 1514, 1600]) {
         test(`neutral ${neutral} is not inside the deadband, so stop uses its middle`, () => {

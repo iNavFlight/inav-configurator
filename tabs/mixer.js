@@ -15,6 +15,7 @@ import ServoMixRule from './../js/servoMixRule';
 import MotorMixRule from './../js/motorMixRule';
 import BitHelper from './../js/bitHelper';
 import { getWizardMotorOutputs } from './../js/motorWizardOutput';
+import dialog from './../js/dialog';
 
 const mixerTab = {};
 
@@ -649,6 +650,8 @@ mixerTab.initialize = function (callback, scrollPosition) {
 
         function sendMotorValues(motorIndex, value) {
             const { stop } = getWizardMotorOutputs(FC);
+            if (stop === null) return;
+
             var buffer = [];
             for (var i = 0; i < 8; i++) {
                 var val = (i === motorIndex) ? value : stop;
@@ -792,6 +795,10 @@ mixerTab.initialize = function (callback, scrollPosition) {
         // Start button click handler
         $('#wizard-start-button').on('click', function() {
             if (wizardState.isActive) return;
+            if (getWizardMotorOutputs(FC).stop === null) {
+                dialog.alert(i18n.getMessage('mixerWizardNoStopValue'));
+                return;
+            }
             wizardState.isActive = true;
             wizardState.currentMotor = 0;
             wizardState.motorPositions = {};
