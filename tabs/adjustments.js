@@ -56,7 +56,7 @@ adjustmentsTab.initialize = function (callback) {
             channelOption.val(channelIndex);
             channelList.append(channelOption);
         }
-        selectAuxChannel(channelList[0], adjustmentRange.auxChannelIndex);
+        selectAuxChannel(channelList[0], adjustmentRange.auxChannelIndex, i18n.getMessage('auxiliaryUnassignedChannel'));
 
         //
         // update selected function
@@ -88,7 +88,7 @@ adjustmentsTab.initialize = function (callback) {
             channelOption.val(channelIndex);
             channelList.append(channelOption);
         }
-        selectAuxChannel(channelList[0], adjustmentRange.auxSwitchChannelIndex);
+        selectAuxChannel(channelList[0], adjustmentRange.auxSwitchChannelIndex, i18n.getMessage('auxiliaryUnassignedChannel'));
 
         //
         // configure range

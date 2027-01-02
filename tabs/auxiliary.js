@@ -223,7 +223,7 @@ auxiliaryTab.initialize = function (callback) {
             rangeElement.remove();
         });
 
-        selectAuxChannel($(rangeElement).find('.channel')[0], auxChannelIndex);
+        selectAuxChannel($(rangeElement).find('.channel')[0], auxChannelIndex, i18n.getMessage('auxiliaryUnassignedChannel'));
 
     }
 

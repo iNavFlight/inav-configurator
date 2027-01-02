@@ -42,3 +42,10 @@ test('a stored channel is kept with no receiver', () => {
     assert.equal(select.value, '3');
     assert.equal(select.options.length, 1);
 });
+
+test('a stored 255 is kept and labelled as unassigned', () => {
+    const select = makeSelect(4);
+    selectAuxChannel(select, 255, 'Unassigned (255)');
+    assert.equal(select.value, '255');
+    assert.equal(select.options.at(-1).text, 'Unassigned (255)');
+});
