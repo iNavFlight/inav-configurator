@@ -5326,9 +5326,6 @@
   "i2cSpeedSuggested800khz": {
     "message": "Моля, преминете на 800kHz, ако свързаният хардуер го позволява."
   },
-  "i2cSpeedTooLow": {
-    "message": "Тази I2C скорост е твърде ниска!"
-  },
   "configurationVoltageMeterType": {
     "message": "Тип волтметър"
   },
