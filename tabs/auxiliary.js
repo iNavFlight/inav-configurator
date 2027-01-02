@@ -11,6 +11,7 @@ import GUI from './../js/gui';
 import FC from './../js/fc';
 import adjustBoxNameIfPeripheralWithModeID from './../js/peripherals';
 import i18n from './../js/localization';
+import { selectAuxChannel } from './../js/auxChannelSelect';
 import interval from './../js/intervals';
 import store from './../js/store';
 
@@ -222,7 +223,7 @@ auxiliaryTab.initialize = function (callback) {
             rangeElement.remove();
         });
 
-        $(rangeElement).find('.channel').val(auxChannelIndex);
+        selectAuxChannel($(rangeElement).find('.channel')[0], auxChannelIndex);
 
     }
 
