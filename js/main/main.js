@@ -12,6 +12,7 @@ import tcp from './tcp';
 import udp from './udp';
 import serial from './serial';
 import child_process from './child_process';
+import uf2 from './uf2';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -494,6 +495,16 @@ app.whenReady().then(() => {
           resolve(err ? err.message : false);
         });
       }
+    });
+  });
+
+  ipcMain.handle('uf2IsDrive', (_event, drive) => {
+    return uf2.isRp2350Drive(drive);
+  });
+
+  ipcMain.handle('uf2WriteImage', (event, drive, data) => {
+    return uf2.writeImage(drive, data, (written, total) => {
+      event.sender.send('uf2Progress', written, total);
     });
   });
 

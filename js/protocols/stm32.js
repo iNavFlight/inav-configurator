@@ -167,9 +167,11 @@ STM32_protocol.prototype.pollForRebootCompletion = function(port, hex, options, 
 /**
  * Sends reboot command to enter DFU mode using new CLI-based protocol
  * Protocol: Send '#' -> Wait for CLI prompt -> (optional: onCliReady callback) -> Send 'dfu\r\n' -> Disconnect
+ * RP2350 firmware answers the same 'dfu' command by rebooting into the BOOTSEL ROM bootloader.
  * @param {function} callback - Called after command sequence completes with (success)
+ * @param {function} [onCliReady] - Defaults to options.onCliReady
  */
-STM32_protocol.prototype.sendRebootCommand = function(callback) {
+STM32_protocol.prototype.sendRebootCommand = function(callback, onCliReady = this.options.onCliReady) {
     var self = this;
     var responseWaiter = null;
 
@@ -226,8 +228,8 @@ STM32_protocol.prototype.sendRebootCommand = function(callback) {
 
         console.log('CLI mode entered');
 
-        if (self.options.onCliReady) {
-            self.options.onCliReady(CONFIGURATOR.connection, function() {
+        if (onCliReady) {
+            onCliReady(CONFIGURATOR.connection, function() {
                 sendDfuCommand();
             });
         } else {

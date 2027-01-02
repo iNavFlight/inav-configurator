@@ -17,6 +17,8 @@ import mspQueue from './../js/serial_queue';
 import mspHelper from './../js/msp/MSPHelper';
 import STM32 from './../js/protocols/stm32';
 import STM32DFU from './../js/protocols/stm32usbdfu';
+import RP2350UF2 from './../js/protocols/rp2350uf2';
+import { isRp2350Hex, parseUf2, appendConfigErase } from './../js/protocols/uf2';
 
 import mspDeduplicationQueue from './../js/msp/mspDeduplicationQueue';
 import store from './../js/store';
@@ -75,6 +77,8 @@ firmwareFlasherTab.initialize = function (callback) {
 
     var intel_hex = false, // standard intel hex in string format
         parsed_hex = false, // parsed raw hex in array format
+        uf2_image = false, // validated UF2 image (Uint8Array), RP2350 targets
+        uf2_config_area = null, // settings area from the UF2's binary_info, null for older firmware
         localFirmwareLoaded = false, // true when firmware loaded from local file
         fileName = "inav.hex";
 
@@ -100,6 +104,64 @@ firmwareFlasherTab.initialize = function (callback) {
             
         }
 
+        // The UF2 bootloader has no erase command; the settings are erased by writing 0xFF
+        // over the config area, which needs the area from the firmware's binary_info.
+        function updateEraseChipState() {
+            var erase_e = $('input.erase_chip');
+            if (uf2_image && !uf2_config_area) {
+                erase_e.prop('checked', false).prop('disabled', true);
+            } else {
+                erase_e.prop('checked', store.get('erase_chip', false)).prop('disabled', false);
+            }
+        }
+
+        // Returns false and shows the reason when the parsed HEX is an RP2350 image.
+        function acceptParsedHex(data) {
+            uf2_image = false;
+            uf2_config_area = null;
+            updateEraseChipState();
+            if (data && isRp2350Hex(data)) {
+                parsed_hex = false;
+                $('a.flash_firmware').addClass('disabled');
+                $('span.progressLabel').text(i18n.getMessage('firmwareFlasherRp2350HexNotSupported'));
+                return false;
+            }
+            parsed_hex = data;
+            return true;
+        }
+
+        // Returns true when the image is a valid RP2350 UF2.
+        function acceptUf2(data, labelPrefix) {
+            var image = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+            var result = parseUf2(image);
+
+            intel_hex = false;
+            parsed_hex = false;
+            uf2_image = result.valid ? image : false;
+            uf2_config_area = result.valid ? result.configArea : null;
+            updateEraseChipState();
+
+            if (!result.valid) {
+                $('a.flash_firmware').addClass('disabled');
+                $('span.progressLabel').text(i18n.getMessage(result.error));
+                return false;
+            }
+
+            $('a.flash_firmware').removeClass('disabled');
+            $('span.progressLabel').text(labelPrefix + ' (' + result.payloadBytes + ' bytes)');
+            return true;
+        }
+
+        // A target can publish both a .hex and a .uf2 for the same version; the .uf2 is the one to flash.
+        function addReleaseDescriptor(list, descriptor) {
+            var index = list.findIndex(d => d.version === descriptor.version && d.status === descriptor.status);
+            if (index === -1) {
+                list.push(descriptor);
+            } else if (descriptor.format === 'uf2' && list[index].format !== 'uf2') {
+                list[index] = descriptor;
+            }
+        }
+
         function getReleaseMajor(releaseName) {
             // "name":"inav-9.0.0-dev-20250124-28-d1ef85e82d8aa5bb8b85e518893c8e4f6ab61d6e"
             var releaseNameExpression = /^inav-(\d+)([\d.]+)-(ci|dev)-(\d{4})(\d{2})(\d{2})-(\d+)-(\w+)$/;
@@ -118,7 +180,7 @@ firmwareFlasherTab.initialize = function (callback) {
             //var targetFromFilenameExpression = /inav_([\d.]+)?_?([^.]+)\.(.*)/;
             // inav_8.0.0_TUNERCF405_dev-20240617-88fb1d0.hex
             // inav_8.0.0_TUNERCF405_ci-20240617-88fb1d0.hex
-            var targetFromFilenameExpression = /^inav_(\d+)([\d.]+)_([A-Za-z0-9_-]+)_(ci|dev)-(\d{4})(\d{2})(\d{2})-(\w+)\.(hex)$/;
+            var targetFromFilenameExpression = /^inav_(\d+)([\d.]+)_([A-Za-z0-9_-]+)_(ci|dev)-(\d{4})(\d{2})(\d{2})-(\w+)\.(hex|uf2)$/;
             var match = targetFromFilenameExpression.exec(filename);
 
             if (!match) {
@@ -248,7 +310,7 @@ firmwareFlasherTab.initialize = function (callback) {
                         return;
                     }
 
-                    if (result.format != 'hex') {
+                    if (result.format != 'hex' && result.format != 'uf2') {
                         return;
                     }
 
@@ -273,6 +335,7 @@ firmwareFlasherTab.initialize = function (callback) {
                             ? `https://inavflight.github.io/firmware/${release.tag_name}/${asset.name}`
                             : asset.browser_download_url,
                         "file"      : asset.name,
+                        "format"    : result.format,
                         "target_id" : result.target_id,
                         "target"    : result.target,
                         "date"      : formattedDate,
@@ -280,9 +343,7 @@ firmwareFlasherTab.initialize = function (callback) {
                         "status"    : release.prerelease ? "release-candidate" : "stable"
                     };
                     // Skip duplicate entries (e.g. both hyphen and underscore variants of same target+version)
-                    if (!releases[result.target_id].some(d => d.version === descriptor.version && d.status === descriptor.status)) {
-                        releases[result.target_id].push(descriptor);
-                    }
+                    addReleaseDescriptor(releases[result.target_id], descriptor);
                 });
             });
 
@@ -311,7 +372,7 @@ firmwareFlasherTab.initialize = function (callback) {
                             return;
                         }
 
-                        if (result.format != 'hex') {
+                        if (result.format != 'hex' && result.format != 'uf2') {
                             return;
                         }
 
@@ -333,6 +394,7 @@ firmwareFlasherTab.initialize = function (callback) {
                                 ? `https://inavflight.github.io/firmware/${release.tag_name}/${asset.name}`
                                 : asset.browser_download_url,
                             "file"      : asset.name,
+                            "format"    : result.format,
                             "target_id" : result.target_id,
                             "target"    : result.target,
                             "date"      : formattedDate,
@@ -340,9 +402,7 @@ firmwareFlasherTab.initialize = function (callback) {
                             "status"    : release.prerelease ? "nightly" : "stable"
                         };
                         // Skip duplicate entries (e.g. both hyphen and underscore variants of same target+version)
-                        if (!releases[result.target_id].some(d => d.version === descriptor.version && d.status === descriptor.status)) {
-                            releases[result.target_id].push(descriptor);
-                        }
+                        addReleaseDescriptor(releases[result.target_id], descriptor);
                     });
                 });
             }
@@ -462,7 +522,7 @@ firmwareFlasherTab.initialize = function (callback) {
         $('a.load_file').on('click', function () {
 
             var options = {
-                filters: [ { name: "HEX file", extensions: ['hex'] } ]
+                filters: [ { name: "Firmware file", extensions: ['hex', 'uf2'] } ]
             };
             dialog.showOpenDialog(options).then(result =>  {
                 if (result.canceled) {
@@ -478,7 +538,9 @@ firmwareFlasherTab.initialize = function (callback) {
 
                 console.log('Loading file from: ' + filename);
 
-                window.electronAPI.readFile(filename).then(response => {
+                var isUf2 = /\.uf2$/i.test(filename);
+
+                window.electronAPI.readFile(filename, isUf2 ? null : 'utf8').then(response => {
 
                     if (response.error) {
                         console.log("Error loading local file", response.erroe);
@@ -487,8 +549,16 @@ firmwareFlasherTab.initialize = function (callback) {
 
                     console.log('File loaded');
 
+                    if (isUf2) {
+                        fileName = filename.split(/[\\/]/).pop();
+                        localFirmwareLoaded = acceptUf2(response.data, 'Loaded Local Firmware:');
+                        return;
+                    }
+
                     parse_hex(response.data.toString(), function (data) {
-                        parsed_hex = data;
+                        if (!acceptParsedHex(data)) {
+                            return;
+                        }
 
                         if (parsed_hex) {
                             localFirmwareLoaded = true;
@@ -526,12 +596,60 @@ firmwareFlasherTab.initialize = function (callback) {
                 return;
             }
 
+            function show_release_info(summary) {
+                if (summary.commit) {
+                    $.get('https://api.github.com/repos/iNavFlight/inav/commits/' + summary.commit, function (data) {
+                        var data = data,
+                            d = new Date(data.commit.author.date),
+                            offset = d.getTimezoneOffset() / 60,
+                            date;
+
+                        date = d.getFullYear() + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + '.' + ('0' + (d.getDate())).slice(-2);
+                        date += ' @ ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+                        date += (offset > 0) ? ' GMT+' + offset : ' GMT' + offset;
+
+                        $('div.git_info .committer').text(data.commit.author.name);
+                        $('div.git_info .date').text(date);
+                        $('div.git_info .hash').text(data.sha.slice(0, 7)).prop('href', 'https://api.github.com/repos/iNavFlight/inav/commit/' + data.sha);
+
+                        $('div.git_info .message').text(data.commit.message);
+
+                        $('div.git_info').slideDown();
+                    });
+                }
+
+                $('div.release_info .target').text(summary.target);
+
+                var status_e = $('div.release_info .status');
+                if (summary.status == 'release-candidate') {
+                    $('div.release_info .status').html(i18n.getMessage('firmwareFlasherReleaseStatusReleaseCandidate')).show();
+                } else {
+                    status_e.hide();
+                }
+
+                $('div.release_info .name').text(summary.name).prop('href', summary.releaseUrl);
+                $('div.release_info .date').text(summary.date);
+                $('div.release_info .status').text(summary.status);
+                $('div.release_info .file').text(summary.file).prop('href', summary.url);
+
+                var formattedNotes = marked.parse(summary.notes);
+                $('div.release_info .notes').html(formattedNotes);
+                // Make links in the release notes open in a new window
+                $('div.release_info .notes a').each(function () {
+                    $(this).attr('target', '_blank');
+                });
+
+                $('div.release_info').slideDown();
+            }
+
             function process_hex(data, summary) {
                 intel_hex = data;
                 localFirmwareLoaded = false;
 
                 parse_hex(intel_hex, function (data) {
-                    parsed_hex = data;
+                    if (!acceptParsedHex(data)) {
+                        return;
+                    }
 
                     if (parsed_hex) {
                         var url;
@@ -540,49 +658,7 @@ firmwareFlasherTab.initialize = function (callback) {
 
                         $('a.flash_firmware').removeClass('disabled');
 
-                        if (summary.commit) {
-                            $.get('https://api.github.com/repos/iNavFlight/inav/commits/' + summary.commit, function (data) {
-                                var data = data,
-                                    d = new Date(data.commit.author.date),
-                                    offset = d.getTimezoneOffset() / 60,
-                                    date;
-
-                                date = d.getFullYear() + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + '.' + ('0' + (d.getDate())).slice(-2);
-                                date += ' @ ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
-                                date += (offset > 0) ? ' GMT+' + offset : ' GMT' + offset;
-
-                                $('div.git_info .committer').text(data.commit.author.name);
-                                $('div.git_info .date').text(date);
-                                $('div.git_info .hash').text(data.sha.slice(0, 7)).prop('href', 'https://api.github.com/repos/iNavFlight/inav/commit/' + data.sha);
-
-                                $('div.git_info .message').text(data.commit.message);
-
-                                $('div.git_info').slideDown();
-                            });
-                        }
-
-                        $('div.release_info .target').text(summary.target);
-
-                        var status_e = $('div.release_info .status');
-                        if (summary.status == 'release-candidate') {
-                            $('div.release_info .status').html(i18n.getMessage('firmwareFlasherReleaseStatusReleaseCandidate')).show();
-                        } else {
-                            status_e.hide();
-                        }
-
-                        $('div.release_info .name').text(summary.name).prop('href', summary.releaseUrl);
-                        $('div.release_info .date').text(summary.date);
-                        $('div.release_info .status').text(summary.status);
-                        $('div.release_info .file').text(summary.file).prop('href', summary.url);
-
-                        var formattedNotes = marked.parse(summary.notes);
-                        $('div.release_info .notes').html(formattedNotes);
-                        // Make links in the release notes open in a new window
-                        $('div.release_info .notes a').each(function () {
-                            $(this).attr('target', '_blank');
-                        });
-
-                        $('div.release_info').slideDown();
+                        show_release_info(summary);
 
                     } else {
                         $('span.progressLabel').text(i18n.getMessage('firmwareFlasherHexCorrupted'));
@@ -600,10 +676,25 @@ firmwareFlasherTab.initialize = function (callback) {
             if (summary) { // undefined while list is loading or while running offline
                 fileName = summary.file;
                 $(".load_remote_file").text(i18n.getMessage('firmwareFlasherButtonLoading')).addClass('disabled');
-                $.get(summary.url, function (data) {
-                    enable_load_online_button();
-                    process_hex(data, summary);
-                }).fail(failed_to_load);
+                if (summary.format === 'uf2') {
+                    fetch(summary.url).then(response => {
+                        if (!response.ok) {
+                            throw new Error('HTTP ' + response.status);
+                        }
+                        return response.arrayBuffer();
+                    }).then(data => {
+                        enable_load_online_button();
+                        localFirmwareLoaded = false;
+                        if (acceptUf2(data, 'Loaded Online Firmware:')) {
+                            show_release_info(summary);
+                        }
+                    }, failed_to_load); // download errors only, not errors while processing the image
+                } else {
+                    $.get(summary.url, function (data) {
+                        enable_load_online_button();
+                        process_hex(data, summary);
+                    }).fail(failed_to_load);
+                }
             } else {
                 $('span.progressLabel').text(i18n.getMessage('firmwareFlasherFailedToLoadOnlineFirmware'));
             }
@@ -612,11 +703,11 @@ firmwareFlasherTab.initialize = function (callback) {
         $('a.flash_firmware').on('click', function () {
             if (!$(this).hasClass('disabled')) {
                 if (!GUI.connect_lock) { // button disabled while flashing is in progress
-                    if (parsed_hex != false) {
+                    if (parsed_hex != false || uf2_image) {
                         var options = {};
                         var skipAutoRestore = false;
 
-                        if ($('input.erase_chip').is(':checked')) {
+                        if ((!uf2_image || uf2_config_area) && $('input.erase_chip').is(':checked')) {
                             options.erase_chip = true;
                         }
 
@@ -687,7 +778,22 @@ firmwareFlasherTab.initialize = function (callback) {
                             disconnectSafely,
                         });
 
-                        if (String($('div#port-picker #port').val()) != 'DFU') {
+                        if (uf2_image) {
+                            var onCliReady = null;
+                            if (!$('input.updating').is(':checked')) {
+                                onCliReady = BackupRestore.createOnCliReadyHandler(function(msgKey) {
+                                    $('span.progressLabel').text(i18n.getMessage(msgKey));
+                                });
+                            }
+                            var image = options.erase_chip ? appendConfigErase(uf2_image, uf2_config_area) : uf2_image;
+                            RP2350UF2.flash(image, {
+                                port: originalPort,
+                                rebootBaud: originalBaud,
+                                noReboot: $('input.updating').is(':checked'),
+                                onCliReady: onCliReady,
+                                fileName: fileName.replace(/\.[^.]*$/, '') + '.uf2',
+                            }, () => restoreFlow.onFlashComplete());
+                        } else if (String($('div#port-picker #port').val()) != 'DFU') {
                             if (String($('div#port-picker #port').val()) != '0') {
                                 var port = String($('div#port-picker #port').val()),
                                     baud;
@@ -1023,6 +1129,7 @@ firmwareFlasherTab.initialize = function (callback) {
         });
 
         $('input.erase_chip').trigger('change');
+        updateEraseChipState();
 
         
 

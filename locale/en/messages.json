@@ -3046,6 +3046,45 @@
     "firmwareFlasherFullChipEraseDescription": {
         "message": "Wipes all configuration data currently stored on the board."
     },
+    "firmwareFlasherRp2350HexNotSupported": {
+        "message": "This is an RP2350 .hex file. RP2350 boards are flashed with the .uf2 file of the same firmware."
+    },
+    "firmwareFlasherUf2Invalid": {
+        "message": "Invalid or corrupted .uf2 file."
+    },
+    "firmwareFlasherUf2NotRp2350": {
+        "message": "This .uf2 file is not built for RP2350."
+    },
+    "firmwareFlasherUf2Rebooting": {
+        "message": "Rebooting the flight controller into the RP2350 bootloader (BOOTSEL)"
+    },
+    "firmwareFlasherUf2RebootFailed": {
+        "message": "Could not reboot the flight controller into the bootloader. Put the board into BOOTSEL mode by hand (hold BOOTSEL while plugging in the USB cable)."
+    },
+    "firmwareFlasherUf2SelectDrive": {
+        "message": "Select the RP2350 bootloader drive. If it does not show up, hold BOOTSEL while plugging in the USB cable."
+    },
+    "firmwareFlasherUf2SelectDriveTitle": {
+        "message": "Select the RP2350 drive"
+    },
+    "firmwareFlasherUf2Cancelled": {
+        "message": "Flashing cancelled."
+    },
+    "firmwareFlasherUf2NotRp2350Drive": {
+        "message": "$1 is not the RP2350 bootloader drive. Select the root of the RP2350 drive."
+    },
+    "firmwareFlasherUf2Copying": {
+        "message": "Copying firmware to $1 ..."
+    },
+    "firmwareFlasherUf2CopyFailed": {
+        "message": "Copying the firmware to the RP2350 drive failed: $1"
+    },
+    "firmwareFlasherUf2NotAccepted": {
+        "message": "The board did not accept the firmware (the RP2350 drive did not disconnect)."
+    },
+    "firmwareFlasherUf2Downloaded": {
+        "message": "The .uf2 file was downloaded. Put the board into BOOTSEL mode and copy the file onto the RP2350 drive."
+    },
     "firmwareFlasherFlashDevelopmentFirmware": {
         "message": "Use Development Firmware"
     },
